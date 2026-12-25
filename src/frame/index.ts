@@ -12,7 +12,7 @@ import { json3ToWebVtt, signedTextUrl, timedTextUrl } from './captions'
 import { cancelAllDownloadSessions, cancelDownloadSession, getDownloadFormats, pollDownloadSession, startDownloadSession } from './download'
 import { parseEndScreen } from './end-screen'
 import { logFrameFailure } from './failure-log'
-import { anonymousCueTracks, catalogInnertube, hasSessionCookie, prefetchInitialPlayerResponse, warmPlaybackResources, youtubeFetch } from './innertube'
+import { anonymousCueTracks, askRefusal, catalogInnertube, hasSessionCookie, prefetchInitialPlayerResponse, warmPlaybackResources, youtubeFetch } from './innertube'
 import { buildLiveManifest, liveAnchor, timelineEndMs } from './live-manifest'
 import { openLiveManifest } from './live-open'
 import { cancelPlaybackRequest, cancelTrackMediaRequests, closePlaybackEntry, isCancellation, openPlaybackEntry, requestPlaybackSegment } from './playback'
@@ -248,6 +248,7 @@ const buildApi = (): FrameApi => {
       return {
         id,
         durationMs: player.durationMs,
+        lengthSeconds: source.lengthSeconds,
         manifest,
         videoFormats: player.videoFormats,
         audioFormats: player.audioFormats,
@@ -261,6 +262,7 @@ const buildApi = (): FrameApi => {
         isLive: source.isLive,
       }
     },
+    askRefusal,
     // the page an intent prefetch read for the click, which a card's playback neither uses nor drops
     endScreen: async (videoId) => parseEndScreen(await prefetchInitialPlayerResponse(videoId)),
     requestSegment: async (request, progress: (phase: string) => void = () => {}) => {

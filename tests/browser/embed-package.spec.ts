@@ -184,6 +184,8 @@ const installOfflinePackageEnv = async (page: Page) => {
           return { id: `session-${typeof args[0] === 'string' ? args[0] : 'v'}` }
         case 'endScreen':
           return []
+        case 'askRefusal':
+          return undefined
         case 'closePlayback':
         case 'prefetchPlayback':
         case 'warmPlayback':

@@ -119,6 +119,13 @@ export const liveBarState = ({
   }
 }
 
+/**
+ * The whole length that a clock shows: YouTube's own, in whole seconds as on its cards, which a stream misses by a part of one. A stream that
+ * is another by more keeps its own.
+ */
+export const clockLength = (duration: number, lengthSeconds: number | undefined) =>
+  lengthSeconds !== undefined && Math.abs(lengthSeconds - duration) <= 1 ? lengthSeconds : duration
+
 /** Formats a seek-bar position as a live offset ('Live' at the edge, never '-0:00') or elapsed clock. */
 export const liveBarClock = (
   time: number,

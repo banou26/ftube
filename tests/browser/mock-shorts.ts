@@ -84,6 +84,7 @@ const installVideoController = (video, options) => {
       destroy: async () => {},
     },
     heights: [720],
+    lengthSeconds: 181,
     storyboards: [],
     isLive: false,
     audioTracks: [{ id: 'en-audio', languageCode: 'en', label: 'English', isDefault: true }],
