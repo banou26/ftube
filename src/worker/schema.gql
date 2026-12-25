@@ -720,6 +720,8 @@ type WatchMeta {
   # while a stream is live.
   concurrentViewers: Int
   title: String
+  # Set for a title with a link in it, which is a hashtag.
+  titleRuns: [TextRun!]
   # youtube.com's Members only badge under the title.
   isMembersOnly: Boolean
   # Its other labels there: "AI", "Auto-dubbed", "Fundraiser", a film's "Buy or

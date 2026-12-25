@@ -4,7 +4,7 @@ gql(`
   fragment CommentCore on Comment {
     id
     text
-    runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
+    runs { text bold url videoId startSeconds browseId emojiUrl emojiLabel }
     publishedText
     likeCountText
     dislikeCount

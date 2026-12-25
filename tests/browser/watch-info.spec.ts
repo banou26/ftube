@@ -35,6 +35,12 @@ test('a video has one creator row and exact date with keyboard-accessible detail
   await expect(about.getByRole('link', { name: 'Creator site' })).toHaveCount(0)
 })
 
+test('a hashtag in a title leads to its page', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const host = await watch(page, { title: 'A talk #333', titleRuns: [{ text: 'A talk ' }, { text: '#333', url: '/hashtag/333' }] })
+  await expect(host.getByRole('heading', { level: 1, name: 'A talk #333', exact: true }).getByRole('link', { name: '#333' })).toHaveAttribute('href', '/hashtag/333')
+})
+
 test('the labels of a video stand under its title, and nothing when it has none', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 })
   const host = await watch(page, { badges: ['AI', 'Fundraiser'] })

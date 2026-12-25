@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { Parser, YTNodes } from 'youtubei.js'
+import { Misc, Parser, YTNodes } from 'youtubei.js'
 
 import type { AccountRowFixture, AccountSectionFixture } from '../../fixtures/accounts-list'
 
@@ -1185,6 +1185,31 @@ describe('youtube normalization', () => {
     expect(outboundUrl('https://www.youtube.com/redirect')).toBeUndefined()
   })
 
+  it('names the site of a link that youtube.com draws as an icon and "/ name", and leaves every other link', () => {
+    const icon = '\u00a0\u00a0/\u00a0mkbhd\u00a0\u00a0'
+    const channel = '\u00a0\u00a0\u00a0/\u00a0@mrbeast2\u00a0\u00a0'
+    const parts: [string, Record<string, unknown>?][] = [
+      [icon, { urlEndpoint: { url: 'https://www.youtube.com/redirect?event=video_description&q=http%3A%2F%2Ftwitter.com%2FMKBHD' } }],
+      ['\n'],
+      [icon, { urlEndpoint: { url: 'https://www.youtube.com/redirect?event=video_description&q=http%3A%2F%2Fwww.instagram.com%2FMKBHD' } }],
+      ['\n'],
+      [channel, { browseEndpoint: { browseId: 'UC4-79UOlP48-QNGgCko5p2g' } }],
+      ['\n'],
+      ['http://lttstore.com', { urlEndpoint: { url: 'https://www.youtube.com/redirect?q=http%3A%2F%2Flttstore.com' } }],
+      [' / alone '],
+    ]
+    let start = 0
+    const commandRuns = parts.flatMap(([part, innertubeCommand]) => {
+      const run = { startIndex: start, length: part.length, onTap: { innertubeCommand } }
+      start += part.length
+      return innertubeCommand ? [run] : []
+    })
+    const text = Misc.Text.fromAttributed({ content: parts.map(([part]) => part).join(''), commandRuns })
+    expect(normalizeRuns(text).map(run => run.text)).toEqual([
+      'twitter.com\u00a0/\u00a0mkbhd', '\n', 'instagram.com\u00a0/\u00a0mkbhd', '\n', 'youtube.com\u00a0/\u00a0@mrbeast2', '\n', 'http://lttstore.com', ' / alone ',
+    ])
+  })
+
   describe('a watch page youtube.com draws differently', () => {
     const watchNext = (...contents: unknown[]) =>
       Parser.parseResponse({ contents: { twoColumnWatchNextResults: { results: { results: { contents } } } } } as never)
@@ -1226,6 +1251,13 @@ describe('youtube normalization', () => {
       expect(labels({ style: 'BADGE_STYLE_TYPE_SIMPLE', label: 'AI' })).toEqual(['AI'])
       expect(labels({ style: 'BADGE_STYLE_TYPE_YPC', label: 'Buy or rent' }, { style: 'BADGE_STYLE_TYPE_MEDIA', label: 'PG-13' })).toEqual(['Buy or rent', 'PG-13'])
       expect(labels()).toEqual([])
+    })
+
+    it('reads a title with a hashtag in it as runs too, and no other', () => {
+      const titleRuns = (...runs: unknown[]) => normalizeWatchMeta(watchNext({ videoPrimaryInfoRenderer: { title: { runs } } }), 'a')?.titleRuns
+      const hashtag = { text: '#333', navigationEndpoint: { commandMetadata: { webCommandMetadata: { url: '/hashtag/333' } }, browseEndpoint: { browseId: 'FEhashtag' } } }
+      expect(titleRuns({ text: 'A talk ' }, hashtag)).toEqual([{ text: 'A talk ' }, { text: '#333', url: '/hashtag/333' }])
+      expect(titleRuns({ text: 'A talk #333' })).toBeUndefined()
     })
 
     it('has no date for a film, whose answer has none, rather than the text N/A', () => {

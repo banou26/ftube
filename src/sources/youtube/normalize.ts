@@ -1246,6 +1246,12 @@ export const normalizeCommunityPost = (input: unknown): SourcePost | undefined =
   }
 }
 
+// youtube.com draws the icon of the site before a link that is only "/ name", which says nothing without it
+const siteLink = (text: string, url: string | undefined) => {
+  const site = !url || url.startsWith('/') ? 'youtube.com' : new URL(url).hostname.replace(/^www\./, '')
+  return text.replace(/^\s*(\/\s\S+)\s*$/, `${site}\u00a0$1`)
+}
+
 // deliberately NOT Text.toHTML(): that returns a markup string, and rendering it injects upstream HTML into the tree
 export const normalizeRuns = (value: string | Text | undefined): SourceTextRun[] => {
   if (typeof value === 'string') return value.length > 0 ? [{ text: value }] : []
@@ -1277,10 +1283,11 @@ export const normalizeRuns = (value: string | Text | undefined): SourceTextRun[]
     if (!runText) return []
     const payload = run.endpoint?.payload
     const startSeconds = payload?.startTimeSeconds
+    const url = safeRunUrl(payload?.url)
     return [{
-      text: runText,
+      text: url || payload?.browseId ? siteLink(runText, url) : runText,
       bold: run.bold === true ? true : undefined,
-      url: safeRunUrl(payload?.url),
+      url,
       videoId: payload?.videoId,
       startSeconds: typeof startSeconds === 'number' && Number.isFinite(startSeconds) ? startSeconds : undefined,
       browseId: payload?.browseId,
@@ -2868,6 +2875,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   const superTitleRuns = (primary?.super_title_link?.runs ?? []).filter((run) => !isHypeSuperTitleRun(run))
   // a place in a chart begins with a # too
   const isHashtag = (run: RunNode) => run.endpoint?.payload?.browseId === 'FEhashtag'
+  const titleRuns = linkedRuns(primary?.title ? [primary.title] : [])
   const { hype } = extractWatchHype(input, id, resolvedChannel?.id ?? author?.id)
   const summary = normalizeVideoSummary(input)
   const howThisWasMade = normalizeHowThisWasMade(input)
@@ -2877,6 +2885,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     id,
     unavailableText: presentText(promo?.title),
     title: text(primary?.title),
+    titleRuns: titleRuns.some((run) => run.url) ? titleRuns : undefined,
     isLive: primary?.view_count?.is_live === true,
     isMembersOnly: hasBadgeStyle(primary?.badges, 'MEMBERS_ONLY') ? true : undefined,
     badges: badgeTexts(primary?.badges?.filter((badge) => !hasBadgeStyle([badge], 'MEMBERS_ONLY'))),

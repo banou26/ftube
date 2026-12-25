@@ -559,6 +559,8 @@ export type SourceWatchMeta = {
   isChatOff?: boolean
   concurrentViewers?: number
   title?: string
+  /** Set for a title with a link in it, which is a hashtag. */
+  titleRuns?: SourceTextRun[]
   viewCountText?: string
   publishedDateText?: string
   shortViewCountText?: string

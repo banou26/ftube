@@ -9,7 +9,7 @@ import { highlight as emphasize } from './highlight'
 import { OutLink } from './out-link'
 import { watchHrefFor } from './video-card'
 
-export type RichTextRun = Pick<TextRun, 'text'> & Partial<Pick<TextRun, 'browseId' | 'startSeconds' | 'url' | 'videoId' | 'emojiUrl' | 'emojiLabel'>>
+export type RichTextRun = Pick<TextRun, 'text'> & Partial<Pick<TextRun, 'bold' | 'browseId' | 'startSeconds' | 'url' | 'videoId' | 'emojiUrl' | 'emojiLabel'>>
 
 const style = css`
   white-space: pre-wrap;
@@ -138,7 +138,8 @@ export const RichText = <Run extends RichTextRun>(
         return <OutLink key={key} href={run.url}>{text}</OutLink>
       }
 
-      return <span key={key}>{text}</span>
+      // only here: YouTube marks every timestamp of a comment bold too, and draws it like any link
+      return run.bold ? <b key={key}>{text}</b> : <span key={key}>{text}</span>
     })}
   </span>
 )

@@ -1758,7 +1758,7 @@ const WatchPage = () => {
           {displayTitle
             ? (
               <div className='title-row'>
-                <h1 className='title'>{displayTitle}</h1>
+                <h1 className='title'>{watch?.titleRuns && displayTitle === watch.title ? <RichText runs={watch.titleRuns} /> : displayTitle}</h1>
                 {deArrow.hasDeArrow
                   ? (
                     <button

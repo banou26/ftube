@@ -44,6 +44,13 @@ describe('a link in a text (APP-2303)', () => {
     expect(shop).toMatchObject({ type: 'a', props: { href: 'https://shop.example/', target: '_blank', rel: 'noreferrer noopener' } })
   })
 
+  it('draws bold words bold, and a link that YouTube marks bold as every other', () => {
+    const [words, plain, time] = drawn([{ text: 'free real estate', bold: true }, { text: ' at ' }, { text: '1:23', bold: true, videoId: 'other', startSeconds: 83 }])
+    expect(words).toMatchObject({ type: 'b', props: { children: 'free real estate' } })
+    expect(plain).toMatchObject({ type: 'span' })
+    expect(time).toMatchObject({ type: Link, props: { children: '1:23' } })
+  })
+
   it('keeps the time of a link to another video', () => {
     const [other, plain] = drawn([{ text: '1:23', videoId: 'other', startSeconds: 83 }, { text: 'Part 2', videoId: 'other' }])
     expect(other).toMatchObject({ type: Link, props: { href: '/watch?v=other&t=83s' } })

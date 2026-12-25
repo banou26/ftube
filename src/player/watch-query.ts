@@ -19,6 +19,7 @@ export const WATCH_META_QUERY = gql(`
       isChatOff
       concurrentViewers
       title
+      titleRuns { text url }
       isMembersOnly
       badges
       commentsHidden
@@ -33,7 +34,7 @@ export const WATCH_META_QUERY = gql(`
       commentCountText
       publisherNote { text url }
       description
-      descriptionRuns { text url videoId startSeconds browseId }
+      descriptionRuns { text bold url videoId startSeconds browseId }
       likeStatus
       channel { id name avatar handle subscriberCountText isSubscribed notificationLevel isVerified isVerifiedArtist }
       byline { text isVerified isVerifiedArtist }
