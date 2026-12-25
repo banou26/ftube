@@ -54,9 +54,13 @@ describe('a slow start', () => {
     expect(next.lineIsBusy()).toBe(false)
   })
 
-  it('ends after 30 s where neither comes', async () => {
+  it('lasts however long somebody looks at a list, and 30 s where a player then shows nothing', async () => {
     vi.useFakeTimers()
     const { lineIsBusy } = await start(3_400)
+    const { markStartup } = await import('../../../src/perf')
+    vi.advanceTimersByTime(600_000)
+    expect(lineIsBusy()).toBe(true)
+    markStartup('player-attached')
     vi.advanceTimersByTime(29_999)
     expect(lineIsBusy()).toBe(true)
     vi.advanceTimersByTime(1)

@@ -352,7 +352,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
   it("opens the tunnels to YouTube's check with the first video, once, but neither with the extension nor while a slow line is busy", async () => {
     const tunnels = () => state.egressCalls.map(({ url }) => url).filter(url => url.endsWith('/generate_204'))
     await wireDirectRealmFetch()
-    const { prefetchInitialPlayerResponse } = await import('../../../src/frame/innertube')
+    const { prefetchInitialPlayerResponse, warmPlaybackResources } = await import('../../../src/frame/innertube')
     const { freeLine, noteStart } = await import('../../../src/engine/slow-start')
     await prefetchInitialPlayerResponse(VIDEO)
     state.extExposed = false
@@ -360,6 +360,14 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     noteStart(3_400)
     await prefetchInitialPlayerResponse(VIDEO, 'card-1')
     expect(tunnels()).toEqual([])
+    // a list has the one that a video starts with opened ahead, and the check waits
+    warmPlaybackResources()
+    expect(tunnels()).toEqual(['https://www.youtube.com/generate_204'])
+    state.extExposed = true
+    warmPlaybackResources()
+    expect(tunnels()).toHaveLength(1)
+    state.extExposed = false
+    state.egressCalls.length = 0
 
     freeLine()
     await prefetchInitialPlayerResponse(VIDEO, 'card-2')

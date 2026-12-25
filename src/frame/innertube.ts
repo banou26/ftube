@@ -710,6 +710,11 @@ const catalogVisitor = async () => {
  * first video opened after start does not wait ~1 s for attestation and player compilation.
  */
 export const warmPlaybackResources = () => {
+  if (lineIsBusy()) {
+    // the 620 KB of libcurl are the largest part of what a video starts with
+    if (!loadedLib()?.isExtensionExposed()) prewarmEgress('https://www.youtube.com')
+    return
+  }
   // YouTube's own is 900 KB, so it waits until the one at hand is too old
   if (!warmChallengePage(catalogVisitor(), (pageId) => warmPagePlayer(playerHint()?.playerId ?? pageId))) return
   openTunnels()

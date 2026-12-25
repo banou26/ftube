@@ -39,7 +39,8 @@ export const noteStart = (startedAt: number) => {
   if (!busy) return
   document.documentElement.dataset.line = 'busy'
   onStartupMilestone('first-frame', freeLine)
-  setTimeout(freeLine, GIVE_UP_MS)
+  // not from the start on, since a video can be pressed after any time in a list
+  onStartupMilestone('player-attached', () => setTimeout(freeLine, GIVE_UP_MS))
 }
 
 /** What the page was opened for is there, or never comes. */

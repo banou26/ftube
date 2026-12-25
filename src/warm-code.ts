@@ -47,3 +47,6 @@ export const reloadPage = async () => {
 
 /** The files the build listed in the app's `index.html` for `warmLazyCode`; none under the dev server. */
 export const lazyCodeList = (): string[] => JSON.parse(document.getElementById('lazy-code')?.textContent ?? '[]')
+
+/** The ones among them that a video's page is made of. */
+export const watchCodeList = (): string[] => JSON.parse(document.getElementById('route-preload')?.textContent ?? '{}').watch ?? []

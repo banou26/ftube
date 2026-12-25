@@ -34,14 +34,14 @@ test('a returning visitor\'s early request for the video goes to YouTube only fr
 const lazyCode = async (page: Page) => JSON.parse(await page.locator('#lazy-code').textContent({ timeout: 10_000 }) ?? '[]') as string[]
 
 // what the page asked of its own site, with what `held` matches kept back until `arrive`
-const watchSite = async (page: Page, held: string) => {
+const watchSite = async (page: Page, held?: string) => {
   const asked = new Set<string>()
   page.context().on('request', (request) => {
     const url = new URL(request.url())
-    if (url.origin === origin) asked.add(url.pathname)
+    if ([origin, laneOrigin(origin)].includes(url.origin)) asked.add(url.pathname)
   })
   const { promise: arrived, resolve: arrive } = Promise.withResolvers<void>()
-  await page.route(held, async (route) => {
+  if (held) await page.route(held, async (route) => {
     await arrived
     await route.continue()
   })
@@ -99,6 +99,28 @@ for (const [what, held] of [['answer', () => FKN_PAGE], ['code', () => `${origin
     await expectAllAhead(page, asked)
   })
 }
+
+test('over a slow line a search has only what a video starts with fetched ahead, and the rest once one plays', async ({ page }) => {
+  test.setTimeout(240_000)
+  // as if the app's own code had taken 3 s to come
+  await page.addInitScript(() => {
+    const { now } = performance
+    performance.now = () => now.call(performance) + 3_000
+  })
+  const { asked } = await watchSite(page)
+  await page.goto(`${laneOrigin(origin)}/results?search_query=blender`, { waitUntil: 'commit' })
+  await expect(page.locator('article.result').first()).toBeVisible({ timeout: 90_000 })
+  const tunnel = () => [...asked].some(path => /\/libcurl-.*\.wasm$/.test(path))
+  expect(tunnel()).toBe(false)
+  const { watch } = JSON.parse(await page.locator('#route-preload').textContent() ?? '{}') as { watch: string[] }
+  await expect.poll(() => watch.filter(path => !asked.has(path)), { timeout: 20_000 }).toEqual([])
+  await expect.poll(tunnel, { timeout: 20_000 }).toBe(true)
+  await expectNothingAhead(page, asked)
+
+  await page.locator('article.result a[href^="/watch"]').first().click()
+  await expect.poll(() => page.locator('[data-player-root] video').evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 90_000 }).toBeGreaterThan(1)
+  await expectAllAhead(page, asked)
+})
 
 test("a search does not wait for FKN's page where YouTube answers the site itself", async ({ page }) => {
   await watchSite(page, FKN_PAGE)

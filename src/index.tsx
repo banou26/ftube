@@ -20,7 +20,7 @@ import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { looksForSavedSignIn } from './engine/saved-sign-in'
 import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
 import { endSharedSignIn, playAsNobody, readSignedIn } from './engine/signed-in'
-import { freeLine, GIVE_UP_MS, noteStart } from './engine/slow-start'
+import { freeLine, GIVE_UP_MS, lineIsBusy, noteStart } from './engine/slow-start'
 import { innertubeAnswers, stepEnabled } from './engine/step-flag'
 import { safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
@@ -41,7 +41,7 @@ import { applyTheme, getSettings, subscribeSettings, watchDeviceTheme } from './
 import { signIn } from './sign-in'
 import { setSource } from './sources/runtime'
 import { bindUndoShortcut } from './undo'
-import { lazyCodeList, reloadPage, warmLazyCode } from './warm-code'
+import { lazyCodeList, reloadPage, warmLazyCode, watchCodeList } from './warm-code'
 
 const globalStyles = css`
   /* Dark is the base palette; the light block below overrides only what
@@ -505,8 +505,21 @@ const warmAfter = (milestone: Milestone, warm: () => void) => {
     freeLine()
     warm()
   }
+  if (lineIsBusy() && milestone !== 'first-frame') {
+    // over a slow line a video pressed in a list would wait for all of that, 5 MB. So it gets only what the video starts with,
+    // once the list's own pictures had their turn, and the rest comes when the video plays
+    onStartupMilestone(milestone, () => setTimeout(warmVideo, 2_000))
+    onStartupMilestone('first-frame', () => setTimeout(once, 0))
+    return
+  }
   onStartupMilestone(milestone, () => setTimeout(once, 0))
   setTimeout(once, GIVE_UP_MS)
+}
+
+const warmVideo = () => {
+  if (getPlayerSession().videoId) return
+  warmLazyCode(watchCodeList())
+  void readySource?.warmPlayback().catch(() => {})
 }
 
 // the settings that tell of a sign-in on another device can come from the FKN account later than the page, and nobody looks in
