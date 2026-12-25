@@ -144,7 +144,7 @@ test.describe('watching together', () => {
 
     // whom this one waits for is as lost
     await second.page.goto(link)
-    await expect(page(second)).toContainText('Connected. Waiting for the host…', { timeout: 60_000 })
+    await expect(page(second)).toContainText('Connected. Waiting for the host to open a video…', { timeout: 60_000 })
     await expect(watchNow(second)).toBeVisible()
     await expect(page(second)).toContainText('Second Preview Video')
     expect((await second.seen()).pages.join()).not.toContain('Nobody is here')
@@ -161,11 +161,18 @@ test.describe('watching together', () => {
     for (const { context } of [first, second, third]) await context.close()
   })
 
+  test('whoever comes by a link from before FTube was verified on FKN is told as well that nobody is there', async ({ browser }) => {
+    const { page, context } = await openViewer(browser, createRelayRoom('fkn:app:ftube'), 'first')
+    await page.goto(`/party#${RELAY_INVITE}`)
+    await expect(page.getByRole('main')).toContainText('Nobody is here right now', { timeout: 60_000 })
+    await context.close()
+  })
+
   test('a friend who joins a party is not told that nobody is there, however late the room says who is', async ({ browser }) => {
     const room = createRelayRoom()
     const host = await openViewer(browser, room, 'host')
     await startRoom(host)
-    for (const [rosterAfter, words] of [[0, 'Connected. Waiting for the host…'], [3_000, 'Connecting to the party…']] as const) {
+    for (const [rosterAfter, words] of [[0, 'Connected. Waiting for the host to open a video…'], [3_000, 'Connecting to the party…']] as const) {
       const guest = await openViewer(browser, room, `guest ${rosterAfter}`, { rosterAfter })
       // the link is from before the host went on to this video
       await guest.page.goto(`/party?v=prevvid0002#${RELAY_INVITE}`)
@@ -556,18 +563,8 @@ test.describe('watching together', () => {
     await close()
   })
 
-  test('a guest is let go while the host is on the party page, and its sleep timer stops its video for good', async ({ browser }) => {
+  test('a guest’s sleep timer stops its video for good', async ({ browser }) => {
     const { host, guest, close } = await meet(browser)
-    await openPartyPage(host.page)
-    await host.page.waitForTimeout(1_000)
-    await guest.video.evaluate((video: HTMLVideoElement) => video.pause())
-    // longer than a guest's own moves are left alone. What the host repeats is in follow.test.ts
-    await guest.page.waitForTimeout(2_000)
-    await expect(guest.page).toHaveURL(/v=dockvid0001$/)
-    expect((await guest.now()).paused).toBe(true)
-    await host.page.goBack()
-    await expect.poll(guest.now).toMatchObject({ paused: false })
-
     await openPartyPage(host.page)
     await guest.page.evaluate(async () => {
       const path = '/src/player/sleep-timer.ts'
@@ -617,26 +614,78 @@ test.describe('watching together', () => {
     await host.context.close()
   })
 
-  test('a guest is where the host is when it comes back to a video in the miniplayer, and has its speed until it leaves', async ({ browser }) => {
-    const { host, guest, close } = await meet(browser)
-    await host.seek(70)
-    await host.video.evaluate((video: HTMLVideoElement) => video.pause())
-    await expect.poll(guest.now).toMatchObject({ paused: true })
-    await host.page.getByRole('link', { name: 'FTube home', exact: true }).first().click()
-    await expect(guest.page).toHaveURL(/\/$/)
-    // away from the page of its video the host lets the guests go
-    await guest.video.evaluate((video: HTMLVideoElement) => { video.currentTime = 10 })
-    await guest.page.waitForTimeout(1_500)
-    expect((await guest.now()).time).toBeLessThan(20)
-    await host.page.goBack()
-    await expect(guest.page).toHaveURL(/v=dockvid0001$/)
-    await expect.poll(async () => (await guest.now()).time, { timeout: 4_000 }).toBeCloseTo(70, 0)
-    expect((await guest.now()).paused).toBe(true)
+  test('friends stay with the video while the host looks for the next one, and whoever comes then lands there too (APP-2418)', async ({ browser }) => {
+    const { room, host, guest, apart, close } = await meet(browser)
+    await guest.page.locator('[data-player-root]').hover()
+    await guest.page.keyboard.press('f')
+    const full = () => guest.page.evaluate(() => document.fullscreenElement !== null)
+    await expect.poll(full).toBe(true)
+    await host.page.getByRole('combobox', { name: 'Search', exact: true }).fill('a present')
+    await host.page.keyboard.press('Enter')
+    await expect(host.page).toHaveURL(/\/results\?/)
+    await expect(host.page.getByRole('complementary', { name: 'Miniplayer' })).toBeVisible()
 
-    await host.video.evaluate(async (video: HTMLVideoElement) => {
-      video.playbackRate = 1.5
-      await video.play()
-    })
+    // the sound of a card's preview stops the host's own player alone
+    const card = host.page.locator('article.result').nth(1)
+    await card.locator('.thumb').hover()
+    await card.getByRole('button', { name: 'Unmute preview' }).click({ timeout: 30_000 })
+    await expect.poll(async () => (await host.now()).paused).toBe(true)
+    await guest.page.waitForTimeout(3_000)
+    expect((await guest.now()).paused).toBe(false)
+    await host.page.mouse.move(2, 2)
+    await expect.poll(async () => (await host.now()).paused).toBe(false)
+    await expect.poll(apart).toBeLessThan(1)
+
+    await host.video.evaluate((video: HTMLVideoElement) => video.pause())
+    await host.seek(70)
+    await expect.poll(guest.now).toMatchObject({ paused: true })
+    await expect.poll(async () => (await guest.now()).time).toBeCloseTo(70, 0)
+    const late = await openViewer(browser, room, 'late')
+    await late.page.goto(`/party#${RELAY_INVITE}`)
+    await expect(late.page).toHaveURL(/\/watch\?v=dockvid0001$/, { timeout: 60_000 })
+    await expect.poll(late.now, { timeout: 30_000 }).toMatchObject({ paused: true })
+    await expect.poll(async () => (await late.now()).time).toBeCloseTo(70, 0)
+    await expect(guest.page).toHaveURL(/v=dockvid0001$/)
+    expect(await full()).toBe(true)
+    await late.context.close()
+    await close()
+  })
+
+  test('a room opened beside the miniplayer is at its video, goes on with it, and lets everybody go as it closes', async ({ browser }) => {
+    const room = createRelayRoom()
+    const [host, guest] = [await openViewer(browser, room, 'host'), await openViewer(browser, room, 'guest')]
+    await host.page.goto('/watch?v=dockvid0001')
+    await expect.poll(async () => (await host.now()).time, { timeout: 60_000 }).toBeGreaterThan(0.5)
+    await host.page.getByRole('link', { name: 'FTube home', exact: true }).first().click()
+    const mini = host.page.getByRole('complementary', { name: 'Miniplayer' })
+    await expect(mini).toBeVisible()
+    await host.page.getByRole('button', { name: /Watch together/ }).click()
+    await host.page.getByRole('button', { name: 'Start a room', exact: true }).click()
+    await namesItsVideo(host.page)
+    await host.page.keyboard.press('Escape')
+    await guest.page.goto(`/party#${RELAY_INVITE}`)
+    await expect(guest.page).toHaveURL(/\/watch\?v=dockvid0001$/, { timeout: 60_000 })
+
+    await nextVideo(host.page)
+    await expect(guest.page).toHaveURL(/v=prevvid0002$/)
+    await expect(host.page).toHaveURL(/\/$/)
+    await expect.poll(async () => (await guest.now()).time, { timeout: 30_000 }).toBeGreaterThan(0.5)
+    await expect.poll(async () => Math.abs((await host.now()).time - (await guest.now()).time)).toBeLessThan(1)
+
+    await mini.hover()
+    await mini.getByRole('button', { name: 'Close miniplayer', exact: true }).click()
+    await guest.page.waitForTimeout(500)
+    await guest.video.evaluate((video: HTMLVideoElement) => video.pause())
+    // longer than a guest's own moves are left alone
+    await guest.page.waitForTimeout(2_000)
+    expect((await guest.now()).paused).toBe(true)
+    await expect(guest.page).toHaveURL(/v=prevvid0002$/)
+    for (const { context } of [host, guest]) await context.close()
+  })
+
+  test('a guest has the speed of the host until it leaves', async ({ browser }) => {
+    const { host, guest, close } = await meet(browser)
+    await host.video.evaluate((video: HTMLVideoElement) => { video.playbackRate = 1.5 })
     await expect.poll(async () => (await guest.now()).rate).toBeGreaterThan(1.4)
     await expect.poll(guest.now).toMatchObject({ paused: false })
     await guest.follow(false)

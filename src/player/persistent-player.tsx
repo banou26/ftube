@@ -45,9 +45,8 @@ import {
 import { nextTheaterMode } from './theater'
 import { upNextHref } from './end-screen'
 import { AmbientGlow } from './ambient-glow'
-import { setClipParams } from './clips'
 import { getFullscreenElement, subscribeFullscreen } from './fullscreen'
-import { shortsHrefFor } from './links'
+import { playerHref } from './links'
 import { startPipOnLeave } from './pip-on-leave'
 import { PlayerFrame } from './player-frame'
 import { SHORTS_FEED_QUERY } from './shorts-feed-query'
@@ -1054,7 +1053,6 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
         return
       }
       behind.current ??= `${window.location.pathname}${window.location.search}`
-      party.follow.setPage(upNextHref({ id: target.id, list: target.list, index: target.index }))
     }
     openPlayer({ videoId: target.id, startAt: target.startAt, title: target.title ?? undefined, list: target.list, index: target.index })
   }
@@ -1079,21 +1077,6 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
       ? { id: item.id, title: item.title, thumbnail: item.thumbnail, list: playlist.id, index: (playlist.offset ?? 0) + index }
       : undefined
   }
-
-  const expandHrefFor = (current = session): string => {
-    if (!current.videoId) return '/'
-    if (current.kind === 'short') return shortsHrefFor(current.videoId)
-    const base = upNextHref({ id: current.videoId, list: current.list, index: current.index })
-    if (!current.clip) return base
-    const queryIndex = base.indexOf('?')
-    const path = queryIndex >= 0 ? base.slice(0, queryIndex) : base
-    const rawSearch = queryIndex >= 0 ? base.slice(queryIndex + 1) : ''
-    const params = new URLSearchParams(rawSearch)
-    setClipParams(params, current.clip)
-    const qs = params.toString()
-    return qs ? `${path}?${qs}` : path
-  }
-  const expandHref = expandHrefFor(session)
 
   const shortsItems = useMemo(() => {
     if (!isShort || !session.shortsFeed) return []
@@ -1229,10 +1212,10 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
 
   const toggleMiniplayer = () => {
     const current = getPlayerSession()
-    if (!current.videoId) return
+    const targetHref = playerHref(current)
+    if (!targetHref) return
     if (pipHandleRef.current) {
       const onShortsRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/shorts/')
-      const targetHref = expandHrefFor(current)
       closeDocumentPip()
       window.focus()
       if (current.claimed || (current.kind === 'short' && onShortsRoute && hasShortsPipReturnHandler())) return
@@ -1242,7 +1225,7 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
     }
     setMobileSearchOpen(false)
     if (current.claimed) allowNextMiniplayerDock()
-    navigate(current.claimed ? lastPage.current : expandHrefFor(current))
+    navigate(current.claimed ? lastPage.current : targetHref)
   }
   const toggleMiniplayerRef = useRef(toggleMiniplayer)
   toggleMiniplayerRef.current = toggleMiniplayer
@@ -1492,7 +1475,7 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
                   <Link
                     className='dock-title'
                     draggable={false}
-                    href={expandHref}
+                    href={playerHref(session) ?? '/'}
                     onClick={() => setMobileSearchOpen(false)}
                   >
                     {activeTitle ?? 'Now playing'}

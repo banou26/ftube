@@ -4,7 +4,7 @@ import { defineFeature } from '@banou/watch-together'
 import { toLocalTime } from '@banou/watch-together/clock'
 import { advance, isPlaybackState } from '@banou/watch-together/playback'
 
-import { sanitizePath, videoIdOfPath } from './path'
+import { partyPath, videoIdOfPath } from './path'
 
 /**
  * What whoever leads tells: the page it went to, its player there, or both to a member that asked, which `null` does. Asked by
@@ -39,7 +39,7 @@ const decode = (raw: unknown): Told | undefined => {
   const { t, path: rawPath, s, videoId } = raw as Record<string, unknown>
   if (t === 'playback') return isPlaybackState(s) ? { t, s } : undefined
   if (t === 'place') return isPlaybackState(s) && typeof videoId === 'string' ? { t, videoId, s } : undefined
-  const path = sanitizePath(rawPath)
+  const path = partyPath(rawPath)
   if (!path) return undefined
   if (t === 'nav') return { t, path }
   if (t !== 'state' || (s !== undefined && !isPlaybackState(s))) return undefined
@@ -47,7 +47,7 @@ const decode = (raw: unknown): Told | undefined => {
 }
 
 /**
- * Keeps a party on one page and at one place in its video. Whoever leads tells where it is, and the others go there
+ * Keeps a party on one video or Short and at one place in it. Whoever leads tells where it is, and the others go there
  * when that changes. Somebody who looked around on their own is left alone until it changes again.
  */
 export const followFeature = defineFeature('follow', ({ party, send, onMessage, onLeaderChange, onActive, onEnd }) => {
@@ -203,7 +203,7 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     if (leaderId !== previousLeaderId) page = undefined
     asking = !party.isLeader()
     if (asking || !ownPage) send(null)
-    else if (reason === 'fallback' && left && left !== ownPage && party.roster().length > 1) {
+    else if (reason === 'fallback' && left && left !== here && party.roster().length > 1) {
       // The leader left, so this one goes where the others are, rather than they to what it looked up on its own.
       ownPage = left
       const to = was && videoIdOfPath(left) ? `${left}&t=${Math.floor(advance(was, was.at, Date.now()).time)}` : left
@@ -224,9 +224,9 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   })
 
   return {
-    /** Where this tab is, told while it leads. A page that is no place to go, such as /party itself, is left out. */
-    setPage: (path: string | undefined) => {
-      here = path
+    /** Where this tab is, told while it leads. While it is on any other page than a video's or a Short's, the others stay where they are. */
+    setPage: (raw: string | undefined) => {
+      const path = here = partyPath(raw)
       if (!path || path === ownPage) return
       ownPage = path
       if (!party.isLeader()) return

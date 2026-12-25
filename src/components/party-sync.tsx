@@ -3,11 +3,12 @@ import { useLocation, useSearch } from 'wouter'
 
 import { party } from '../party'
 import { partySenderLabel } from '../party/over-screen'
-import { normalizePartyPath, videoIdOfPath } from '../party/path'
+import { partyPath, videoIdOfPath } from '../party/path'
 import { RESUMED_INVITE } from '../party/store'
 import { useSuggestions } from '../party/use-party'
+import { playerHref } from '../player/links'
 import { replaceQueue, useQueue } from '../player/queue'
-import { getPlayerSession } from '../player/session'
+import { getPlayerSession, usePlayerSession } from '../player/session'
 import { queueRuns, settle } from './party-suggestions'
 import { showToast } from './ui/toast'
 
@@ -37,12 +38,14 @@ const greet = async () => {
 /** Takes this tab where the party's leader goes, and its queue along. Mounted once above the router, so it works from every page. */
 export const PartySync = () => {
   const [location, navigate] = useLocation()
-  const path = normalizePartyPath(location, useSearch())
-  const current = useRef(path)
-  current.current = path
+  const page = `${location}?${useSearch()}`
+  const current = useRef(page)
+  current.current = page
+  // the miniplayer, and full screen, go on to the next video while the page stays
+  const path = playerHref(usePlayerSession()) ?? page
 
   useEffect(() => party.follow.onPage((next) => {
-    if (next !== current.current) navigate(next)
+    if (next !== partyPath(current.current)) navigate(next)
     void greet()
   }), [navigate])
   useEffect(() => party.follow.setPage(path), [path])

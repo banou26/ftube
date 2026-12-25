@@ -68,15 +68,14 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
     expect(inviteLink).toMatch(/\/party#[A-Za-z0-9_-]{43}\.(?:[\x21-\x7e]+\/)?[a-z0-9][a-z0-9._-]*$/)
     await host.page.keyboard.press('Escape')
 
-    // Guest opens the invite link and lands on the host's current page.
+    // Guest opens the invite link and waits there while the host looks for a video.
     await guest.page.goto(inviteLink)
-    await expect(guest.page).toHaveURL(/\/$/, { timeout: 45_000 })
-    await expect(partyButton(guest.page)).toHaveText(/Following.*2/, { timeout: 30_000 })
+    await expect(partyButton(guest.page)).toHaveText(/Following.*2/, { timeout: 45_000 })
     await expect(partyButton(host.page)).toHaveText(/Hosting.*2/, { timeout: 30_000 })
-
-    // Host navigates to a search route and guest follows automatically.
     await host.page.goto('/results?search_query=rick%20astley')
-    await expect(guest.page).toHaveURL(/\/results\?search_query=rick%20astley$/, { timeout: 20_000 })
+    await expect(partyButton(host.page)).toHaveText(/Hosting.*2/, { timeout: 30_000 })
+    await expect(guest.page.getByRole('main')).toContainText('Connected. Waiting for the host to open a video…')
+    await expect(guest.page).toHaveURL(/\/party#/)
 
     // Host opens a video, guest follows, and pause + seek sync across players.
     await host.page.goto('/watch?v=dockvid0001')

@@ -1,6 +1,6 @@
 import type { FeedLayoutMode, ThumbnailPosition } from '../feeds/settings'
 import type { Channel, Video } from '../generated/graphql'
-import type { ClipRange } from '../player/clips'
+import type { WatchContext } from '../player/links'
 import type { CollaborationData } from './byline'
 
 import { css } from '@emotion/react'
@@ -19,10 +19,9 @@ import { openDownloadDialog } from '../downloads/store'
 import { normalizeDescriptionText, useVideoDescription } from '../feeds/descriptions'
 import { watchedPercent } from '../history/watched'
 import { cardState } from '../player/card-params'
-import { setClipParams } from '../player/clips'
 import { getFullscreenElement } from '../player/fullscreen'
 import { HoverPreview } from '../player/hover-preview'
-import { shortsHrefFor, shortsLink } from '../player/links'
+import { shortsHrefFor, shortsLink, watchHrefFor } from '../player/links'
 import { playlistViewer } from '../player/playlist-data'
 import { useDeArrow, type UseDeArrowResult } from '../player/dearrow'
 import { useGuest } from '../party/use-party'
@@ -45,6 +44,8 @@ import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
 import { VerifiedBadge } from './verified-badge'
 import { askToSignIn } from '../sign-in'
+
+export { type WatchContext, watchHrefFor } from '../player/links'
 
 export type VideoCardData =
   Pick<Video, 'id' | 'title'>
@@ -80,30 +81,6 @@ export type VideoCardData =
     channel?: (Pick<Channel, 'id' | 'name'> & Partial<Pick<Channel, 'avatar' | 'isVerified' | 'isVerifiedArtist'>>) | null
   }
   & CollaborationData
-
-/**
- * The playlist a link is being followed from, so /watch opens the queue the
- * reader was already looking at instead of the video on its own.
- *
- * `index` is 1-based, matching PlaylistItem.index and upstream's own links. It
- * is optional even when `list` is set: the server resolves the position from
- * the video id, and a list that has shifted since the page was rendered would
- * otherwise open on the wrong row.
- */
-export type WatchContext = { list?: string, index?: number, t?: number, clip?: ClipRange }
-
-export const watchHrefFor = (videoId: string, context?: WatchContext) => {
-  const params = new URLSearchParams({ v: videoId })
-  if (context?.list !== undefined && context.list.length > 0) {
-    params.set('list', context.list)
-    if (context.index !== undefined && Number.isFinite(context.index)) {
-      params.set('index', String(context.index))
-    }
-  }
-  if (context?.t && context.t > 0) params.set('t', `${Math.floor(context.t)}s`)
-  if (context?.clip) setClipParams(params, context.clip)
-  return `/watch?${params}`
-}
 
 // upstream progress is a rounded percentage that can read slightly over 100
 export const resumePercent = (progressPercent?: number | null) =>

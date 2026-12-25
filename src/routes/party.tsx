@@ -246,6 +246,9 @@ const style = css`
 // the room refuses it for whoever opened it again after everybody was away
 const out = (gone: Promise<void>) => gone.catch(() => showToast('Could not remove them'))
 
+/** Whether two invites open one room, by its key. In a link from before FTube's address was verified on FKN, the room's name has another scope. */
+const sameRoom = (one: string, other: string | undefined) => one.split('.')[0] === other?.split('.')[0]
+
 /** How long a host who is on a page may take to tell it. A friend who joins is there by then, and saw no other video before. */
 const HOST_TELLS_MS = 2_000
 
@@ -298,14 +301,14 @@ const PartyPage = () => {
   useEffect(() => {
     if (!invite) return
     const current = party.getState()
-    if (current.status === 'active' && current.invite === invite) return
+    if (current.status === 'active' && sameRoom(current.invite, invite)) return
     if (current.status === 'joining' && current.invite === invite) return
     void party.join(invite)
   }, [invite])
 
   const active = state.status === 'active'
   const leads = active && state.isLeader
-  const came = active && state.invite === invite
+  const came = active && sameRoom(state.invite, invite)
   const waits = came && !leads && !party.follow.page()
   const [late, setLate] = useState(false)
   useEffect(() => {
@@ -348,7 +351,7 @@ const PartyPage = () => {
             : leads
               ? <>Hosting room. You control playback and video switching. <Link href='/'>Browse videos</Link></>
               : waits
-                ? 'Connected. Waiting for the host…'
+                ? 'Connected. Waiting for the host to open a video…'
                 : active
                   ? <>Following host. Host controls playback and video switching. <Link href='/'>Go home</Link></>
                   : broken

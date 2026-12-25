@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { embedCode, pageOfLink, pathOfLink, pathOfShare, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
+import { partyPath } from '../../../src/party/path'
+import { embedCode, pageOfLink, pathOfLink, pathOfShare, playerHref, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
 
 const ORIGIN = 'https://youtube.fkn.app'
 
@@ -54,6 +55,25 @@ describe("the player menu's embed code", () => {
     })
     expect(chromeless).not.toContain('title=')
     expect(chromeless).toContain('src="https://ftube.fkn.app/embed/jNQXAC9IVRw?ui=0&amp;autoplay=1&amp;mute=1&amp;loop=1&amp;enablejsapi=1&amp;fit=cover"')
+  })
+})
+
+describe('playerHref', () => {
+  it.each<[Partial<Parameters<typeof playerHref>[0]>, string]>([
+    [{}, '/watch?v=dQw4w9WgXcQ'],
+    [{ list: 'PL1' }, '/watch?v=dQw4w9WgXcQ&list=PL1'],
+    // counted from 1 in an address
+    [{ list: 'PL1', index: 0 }, '/watch?v=dQw4w9WgXcQ&list=PL1&index=1'],
+    [{ list: 'PL1', index: 2, clip: { start: 10, end: 20.5 } }, '/watch?v=dQw4w9WgXcQ&list=PL1&index=3&start=10&end=20.5'],
+    [{ kind: 'short' }, '/shorts/dQw4w9WgXcQ'],
+  ])('names the page of what plays, %j', (session, page) => {
+    expect(playerHref({ videoId: 'dQw4w9WgXcQ', kind: 'video', ...session })).toBe(page)
+    // a party writes it the same way, or the others would go to the page that they are on when the host leaves it
+    expect(partyPath(page)).toBe(page)
+  })
+
+  it('names none while nothing plays', () => {
+    expect(playerHref({ kind: 'video' })).toBeUndefined()
   })
 })
 

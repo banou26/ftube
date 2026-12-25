@@ -1,5 +1,6 @@
 import type { ClipRange } from './clips'
 import type { EmbedBackground, EmbedFit } from './embed-params'
+import type { PlayerSession } from './session'
 
 import { safeDecode } from '../components/format'
 import { isFtubeHostname } from '../origins'
@@ -33,8 +34,38 @@ export const watchLink = (
   return `${origin}/watch?${params}`
 }
 
+/**
+ * The playlist a link is being followed from, so /watch opens the queue the
+ * reader was already looking at instead of the video on its own.
+ *
+ * `index` is 1-based, matching PlaylistItem.index and upstream's own links. It
+ * is optional even when `list` is set: the server resolves the position from
+ * the video id, and a list that has shifted since the page was rendered would
+ * otherwise open on the wrong row.
+ */
+export type WatchContext = { list?: string, index?: number, t?: number, clip?: ClipRange }
+
+export const watchHrefFor = (videoId: string, context?: WatchContext) => {
+  const params = new URLSearchParams({ v: videoId })
+  if (context?.list !== undefined && context.list.length > 0) {
+    params.set('list', context.list)
+    if (context.index !== undefined && Number.isFinite(context.index)) {
+      params.set('index', String(context.index))
+    }
+  }
+  if (context?.t && context.t > 0) params.set('t', `${Math.floor(context.t)}s`)
+  if (context?.clip) setClipParams(params, context.clip)
+  return `/watch?${params}`
+}
+
 /** This app's path to a Short, which opens it in the Shorts player. */
 export const shortsHrefFor = (videoId: string) => `/shorts/${encodeURIComponent(videoId)}`
+
+/** The page of the video in the player, which can go on to another one while the page stays, as in the miniplayer. */
+export const playerHref = ({ videoId, kind, list, index, clip }: Pick<PlayerSession, 'videoId' | 'kind' | 'list' | 'index' | 'clip'>) => {
+  if (!videoId) return undefined
+  return kind === 'short' ? shortsHrefFor(videoId) : watchHrefFor(videoId, { list, index: index === undefined ? undefined : index + 1, clip })
+}
 
 /** This app's link to a Short, in the /shorts form youtube.com's Share copies for one, so it opens in the Shorts player. */
 export const shortsLink = (origin: string, videoId: string) => `${origin}${shortsHrefFor(videoId)}`

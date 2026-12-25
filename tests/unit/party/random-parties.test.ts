@@ -71,7 +71,8 @@ const sitDown = async (room: RoomLike, storage: StorageLike): Promise<Member> =>
   await (storage.getItem('yt-client:party-invite') ? party.resume() : room.owner === room.self.id ? party.create() : party.join(room.invite))
   return {
     setPage: (path) => {
-      own = videoIdOfPath(path)
+      // on another page the video goes on in the miniplayer
+      own = videoIdOfPath(path) ?? own
       party.follow.setPage(path)
     },
     setPlayer: state => party.follow.setPlayer(own!, state),
@@ -101,22 +102,25 @@ const play = async (seed: number) => {
     tabs.set(id, { ...await sitDown(line, storage), since: said.length, close, back })
   }
   let page: string = PAGES[0]
-  let player: PlaybackState | undefined = { paused: true, time: 60, rate: 1, at: Date.now() }
+  let player: PlaybackState = { paused: true, time: 60, rate: 1, at: Date.now() }
   let queue: string | undefined = ''
   let closed = false
   const host = () => tabs.get('host')!
-  const tell = (state?: Partial<PlaybackState>) => { if (player) host().setPlayer(player = { ...now(player), ...state }) }
+  const tell = (state?: Partial<PlaybackState>) => host().setPlayer(player = { ...now(player), ...state })
   for (const seat of seats) { await open(seat); if (seat.id === 'host') { host().setPage(page); tell() } await pass(700) }
-  setInterval(() => { if (player && !player.paused) tell() }, 5_000)
+  setInterval(() => { if (!player.paused) tell() }, 5_000)
   const count = Math.floor(next() * 14)
   for (let index = 0; index < count; index++) {
     const [seat, step, ms] = [pick([seats[0]!, ...seats]), pick(['go', 'go', 'pause', 'seek', 'speed', 'queue', 'queue', 'say', 'blip', 'blip', 'reload']), pick([500, 7_500, 19_000])]
     const { id } = seat
     if (step === 'go') {
-      page = pick(PAGES)
-      player = videoIdOfPath(page) ? { paused: false, time: 0, rate: 1, at: Date.now() } : undefined
-      host().setPage(page)
-      tell()
+      const to = pick(PAGES)
+      host().setPage(to)
+      if (videoIdOfPath(to)) {
+        page = to
+        player = { paused: false, time: 0, rate: 1, at: Date.now() }
+        tell()
+      }
     } else if (step === 'pause') tell({ paused: next() < 0.7 })
     else if (step === 'seek') tell({ time: Math.floor(next() * 1_000) })
     else if (step === 'speed') tell({ rate: pick([0.5, 1, 2]) })
@@ -141,11 +145,11 @@ const play = async (seed: number) => {
   }
   await pass(60_000)
 
-  const truth = player && { paused: player.paused, rate: player.rate, near: true }
+  const truth = { paused: player.paused, rate: player.rate, near: true }
   queue ??= host().seen().queue
   const seen = [...tabs].map(([id, { since, seen }]) => {
     const { page: where, player: there, queue: has, lines, members, over } = seen()
-    const same = there && { paused: there.paused, rate: there.rate, near: Math.abs(there.time - now(player ?? there).time) < 2.5 }
+    const same = there && { paused: there.paused, rate: there.rate, near: Math.abs(there.time - now(player).time) < 2.5 }
     return { id, page: id === 'host' ? page : where, player: id === 'host' ? truth : same, queue: has, missed: said.slice(since).join() === lines.join() ? '' : lines.join(), members, over }
   })
   const wanted = seats.map(({ id }) => ({ id, page, player: truth, queue, missed: '', members: 3, over: false }))

@@ -1,27 +1,33 @@
 import { inviteFromHash } from '@banou/watch-together/invite'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { inviteLink, normalizePartyPath, sanitizePath, videoIdOfPath } from '../../../src/party/path'
+import { inviteLink, partyPath, videoIdOfPath } from '../../../src/party/path'
 
 describe('the pages a party can be on', () => {
-  it('sanitizes route paths and rejects external URLs, control chars, and /party', () => {
-    expect(sanitizePath('/watch?v=dQw4w9WgXcQ')).toBe('/watch?v=dQw4w9WgXcQ')
-    expect(sanitizePath('/results?search_query=music')).toBe('/results?search_query=music')
-    expect(sanitizePath('//evil.invalid/watch')).toBeUndefined()
-    expect(sanitizePath('https://youtube.com/watch')).toBeUndefined()
-    expect(sanitizePath('/watch\\x')).toBeUndefined()
-    expect(sanitizePath('/watch\nfoo')).toBeUndefined()
-    expect(sanitizePath('/party')).toBeUndefined()
-    expect(sanitizePath('/party?foo=1')).toBeUndefined()
-    expect(sanitizePath('/party/sub')).toBeUndefined()
+  it.each(['/watch?v=dQw4w9WgXcQ', '/watch?v=dQw4w9WgXcQ&list=PL1&index=3', '/watch?v=dQw4w9WgXcQ&start=10&end=20.5', '/shorts/dQw4w9WgXcQ'])('are those of a video and of a Short: %s', (page) => {
+    expect(partyPath(page)).toBe(page)
   })
 
-  it('strips watch t= params during normalization and extracts video IDs', () => {
-    expect(normalizePartyPath('/watch', 'v=abc&t=42s&list=PL1')).toBe('/watch?v=abc&list=PL1')
-    expect(normalizePartyPath('/watch', '?v=abc&t=12')).toBe('/watch?v=abc')
-    expect(normalizePartyPath('/party', '')).toBeUndefined()
-    expect(normalizePartyPath('/results', 'search_query=cats')).toBe('/results?search_query=cats')
+  it.each([
+    '/', '/results?search_query=a+present', '/playlist?list=PL1', '/channel/UC1', '/@someone', '/feed/subscriptions', '/feed/history', '/settings', '/party', '/party?v=dQw4w9WgXcQ',
+    // the way to such a page
+    '/shorts', '/shorts/', '/watch', '/watch?v=', '/watch?list=PL1', '/embed/dQw4w9WgXcQ',
+    // what somebody could send
+    '//evil.invalid/watch?v=dQw4w9WgXcQ', 'https://evil.invalid/watch?v=dQw4w9WgXcQ', '/watch\\?v=dQw4w9WgXcQ', '/shorts/../settings', '/shorts//evil.invalid', `/watch?v=${'a'.repeat(1_024)}`, '', undefined, 7,
+  ])('are no others: %s', (page) => {
+    expect(partyPath(page)).toBeUndefined()
+  })
+
+  it('are written in one way, without the place in the video or where a link came from', () => {
+    expect(partyPath('/watch?v=abc&t=42s&list=PL1')).toBe('/watch?v=abc&list=PL1')
+    expect(partyPath('/watch?si=somebody&list=PL1&v=abc&pp=x')).toBe('/watch?v=abc&list=PL1')
+    expect(partyPath('/shorts/abc?t=3')).toBe('/shorts/abc')
+    expect(partyPath('/watch?v=a\nb&list=%2F%2Fc')).toBe('/watch?v=a%0Ab&list=%2F%2Fc')
+  })
+
+  it('name the video of a watch page', () => {
     expect(videoIdOfPath('/watch?v=abc&list=PL1')).toBe('abc')
+    expect(videoIdOfPath('/shorts/abc')).toBeUndefined()
     expect(videoIdOfPath('/results?v=abc')).toBeUndefined()
     expect(videoIdOfPath(undefined)).toBeUndefined()
   })
@@ -37,7 +43,7 @@ describe('the link that invites to a party', () => {
     expect(link.hash).toBe(`#${KEY}.room-1`)
     expect(inviteFromHash(link.hash, ORIGIN)).toBe(`${KEY}.${ORIGIN}/room-1`)
     // nowhere for a party to go, so whoever opens it waits for the host's page
-    expect(normalizePartyPath(link.pathname, link.search)).toBeUndefined()
+    expect(partyPath(`${link.pathname}${link.search}`)).toBeUndefined()
   })
 
   it('is as it always was without a video', () => {

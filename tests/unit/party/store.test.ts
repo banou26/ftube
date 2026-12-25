@@ -47,7 +47,7 @@ describe('FTube’s party', () => {
     await third.join(room.invite)
     await pass()
     host.chat.send('hello')
-    host.follow.setPage('/shorts')
+    host.follow.setPage('/watch?v=abc')
     await pass()
     expect(guest.chat.lines().map(({ text, self }) => [text, self])).toEqual([['hello', false]])
     await third.leave()

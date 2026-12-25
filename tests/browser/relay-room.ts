@@ -2,9 +2,9 @@ import type { Page } from '@playwright/test'
 
 export const RELAY_INVITE = `${'A'.repeat(43)}.relay-room`
 
-// as FKN's are, with the origin that opened the room, which a link leaves out
-const roomsJs = (id: string) => `
-const invite = '${RELAY_INVITE}'.replace('.', '.' + location.origin + '/')
+// as FKN's are, with the origin that opened the room, which a link leaves out, or the app that it is verified as
+const roomsJs = (id: string, scope?: string) => `
+const invite = '${RELAY_INVITE}'.replace('.', '.' + ${scope ? `'${scope}'` : 'location.origin'} + '/')
 const listeners = new Set()
 window.__relayHear = event => { for (const listener of [...listeners]) listener(event) }
 const sit = async () => {
@@ -31,7 +31,7 @@ export const loadPartyRooms = async () => ({ create: sit, join: sit })
 `
 
 /** One room for pages of several viewers, passed on by the test itself, so a party runs without FKN. */
-export const createRelayRoom = () => {
+export const createRelayRoom = (scope?: string) => {
   const seats = new Map<string, Page>()
   let seq = 0
   const tell = (event: object, except?: string) => {
@@ -43,7 +43,7 @@ export const createRelayRoom = () => {
     /** `rosterAfter` is how long this page waits for who is there. */
     seat: async (page: Page, id: string, rosterAfter = 0) => {
       await page.route('**/src/party/rooms-bridge.ts*', route =>
-        route.fulfill({ status: 200, contentType: 'application/javascript', body: roomsJs(id) }))
+        route.fulfill({ status: 200, contentType: 'application/javascript', body: roomsJs(id, scope) }))
       await page.exposeFunction('__relaySit', () => {
         seats.set(id, page)
         tell({ type: 'joined', member: { id } }, id)

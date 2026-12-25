@@ -3,19 +3,28 @@ import type { PlaybackState } from '@banou/watch-together/playback'
 import { advance } from '@banou/watch-together/playback'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 
-import { keepUp } from '../../../src/party/keep-up'
+import { keepUp, lead } from '../../../src/party/keep-up'
+import { claimPreviewAudio, registerPrimaryPlayer, releasePreviewAudio, resetAudioCoordinator } from '../../../src/player/audio-coordinator'
 
 beforeEach(() => { vi.useFakeTimers({ now: 1_700_000_000_000 }) })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => {
+  vi.useRealTimers()
+  resetAudioCoordinator()
+})
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 /** A `<video>` that plays on this clock, and loads for `loads` ms after each jump. */
 class FakeVideo extends EventTarget {
+  readonly HAVE_NOTHING = 0
+  readonly HAVE_METADATA = 1
+  readonly HAVE_CURRENT_DATA = 2
   readyState = 4
   paused = false
   ended = false
   seeking = false
+  muted = false
+  volume = 1
   playbackRate = 1
   defaultPlaybackRate = 1
   jumps = 0
@@ -127,4 +136,31 @@ it('stops with a leader who pauses near the end', async () => {
   leaderEnds(119.4)
   expect(video.paused).toBe(true)
   expect(paused).toHaveBeenCalledOnce()
+})
+
+it('does not stop the others while a card’s preview has the sound of the leader, which is with them again afterwards', async () => {
+  const video = new FakeVideo(20)
+  const setPlayer = vi.fn<(videoId: string, state?: PlaybackState) => void>()
+  registerPrimaryPlayer({ id: 'abc', video, docked: true })
+  const stop = lead(video as unknown as HTMLVideoElement, 'abc', { setPlayer, onPlace: () => () => {} })
+  const others = () => {
+    const state = setPlayer.mock.lastCall![1]!
+    return advance(state, state.at, Date.now())
+  }
+  await pass(12_000)
+  expect(others()).toMatchObject({ paused: false, time: expect.closeTo(12, 0) })
+  claimPreviewAudio(1, () => {})
+  await pass(8_000)
+  expect(video.paused).toBe(true)
+  expect(others()).toMatchObject({ paused: false, time: expect.closeTo(20, 0) })
+  releasePreviewAudio(1)
+  await pass(1_000)
+  expect(video).toMatchObject({ paused: false, currentTime: expect.closeTo(21, 0) })
+  expect(setPlayer.mock.calls.filter(([, state]) => state?.paused)).toEqual([])
+  // its own pause is theirs
+  video.pause()
+  await pass(100)
+  expect(others()).toMatchObject({ paused: true, time: expect.closeTo(21, 0) })
+  stop()
+  expect(setPlayer).toHaveBeenLastCalledWith('abc')
 })

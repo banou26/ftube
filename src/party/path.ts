@@ -3,41 +3,25 @@
 import { DEFAULT_PARTY_PATH as PARTY_PATH, partyLink } from '@banou/watch-together/invite'
 
 const MAX_PATH_LENGTH = 1024
+/** What names a watch page. The rest of its address is the place in the video, or says where a link came from. */
+const WATCH_PARTS = ['v', 'list', 'index', 'start', 'end']
 
-/** Validates a relative in-app route path and rejects external URLs, control chars, and `/party`. */
-export const sanitizePath = (raw: unknown): string | undefined => {
-  if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_PATH_LENGTH) return undefined
-  if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return undefined
-  for (let index = 0; index < raw.length; index++) {
-    const code = raw.charCodeAt(index)
-    if (code < 0x20 || code === 0x7f) return undefined
-  }
-  const pathname = raw.split(/[?#]/, 1)[0] ?? ''
-  if (pathname === PARTY_PATH || pathname.startsWith(`${PARTY_PATH}/`)) return undefined
-  return raw
+/**
+ * The page of a video or a Short, written in one way, as a party goes nowhere else. Undefined for any other page, where the others
+ * stay with what they watch, and for whatever else somebody could send.
+ */
+export const partyPath = (raw: unknown): string | undefined => {
+  if (typeof raw !== 'string' || raw.length > MAX_PATH_LENGTH) return undefined
+  const [page = '', search] = raw.split('?')
+  if (/^\/shorts\/[\w-]+$/.test(page)) return page
+  const given = new URLSearchParams(search)
+  if (page !== '/watch' || !given.get('v')) return undefined
+  return `/watch?${new URLSearchParams(WATCH_PARTS.flatMap(name => given.has(name) ? [[name, given.get(name)!]] : []))}`
 }
 
-/** Normalizes the current route for party sync, stripping `/watch`'s `t` position query parameter. */
-export const normalizePartyPath = (pathname: string, search: string): string | undefined => {
-  const cleanSearch = search.startsWith('?') ? search.slice(1) : search
-  if (pathname === '/watch') {
-    const params = new URLSearchParams(cleanSearch)
-    params.delete('t')
-    const rest = params.toString()
-    return sanitizePath(rest ? `${pathname}?${rest}` : pathname)
-  }
-  return sanitizePath(cleanSearch ? `${pathname}?${cleanSearch}` : pathname)
-}
-
-/** Extracts the YouTube video ID from a `/watch` route path, if present. */
-export const videoIdOfPath = (path: string | undefined): string | undefined => {
-  if (!path) return undefined
-  const queryStart = path.indexOf('?')
-  const pathname = queryStart === -1 ? path : path.slice(0, queryStart)
-  if (pathname !== '/watch' || queryStart === -1) return undefined
-  const id = new URLSearchParams(path.slice(queryStart + 1)).get('v')
-  return id || undefined
-}
+/** The video of a watch page. */
+export const videoIdOfPath = (path: string | undefined): string | undefined =>
+  path?.startsWith('/watch?') ? new URLSearchParams(path.slice('/watch'.length)).get('v') || undefined : undefined
 
 /**
  * The link that invites to a party. The video in it is only for the card that chat apps make of the link, as the invite
