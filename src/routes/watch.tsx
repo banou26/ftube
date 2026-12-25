@@ -1798,7 +1798,7 @@ const WatchPage = () => {
           {watch?.isMembersOnly ? <MembersOnly /> : undefined}
           {watch?.badges?.length ? <div className='labels'>{watch.badges.map(label => <span key={label}>{label}</span>)}</div> : undefined}
           {watchError && !watch && !watchFetching ? <DataFailure error={watchError} reexecute={reexecuteWatch} /> : undefined}
-          {watch
+          {watch?.title
             ? (
               <div className='owner-row' ref={ownerRowRef}>
                 {/* youtube.com opens the choice of a collaboration's channels from its avatars, its names and its Subscribe */}

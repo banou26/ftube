@@ -161,6 +161,11 @@ const style = css`
     padding-bottom: 0.4rem;
   }
 
+  /* keeps its place, or the player would move */
+  .rail[hidden] {
+    visibility: hidden;
+  }
+
   .rail-button {
     display: flex;
     flex-direction: column;
@@ -780,6 +785,8 @@ const Slide = (
   })
   const meta = data?.watch
   const overlay = overlayData?.shortOverlay
+  // YouTube names no video that is gone, and does name one that only does not play here
+  const gone = Boolean(meta && !meta.title)
   const title = meta?.title || fallbackTitle || undefined
   const channelName = meta?.channel?.name?.trim() || undefined
   useRecordWatched(ambientVideo, { id, title, channel: meta?.channel ?? undefined, isShort: true, isLive: false, wasLive: false, clip: false })
@@ -920,15 +927,19 @@ const Slide = (
                       </Link>
                     )
                     : undefined}
-                  <SubscribeButton
-                    channel={meta?.channel}
-                    subscribed={meta?.channel?.isSubscribed}
-                    notificationLevel={meta?.channel?.notificationLevel}
-                    compact
-                    tabIndex={inactiveTabIndex}
-                    active={active}
-                    onOpenChange={onMenuOpenChange}
-                  />
+                  {gone
+                    ? undefined
+                    : (
+                      <SubscribeButton
+                        channel={meta?.channel}
+                        subscribed={meta?.channel?.isSubscribed}
+                        notificationLevel={meta?.channel?.notificationLevel}
+                        compact
+                        tabIndex={inactiveTabIndex}
+                        active={active}
+                        onOpenChange={onMenuOpenChange}
+                      />
+                    )}
                 </>
               )}
           </div>
@@ -956,7 +967,7 @@ const Slide = (
             : undefined}
         </div>
       </div>
-      <div className='rail' data-ambient={ambientMode ? 'true' : undefined}>
+      <div className='rail' data-ambient={ambientMode ? 'true' : undefined} hidden={gone}>
         <button
           type='button'
           className={liked ? 'rail-button on' : 'rail-button'}

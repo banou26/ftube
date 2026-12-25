@@ -131,6 +131,25 @@ test('in a browser where none can start the first Short says so and stays, and p
   await expect(slide.locator('.status')).toHaveCount(0)
 })
 
+test('a Short that is gone has no buttons, and one that only does not play here has them', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await refuseFirstShort(page, REFUSAL)
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => method === 'watch' && sessionStorage.getItem('gone')
+      ? { ...await next(...args) as object, title: undefined, channel: undefined }
+      : next(...args),
+  }))
+  await page.goto('/shorts/shortvid001')
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  const offers = slide.getByRole('button', { name: /^(Like|Dislike|Follow|Subscribe|Share|More)/ })
+  await expect(slide.locator('.status')).toHaveText('Video unavailable')
+  await expect(offers.first()).toBeVisible()
+  await page.evaluate(() => { sessionStorage.setItem('gone', '1') })
+  await page.reload()
+  await expect(slide.locator('.status')).toHaveText('Video unavailable')
+  await expect(offers).toHaveCount(0)
+})
+
 test('a refused Short the address names says so in the middle, off its title', async ({ page }) => {
   test.setTimeout(240_000)
   await refuseFirstShort(page, REFUSAL)
