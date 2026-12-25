@@ -4,6 +4,7 @@ import type { AudioLayoutState } from './audio-layout'
 import { MediaSource } from '@banou/ponyfill'
 import shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
+import { noteLineSpeed } from '../engine/slow-start'
 import { captionLabel } from '../frame/captions'
 import { audioManifestLabel, audioManifestRole, audioRepresentationId, audioTracksOf, pickAudioFormat, trackHasDrc } from '../frame/formats'
 import { codecsOf, SEGMENT_CANCELLED } from '../frame/protocol'
@@ -922,7 +923,10 @@ export const startShakaPlayback = async ({
     }
     const pinnedGuard = createPinnedQualityGuard()
     if (!session.isLive && !preview) {
-      bridge.onVideoMediaSample = (bytes, elapsedMs) => pinnedGuard.recordSample(bytes, elapsedMs)
+      bridge.onVideoMediaSample = (bytes, elapsedMs) => {
+        pinnedGuard.recordSample(bytes, elapsedMs)
+        noteLineSpeed(activePlayer.getStats().estimatedBandwidth)
+      }
       bridge.onVideoMediaDelivered = (formatKey) => {
         if (destroyed || !pendingAbrUnlock || pendingAbrUnlock.key !== formatKey) return
         const { config } = pendingAbrUnlock

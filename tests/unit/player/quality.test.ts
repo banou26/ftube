@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { freeLine, noteStart } from '../../../src/engine/slow-start'
+import { freeLine, noteLineSpeed, noteStart } from '../../../src/engine/slow-start'
 import {
   buildQualityOptions,
   estimatedWatchHeight,
@@ -354,6 +354,23 @@ describe('openingAutoMaxHeight', () => {
     expect(openingAutoMaxHeight(1080, 1080, 0)).toBe(360)
     expect(openingAutoMaxHeight(1080, 1080, 30)).toBe(360)
     freeLine()
+    expect(openingAutoMaxHeight(1080, 1080, 0)).toBe(720)
+  })
+
+  it('opens small after a video that the line brought too slowly for 720p, and as before after one that it did not', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    })
+    expect(openingAutoMaxHeight(1080, 1080, 0)).toBe(720)
+    noteLineSpeed(1_177_000)
+    expect(openingAutoMaxHeight(1080, 1080, 0)).toBe(360)
+    expect(openingAutoMaxHeight(1080, 1080, 30)).toBe(360)
+    // what the player says before it has measured anything
+    noteLineSpeed(1_500_000)
+    expect(openingAutoMaxHeight(1080, 1080, 0)).toBe(720)
+    noteLineSpeed(NaN)
     expect(openingAutoMaxHeight(1080, 1080, 0)).toBe(720)
   })
 })

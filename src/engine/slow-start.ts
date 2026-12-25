@@ -3,14 +3,39 @@ import { onStartupMilestone } from '../perf'
 // how late the app's own code runs only on a first visit over a slow line: after 3.4 to 4.1 s on 2 Mbit/s (measured 2026-12-25)
 const SLOW_MS = 2_500
 
+const LINE_SPEED_KEY = 'yt-client:line-speed'
+// what a video in 720p needs at the least. While one plays, the player measures 0.2 to 1.2 Mbit/s on a line of 2, and 2.4 or more
+// on one of 5. On one of 3 it is 0.4 to 1.8, and 12 of 48 videos stayed in 720p there (measured 2026-12-25)
+const SLOW_LINE_BPS = 1_500_000
+
 /** How long the rest of the app waits for a page that never gets what it was opened for. */
 export const GIVE_UP_MS = 30_000
 
 let busy = false
 
-/** Says when the app's own code began to run, in ms since the navigation. */
+/** Remembers the bits a second that the line brought for a video, for the next one and for later visits. */
+export const noteLineSpeed = (bitsPerSecond: number) => {
+  try {
+    localStorage.setItem(LINE_SPEED_KEY, String(Math.round(bitsPerSecond)))
+  } catch {}
+}
+
+/** Whether the line brought the last video too slowly for 720p. */
+export const lineWasSlow = () => {
+  try {
+    const kept = localStorage.getItem(LINE_SPEED_KEY)
+    return kept !== null && Number(kept) < SLOW_LINE_BPS
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Says when the app's own code began to run, in ms since the navigation. A later visit has it at once, on a slow line too, so
+ * there the last video tells: on 2 Mbit/s the first one of the visit then plays 1.3 s sooner (measured 2026-12-25).
+ */
 export const noteStart = (startedAt: number) => {
-  busy = startedAt > SLOW_MS
+  busy = startedAt > SLOW_MS || lineWasSlow()
   if (!busy) return
   document.documentElement.dataset.line = 'busy'
   onStartupMilestone('first-frame', freeLine)

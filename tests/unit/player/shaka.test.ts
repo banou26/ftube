@@ -1185,6 +1185,8 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
   })
 
   it('marks 0 ms cached segments fromCache without poisoning ABR bandwidth, and reports real media downloads', async () => {
+    const setItem = vi.fn()
+    vi.stubGlobal('localStorage', { setItem })
     const { api, controller, player } = await start({
       videoFormats,
       audioFormats,
@@ -1219,6 +1221,7 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     const cachedMedia = await run(true)
     expect(cachedMedia.res.fromCache).toBe(true)
     expect(cachedMedia.progress).not.toHaveBeenCalled()
+    expect(setItem).not.toHaveBeenCalled()
 
     const liveMedia = await run(true)
     expect(liveMedia.res.fromCache).toBe(false)
@@ -1228,6 +1231,8 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     const audioMedia = await run(true, 'audio', '251%3A')
     expect(audioMedia.res.fromCache).toBe(true)
     expect(audioMedia.progress).not.toHaveBeenCalled()
+    // the player's own estimate, for the opening of the next video
+    expect(setItem).toHaveBeenCalledExactlyOnceWith('yt-client:line-speed', '10000000')
     await controller.destroy()
   })
 

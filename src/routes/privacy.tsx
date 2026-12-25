@@ -103,6 +103,10 @@ const KEPT: { title: string, what: string }[] = [
     what: 'If you import it with the FKN extension: each video\'s ID, title, thumbnail, length, how much of it you watched, its channel and the day YouTube lists it under, when you imported it, and a digest of the youtube.com sign-in it was read with, never the cookie itself. Kept until you choose Delete imported history on the History page, or until that page finds this browser\'s youtube.com sign-in gone or changed.',
   },
   {
+    title: 'How your connection does',
+    what: 'How fast it brought the last video, which decides the quality the next one starts in and what loads beside it. When YouTube did not answer this browser directly, also until when FTube asks it through FKN instead, for up to five minutes. Each new value replaces the last.',
+  },
+  {
     title: 'The version a tab loaded',
     what: 'Kept until the tab closes, so that an update reloads an open tab only once.',
   },
