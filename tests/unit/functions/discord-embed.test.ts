@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { describe, expect, it, vi } from 'vite-plus/test'
 
+import page from '../../../index.html?raw'
 import manifest from '../../../public/app.webmanifest?raw'
 import routes from '../../../public/_routes.json'
 import {
@@ -186,6 +187,15 @@ describe('public/_routes.json', () => {
       expect(reached(path), path).toBe(true)
     }
     for (const path of ['/', '/results', '/hashtag/blender', '/settings', '/assets/index.js', '/sw.js']) expect(reached(path), path).toBe(false)
+  })
+})
+
+describe("the card of FTube's front page", () => {
+  it('says what the app says of itself, with its picture', () => {
+    const app = JSON.parse(manifest)
+    expect(tagOf(page, 'og:title')).toBe(app.name)
+    expect(tagOf(page, 'og:description')).toBe(app.description)
+    expect(app.icons.map(({ src }: { src: string }) => new URL(src, 'https://ftube.fkn.app').href)).toContain(tagOf(page, 'og:image'))
   })
 })
 

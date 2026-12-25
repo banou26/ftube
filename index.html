@@ -28,6 +28,12 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>FTube</title>
+    <!-- The card of a link that functions/_middleware.ts makes none for, such as the front page. -->
+    <meta property="og:title" content="FTube" />
+    <meta property="og:description" content="Fast, private YouTube client running in your browser over FKN." />
+    <meta property="og:url" content="https://ftube.fkn.app/" />
+    <meta property="og:image" content="https://ftube.fkn.app/icons/ftube-512.png" />
+    <meta name="twitter:card" content="summary" />
     <!-- No browser asks again for a file that a page starts with, so one that does not arrive leaves the page empty for
          good. The page then fetches its files again and reloads, by itself once. A reload alone is not enough: WebKit
          hands a failed file on to the next document until a fetch of it works (src/warm-code.ts). -->
