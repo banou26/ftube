@@ -92,6 +92,9 @@ it('keeps dubbed and DRC audio formats while dropping vb=1, and aligns playbackF
     { track: 'en-US.4', name: 'English (US) original', drc: true, orig: true },
     { track: 'en-US.4', name: 'English (US) original', drc: false, orig: true },
   ])
+  // one data rate for all languages, so the browser is asked about it once, while a download still tells each one's own
+  expect(source.manifest.match(/<Representation id="251-[^>]*/g)!.map((sound) => sound.match(/bandwidth="(\d+)"/)![1])).toEqual(['131000', '131000', '131000'])
+  expect(audio.map(({ bitrate }) => bitrate)).toEqual([130_000, 131_000, 130_000])
   expect(source.manifest).toContain('id="251-es.3"')
   expect(source.manifest).toContain('id="251-en-US.4-drc"')
   expect(source.manifest).toContain('id="251-en-US.4"')

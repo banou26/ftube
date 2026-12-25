@@ -24,7 +24,7 @@ import type { Storyboard } from './storyboard'
 import { parseCaptionTracks, parseTranslationLanguages } from './captions'
 import { egressFetch } from './egress'
 import { parseEndScreen } from './end-screen'
-import { manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
+import { evenAudioBitrates, manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
 import { buildVodManifest } from './live-manifest'
 import { COLD_START_MAX_MS, isComing, isWatchPageNotFound, PLAYBACK_REFUSED } from './protocol'
 import { readRefusal } from './refusal'
@@ -1448,6 +1448,8 @@ export const getSabrSource = async (
       targetMs: allowed.find((format) => format.targetDurationMs)?.targetDurationMs,
     })
   }
+  // for the manifest alone, which youtubei.js makes of these
+  evenAudioBitrates(rawFormats)
   const [manifest, decipheredUrl] = await Promise.all([
     isLive
       ? Promise.resolve('')

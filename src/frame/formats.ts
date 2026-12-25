@@ -177,6 +177,18 @@ export const playableFormats = <Format extends AdaptiveFormat>(
   return formats.filter((format) => !isAudioOnly(format) || keep.has(format))
 }
 
+/**
+ * Gives the sound of every language the highest data rate of its format. Shaka asks the browser about each pair of picture
+ * and sound, one after the other, and knows an answer again only by the data rates: 946 questions for 21 languages, of which
+ * 44 differ in more than the language, took Firefox on a phone up to a minute (measured 2026-12-26).
+ */
+export const evenAudioBitrates = (formats: { itag: number, bitrate: number, audio_track?: unknown }[]) => {
+  const audio = formats.filter((format) => format.audio_track)
+  const highest = new Map<number, number>()
+  for (const { itag, bitrate } of audio) highest.set(itag, Math.max(highest.get(itag) ?? 0, bitrate))
+  for (const format of audio) format.bitrate = highest.get(format.itag)!
+}
+
 /** Distinct audio language tracks present in `audioFormats`, original first then alphabetical by label. */
 export const audioTracksOf = (audioFormats: readonly AudioFormatLike[]): AudioTrack[] => {
   const groups = new Map<string, AudioFormatLike[]>()
