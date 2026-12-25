@@ -95,6 +95,16 @@ test('a row that mixes videos and Shorts has them in order, with pictures of one
   expect(tall![0]).toBeLessThan(tall![1]!)
 })
 
+test('a row of Shorts has the title that its channel gave it', async ({ page }) => {
+  const short = { id: 'shortvid001', title: 'Short 1', thumbnail: still(405, 608), viewCount: '8.1K views', isShort: true, badges: [] }
+  await installMockChannel(page, { tabs: { HOME: { home: { shelves: [shelf('Building tips', { shorts: [short] })] } } } })
+  await page.goto('/@demo')
+
+  const row = page.getByRole('region', { name: 'Building tips' })
+  await expect(row.getByRole('heading', { level: 2, name: 'Building tips' })).toBeVisible({ timeout: 60_000 })
+  await expect(row.getByRole('link', { name: 'Short 1' }).first()).toHaveAttribute('href', '/shorts/shortvid001')
+})
+
 test('a Short that YouTube sends as one of a row\'s videos has their wide picture', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const [first, second] = mockVideos(2)

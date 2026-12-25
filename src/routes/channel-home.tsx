@@ -407,7 +407,7 @@ const LeadRow = ({ shelf }: { shelf: Shelf }) => {
 const ShelfRow = ({ shelf, name, interactive = false }: RowProps) => {
   if (shelf.lead) return <LeadRow shelf={shelf} />
   if (shelf.shorts.length > 0 && shelf.videos.length + shelf.playlists.length + shelf.channels.length + shelf.games.length + shelf.posts.length === 0) {
-    return <ShortsShelf shorts={shelf.shorts} />
+    return <ShortsShelf shorts={shelf.shorts} title={shelf.title} />
   }
   if (isRichRow(shelf)) return <RichShelfRow shelf={shelf} name={name} interactive={interactive} />
   const count = shelf.videos.length + shelf.playlists.length + shelf.channels.length + shelf.games.length + shelf.posts.length
