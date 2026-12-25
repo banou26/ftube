@@ -129,6 +129,10 @@ test('a row names everyone who made its video, and the search finds each of them
   await main.getByRole('button', { name: 'Grid view' }).click()
   await expect(main.locator('.rows.grid')).toHaveCount(1)
   await expect(names).toBeVisible()
+  // the words under a picture take its width, neither more nor less
+  const widths = await main.locator('.rows.grid article').evaluateAll(cards =>
+    cards.map(card => [...card.children].map(part => part.getBoundingClientRect().width)))
+  for (const [picture, words] of widths) expect(words).toBe(picture)
   const search = main.getByRole('searchbox', { name: 'Search this playlist' })
   await search.fill('nobody')
   await expect(main.locator('.rows .row')).toHaveCount(0)

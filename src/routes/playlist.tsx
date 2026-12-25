@@ -206,7 +206,7 @@ const style = css`
 
   .summary-content > .cover { grid-row: 1 / span 2; }
   .identity { align-self: end; min-width: 0; }
-  .details { align-self: start; min-width: 0; }
+  .summary-content > .details { align-self: start; min-width: 0; }
 
 
   .cover {
@@ -697,7 +697,7 @@ const style = css`
     .summary-content { grid-template-columns: 34% minmax(0, 1fr); column-gap: 1.2rem; }
     .summary-content > .cover { grid-row: auto; border-radius: 0.8rem; }
     .identity { align-self: center; }
-    .details { grid-column: 1 / -1; margin-top: 0.6rem; }
+    .summary-content > .details { grid-column: 1 / -1; margin-top: 0.6rem; }
     .heading { font-size: 1.9rem; line-height: 2.4rem; }
     .actions { gap: 0.6rem; }
     .pill { padding-inline: 1rem; gap: 0.4rem; }

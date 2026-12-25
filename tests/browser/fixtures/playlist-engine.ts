@@ -58,7 +58,10 @@ export const startLocalEngine = async () => {
       { setVideoId: 'stable-late', video: video('river000001', 'The river', 60) },
       { setVideoId: 'live', video: { ...video('livestream1', 'Last result'), isLive: true } },
     ],
-    'PL-makers': [{ video: { ...video('shared00001', 'A shared song', 60), byline: [{ text: 'Sample studio' }, { text: 'and Copper Kettle' }] } }],
+    'PL-makers': [
+      { video: { ...video('shared00001', 'A shared song', 60), byline: [{ text: 'Sample studio' }, { text: 'and Copper Kettle' }] } },
+      { video: { ...video('shared00002', 'A long evening', 60), byline: [{ text: 'Sample studio' }, { text: 'and The Travelling Orchestra of the Northern Harbour' }] } },
+    ],
     WL: [],
     LL: [],
   }

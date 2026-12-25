@@ -140,7 +140,7 @@ for (const width of [320, 1280]) {
               sortOptions: [], filterOptions: [], sortMenu: false, posts: { items: [counted] },
             }
             case 'post': return [sharing, shared].find(({ id }) => id === args[0]) ?? null
-            case 'postComments': return { items: [], countText: `Comments on ${args[0]} by ${args[1]}` }
+            case 'postComments': return { items: [], countText: ['Comments on', args[0], 'by', args[1]].join(' ') }
             default: return next(...args)
           }
         },
