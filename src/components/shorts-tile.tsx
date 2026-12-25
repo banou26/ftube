@@ -11,6 +11,7 @@ import { CardCover, covered } from './card-cover'
 import { CreatorLink } from './creator-link'
 import { formatMeta } from './format'
 import { PreviewTriggerButton, usePreviewActivation } from './preview-trigger'
+import { CornerBadge } from './row-marks'
 import { Thumbnail } from './thumbnail'
 import { VideoCardMenu } from './video-card'
 
@@ -153,7 +154,7 @@ export const ShortsTile = ({ short, browse = false }: { short: VideoCardData, br
   const titleId = useId()
   const href = shortsHrefFor(short.id)
   const state: ShortsLinkState | undefined = short.shortsSequence ? { sequence: short.shortsSequence } : undefined
-  const views = formatMeta(short.viewCount, browse ? short.publishedText : undefined)
+  const views = formatMeta(short.viewCount, short.publishedText)
   const playerParams = short.isUpcoming !== true ? short.inlinePlayerParams ?? undefined : undefined
   const canPreview = !browse && short.isUpcoming !== true
   const hover = useCardHover({
@@ -179,6 +180,7 @@ export const ShortsTile = ({ short, browse = false }: { short: VideoCardData, br
           {short.thumbnail ? <Thumbnail src={short.thumbnail} srcSet={short.thumbnailSrcset} sizes='46rem' tallFrame /> : undefined}
           {hover.moving ? <img className='moving' src={hover.moving} alt='' /> : undefined}
         </Link>
+        {short.badges?.[0] ? <CornerBadge label={short.badges[0]} /> : undefined}
         {canPreview
           ? (
             <PreviewTriggerButton

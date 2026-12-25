@@ -34,6 +34,17 @@ const answers: Record<string, (filters?: SourceSearchFilters) => Partial<SourceS
         },
       },
   mix: () => ({ results: [{ kind: 'playlist', ...MIX }] }),
+  shorts: () => ({
+    results: [{
+      kind: 'shelf',
+      title: 'Shorts',
+      videos: [],
+      shorts: [
+        { id: 'short000001', title: 'Two days old', viewCount: '36K views', publishedText: '2d ago', badges: ['New'], isShort: true },
+        { id: 'short000002', title: 'A year old', viewCount: '38M views', publishedText: '1y ago', badges: [], isShort: true },
+      ],
+    }],
+  }),
   album: () => ({
     results: [video('albumvideo1', 'The whole album')],
     topic: {

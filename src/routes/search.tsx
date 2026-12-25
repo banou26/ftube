@@ -99,7 +99,7 @@ const SEARCH_RESULTS_QUERY = gql(`
           horizontal
           collapsedCount
           videos { ...SearchVideo }
-          shorts { id title inlinePlayerParams thumbnail animatedThumbnail viewCount shortsSequence durationSeconds isLive isUpcoming progressPercent }
+          shorts { id title inlinePlayerParams thumbnail animatedThumbnail viewCount publishedText badges shortsSequence durationSeconds isLive isUpcoming progressPercent }
         }
       }
       help {

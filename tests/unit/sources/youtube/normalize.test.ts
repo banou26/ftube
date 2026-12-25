@@ -248,9 +248,9 @@ describe('youtube normalization', () => {
     })
   })
 
-  it("takes a short's views, and a title that is missing, from the label for screen readers", () => {
-    // as youtube.com sent them on 2026-12-25 for a channel's tab, a search and the Shorts page
-    const read = (accessibilityText: string, views: string, title?: string) => {
+  it("takes a short's views, its age, and a title that is missing, from the label for screen readers", () => {
+    // as youtube.com sent them on 2026-12-25 for a channel's tab, a search and the Shorts page: the label, and what its own tile prints
+    const read = (accessibilityText: string, line: string, title?: string) => {
       const short = normalizeShortsLockup(Parser.parseItem({
         shortsLockupViewModel: {
           entityId: 'shorts-shelf-item-abc123',
@@ -258,17 +258,22 @@ describe('youtube normalization', () => {
           onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: 'abc123' } } },
           overlayMetadata: {
             ...title ? { primaryText: { content: title } } : {},
-            secondRow: { metadataParts: [{ text: { content: views } }] },
+            secondRow: { metadataParts: [{ text: { content: line } }] },
           },
         },
       } as never))
-      return [short?.title, short?.viewCount]
+      expect([short?.viewCount, short?.publishedText].filter(Boolean).join(' · ')).toBe(line)
+      return short?.title
     }
-    expect(read('Guess The Flag, 241 million views - play Short', '241M views', 'Guess The Flag')).toEqual(['Guess The Flag', '241M views'])
-    expect(read('Glue *cough* #glue, 578 thousand views, 1 year ago - play Short', '578K views · 1y ago', 'Glue *cough* #glue'))
-      .toEqual(['Glue *cough* #glue', '578K views'])
-    expect(read('Haaland, Neymar, Mbappé & Yamal, 6.4 million views - play Short', '6.4M views')).toEqual(['Haaland, Neymar, Mbappé & Yamal', '6.4M views'])
-    expect(read('A new one, No views - play Short', 'No views')).toEqual(['A new one', 'No views'])
+    expect(read('Guess The Flag, 241 million views - play Short', '241M views', 'Guess The Flag')).toBe('Guess The Flag')
+    expect(read('Glue *cough* #glue, 578 thousand views, 1 year ago - play Short', '578K views · 1y ago', 'Glue *cough* #glue')).toBe('Glue *cough* #glue')
+    expect(read('Haaland, Neymar, Mbappé & Yamal, 6.4 million views - play Short', '6.4M views')).toBe('Haaland, Neymar, Mbappé & Yamal')
+    expect(read('A new one, No views - play Short', 'No views')).toBe('A new one')
+    read('Drumless Editions, 211 views, 3 months ago - play Short', '211 views · 3mo ago')
+    read('Paint, 317 views, 3 weeks ago - play Short', '317 views · 3w ago')
+    read('Robotaxi, 1.1 thousand views, 1 day ago - play Short', '1.1K views · 1d ago')
+    read('The Game of Love, 433 views, 3 hours ago - play Short', '433 views · 3h ago')
+    read('Space Station, 1.8 thousand views, 57 minutes ago - play Short', '1.8K views · 57\u00a0min ago')
   })
 
   it('derives a still for a short whose own image field is empty', () => {

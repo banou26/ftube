@@ -28,3 +28,14 @@ test('an album\'s card opens the album, plays it from its cover and lists its so
   // the cover is the card's one picture box
   await expect(card.locator('.topic-row-thumb')).toHaveCount(0)
 })
+
+test('a Short in the results says how old it is, and that it is new', async ({ page }) => {
+  await openAnswers(page, '/results?search_query=shorts')
+  const shelf = page.getByRole('main').getByRole('region', { name: 'Shorts' })
+  const fresh = shelf.getByRole('article', { name: 'Two days old' })
+  await expect(fresh).toContainText('36K views • 2d ago', { timeout: 30_000 })
+  await expect(fresh.getByText('New', { exact: true })).toBeVisible()
+  const old = shelf.getByRole('article', { name: 'A year old' })
+  await expect(old).toContainText('38M views • 1y ago')
+  await expect(old.getByText('New', { exact: true })).toHaveCount(0)
+})

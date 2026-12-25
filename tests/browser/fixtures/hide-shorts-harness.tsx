@@ -106,6 +106,7 @@ const makeShelfShort = (id: string, title: string) => ({
   progressPercent: null,
   channel: null,
   shortsSequence: null,
+  badges: [],
 })
 
 const answers: Record<string, unknown> = {

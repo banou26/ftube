@@ -487,10 +487,13 @@ const notificationLevel = (value: unknown): SourceNotificationLevel | undefined 
   return NOTIFICATION_LEVELS.find((level) => upper.endsWith(level))
 }
 
-const SHORT_NUMBERS: Record<string, string> = { thousand: 'K', million: 'M', billion: 'B' }
+const SHORT_WORDS: Record<string, string> = {
+  thousand: 'K', million: 'M', billion: 'B', minute: '\u00a0min', hour: 'h', day: 'd', week: 'w', month: 'mo', year: 'y',
+}
 
-/** A label for screen readers with its numbers as YouTube writes them elsewhere: "1.26 million" as "1.26M". */
-const inShort = (label: string) => label.replace(/ (thousand|million|billion)/g, (_, word: string) => SHORT_NUMBERS[word]!)
+/** A label for screen readers with its numbers and ages as YouTube writes them elsewhere: "1.26 million" as "1.26M", "2 days ago" as "2d ago". */
+const inShort = (label: string) =>
+  label.replace(/ (thousand|million|billion|(?:minute|hour|day|week|month|year)(?=s? ago))s?/g, (_, word: string) => SHORT_WORDS[word]!)
 
 /* A channel's page can show its counts with icons in place of their words, all in one text: "1.26M1.5K". Only the label has
    the words then: "1.26 million subscribers, 1.5K videos" (measured 2026-12-25). */
@@ -1437,7 +1440,7 @@ export const normalizeFeedVideo = (input: unknown): SourceVideo | undefined => {
 }
 
 // "Guess The Flag, 241 million views - play Short", in a search with ", 1 year ago" behind the views
-const SHORT_LABEL = /^(.*), (\S+(?: thousand| million| billion)? views?)(?:, .+ ago)? - play Short$/s
+const SHORT_LABEL = /^(.*), (\S+(?: thousand| million| billion)? views?)(?:, (.+ ago))? - play Short$/s
 
 export const normalizeShortsLockup = (input: unknown): SourceVideo | undefined => {
   const node = input as {
@@ -1454,7 +1457,7 @@ export const normalizeShortsLockup = (input: unknown): SourceVideo | undefined =
   } | undefined
   const id = node?.on_tap_endpoint?.payload?.videoId ?? node?.entity_id
   // youtube.com moved the views into a row that youtubei.js drops, and on the Shorts page sends no title but here (2026-12-25)
-  const [, name, views] = SHORT_LABEL.exec(node?.accessibility_text ?? '') ?? []
+  const [, name, views, age] = SHORT_LABEL.exec(node?.accessibility_text ?? '') ?? []
   const title = presentText(node?.overlay_metadata?.primary_text) ?? name ?? node?.accessibility_text
   if (!id || !title) return undefined
   // i.ytimg.com/vi/ID/hqdefault.jpg is the canonical still for any public video id, used when the node carries none.
@@ -1471,6 +1474,7 @@ export const normalizeShortsLockup = (input: unknown): SourceVideo | undefined =
     thumbnail: image,
     // no durationSeconds: Shorts carry no length on this node and a card should not show one
     viewCount: presentText(node?.overlay_metadata?.secondary_text) ?? (views && inShort(views)),
+    publishedText: age && inShort(age),
     isShort: true,
     shortsSequence: node?.on_tap_endpoint?.payload?.sequenceParams,
     inlinePlayerParams: inlinePlayerParams(node?.inline_player_params ?? node?.inline_player_data?.payload?.params),
