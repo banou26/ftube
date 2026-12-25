@@ -6,7 +6,9 @@ import { Link } from 'wouter'
 import { CreatorLink } from './creator-link'
 import { formatDuration } from './format'
 import { GroupsButton } from './groups-button'
+import { playlistHrefFor } from './playlist'
 import SubscribeButton from './subscribe-button'
+import { Play } from './symbols'
 import { Thumbnail } from './thumbnail'
 import { VerifiedBadge } from './verified-badge'
 import { watchHrefFor } from './video-card'
@@ -87,7 +89,8 @@ const style = css`
     padding-left: 8rem;
   }
 
-  .topic-hero {
+  .topic-hero,
+  .topic-cover {
     position: relative;
     display: block;
     aspect-ratio: 16 / 9;
@@ -96,11 +99,32 @@ const style = css`
     background: var(--bg-chip);
   }
 
-  .topic-hero img {
+  .topic-cover {
+    aspect-ratio: 1;
+  }
+
+  .topic-hero img,
+  .topic-cover img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+
+  .topic-play {
+    position: absolute;
+    bottom: 1.6rem;
+    left: 1.6rem;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 4rem;
+    padding: 0 1.6rem 0 1.2rem;
+    border-radius: 2rem;
+    background: #fff;
+    color: #0f0f0f;
+    font-size: 1.4rem;
+    font-weight: 500;
   }
 
   .topic-hero-text {
@@ -140,6 +164,18 @@ const style = css`
     display: grid;
     grid-template-columns: 12rem minmax(0, 1fr);
     gap: 1.6rem;
+  }
+
+  .topic-list.songs {
+    gap: 0;
+    margin-top: 0.8rem;
+  }
+
+  .songs .topic-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 0.8rem 0;
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .topic-row-thumb {
@@ -206,16 +242,20 @@ const style = css`
 
 const scheduled = new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' })
 
-const TopicRow = ({ video }: { video: TopicVideo }) => {
-  const href = watchHrefFor(video.id)
+const TopicRow = ({ video, list }: { video: TopicVideo, list?: string | null }) => {
+  const href = watchHrefFor(video.id, { list: list ?? undefined })
   const duration = formatDuration(video.durationSeconds)
   const line = video.scheduledAt ? `Scheduled for ${scheduled.format(new Date(video.scheduledAt))}` : video.subtitle
   return (
     <article className='topic-row'>
-      <Link href={href} className='topic-row-thumb' tabIndex={-1} aria-hidden='true'>
-        {video.thumbnail ? <Thumbnail src={video.thumbnail} /> : undefined}
-        {duration ? <span className='badge'>{duration}</span> : undefined}
-      </Link>
+      {list
+        ? undefined
+        : (
+          <Link href={href} className='topic-row-thumb' tabIndex={-1} aria-hidden='true'>
+            {video.thumbnail ? <Thumbnail src={video.thumbnail} /> : undefined}
+            {duration ? <span className='badge'>{duration}</span> : undefined}
+          </Link>
+        )}
       <div>
         <h3 className='topic-row-title'>
           <Link href={href}>{video.title}</Link>
@@ -223,26 +263,28 @@ const TopicRow = ({ video }: { video: TopicVideo }) => {
         {video.channel ? <CreatorLink channel={video.channel} className='topic-row-line'>{video.channel.name}</CreatorLink> : undefined}
         {line ? <span className='topic-row-line'>{line}</span> : undefined}
       </div>
+      {list ? <span className='topic-row-line'>{duration}</span> : undefined}
     </article>
   )
 }
 
 /**
  * The card youtube.com puts in the right column of a broad search: the topic or
- * channel, which opens its channel, its newest video large, and a few more.
+ * channel, which opens its channel, its newest video large, and a few more. An
+ * album opens its playlist and lists its songs.
  */
 export const TopicCard = ({ topic, subscribed, notificationLevel }: {
   topic: TopicCardData
   subscribed?: boolean | null
   notificationLevel?: NotificationLevel | null
 }) => {
-  const channelHref = `/channel/${topic.channelId}`
-  const { hero } = topic
+  const { hero, playlistId } = topic
+  const href = playlistId ? playlistHrefFor(playlistId) : `/channel/${topic.channelId}`
   const showSubscribe = topic.isChannel === true || topic.subtitle?.startsWith('@') === true
   return (
     <aside css={style} aria-label={topic.title}>
       <div className='topic-head'>
-        <Link href={channelHref} className={topic.avatar ? 'topic-head-link with-avatar' : 'topic-head-link'}>
+        <Link href={href} className={topic.avatar ? 'topic-head-link with-avatar' : 'topic-head-link'}>
           {topic.avatar
             ? <span className='topic-avatar'><Thumbnail src={topic.avatar} /></span>
             : undefined}
@@ -285,10 +327,22 @@ export const TopicCard = ({ topic, subscribed, notificationLevel }: {
           </Link>
         )
         : undefined}
-      {topic.videos.length > 0
-        ? <div className='topic-list'>{topic.videos.map(video => <TopicRow key={video.id} video={video} />)}</div>
+      {topic.cover
+        ? (
+          <Link href={`${href}&play=1`} className='topic-cover'>
+            <Thumbnail src={topic.cover} />
+            {topic.playLabel ? <span className='topic-play'><Play filled />{topic.playLabel}</span> : undefined}
+          </Link>
+        )
         : undefined}
-      <Link href={channelHref} className='topic-all'>View all</Link>
+      {topic.videos.length > 0
+        ? (
+          <div className={playlistId ? 'topic-list songs' : 'topic-list'}>
+            {topic.videos.map(video => <TopicRow key={video.id} video={video} list={playlistId} />)}
+          </div>
+        )
+        : undefined}
+      <Link href={href} className='topic-all'>View all</Link>
     </aside>
   )
 }

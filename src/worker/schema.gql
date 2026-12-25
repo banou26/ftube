@@ -274,8 +274,13 @@ type SearchTopic {
   title: String!
   # 'Video game • Released: 2009' or '@mkbhd'.
   subtitle: String
-  # The topic's own channel, which the title and View all open.
-  channelId: ID!
+  # The topic's own channel, which the title and View all open. An album's open
+  # its playlist.
+  channelId: ID
+  playlistId: ID
+  # An album's picture, and the button on it: 'Play album'.
+  cover: String
+  playLabel: String
   avatar: String
   # True when the card heads a channel rather than a game or league, so it shows
   # a Subscribe control in the header.

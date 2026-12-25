@@ -34,6 +34,20 @@ const answers: Record<string, (filters?: SourceSearchFilters) => Partial<SourceS
         },
       },
   mix: () => ({ results: [{ kind: 'playlist', ...MIX }] }),
+  album: () => ({
+    results: [video('albumvideo1', 'The whole album')],
+    topic: {
+      title: 'Sample Album',
+      subtitle: 'Album • Sample Artist',
+      playlistId: 'OLAKalbum',
+      cover: 'https://i9.ytimg.com/s_p/OLAKalbum/sddefault.jpg',
+      playLabel: 'Play album',
+      videos: [
+        { id: 'song0000001', title: 'First song', subtitle: 'Sample Artist', durationSeconds: 276 },
+        { id: 'song0000002', title: 'Second song', subtitle: 'Sample Artist', durationSeconds: 324 },
+      ],
+    },
+  }),
 }
 
 const channel = async (): Promise<SourceChannelPage> => ({

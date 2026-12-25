@@ -255,8 +255,12 @@ export type SourceSearchTopic = {
   title: string
   // 'Video game • Released: 2009' or '@mkbhd'
   subtitle?: string
-  // the topic's own channel, which the title and View all open
-  channelId: string
+  // the topic's own channel, which the title and View all open. An album's open its playlist
+  channelId?: string
+  playlistId?: string
+  // an album's picture, and the button on it: 'Play album'
+  cover?: string
+  playLabel?: string
   avatar?: string
   // true when the header is a channel card (left avatar and Subscribe) rather than a game or league topic
   isChannel?: boolean

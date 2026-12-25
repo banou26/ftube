@@ -8,11 +8,14 @@ import rows from '../../fixtures/search-rows.json'
 
 /* search-rows.json holds single rows of signed-out searches, captured on 2026-12-25 and stripped of tracking. */
 
-const search = async (...names: (keyof typeof rows)[]) => {
+type Row = keyof typeof rows
+
+const page = async (names: Row[], card?: Row) => {
   const answer = {
     contents: {
       twoColumnSearchResultsRenderer: {
         primaryContents: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: names.map(name => rows[name]) } }] } },
+        secondaryContents: card && { secondarySearchContainerRenderer: { contents: [rows[card]] } },
       },
     },
   }
@@ -22,8 +25,10 @@ const search = async (...names: (keyof typeof rows)[]) => {
       search: async () => new YT.Search(undefined as never, Parser.parseResponse(answer as never), true),
     }) as never,
   })
-  return (await source.search('rows')).results
+  return source.search('rows')
 }
+
+const search = async (...names: Row[]) => (await page(names)).results
 
 describe('the rows of a search', () => {
   it('lists a course and a podcast as playlists, with their own count and name for the page', async () => {
@@ -61,5 +66,19 @@ describe('the rows of a search', () => {
     }])
     // its press plays a first video too, and it has a page
     expect(await search('course')).toMatchObject([{ mixVideoId: undefined }])
+  })
+
+  it('opens an album\'s card on the album, with its cover, the button on it and its songs', async () => {
+    expect((await page([], 'album')).topic).toEqual({
+      title: 'Random Access Memories',
+      subtitle: 'Album • Daft Punk',
+      playlistId: 'OLAK5uy_neuzTO2KMn_6ilgyHagsib6AXTq8Wv13o',
+      cover: expect.stringMatching(/^https:\/\/i9\.ytimg\.com\/s_p\/OLAK5uy_/),
+      playLabel: 'Play album',
+      videos: [
+        { id: 'v9j_blPbiUk', title: 'Give Life Back to Music (Drumless Edition)', durationSeconds: 276, subtitle: 'Daft Punk' },
+        { id: 'SSM4fCuCeAk', title: 'The Game of Love (Drumless Edition)', durationSeconds: 324, subtitle: 'Daft Punk' },
+      ],
+    })
   })
 })

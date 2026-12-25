@@ -1950,13 +1950,13 @@ export const normalizeSearchTopic = (input: unknown): SourceSearchTopic | undefi
       avatar?: Thumbnail[]
       style?: string
     }
-    call_to_action?: TopicVideoNode
+    call_to_action?: TopicVideoNode & { call_to_action_button?: { label?: Text } | null }
     sections?: { lists?: { items?: TopicVideoNode[] }[] }[]
   } | undefined
   if (card?.type !== 'UniversalWatchCard') return undefined
   const title = presentText(card.header?.title)
-  const channelId = card.header?.title_endpoint?.payload?.browseId
-  if (!title || !channelId) return undefined
+  const browseId = card.header?.title_endpoint?.payload?.browseId
+  if (!title || !browseId) return undefined
   const subtitle = presentText(card.header?.subtitle)
   const avatar = httpsUrl(thumbnail(card.header?.author?.thumbnails ?? card.header?.avatar, AVATAR_WIDTH))
   // WatchCardRichHeader puts a channel's avatar on the left (with a handle subtitle and Subscribe), and a game or league's on the right
@@ -1967,7 +1967,13 @@ export const normalizeSearchTopic = (input: unknown): SourceSearchTopic | undefi
   return {
     title,
     subtitle,
-    channelId,
+    ...(browseId.startsWith('VL')
+      ? {
+          playlistId: browseId.slice(2),
+          cover: thumbnail(card.call_to_action?.hero_image?.thumbnails),
+          playLabel: presentText(card.call_to_action?.call_to_action_button?.label),
+        }
+      : { channelId: browseId }),
     avatar,
     isChannel,
     ...authorBadges(card.header?.author),

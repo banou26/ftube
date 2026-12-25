@@ -458,5 +458,148 @@
         }
       }
     }
+  },
+  "album": {
+    "universalWatchCardRenderer": {
+      "header": {
+        "watchCardRichHeaderRenderer": {
+          "title": {
+            "simpleText": "Random Access Memories"
+          },
+          "titleNavigationEndpoint": {
+            "browseEndpoint": {
+              "browseId": "VLOLAK5uy_neuzTO2KMn_6ilgyHagsib6AXTq8Wv13o"
+            }
+          },
+          "subtitle": {
+            "simpleText": "Album • Daft Punk"
+          },
+          "style": "WATCH_CARD_RICH_HEADER_RENDERER_STYLE_RIGHT_AVATAR"
+        }
+      },
+      "callToAction": {
+        "watchCardHeroVideoRenderer": {
+          "navigationEndpoint": {
+            "watchPlaylistEndpoint": {
+              "playlistId": "OLAK5uy_neuzTO2KMn_6ilgyHagsib6AXTq8Wv13o"
+            }
+          },
+          "callToActionButton": {
+            "callToActionButtonRenderer": {
+              "label": {
+                "simpleText": "Play album"
+              },
+              "icon": {
+                "iconType": "PLAY_ARROW"
+              },
+              "style": "CALL_TO_ACTION_BUTTON_RENDERER_STYLE_OPAQUE_BLACK"
+            }
+          },
+          "heroImage": {
+            "singleHeroImageRenderer": {
+              "thumbnail": {
+                "thumbnails": [
+                  {
+                    "url": "https://i9.ytimg.com/s_p/OLAK5uy_neuzTO2KMn_6ilgyHagsib6AXTq8Wv13o/sddefault.jpg?sqp=CNDRudkGir7X7AMICLSbr70GEAE=&rs=AOn4CLDF6nbDiAaQGN9YwvYHYzyy4ndBjA&v=1739312564",
+                    "width": 176,
+                    "height": 176
+                  }
+                ]
+              },
+              "style": "SINGLE_HERO_IMAGE_STYLE_SQUARE"
+            }
+          }
+        }
+      },
+      "sections": [
+        {
+          "watchCardSectionSequenceRenderer": {
+            "lists": [
+              {
+                "verticalWatchCardListRenderer": {
+                  "items": [
+                    {
+                      "watchCardCompactVideoRenderer": {
+                        "title": {
+                          "simpleText": "Give Life Back to Music (Drumless Edition)"
+                        },
+                        "subtitle": {
+                          "runs": [
+                            {
+                              "text": "Daft Punk",
+                              "navigationEndpoint": {
+                                "browseEndpoint": {
+                                  "browseId": "UC_kRDKYrUlrbtrSiyu5Tflg",
+                                  "canonicalBaseUrl": "/channel/UC_kRDKYrUlrbtrSiyu5Tflg"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "lengthText": {
+                          "simpleText": "4:36"
+                        },
+                        "navigationEndpoint": {
+                          "watchEndpoint": {
+                            "videoId": "v9j_blPbiUk",
+                            "playlistId": "OLAK5uy_neuzTO2KMn_6ilgyHagsib6AXTq8Wv13o"
+                          }
+                        },
+                        "style": "WATCH_CARD_COMPACT_VIDEO_RENDERER_STYLE_CONDENSED"
+                      }
+                    },
+                    {
+                      "watchCardCompactVideoRenderer": {
+                        "title": {
+                          "simpleText": "The Game of Love (Drumless Edition)"
+                        },
+                        "subtitle": {
+                          "runs": [
+                            {
+                              "text": "Daft Punk",
+                              "navigationEndpoint": {
+                                "browseEndpoint": {
+                                  "browseId": "UC_kRDKYrUlrbtrSiyu5Tflg",
+                                  "canonicalBaseUrl": "/channel/UC_kRDKYrUlrbtrSiyu5Tflg"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "lengthText": {
+                          "simpleText": "5:24"
+                        },
+                        "navigationEndpoint": {
+                          "watchEndpoint": {
+                            "videoId": "SSM4fCuCeAk",
+                            "playlistId": "OLAK5uy_neuzTO2KMn_6ilgyHagsib6AXTq8Wv13o"
+                          }
+                        },
+                        "style": "WATCH_CARD_COMPACT_VIDEO_RENDERER_STYLE_CONDENSED"
+                      }
+                    }
+                  ],
+                  "viewAllEndpoint": {
+                    "browseEndpoint": {
+                      "browseId": "VLOLAK5uy_neuzTO2KMn_6ilgyHagsib6AXTq8Wv13o"
+                    }
+                  },
+                  "viewAllText": {
+                    "runs": [
+                      {
+                        "text": "View all"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "collapsedLabel": {
+        "simpleText": "Show more of this album"
+      }
+    }
   }
 }

@@ -15,3 +15,16 @@ test('a mix says who is in it and opens its first video with itself beside it, i
   await expect(card).toHaveAccessibleDescription('Mix • Sample Artist, Another Artist, and more', { timeout: 30_000 })
   expect(await hrefs()).toEqual(['/watch?v=mixvideo001&list=RDmixvideo01'])
 })
+
+test('an album\'s card opens the album, plays it from its cover and lists its songs without boxes', async ({ page }) => {
+  await openAnswers(page, '/results?search_query=album')
+  const card = page.getByRole('complementary', { name: 'Sample Album' })
+  await expect(card.getByRole('link', { name: 'Sample Album Album • Sample Artist' })).toHaveAttribute('href', '/playlist?list=OLAKalbum', { timeout: 30_000 })
+  await expect(card.getByRole('link', { name: 'View all' })).toHaveAttribute('href', '/playlist?list=OLAKalbum')
+  await expect(card.getByRole('link', { name: 'Play album' })).toHaveAttribute('href', '/playlist?list=OLAKalbum&play=1')
+  const song = card.getByRole('article').first()
+  await expect(song).toHaveText(/First song\s*Sample Artist\s*4:36/)
+  await expect(song.getByRole('link', { name: 'First song' })).toHaveAttribute('href', '/watch?v=song0000001&list=OLAKalbum')
+  // the cover is the card's one picture box
+  await expect(card.locator('.topic-row-thumb')).toHaveCount(0)
+})

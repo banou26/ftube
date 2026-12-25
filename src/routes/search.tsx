@@ -114,6 +114,9 @@ const SEARCH_RESULTS_QUERY = gql(`
         title
         subtitle
         channelId
+        playlistId
+        cover
+        playLabel
         avatar
         isChannel
         isVerified
