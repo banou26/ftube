@@ -2,7 +2,11 @@
 
 Fast, private YouTube client running in your browser over FKN.
 
-Live app: [ftube.fkn.app](https://ftube.fkn.app) (also available at [youtube.fkn.app](https://youtube.fkn.app))
+Live app: [ftube.fkn.app](https://ftube.fkn.app)
+
+FTube is not affiliated with YouTube or Google.
+
+AI wrote most of the code. I decide what it does.
 
 ## Features
 

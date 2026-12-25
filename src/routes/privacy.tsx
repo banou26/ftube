@@ -195,7 +195,7 @@ export const PrivacyPage = () => {
   return (
     <main css={style}>
       <h1 className='heading'>Privacy</h1>
-      <p>FTube is a YouTube client that runs in your browser.</p>
+      <p>FTube is a YouTube client that runs in your browser. It is not affiliated with YouTube or Google.</p>
 
       <section className='summary' aria-label='Practical summary'>
         <h2 className='section-title'>Quick summary</h2>
