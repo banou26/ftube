@@ -728,6 +728,8 @@ const lockupByline = (lockup: LockupVideo, parts: LockupPart[]): Byline => {
         collaborators,
       }
     }
+    // a film's line is its kind and year ('Comedy 2001'), and its picture leads to YouTube Movies
+    if (lockup.content_type === 'MOVIE' && name && !label?.endpoint) return { byline: [bylinePart(name)] }
     return { channel: lockupChannel(lockup, parts[0]) }
   }
   const collaborators = lockupCollaborators(lockup, parts[0])

@@ -12,6 +12,44 @@ const accountItems = (rows: AccountRowFixture[]) => Parser.parseResponse(account
 const accountSections = (sections: AccountSectionFixture[]) => Parser.parseResponse(multiAccountsListAnswer(sections)).actions_memo?.get('AccountItemSection')
 
 describe('youtube normalization', () => {
+  const lockup = (type: string, parts: object[], channelId?: string) => ({
+    content_id: 'abc',
+    content_type: type,
+    metadata: {
+      title: { text: 'A title' },
+      metadata: { metadata_rows: [{ metadata_parts: parts }] },
+      ...(channelId ? { image: { renderer_context: { command_context: { on_tap: { payload: { browseId: channelId } } } } } } : {}),
+    },
+  })
+
+  it('reads the verified and the artist\'s mark in the form that some visitors get', () => {
+    const icon = { customImageSource: { youtubeIconSource: { clientResource: { icon: 'YTICON_FILL_VERIFIED_BADGE_S12' } } } }
+    const marks = (label: string) => {
+      const row = Parser.parseItem({ contentMetadataViewModel: { metadataRows: [{ metadataParts: [
+        { text: { content: 'A maker' }, icon: { accessibilityLabel: label, ytIcon: { sources: [icon] } } },
+      ] }] } }) as unknown as { metadata_rows: { metadata_parts: object[] }[] }
+      return normalizeLockupVideo(lockup('VIDEO', row.metadata_rows[0]!.metadata_parts, 'UCmaker'))?.channel
+    }
+    expect(marks('Verified')).toMatchObject({ id: 'UCmaker', name: 'A maker', isVerified: true, isVerifiedArtist: undefined })
+    expect(marks('Official Artist Channel')).toMatchObject({ isVerified: undefined, isVerifiedArtist: true })
+    const attachment = { element: { type: { imageType: { image: { sources: [icon] } } } } }
+    expect(normalizeLockupVideo(lockup('VIDEO', [{ text: { text: 'A maker', runs: [{ text: 'A maker', attachment }] } }], 'UCmaker'))?.channel)
+      .toMatchObject({ isVerified: true })
+  })
+
+  it('takes a film\'s kind and year for no channel\'s name', () => {
+    const film = normalizeLockupVideo(lockup('MOVIE', [{ text: { text: 'Comedy 2001' } }], 'UCmovies'))
+    expect(film?.byline).toEqual([{ text: 'Comedy 2001' }])
+    expect(film?.channel).toBeUndefined()
+  })
+
+  it.each([['PODCAST', '452 episodes'], ['COURSE', '36 lessons']])('takes a %s for a playlist', (type, count) => {
+    expect(normalizePlaylistLockup({
+      ...lockup(type, [{ text: { text: 'A maker' } }], 'UCmaker'),
+      content_image: { primary_thumbnail: { image: [], overlays: [{ badges: [{ text: count }] }] } },
+    })).toMatchObject({ id: 'abc', videoCountText: count, channel: { id: 'UCmaker', name: 'A maker' } })
+  })
+
   it('keeps the notification avatar and still in their own slots', () => {
     expect(normalizeNotification({
       notification_id: 'n1',
@@ -892,6 +930,27 @@ describe('youtube normalization', () => {
       title: 'Bossa Lofi',
       thumbnail: 'custom',
       videoCountText: '27 videos',
+    })
+  })
+
+  it('reads an album on its artist\'s own tab: its cover, its songs, and no name for the channel', () => {
+    const album = Parser.parseItem({ playlistRenderer: {
+      playlistId: 'OLAK5uy_album',
+      title: { simpleText: 'Patient Zero' },
+      thumbnails: [{ thumbnails: [{ url: 'still', width: 480, height: 270 }] }, { thumbnails: [{ url: 'second', width: 43, height: 20 }] }],
+      thumbnailRenderer: { playlistCustomThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'cover', width: 640, height: 640 }] } } },
+      thumbnailOverlays: [
+        { thumbnailOverlayHoverTextRenderer: { text: { runs: [{ text: 'Play all' }] }, icon: { iconType: 'PLAY_ALL' } } },
+        { thumbnailOverlayBottomPanelRenderer: { text: { simpleText: '3 songs' }, icon: { iconType: 'MUSIC' } } },
+      ],
+      thumbnailText: { runs: [{ text: '3', bold: true }, { text: ' videos' }] },
+      longBylineText: { runs: [
+        { text: 'Taylor Swift', navigationEndpoint: { browseEndpoint: { browseId: 'UCsinger' } } }, { text: ' · ' }, { text: 'Album' },
+      ] },
+      shortBylineText: { runs: [{ text: 'Taylor Swift' }, { text: ' · ' }, { text: 'Album' }] },
+    } })
+    expect(normalizeGridPlaylist(album, { own: true })).toEqual({
+      id: 'OLAK5uy_album', title: 'Patient Zero', thumbnail: 'cover', videoCountText: '3 songs', channel: undefined,
     })
   })
 
