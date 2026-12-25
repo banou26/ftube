@@ -592,7 +592,7 @@ export type SourceWatchMeta = {
   music?: SourceMusicSection
   /** The other boxes of youtube.com's description: an album, a podcast, a game, people, a course. */
   shelves?: SourceDescriptionShelf[]
-  /** What youtube.com's details say beside the date and the counts: an official song's artist and provider. */
+  /** What youtube.com's details say beside the date and the counts: an official song's artist, a film's rating, a notice. */
   details?: SourceDetailRow[]
   /** The card for the video's channel that ends youtube.com's expanded description. */
   channelCard?: SourceChannelCard

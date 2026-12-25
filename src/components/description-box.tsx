@@ -862,8 +862,8 @@ export const DescriptionBox = (
                   </div>
                 )
               })}
-              {moreDetails?.map(({ label, runs: value }) => (
-                <div key={label} className='detail-row'>
+              {moreDetails?.map(({ label, runs: value }, index) => (
+                <div key={index} className='detail-row'>
                   <dt className='detail-label'>{label}</dt>
                   <dd className='detail-value'><RichText runs={value} /></dd>
                 </div>

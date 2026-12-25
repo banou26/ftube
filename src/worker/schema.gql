@@ -781,7 +781,8 @@ type WatchMeta {
   # people, a course. Null on a page stored with a kept video.
   shelves: [DescriptionShelf!]
   # What youtube.com's details say beside the date and the counts: an official
-  # song's artist and provider. Null on a page stored with a kept video.
+  # song's artist, a film's rating, a notice. Null on a page stored with a kept
+  # video.
   details: [DetailRow!]
   # The card for the video's channel that ends youtube.com's expanded
   # description. Null when upstream sends none.

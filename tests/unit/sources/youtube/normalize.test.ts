@@ -1207,6 +1207,34 @@ describe('youtube normalization', () => {
       expect(labels()).toEqual([])
     })
 
+    it('reads the rows under a film\'s description, each name with its link, and the notice of an age limit', () => {
+      const linked = (text: string, url: string) => ({ runs: [{ text, navigationEndpoint: { commandMetadata: { webCommandMetadata: { url } }, urlEndpoint: { url } } }] })
+      const details = (...rows: { title: string, contents: unknown[] }[]) => normalizeWatchMeta(watchNext({
+        videoSecondaryInfoRenderer: {
+          metadataRowContainer: { metadataRowContainerRenderer: { rows: rows.map(({ title, contents }) => ({ metadataRowRenderer: { title: { simpleText: title }, contents } })) } },
+        },
+      }), 'a')?.details
+      expect(details(
+        { title: 'Rating', contents: [linked('PG-13', 'https://support.google.com/youtube/answer/146397')] },
+        { title: 'Audio', contents: [{ simpleText: 'Czech' }, { simpleText: 'English' }] },
+        { title: 'Actors', contents: [linked('Ada Example', '/results?search_query=Ada+Example&sp=EgIQBA%253D%253D'), linked('Ben Example', '/results?search_query=Ben+Example&sp=EgIQBA%253D%253D')] },
+      )).toEqual([
+        { label: 'Rating', runs: [{ text: 'PG-13', url: 'https://support.google.com/youtube/answer/146397' }] },
+        { label: 'Audio', runs: [{ text: 'Czech' }, { text: ', ' }, { text: 'English' }] },
+        {
+          label: 'Actors',
+          runs: [
+            { text: 'Ada Example', url: '/results?search_query=Ada+Example&sp=EgIQBA%253D%253D' },
+            { text: ', ' },
+            { text: 'Ben Example', url: '/results?search_query=Ben+Example&sp=EgIQBA%253D%253D' },
+          ],
+        },
+      ])
+      expect(details({ title: 'Notice', contents: [linked('Age-restricted video (based on Community Guidelines)', 'http://www.youtube.com/t/community_guidelines')] })).toEqual([
+        { label: 'Notice', runs: [{ text: 'Age-restricted video (based on Community Guidelines)', url: 'http://www.youtube.com/t/community_guidelines' }] },
+      ])
+    })
+
     it('takes a place in a chart, a podcast and a place on the map beside the counts for what they are, not for hashtags', () => {
       const beside = (...runs: { text: string, url?: string, browseId?: string }[]) => normalizeWatchMeta(watchNext({
         videoPrimaryInfoRenderer: {

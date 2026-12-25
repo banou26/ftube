@@ -1285,9 +1285,12 @@ export const normalizeRuns = (value: string | Text | undefined): SourceTextRun[]
   })
 }
 
-// each run with the address youtube.com gives it, whatever kind of page that is
-const linkedRuns = (runs: RunNode[] | undefined): SourceTextRun[] =>
-  (runs ?? []).flatMap((run) => run.text ? [{ text: run.text, url: safeRunUrl(run.endpoint?.metadata?.url) }] : [])
+// each link with the address youtube.com gives it, whatever kind of page that is
+const linkedRuns = (parts: Text[] | undefined, separator = ''): SourceTextRun[] =>
+  (parts ?? []).flatMap((part, index) => [
+    ...(index > 0 && separator ? [{ text: separator }] : []),
+    ...(part.runs ?? [{ text: presentText(part) } as RunNode]).flatMap((run) => run.text ? [{ text: run.text, url: safeRunUrl(run.endpoint?.metadata?.url) }] : []),
+  ])
 
 export const normalizeNotification = (input: unknown, known?: ReadonlyMap<string, NotificationIdentity>): SourceNotification | undefined => {
   const node = input as {
@@ -2482,6 +2485,16 @@ const normalizeShelves = (input: unknown, hasMusic: boolean): SourceDescriptionS
     return []
   })
 
+type MetadataRowNode = { title?: Text, contents?: Text[] }
+
+// a film's provider, rating and actors, the notice of an age limit, a licence
+const metadataRows = (rows: MetadataRowNode[] | undefined): SourceDetailRow[] =>
+  (rows ?? []).flatMap((row) => {
+    const label = presentText(row.title)
+    const runs = linkedRuns(row.contents, ', ')
+    return label && runs.length > 0 ? [{ label, runs }] : []
+  })
+
 // FTube fills these from elsewhere, since YouTube's rows of the counts come without a number
 const OWN_DETAILS = ['Date', 'Views', 'Viewers', 'Waiting', 'Likes']
 
@@ -2763,6 +2776,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   const secondary = first('VideoSecondaryInfo') as {
     owner?: { subscriber_count?: Text, author?: Author }
     description?: Text
+    metadata?: { rows?: MetadataRowNode[] }
   } | undefined
   const likeView = first('SegmentedLikeDislikeButtonView') as {
     like_count?: number
@@ -2866,7 +2880,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
       : presentText(views?.short_view_count) ?? (extraShort ? `${extraShort} views` : undefined),
     relativeDateText: presentText(primary?.relative_date),
     hashtags: superTitleRuns.filter(isHashtag).flatMap((run) => run.text?.trim() || []),
-    superTitle: linkedRuns(superTitleRuns.filter((run) => !isHashtag(run))).filter((run) => run.url),
+    superTitle: linkedRuns([{ runs: superTitleRuns.filter((run) => !isHashtag(run)) }]).filter((run) => run.url),
     likeCount: exactLikeCount,
     likeCountText: likeCount,
     commentCountText: text(commentsHeader?.comment_count) ?? text(commentsPanel?.header?.contextual_info),
@@ -2887,7 +2901,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     ...(howThisWasMade ? { howThisWasMade } : {}),
     music,
     shelves,
-    details: normalizeDetails(input, shelves),
+    details: [...metadataRows(secondary?.metadata?.rows), ...normalizeDetails(input, shelves)],
     channelCard: normalizeChannelCard(input),
     cardTeasers: normalizeCardTeasers(input),
     ...(hype ? { hype } : {}),
