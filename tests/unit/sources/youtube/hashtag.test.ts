@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
 import type { YoutubeClient } from '../../../../src/sources/youtube'
 
@@ -159,14 +159,36 @@ describe('youtube hashtag feed', () => {
     own = undefined
     expect(asked).toEqual(['made up'])
     resolve()
-    const second = await next
-    const third = await source.hashtag('music', 'SHORTS', second.cursor)
+    expect((await next).items.map(item => item.id)).toEqual(["after YouTube's"])
     expect(asked).toEqual(['made up', "YouTube's"])
-    expect(third.items.map(item => item.id)).toEqual(["after YouTube's"])
 
     const known = await source.hashtag('music', 'SHORTS')
     await source.hashtag('music', 'SHORTS', known.cursor)
     expect(asked).toHaveLength(3)
+  })
+
+  it('asks a second time for a next page that YouTube answers with nothing', async () => {
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      const client = fakeBrowseClient(() => ({
+        contents_memo: new Map<string, unknown[]>([
+          ['Video', [{ video_id: 'v1', title: { text: 'First' } }]],
+          ['ContinuationItem', [{
+            endpoint: {
+              call: async () => ++calls === 1 ? {} : { on_response_received_actions_memo: new Map([['Video', [{ video_id: 'v2', title: { text: 'Second' } }]]]) },
+            },
+          }]],
+        ]),
+      }))
+      const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+      const next = source.hashtag('music', 'ALL', (await source.hashtag('music')).cursor)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect((await next).items.map(item => item.id)).toEqual(['v2'])
+      expect(calls).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('returns an empty page without hitting the network when the tag is blank', async () => {

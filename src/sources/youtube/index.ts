@@ -1730,9 +1730,16 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
     }
     const next = findContinuation(memo?.get('ContinuationItem') ?? [])
     if (next) {
-      result.cursor = hashtagContinuations.register(kind, async () => {
+      const load = async () => {
         const continuation = await next.call((await client).actions, { parse: true }) as ContinuationResponse
         return hashtagPage(kind, meta, continuationMemo(continuation))
+      }
+      result.cursor = hashtagContinuations.register(kind, async () => {
+        const page = await load()
+        if (page.items.length > 0 || page.cursor) return page
+        // for up to 0.8 s after a hashtag's first page YouTube answers the next one with nothing (measured 2026-12-26)
+        await new Promise((resolve) => { setTimeout(resolve, 1_000) })
+        return load()
       })
     }
     return result
@@ -2709,7 +2716,11 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
         )
         // YouTube goes on in this tab only for a visitor id that it gave out itself, and that asked for the first page too
         // (measured 2026-12-25). Waiting for that id would show the first Shorts a second later, so they are asked for again
-        if (own && page.cursor) page.cursor = hashtagContinuations.register(kind, () => own.then(firstPage))
+        if (own && page.cursor) page.cursor = hashtagContinuations.register(kind, async () => {
+          await own
+          const again = await firstPage()
+          return again.cursor ? hashtagContinuations.resolve(kind, again.cursor) : again
+        })
         return page
       }
       return firstPage()
