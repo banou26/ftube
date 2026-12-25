@@ -67,7 +67,7 @@ describe('starting the platform', () => {
     relayWorker.mockResolvedValue(undefined)
     const { startPlatform } = await import('../../../src/engine/platform')
     const platform = await startPlatform()
-    expect(Object.keys(platform).sort()).toEqual(['abortEgress', 'browserSession', 'extFetch', 'openEgressPort', 'promptInstall', 'relayFetch', 'started'])
+    expect(Object.keys(platform).sort()).toEqual(['abortEgress', 'browserSession', 'canStart', 'extFetch', 'openEgressPort', 'promptInstall', 'relayFetch', 'started'])
     expect(relayWorker).toHaveBeenCalledTimes(1)
   })
 
@@ -121,6 +121,55 @@ describe('starting the platform', () => {
     await started
     expect(relayWorker).toHaveBeenCalledOnce()
     expect(frames).toHaveLength(1)
+    vi.useRealTimers()
+  })
+
+  it('knows that no video can start without WebAssembly, unless the extension is there or comes late', async () => {
+    vi.useFakeTimers()
+    let exposed = false
+    isExtensionExposed.mockImplementation(() => exposed)
+    readExtensionHandshake.mockImplementation(() => ({ status: exposed ? 'ok' : 'absent' }))
+    vi.stubGlobal('document', { ...document, documentElement: {} })
+    vi.stubGlobal('MutationObserver', class {
+      constructor(changed: () => void) { setTimeout(changed, 1_000) }
+      observe() {}
+      disconnect() {}
+    })
+    const { openPlatform } = await import('../../../src/engine/platform')
+    const { canStart } = await openPlatform()
+    await expect(canStart()).resolves.toBeUndefined()
+    vi.stubGlobal('WebAssembly', undefined)
+    const fails = expect(canStart()).rejects.toThrow('This video can\'t start in this browser')
+    await vi.advanceTimersByTimeAsync(1_500)
+    await fails
+    const comesLate = canStart()
+    exposed = true
+    await vi.advanceTimersByTimeAsync(1_000)
+    await expect(comesLate).resolves.toBeUndefined()
+    await expect(canStart()).resolves.toBeUndefined()
+    vi.useRealTimers()
+  })
+
+  it('knows it where the browser keeps FKN\'s page away, whoever put its frame in, and not once the extension is there', async () => {
+    vi.useFakeTimers()
+    let exposed = false
+    isExtensionExposed.mockImplementation(() => exposed)
+    const frame = Object.assign(new EventTarget(), { src: 'https://fkn.app/api' })
+    vi.stubGlobal('window', new EventTarget())
+    vi.stubGlobal('document', { querySelector: () => frame })
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url !== '/') throw new TypeError('Failed to fetch')
+      return new Response(null)
+    })
+    const { openPlatform } = await import('../../../src/engine/platform')
+    const { canStart } = await openPlatform()
+    const fails = expect(canStart()).rejects.toThrow('This video can\'t start in this browser')
+    await vi.advanceTimersByTimeAsync(3_000)
+    await fails
+    const playsWithIt = canStart()
+    exposed = true
+    await vi.advanceTimersByTimeAsync(3_000)
+    await expect(playsWithIt).resolves.toBeUndefined()
     vi.useRealTimers()
   })
 

@@ -14,6 +14,11 @@ export type { Storyboard, StoryboardFrame } from './storyboard'
 /** What a player says once its tries are used up and YouTube gave no reason. The reason of ours goes to the console. */
 export const UNPLAYABLE = 'This video can\'t be played right now'
 
+/** What it says where this browser lets no video start, as one that keeps FKN's page away. Also the message of the error for that. */
+export const CANNOT_START = 'This video can\'t start in this browser'
+
+export const cannotStart = (error: unknown) => error instanceof Error && error.message === CANNOT_START
+
 /** A missing watch page can be retried within the same engine. */
 export const isWatchPageNotFound = (error: unknown) =>
   error instanceof Error && error.message === 'youtube: the watch page returned 404'

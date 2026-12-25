@@ -1,4 +1,4 @@
-import { isComing, isWatchPageNotFound, isWatchPageRefused, playbackRefusal, STREAM_REFUSED } from '../frame/protocol'
+import { cannotStart, isComing, isWatchPageNotFound, isWatchPageRefused, playbackRefusal, STREAM_REFUSED } from '../frame/protocol'
 
 /** Error message raised when visible, unpaused VOD playback freezes with no clock movement. */
 export const VOD_STALLED = 'youtube: playback stalled'
@@ -21,7 +21,7 @@ const TERMINAL_SESSION_ERROR =
 
 /** Whether a failure means this session or engine is closed, so Shaka must stop rather than cycle variants. */
 export const isTerminalSessionError = (error: unknown): boolean =>
-  isStreamRefusal(error) || (error instanceof Error && TERMINAL_SESSION_ERROR.test(error.message))
+  isStreamRefusal(error) || cannotStart(error) || (error instanceof Error && TERMINAL_SESSION_ERROR.test(error.message))
 
 const REFUSAL_WAITS_MS = [5_000, 15_000, 45_000]
 

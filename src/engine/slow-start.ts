@@ -12,6 +12,7 @@ const SLOW_LINE_BPS = 1_500_000
 export const GIVE_UP_MS = 30_000
 
 let busy = false
+let slow = false
 
 /** Remembers the bits a second that the line brought for a video, for the next one and for later visits. */
 export const noteLineSpeed = (bitsPerSecond: number) => {
@@ -35,7 +36,8 @@ export const lineWasSlow = () => {
  * there the last video tells: on 2 Mbit/s the first one of the visit then plays 1.3 s sooner (measured 2026-12-25).
  */
 export const noteStart = (startedAt: number) => {
-  busy = startedAt > SLOW_MS || lineWasSlow()
+  slow = startedAt > SLOW_MS || lineWasSlow()
+  busy = slow
   if (!busy) return
   document.documentElement.dataset.line = 'busy'
   onStartupMilestone('first-frame', freeLine)
@@ -55,3 +57,6 @@ export const freeLine = () => {
  * styles (`data-line`): they are 450 KB, and without them the video plays 2 s sooner on 2 Mbit/s (measured 2026-12-25).
  */
 export const lineIsBusy = () => busy
+
+/** Whether the page started over a slow line, however long ago. */
+export const startedSlowly = () => slow

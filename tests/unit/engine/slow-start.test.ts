@@ -54,6 +54,14 @@ describe('a slow start', () => {
     expect(next.lineIsBusy()).toBe(false)
   })
 
+  it('stays one for what asks later whether it was', async () => {
+    const { freeLine, startedSlowly, noteStart } = await start(3_400)
+    freeLine()
+    expect(startedSlowly()).toBe(true)
+    noteStart(600)
+    expect(startedSlowly()).toBe(false)
+  })
+
   it('lasts however long somebody looks at a list, and 30 s where a player then shows nothing', async () => {
     vi.useFakeTimers()
     const { lineIsBusy } = await start(3_400)

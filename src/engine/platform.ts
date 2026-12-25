@@ -4,7 +4,9 @@ import type { TransportRequest, TransportResponse } from './protocol'
 
 import { askThroughFrame } from '../frame/ask-frame'
 import { simpleRequest } from '../frame/lanes'
+import { CANNOT_START } from '../frame/protocol'
 import { keepOnSuccess } from '../keep-on-success'
+import { watchBroker } from './broker-watch'
 import { fastPlayerRequestBody, PLAYER_ENDPOINT } from './last-player'
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from './protocol'
 import { createRelayFetch } from './relay-nonce'
@@ -191,6 +193,7 @@ const ensureFknLib = keepOnSuccess(async () => {
 
 const EXPOSURE_EVENT = 'FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY'
 const EARLY_PLAYER_TTL_MS = 15_000
+const EXTENSION_LATE_MS = 1_500
 
 type EarlyPlayer = {
   videoId: string
@@ -301,6 +304,9 @@ const create = async () => {
 
   const brokerLoaded = ensureBrokerMounted()
   const lib = await ensureFknLib()
+  // in an embed the frame is the one that @fkn/lib put in, and inside FKN's shell there is none
+  const broker = document.querySelector?.<HTMLIFrameElement>(BROKER_FRAME_SELECTOR)
+  const brokerComes = broker ? watchBroker(broker) : async () => {}
 
   const ensureWorker = () => {
     if (worker) return worker
@@ -497,6 +503,16 @@ const create = async () => {
     })
   }
 
+  // the extension brings a video without either of the two that this looks at, and Firefox runs its content script late
+  const canStart = async () => {
+    if (lib.isExtensionExposed()) return
+    // the tunnel's libcurl is WebAssembly
+    if (typeof WebAssembly === 'undefined' && !await waitForExposure(EXTENSION_LATE_MS)) throw new Error(CANNOT_START)
+    await brokerComes().catch((error: unknown) => {
+      if (!lib.isExtensionExposed()) throw error
+    })
+  }
+
   const pageFetch = async (url: string, request: PageRequest, signal?: AbortSignal): Promise<PageResponse> => {
     if (signal?.aborted) throw signal.reason
     const method = (request.method ?? 'GET').toUpperCase()
@@ -552,6 +568,8 @@ const create = async () => {
 
   return {
     started,
+    /** Settles once a video can start as far as this browser goes, and fails with CANNOT_START once it is known that none can. */
+    canStart,
     extFetch,
     relayFetch,
     openEgressPort,

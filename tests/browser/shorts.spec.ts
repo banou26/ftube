@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { installEngineHook } from './mock-engine'
+import { keepFknAway } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
 import { expect, plainTest, startCaptionsOff, test } from './test'
 
@@ -114,6 +115,20 @@ test('a Short YouTube refuses is passed over for the next one', async ({ page })
   await expect.poll(() => shownShort(page)).toBe('shortvid002')
   await playing(page.locator('[data-short-id="shortvid002"]'))
   await expect(page.getByText('Video unavailable')).toHaveCount(0)
+})
+
+test('in a browser where none can start the first Short says so and stays, and plays on Retry once it can', async ({ page }) => {
+  await setupShortsRoutes(page)
+  const letThrough = await keepFknAway(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/shorts?play=1')
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  await expect(slide.locator('.status')).toHaveText('This video can\'t start in this browserRetry')
+  expect(shownShort(page)).toBe('shortvid001')
+  await letThrough()
+  await slide.getByRole('button', { name: 'Retry' }).click()
+  await playing(slide)
+  await expect(slide.locator('.status')).toHaveCount(0)
 })
 
 test('a refused Short the address names says so in the middle, off its title', async ({ page }) => {

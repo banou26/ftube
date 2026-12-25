@@ -3,7 +3,7 @@ import type { PlaybackRefusal } from '../../src/frame/protocol'
 import type { SourceWatchMeta } from '../../src/sources/types'
 
 import { installEngineHook } from './mock-engine'
-import { rejectFramePlayback } from './mock-playback'
+import { keepFknAway, rejectFramePlayback } from './mock-playback'
 import { expect, test } from './test'
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 
@@ -636,6 +636,19 @@ test.describe('before the press', () => {
     await page.reload()
     await expect(page.locator('[data-embed-facade]')).toHaveText('FTube', { timeout: 20_000 })
     await expect(page.locator('[data-embed-play]')).toBeVisible()
+  })
+
+  test('an embed in a browser where none can start says so to the viewer and the site, and plays on Retry once it can', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    const letThrough = await keepFknAway(page)
+    await mountHostWithIframe(page, `/embed/embedvid1?enablejsapi=1&autoplay=1&origin=${encodeURIComponent(new URL(baseURL!).origin)}`)
+    const embed = page.frameLocator('#player')
+    await expect(embed.locator('.playback-status')).toHaveText('This video can\'t start in this browserRetry')
+    expect(await errorsHeard(page)).toEqual([5])
+    await letThrough()
+    await embed.getByRole('button', { name: 'Retry' }).click()
+    await expect.poll(() => embed.locator('video').evaluate(video => (video as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+    await expect(embed.locator('.playback-status')).toHaveCount(0)
   })
 
   test('an embed of a film says what it takes to watch it, with a link to youtube.com', async ({ page }) => {

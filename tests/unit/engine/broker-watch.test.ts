@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+import { watchBroker } from '../../../src/engine/broker-watch'
+import { CANNOT_START } from '../../../src/frame/protocol'
+
+const start = vi.hoisted(() => ({ slow: false }))
+vi.mock('../../../src/engine/slow-start', () => ({ startedSlowly: () => start.slow }))
+
+const BROKER_URL = 'https://fkn.app/api'
+
+type Line = 'answers' | 'refused' | 'silent'
+
+describe('waiting for FKN\'s page', () => {
+  const reload = vi.fn()
+  const asked = vi.fn((url: string) => { void url })
+  let line: { broker: Line, own: Line }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    start.slow = false
+    line = { broker: 'answers', own: 'answers' }
+    reload.mockReset()
+    asked.mockClear()
+    vi.stubGlobal('window', new EventTarget())
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const over = new AbortController()
+      setTimeout(() => over.abort(new DOMException('too late', 'TimeoutError')), ms)
+      return over.signal
+    })
+    vi.stubGlobal('fetch', (url: string, { signal }: RequestInit) => {
+      asked(url)
+      const answer = url === BROKER_URL ? line.broker : line.own
+      if (answer === 'answers') return Promise.resolve(new Response(null))
+      if (answer === 'refused') return Promise.reject(new TypeError('Failed to fetch'))
+      return new Promise((_, reject) => { signal?.addEventListener('abort', () => reject(signal.reason)) })
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  const speak = (origin = 'https://fkn.app') => window.dispatchEvent(new MessageEvent('message', { origin }))
+  const watch = () => {
+    const frame = Object.assign(new EventTarget(), { src: BROKER_URL, contentWindow: { location: { replace: reload } } })
+    return { comes: watchBroker(frame as unknown as HTMLIFrameElement), load: () => frame.dispatchEvent(new Event('load')) }
+  }
+  // the second in which it ends, and how
+  const ending = async (wait: Promise<void>, seconds = 60) => {
+    const from = Date.now()
+    let end: string | undefined
+    wait.then(() => { end = `goes on after ${(Date.now() - from) / 1_000} s` }, (error: Error) => { end = `${error.message} after ${(Date.now() - from) / 1_000} s` })
+    for (let tick = 0; tick < seconds * 10 && !end; tick += 1) await vi.advanceTimersByTimeAsync(100)
+    return end
+  }
+
+  it('ends with its first word, and asks nothing where that comes soon', async () => {
+    const { comes, load } = watch()
+    load()
+    setTimeout(() => speak('https://www.youtube.com'), 1_000)
+    setTimeout(speak, 2_000)
+    expect(await ending(comes())).toBe('goes on after 2 s')
+    await vi.advanceTimersByTimeAsync(60_000)
+    await comes()
+    expect(asked).not.toHaveBeenCalled()
+  })
+
+  it('fails after 3 s where the browser refuses it and FTube\'s own address answers', async () => {
+    line.broker = 'refused'
+    expect(await ending(watch().comes())).toBe(`${CANNOT_START} after 3 s`)
+  })
+
+  it('does not take a line that is gone for a browser that refuses it', async () => {
+    line = { broker: 'refused', own: 'refused' }
+    expect(await ending(watch().comes())).toBe('goes on after 30 s')
+    line = { broker: 'silent', own: 'silent' }
+    expect(await ending(watch().comes())).toBe('goes on after 31 s')
+  })
+
+  it('fails after 30 s without a word, unless the page began over a slow line', async () => {
+    expect(await ending(watch().comes())).toBe(`${CANNOT_START} after 30 s`)
+    line.broker = 'silent'
+    expect(await ending(watch().comes())).toBe(`${CANNOT_START} after 30 s`)
+    start.slow = true
+    expect(await ending(watch().comes())).toBe('goes on after 30 s')
+  })
+
+  it('fails once it loaded twice and said nothing, also where nobody waited yet', async () => {
+    const { comes, load } = watch()
+    const end = ending(comes())
+    load()
+    setTimeout(load, 5_500)
+    expect(await end).toBe(`${CANNOT_START} after 10.5 s`)
+
+    const unasked = watch()
+    unasked.load()
+    unasked.load()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await ending(unasked.comes())).toBe(`${CANNOT_START} after 0 s`)
+  })
+
+  it('loads it anew when asked again, and goes on once it speaks', async () => {
+    line.broker = 'refused'
+    const { comes } = watch()
+    await ending(comes())
+    expect(reload).not.toHaveBeenCalled()
+    expect(await ending(comes())).toBe(`${CANNOT_START} after 0 s`)
+    expect(reload).toHaveBeenCalledExactlyOnceWith(BROKER_URL)
+    line.broker = 'answers'
+    setTimeout(speak, 1_000)
+    expect(await ending(comes())).toBe('goes on after 1 s')
+    expect(reload).toHaveBeenCalledTimes(2)
+    await comes()
+    expect(reload).toHaveBeenCalledTimes(2)
+  })
+})

@@ -1,4 +1,4 @@
-import type { FrameApi, FrameMethod } from '../frame/protocol'
+import type { FrameApi, FrameMethod, PlaybackSession } from '../frame/protocol'
 
 import { FRAME_METHODS } from '../frame/protocol'
 import { startAgentHost } from './agent-host'
@@ -33,9 +33,10 @@ type PendingCall = {
 }
 
 /**
- * Wraps the engine `FrameApi` with inactivity timeouts and soft-failure isolation for background questions.
+ * Wraps the engine `FrameApi` with inactivity timeouts and soft-failure isolation for background questions. What a video needs
+ * fails as soon as `canStart` does.
  */
-export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => void): EngineConnection => {
+export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => void, canStart = async () => {}): EngineConnection => {
   let requestId = 0
   let closed = false
   const pending = new Map<number, PendingCall>()
@@ -97,7 +98,9 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
     const run = method === 'requestSegment'
       ? rawApi.requestSegment(args[0] as Parameters<FrameApi['requestSegment']>[0], onProgress)
       : (rawApi[method] as (...params: unknown[]) => Promise<unknown>)(...args)
-    run.then(
+    // YouTube can well answer where not one piece of the video would come, so its answer alone tells nothing
+    const needsLine = method === 'openPlayback' || method === 'requestSegment'
+    ;(needsLine ? Promise.race([run, canStart().then(() => run)]) : run).then(
       (result) => {
         if (closed || !pending.delete(id)) return
         clearTimeout(request.timeout)
@@ -111,6 +114,8 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
         document.documentElement.dataset.frameResponse = 'error'
         document.documentElement.dataset.frameResponseMs = String(Math.round(performance.now() - startedAt))
         reject(error instanceof Error ? error : new Error(String(error)))
+        // it can still open, and then has no player
+        if (method === 'openPlayback') void run.then((late) => rawApi.closePlayback((late as PlaybackSession).id)).catch(() => {})
       },
     )
   })
@@ -206,7 +211,7 @@ export const startEngine = (options?: { deferAgent?: boolean, warmAgent?: boolea
         engineReject = undefined
         document.documentElement.dataset.ytSignedIn = String(handle.signedIn)
         noteEngine(handle.signedIn)
-        engineConnection = wrapDirectFrameApi(handle.api, (error) => invalidateEngine(generation, error))
+        engineConnection = wrapDirectFrameApi(handle.api, (error) => invalidateEngine(generation, error), platform.canStart)
         engineCleanup = () => {
           clearRetry()
           handle.close()

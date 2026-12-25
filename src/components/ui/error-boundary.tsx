@@ -5,6 +5,7 @@ import { Fragment } from 'preact'
 import { useEffect, useErrorBoundary, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
+import { lineAnswers } from '../../engine/line'
 import { useKeptVideos } from '../../offline/store'
 import { reloadPage } from '../../warm-code'
 import { RouteLoadError } from '../lazy-route'
@@ -113,9 +114,6 @@ export const Failure = ({ line, retry, whenOnline = false, reload = false }: { l
   )
 }
 
-// any answer from the app's own address, even an error, means the connection is back
-const appAnswers = () => fetch('/', { method: 'HEAD', cache: 'no-store' }).then(() => true, () => false)
-
 /** `Place` goes around the line, for content that has a place of its own in the page, as the player has. */
 export const ErrorBoundary = ({ children, Place = Fragment }: { children: ComponentChildren, Place?: ComponentType<{ children?: ComponentChildren }> }) => {
   const failedBefore = useRef(false)
@@ -125,7 +123,7 @@ export const ErrorBoundary = ({ children, Place = Fragment }: { children: Compon
   const [error, reset] = useErrorBoundary((caught) => {
     console.error('yt-client: the page failed', caught)
     if (!(caught instanceof RouteLoadError)) return
-    if (failedBefore.current) void appAnswers().then(setStuck)
+    if (failedBefore.current) void lineAnswers().then(setStuck)
     failedBefore.current = true
   })
 

@@ -277,6 +277,27 @@ export const installMockPlayback = async (page: Page, video: MockVideo = {}) => 
   await installEngineHook(page, createPlaybackHook, { thumbUrl: THUMB })
 }
 
+/**
+ * As in a browser that keeps FKN's page away, through which YouTube answers for a video. Goes after the made-up playback.
+ * What it answers lets the page through.
+ */
+export const keepFknAway = async (page: Page) => {
+  await page.route('https://fkn.app/**', route => route.abort('blockedbyclient'))
+  await installEngineHook(page, () => {
+    const spoke = new Promise<void>((resolve) => {
+      addEventListener('message', ({ origin }) => { if (origin === 'https://fkn.app') resolve() })
+    })
+    return {
+      call: async ({ method, args, next }) => {
+        if (method === 'openPlayback') await spoke
+        return next(...args)
+      },
+    }
+  }, undefined, { allowSubframes: true })
+  return () => page.route('https://fkn.app/**', route =>
+    route.fulfill({ contentType: 'text/html', body: '<script>parent.postMessage("here", "*")</script>' }))
+}
+
 /** Reject inside the frame so the real frame logger, player and retry budget all see the same error. */
 export const rejectFramePlayback = async (page: Page, message: string) => {
   await page.context().route('https://**', route => route.abort())

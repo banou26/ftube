@@ -139,4 +139,30 @@ describe('wrapDirectFrameApi timeouts across background suspension', () => {
     await rejected
     expect(onFatal).toHaveBeenCalledTimes(1)
   })
+
+  it('fails what a video needs as soon as it is known that none can start, and closes what still opens', async () => {
+    const onFatal = vi.fn()
+    let opens!: (session: { id: string }) => void
+    const rawApi = {
+      openPlayback: () => new Promise((resolve) => { opens = resolve }),
+      requestSegment: () => new Promise(() => {}),
+      closePlayback: vi.fn(async () => {}),
+      watch: async () => ({ id: 'dQw4w9WgXcQ' }),
+    } as unknown as FrameApi
+    const canStart = () => new Promise<void>((_, reject) => { setTimeout(() => reject(new Error('This video can\'t start in this browser')), 3_000) })
+
+    const { api } = wrapDirectFrameApi(rawApi, onFatal, canStart)
+    const failures = Promise.all([
+      expect(api.openPlayback('dQw4w9WgXcQ')).rejects.toThrow('can\'t start'),
+      expect(api.requestSegment({} as Parameters<FrameApi['requestSegment']>[0])).rejects.toThrow('can\'t start'),
+      expect(api.watch('dQw4w9WgXcQ')).resolves.toEqual({ id: 'dQw4w9WgXcQ' }),
+    ])
+    await vi.advanceTimersByTimeAsync(3_000)
+    await failures
+    expect(rawApi.closePlayback).not.toHaveBeenCalled()
+    opens({ id: 'playback:1' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rawApi.closePlayback).toHaveBeenCalledExactlyOnceWith('playback:1')
+    expect(onFatal).not.toHaveBeenCalled()
+  })
 })

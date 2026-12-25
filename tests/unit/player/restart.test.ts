@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { PLAYBACK_REFUSED, STREAM_REFUSED } from '../../../src/frame/protocol'
+import { CANNOT_START, PLAYBACK_REFUSED, STREAM_REFUSED, UNPLAYABLE } from '../../../src/frame/protocol'
 import { createRestartBudget, createStallWatch, isStreamRefusal, isTerminalSessionError, resetsEngine, VOD_STALLED } from '../../../src/player/restart'
 
 describe('resetsEngine', () => {
@@ -113,6 +113,11 @@ describe('createStallWatch', () => {
 })
 
 describe('isTerminalSessionError', () => {
+  it('matches a browser in which no video can start, so that Shaka asks for no other quality', () => {
+    expect(isTerminalSessionError(new Error(CANNOT_START))).toBe(true)
+    expect(isTerminalSessionError(new Error(UNPLAYABLE))).toBe(false)
+  })
+
   it('matches refused streams, closed frame/session errors, and resets', () => {
     expect(isTerminalSessionError(new Error(`${STREAM_REFUSED} (SABR stream status 2 after 3 attempts)`))).toBe(true)
     expect(isTerminalSessionError(new Error('yt-client: frame API is closed'))).toBe(true)

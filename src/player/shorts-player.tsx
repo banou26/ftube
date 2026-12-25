@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { showToast } from '../components/ui/toast'
 import { startEngine } from '../engine/client'
 import { captionControlCopy, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
-import { playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { CANNOT_START, cannotStart, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { useChannelSpeed } from './channel-speed'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
@@ -133,10 +133,29 @@ const playerStyle = css`
     position: absolute;
     inset: 50% 1.2rem auto;
     transform: translateY(-50%);
+    display: grid;
+    justify-items: center;
+    gap: 1.2rem;
     color: var(--text-on-media);
     font: 500 1.3rem/1.4 system-ui, sans-serif;
     text-shadow: 0 1px 4px #000;
     text-align: center;
+  }
+
+  .retry {
+    height: 3.6rem;
+    padding: 0 1.6rem;
+    border: none;
+    border-radius: 1.8rem;
+    background: #ffffff;
+    color: #0f0f0f;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .retry:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
   }
 
   .paused-glyph {
@@ -490,6 +509,7 @@ const ShortsPlayer = (
   // whether a menu was open as the pointer went down, since the press closes it before the click comes
   const openAtPress = useRef(false)
   const [attempt, setAttempt] = useState(0)
+  const failures = useRef(0)
   const [captionTracks, setCaptionTracks] = useState<CaptionTrack[]>([])
   const captionTracksRef = useRef<CaptionTrack[]>([])
   captionTracksRef.current = captionTracks
@@ -509,7 +529,7 @@ const ShortsPlayer = (
   const [cueStyle, setCueStyle] = useState('')
 
   useEffect(() => {
-    if (!shouldLoad) setAttempt(0)
+    if (!shouldLoad) failures.current = 0
   }, [shouldLoad])
 
   useEffect(() => {
@@ -588,8 +608,9 @@ const ShortsPlayer = (
         }
         return
       }
-      if (attempt >= 2) {
-        setStatus(UNPLAYABLE)
+      failures.current += 1
+      if (cannotStart(error) || failures.current > 2) {
+        setStatus(cannotStart(error) ? CANNOT_START : UNPLAYABLE)
         return
       }
       retryTimer = setTimeout(() => {
@@ -1260,7 +1281,7 @@ const ShortsPlayer = (
         blocked={Boolean(visibleStatus)}
         allowFullscreen
       />
-      {poster && !hasFrame ? <img className='poster' src={poster} alt='' /> : undefined}
+      {poster && !hasFrame && !visibleStatus ? <img className='poster' src={poster} alt='' /> : undefined}
       <video
         key={attempt}
         ref={bindVideo}
@@ -1281,7 +1302,28 @@ const ShortsPlayer = (
       />
       {active && !hasFrame && !visibleStatus ? <div className='spinner' /> : undefined}
       {active && longPress.boosted ? <SpeedBoostPill placement='shorts' /> : undefined}
-      {visibleStatus ? <p className='status'>{visibleStatus}</p> : undefined}
+      {visibleStatus
+        ? (
+          <div className='status'>
+            {visibleStatus}
+            {visibleStatus === UNPLAYABLE || visibleStatus === CANNOT_START
+              ? (
+                <button
+                  type='button'
+                  className='retry'
+                  onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
+                    event.stopPropagation()
+                    failures.current = 0
+                    setAttempt((value) => value + 1)
+                  }}
+                >
+                  Retry
+                </button>
+              )
+              : undefined}
+          </div>
+        )
+        : undefined}
       {active && ready && paused
         ? (
           <div className='paused-glyph'>

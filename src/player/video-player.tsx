@@ -23,7 +23,7 @@ import type { startShakaPlayback } from './shaka'
 
 import { Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
-import { isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { CANNOT_START, cannotStart, isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { EMBED_ERROR_CODE, refusalErrorCode } from './embed-api'
 
@@ -1204,10 +1204,10 @@ const VideoPlayer = (
         ? liveResumeTime(controller.player.seekRange(), video.currentTime)
         : video.currentTime || resumeAt.current
     }
-    const giveUp = (refused?: PlaybackRefusal) => {
+    const giveUp = (refused?: PlaybackRefusal, words = UNPLAYABLE) => {
       setLoading(false)
       setRefusal(refused)
-      setStatus(refused ? '' : UNPLAYABLE)
+      setStatus(refused ? '' : words)
     }
     const restart = (error: unknown) => {
       if (abort.signal.aborted || restarting || retryTimer !== undefined) return
@@ -1238,11 +1238,12 @@ const VideoPlayer = (
       }
       const refused = playbackRefusal(error)
       const waits = isComing(refused)
-      if (waits || refused?.final === true || !restarts.spend()) {
+      const hopeless = cannotStart(error)
+      if (waits || refused?.final === true || hopeless || !restarts.spend()) {
         abort.abort()
         closeOwnedSession()
         void controller?.destroy()
-        giveUp(refused)
+        giveUp(refused, hopeless ? CANNOT_START : UNPLAYABLE)
         if (!waits && refused?.final !== true) logPlayerFailure(error)
         // a player without anything to read leaves it to its host what to show until a stream begins
         if (!waits || isChromeless) embedRef.current?.onFatalError?.(classifyEmbedError(error, refused))

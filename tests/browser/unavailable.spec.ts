@@ -4,8 +4,8 @@ import type { SourceWatchMeta } from '../../src/sources/types'
 
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { readRefusal } from '../../src/frame/refusal'
-import { installEngineHook } from './mock-engine'
-import { installMockPlayback, rejectFramePlayback } from './mock-playback'
+import { holdEnginePlayback, installEngineHook } from './mock-engine'
+import { installMockPlayback, keepFknAway, rejectFramePlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
 /* What youtube.com shows for a video it refuses or no longer has, as checked on youtube.com on 2026-11-10. The refusals
@@ -142,6 +142,28 @@ for (const required of [true, false]) {
     await expect(player.locator('video')).toHaveJSProperty('currentTime', 0)
   })
 }
+
+test('a browser that keeps FKN\'s page away reads at once that no video can start, and plays on Retry once it lets it through', async ({ page }) => {
+  await installMockPlayback(page, { waitsForEngine: true })
+  const letThrough = await keepFknAway(page)
+  await page.goto('/watch?v=dockvid0001')
+  const player = page.locator('[data-player-root]')
+  await expect(player.locator('.playback-status')).toHaveText('This video can\'t start in this browserRetry')
+  await letThrough()
+  await player.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect.poll(() => player.locator('video').evaluate(video => (video as HTMLVideoElement).paused)).toBe(false)
+  await expect(player.locator('.playback-status')).toHaveCount(0)
+})
+
+test('so does one without WebAssembly, which every stream comes through', async ({ page }) => {
+  await installMockPlayback(page, { waitsForEngine: true })
+  await page.route('https://fkn.app/**', route =>
+    route.fulfill({ contentType: 'text/html', body: '<script>parent.postMessage("here", "*")</script>' }))
+  await holdEnginePlayback(page)
+  await page.addInitScript(() => { Reflect.deleteProperty(window, 'WebAssembly') })
+  await page.goto('/watch?v=dockvid0001')
+  await expect(page.locator('.playback-status')).toHaveText('This video can\'t start in this browserRetry')
+})
 
 test('a members-only video shows youtube.com\'s panel and badge, without retrying', async ({ page }) => {
   const image = (color: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="${color}"/></svg>`)}`
