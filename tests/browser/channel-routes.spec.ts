@@ -69,14 +69,18 @@ test('names the tabs like youtube.com and sorts Videos by chips', async ({ page 
   await expect(first).toHaveAttribute('href', '/watch?v=oldvid00001')
 })
 
-plainTest('YouTube still sorts a channel\'s videos, and gives its posts and its links', { tag: ['@youtube', '@watchdog'] }, async ({ page }) => {
+plainTest('YouTube still sorts a channel\'s videos, and gives its numbers, Shorts, posts and links', { tag: ['@youtube', '@watchdog'] }, async ({ page }) => {
   await page.goto('/@RickAstleyYT/videos')
   const first = page.locator('main article a.thumb').first()
   await expect(first, 'no video came').toHaveAttribute('href', /^\/watch\?v=/, { timeout: 60_000 })
   const latest = (await first.getAttribute('href'))!
   await page.getByRole('button', { name: 'Oldest', exact: true }).click()
   await expect(first, 'the oldest video did not come').not.toHaveAttribute('href', latest, { timeout: 30_000 })
+  // it took the words of these away on 2026-12-25
+  await expect(page.locator('main'), 'its subscribers and videos did not come').toContainText(/@RickAstleyYT • [\d.,]+[KMB]? subscribers • [\d.,]+[KMB]? videos/)
   const tabs = page.getByRole('navigation', { name: 'Channel sections' })
+  await tabs.getByRole('link', { name: 'Shorts', exact: true }).click()
+  await expect(page.locator('main article.tile .views').first(), 'a Short came without its views').toHaveText(/^[\d.,]+[KMB]? views$/, { timeout: 30_000 })
   await tabs.getByRole('link', { name: 'Posts', exact: true }).click()
   await expect(page.locator('main article.post').first(), 'no post came').toBeVisible({ timeout: 30_000 })
   await tabs.getByRole('link', { name: 'About', exact: true }).click()
