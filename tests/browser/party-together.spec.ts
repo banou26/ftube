@@ -265,6 +265,23 @@ test.describe('watching together', () => {
     await close()
   })
 
+  test('a host who loads the page anew goes on in the first seconds of a video, and nobody is sent back', async ({ browser }) => {
+    const { host, guest, apart, close } = await meet(browser)
+    await host.seek(14)
+    await expect.poll(async () => (await guest.now()).time).toBeGreaterThan(13)
+    const lowest = await guest.video.evaluateHandle((video: HTMLVideoElement) => {
+      const lowest = { time: video.currentTime }
+      video.addEventListener('timeupdate', () => { lowest.time = Math.min(lowest.time, video.currentTime) })
+      return lowest
+    })
+    await host.page.reload()
+    await expect(host.page.getByRole('button', { name: /Hosting/ })).toBeVisible({ timeout: 60_000 })
+    await expect.poll(async () => (await host.now()).time, { timeout: 30_000 }).toBeGreaterThan(12)
+    await expect.poll(apart).toBeLessThan(1)
+    expect((await lowest.jsonValue()).time).toBeGreaterThan(10)
+    await close()
+  })
+
   test('a guest waits while the host’s video loads, and goes on with it', async ({ browser }) => {
     const { host, guest, apart, close } = await meet(browser, { host: { loaded: 40 } })
     await host.seek(60)

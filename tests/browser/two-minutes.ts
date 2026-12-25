@@ -28,12 +28,13 @@ export const startShakaPlayback = async ({ video, startTime }) => {
   })
   await add(head)
   source.duration = 120
+  // as Shaka does, before there is anything to play
+  if (startTime) video.currentTime = startTime
   window.__load = async (seconds) => {
     while (120 - parts.length * 5 < seconds) await add(parts.shift())
     if (!parts.length) source.endOfStream()
   }
   await window.__load(window.__loaded ?? 120)
-  if (startTime) video.currentTime = startTime
   video.play().catch(() => {})
   const nothing = () => {}
   return {

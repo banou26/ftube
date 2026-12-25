@@ -1401,7 +1401,7 @@ const VideoPlayer = (
         )
       }
       if (!isEmbed && !isShort && !controller.isLive) {
-        stopKeeping = keepPlace(video, videoId, () => Boolean(latest.current.activeClip || latest.current.clipSuspended))
+        stopKeeping = keepPlace(video, videoId, () => Boolean(latest.current.activeClip || latest.current.clipSuspended), party.isLeader)
         stopWatching = watchToEnd(video, seen.current, () => {
           const { title, channelName } = latest.current
           void postFinished({ videoId, title, channelName }).catch(() => {})

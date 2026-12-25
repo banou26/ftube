@@ -1,5 +1,6 @@
 import { parseWatchStartSeconds } from '../components/format'
 import { watchedOf, watchedStore } from '../history/watched'
+import { storedInvite } from '../party/store'
 import { getSettings, subscribeSettings } from '../settings'
 
 /**
@@ -11,7 +12,7 @@ export const PLACES_KEY = 'yt-client:places'
 type Place = [videoId: string, seconds: number, time?: number]
 
 const KEPT_PLACES = 500
-/** A video left before this starts from its beginning. */
+/** A video left before this starts from its beginning. Not for whoever leads a party, whose reload would take everybody there. */
 const KEPT_FROM_SECONDS = 30
 /** How far before its place a video goes on. */
 const BACK_SECONDS = 3
@@ -46,7 +47,7 @@ export const placeOf = (videoId: string): number | undefined => {
   // the history may have it from another browser, where it went on since
   const elsewhere = seconds >= KEPT_FROM_SECONDS && updatedAt >= keptAt
   const place = !elsewhere ? here : isWatched(seconds, durationSeconds) ? undefined : seconds
-  return place ? place - BACK_SECONDS : undefined
+  return place && (place >= KEPT_FROM_SECONDS || storedInvite()) ? Math.max(0, place - BACK_SECONDS) : undefined
 }
 
 /** The places once a video starts over. What the history has of it is from before that, so it is not asked any more. */
@@ -78,8 +79,11 @@ export const endPlaces = () => {
 /** Whether only the end cards or the credits are left. */
 export const isWatched = (seconds: number, duration: number) => duration - seconds <= Math.min(60, Math.max(10, duration / 20))
 
-/** Keeps where a video is while it plays, and at once when it stops, the page is hidden or the returned function is called. */
-export const keepPlace = (video: HTMLVideoElement, videoId: string, skip: () => boolean): (() => void) => {
+/**
+ * Keeps where a video is while it plays, and at once when it stops, the page is hidden or the returned function is called.
+ * `leads` says whether this tab leads a party.
+ */
+export const keepPlace = (video: HTMLVideoElement, videoId: string, skip: () => boolean, leads = () => false): (() => void) => {
   // only a video that moved is kept: a tab that stood still must not undo what another one kept since
   let last = video.currentTime
   let keptAt = Date.now()
@@ -93,7 +97,7 @@ export const keepPlace = (video: HTMLVideoElement, videoId: string, skip: () => 
     const place = places.find(([id]) => id === videoId)?.[1]
     if (isWatched(seconds, duration)) write(startOver(places, videoId))
     // sent back to the beginning
-    else if (seconds < KEPT_FROM_SECONDS) { if (event?.type === 'seeked') write(startOver(places, videoId)) }
+    else if (seconds < KEPT_FROM_SECONDS && !leads()) { if (event?.type === 'seeked') write(startOver(places, videoId)) }
     // the few seconds it went back do not count, or opening a video again and again would move it to its beginning
     else if (place === undefined || seconds < place - BACK_SECONDS || seconds > place) write([...others, [videoId, Math.floor(seconds), Date.now()]])
   }

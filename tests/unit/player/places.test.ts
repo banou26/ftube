@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { watchedStore } from '../../../src/history/watched'
+import { PARTY_SESSION_KEY } from '../../../src/party/store'
 import { forgetPlaces, keepPlace, markStarted, placeOf, PLACES_KEY, startIn } from '../../../src/player/places'
 import { updateSettings } from '../../../src/settings'
 
@@ -85,6 +86,46 @@ describe('places', () => {
     video.play(29)
     stop()
     expect(placeOf('one')).toBeUndefined()
+  })
+
+  describe('of whoever leads a party', () => {
+    const leads = () => true
+    beforeEach(() => {
+      vi.stubGlobal('sessionStorage', createStorage())
+      sessionStorage.setItem(PARTY_SESSION_KEY, 'invite')
+    })
+
+    it.each([[29, 26], [12, 9], [2, 0]])('goes on after a reload in the first half minute too: left at %i s, at %i s', (left, at) => {
+      keepPlace(createVideo().element, 'other', always, leads)
+      const video = createVideo()
+      keepPlace(video.element, 'one', always, leads)
+      video.play(left)
+      window.dispatchEvent(new Event('pagehide'))
+      expect(placeOf('one')).toBe(at)
+      expect(placeOf('other')).toBeUndefined()
+    })
+
+    it('starts from the beginning once the tab is in no party any more', () => {
+      const video = createVideo(100)
+      const stop = keepPlace(video.element, 'one', always, leads)
+      video.play(1)
+      video.tell('pause')
+      expect(placeOf('one')).toBe(98)
+      video.seek(12)
+      expect(placeOf('one')).toBe(9)
+      sessionStorage.removeItem(PARTY_SESSION_KEY)
+      expect(placeOf('one')).toBeUndefined()
+      stop()
+      expect(placeOf('one')).toBeUndefined()
+    })
+
+    it('leaves the first half minute out for the others in it', () => {
+      const video = createVideo()
+      const stop = keepPlace(video.element, 'one', always, () => false)
+      video.play(12)
+      stop()
+      expect(placeOf('one')).toBeUndefined()
+    })
   })
 
   it.each([
