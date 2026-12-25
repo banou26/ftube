@@ -604,6 +604,22 @@ describe('youtube normalization', () => {
     })
   })
 
+  it('takes a row\'s views or its age for no channel\'s name, as in a course', () => {
+    const row = (...parts: object[]) => normalizeLockupVideo({
+      content_id: 'abc',
+      content_type: 'VIDEO',
+      metadata: {
+        title: { text: 'A lesson' },
+        image: { renderer_context: { command_context: { on_tap: { payload: { browseId: 'UC123' } } } } },
+        metadata: { metadata_rows: [{ metadata_parts: parts }] },
+      },
+    })
+    const age = { text: { text: '3y ago' } }
+    expect(row({ text: { text: '71K' }, leading_icon_name: 'PLAY_ARROW_OUTLINED' }, age))
+      .toMatchObject({ viewCount: '71K', viewCountIcon: true, publishedText: '3y ago', channel: undefined })
+    expect(row(age)).toMatchObject({ viewCount: undefined, publishedText: '3y ago', channel: undefined })
+  })
+
   it('reads the moving thumbnail a related lockup plays on hover', () => {
     const moving = 'https://i.ytimg.com/an_webp/abc/mqdefault_6s.webp?du=3000&sqp=x&rs=y'
     expect(normalizeLockupVideo({

@@ -2539,6 +2539,14 @@ describe('youtube source', () => {
     })
   })
 
+  it('reads the tiles of a playlist that holds nothing but Shorts', async () => {
+    const client = createFakeClient()
+    client.getPlaylist = async (id: string) => ({ ...playlist(id), memo: feed('tile').memo })
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    const { items } = await source.playlist('PL1')
+    expect(items.map(({ video }) => video)).toMatchObject([{ id: 'short-tile', title: 'Short tile', isShort: true }])
+  })
+
   it('opens a playlist signed out and gates only the playlist library', async () => {
     const client = createFakeClient()
     client.session.logged_in = false

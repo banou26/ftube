@@ -2262,6 +2262,8 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
   const playlistItems = (id: string, feed: PlaylistFeed) => [
     ...(feed.memo?.get('PlaylistVideo') ?? []).map(normalizePlaylistItem),
     ...(feed.memo?.get('LockupView') ?? []).map((node) => normalizePlaylistLockupItem(node, id)),
+    // a playlist of nothing but Shorts comes as their tiles
+    ...shortsItems(feed).map((video): SourcePlaylistItem => ({ video })),
   ].filter((item) => item !== undefined)
 
   // The playlist entity is threaded through every page rather than re-read: a continuation response carries no header and no sidebar.

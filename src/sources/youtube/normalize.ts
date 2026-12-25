@@ -635,6 +635,8 @@ const lockupRows = (lockup: LockupVideo) => lockupRowEntries(lockup).map((row) =
 
 type LockupPart = MetadataPartNode
 
+const isAge = (part: LockupPart | undefined) => / ago$/.test(presentText(lockupPartText(part)) ?? '')
+
 // Search lockups put byline + views + date on row 0, a spacer row, and the description on a DESCRIPTION row;
 // watch-next / channel shelves put the byline on row 0 and views/date on row 1.
 const lockupLines = (lockup: LockupVideo, own: boolean): { byline: LockupPart[], stats: LockupPart[], description?: string } => {
@@ -646,6 +648,8 @@ const lockupLines = (lockup: LockupVideo, own: boolean): { byline: LockupPart[],
   const explicitDescription = descriptionLines.length > 0 ? descriptionLines.join('\n') : undefined
   const rows = entries.filter((row) => row.contentType !== 'DESCRIPTION').map((row) => row.parts)
   const first = rows[0] ?? []
+  // a course's rows name no channel: they start with the views, or with the age where the views are hidden
+  if (VIEW_COUNT_ICONS.has(first[0]?.leading_icon_name ?? '') || isAge(first[0])) return { byline: [], stats: first, description: explicitDescription }
   // a collaboration's later names are parts of their own ('and Invicta')
   const splitIndex = own ? -1 : first.findIndex((part, index) => index > 0 && !presentText(lockupPartText(part))?.startsWith('and '))
   if (rows.length > 1) {
@@ -1486,6 +1490,7 @@ export const normalizeLockupVideo = (input: unknown, { own = false }: { own?: bo
   const badges = image?.overlays?.flatMap((overlay) => overlay.badges ?? []) ?? []
   const length = badges.find((badge) => durationSeconds(badge.text) !== undefined)
   const { byline, stats, description } = lockupLines(lockup, own)
+  const [views, age] = isAge(stats[0]) ? [undefined, stats[0]] : stats
   const metadata = lockup.metadata?.metadata
   const rowBadges = metadata?.metadata_rows?.flatMap((row) => row.badges ?? []) ?? []
   const onTap = lockup.renderer_context?.command_context?.on_tap
@@ -1523,9 +1528,9 @@ export const normalizeLockupVideo = (input: unknown, { own = false }: { own?: bo
       .find((label) => Boolean(label)),
     durationSeconds: durationSeconds(length?.text),
     isMusic: length?.icon_name === 'MUSIC' ? true : undefined,
-    viewCount: text(stats[0]?.text),
-    viewCountIcon: VIEW_COUNT_ICONS.has(stats[0]?.leading_icon_name ?? '') ? true : undefined,
-    publishedText: text(stats[1]?.text),
+    viewCount: text(views?.text),
+    viewCountIcon: VIEW_COUNT_ICONS.has(views?.leading_icon_name ?? '') ? true : undefined,
+    publishedText: text(age?.text),
     ...(description ? { descriptionSnippet: description } : {}),
     // a collaboration's row sends none, and youtube.com draws only the gap there
     metaDelimiter: metadata?.delimiter ?? ' ',
