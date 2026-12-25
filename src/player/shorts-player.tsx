@@ -131,10 +131,10 @@ const playerStyle = css`
     }
   }
 
-  /* In the middle like the spinner, since the title overlay owns the bottom edge. */
+  /* In the middle like the spinner, since the title overlay owns the bottom edge, and on a phone the buttons the right one. */
   .status {
     position: absolute;
-    inset: 50% 1.2rem auto;
+    inset: 50% min(6rem, 20%) auto;
     transform: translateY(-50%);
     display: grid;
     justify-items: center;
