@@ -300,6 +300,8 @@ test.describe('watching together', () => {
 
   test('a host whose computer slept comes to where the others are, who play on meanwhile', async ({ browser }) => {
     const { host, guest, apart, close } = await meet(browser, { host: { clock: true, loaded: 40 }, guest: { clock: true } })
+    // its jump to the host as it came is over, or the library takes the minute for what that jump cost and aims the next one as far ahead
+    await guest.page.waitForTimeout(2_000)
     // where the guest stood still or went back by more than a second
     const held = await guest.video.evaluateHandle((video: HTMLVideoElement) => {
       const held: number[] = []
