@@ -111,6 +111,20 @@ test('marks loaded runtimes, searches continuations explicitly and omits unavail
   await expect(main.getByRole('button', { name: 'Download a video' })).toBeFocused()
 })
 
+test('a row names everyone who made its video, and the search finds each of them', async ({ page }) => {
+  const main = await openFixture(page, '/playlist?list=PL-makers')
+  const names = main.locator('.rows').getByText('Sample studio and Copper Kettle')
+  await expect(names).toBeVisible({ timeout: 30_000 })
+  await main.getByRole('button', { name: 'Grid view' }).click()
+  await expect(main.locator('.rows.grid')).toHaveCount(1)
+  await expect(names).toBeVisible()
+  const search = main.getByRole('searchbox', { name: 'Search this playlist' })
+  await search.fill('nobody')
+  await expect(main.locator('.rows .row')).toHaveCount(0)
+  await search.fill('kettle')
+  await expect(main.locator('.rows .row')).toHaveCount(1)
+})
+
 test('adds one validated video to an editable playlist and undoes precisely the returned slot', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 760 })
   const main = await openFixture(page)

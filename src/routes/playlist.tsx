@@ -83,6 +83,7 @@ const PLAYLIST_VIEW_QUERY = gql(`
           isMembersOnly
           badges
           channel { id name isVerified isVerifiedArtist }
+          byline { text isVerified isVerifiedArtist }
         }
       }
       cursor

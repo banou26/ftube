@@ -33,6 +33,12 @@ describe('playlist detail rows', () => {
     expect(searchPlaylist(rows, '', 'playlist')).toEqual(rows)
   })
 
+  it('finds a row by any of its makers', () => {
+    const shared = { ...one, video: { ...one.video, byline: [{ text: 'Silver Lining' }, { text: 'and Copper Kettle' }] } }
+    const [row] = playlistRows([{ items: [shared] }])
+    expect(searchPlaylist([row!], 'silver kettle', 'playlist')).toEqual([row])
+  })
+
   it('counts each timed slot and puts unknown durations last in either direction', () => {
     expect(playlistRuntime(rows, '4 videos', false)).toMatchObject({ seconds: 365, timed: 4, total: true })
     expect(playlistRuntime(rows, '5 videos', false).total).toBe(false)
