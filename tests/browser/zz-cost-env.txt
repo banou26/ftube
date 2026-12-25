@@ -1,0 +1,1 @@
+export ARMS="base=https://f5a5eaa8.youtube-3c4.pages.dev mine=https://860c602a.youtube-3c4.pages.dev" ROUNDS=6 VIDEOS="video=dQw4w9WgXcQ stream=PhI1EBqEcmc watch-stream=PhI1EBqEcmc"
