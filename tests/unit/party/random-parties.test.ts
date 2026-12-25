@@ -1,5 +1,6 @@
 import type { RoomEventLike, RoomLike, StorageLike } from '@banou/watch-together'
 import type { PlaybackState } from '@banou/watch-together/playback'
+import type { PartyQueue } from '../../../src/party/queue'
 
 import { advance } from '@banou/watch-together/playback'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
@@ -16,8 +17,8 @@ vi.mock('@fkn/lib/rooms', () => ({ create: async () => door.room, join: async ()
 const SEEDS = [...Array(40).keys()]
 const PAGES = ['/watch?v=aaa', '/watch?v=bbb', '/results?search_query=cats', '/channel/UC1'] as const
 
-type Seen = { page: string | undefined, player: PlaybackState | undefined, lines: string[], members: number, over: boolean }
-type Member = { setPage: (path: string) => void, setPlayer: (state?: PlaybackState) => void, say: (text: string) => unknown, seen: () => Seen, leave: () => unknown }
+type Seen = { page: string | undefined, player: PlaybackState | undefined, queue?: string, lines: string[], members: number, over: boolean }
+type Member = { setPage: (path: string) => void, setPlayer: (state?: PlaybackState) => void, setQueue?: (titles: string) => void, say: (text: string) => unknown, seen: () => Seen, leave: () => unknown }
 type Tab = Member & { old: boolean, since: number, close: () => void, back: () => void }
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -81,6 +82,12 @@ const newMember = async (room: RoomLike, storage: StorageLike): Promise<Member> 
   const party = createPartyStore(loadPartyRooms, storage)
   let page: string | undefined
   let own: string | undefined
+  let queue: PartyQueue = { items: [], resumeIndex: 0 }
+  const setQueue = (next: PartyQueue) => {
+    queue = next
+    party.queue.set(next)
+  }
+  party.queue.onTake(setQueue)
   party.follow.onPage((path) => { page = path })
   await (storage.getItem('yt-client:party-invite') ? party.resume() : room.owner === room.self.id ? party.create() : party.join(room.invite))
   return {
@@ -89,11 +96,12 @@ const newMember = async (room: RoomLike, storage: StorageLike): Promise<Member> 
       party.follow.setPage(path)
     },
     setPlayer: state => party.follow.setPlayer(own!, state),
+    setQueue: titles => setQueue({ items: [...titles].map(title => ({ id: title.repeat(11), title })), resumeIndex: 0 }),
     say: party.chat.send,
     seen: () => {
       const state = party.getState()
       const video = videoIdOfPath(page)
-      return { page, player: video ? party.follow.player(video) : undefined, lines: party.chat.lines().map(({ text }) => text), members: state.status === 'active' ? state.members.length : 0, over: state.status === 'ended' }
+      return { page, player: video ? party.follow.player(video) : undefined, queue: queue.items.map(({ title }) => title).join(''), lines: party.chat.lines().map(({ text }) => text), members: state.status === 'active' ? state.members.length : 0, over: state.status === 'ended' }
     },
     leave: party.leave,
   }
@@ -115,13 +123,15 @@ const play = async (seed: number) => {
   }
   let page: string = PAGES[0]
   let player: PlaybackState | undefined = { paused: true, time: 60, rate: 1, at: Date.now() }
+  let queue: string | undefined = ''
+  let closed = false
   const host = () => tabs.get('host')!
   const tell = (state?: Partial<PlaybackState>) => { if (player) host().setPlayer(player = { ...now(player), ...state }) }
   for (const seat of seats) { await open(seat); if (seat.id === 'host') { host().setPage(page); tell() } await pass(700) }
   setInterval(() => { if (player && !player.paused) tell() }, 5_000)
   const count = Math.floor(next() * 14)
   for (let index = 0; index < count; index++) {
-    const [seat, step, ms] = [pick([seats[0]!, ...seats]), pick(['go', 'go', 'pause', 'seek', 'speed', 'say', 'blip', 'blip', 'reload']), pick([500, 7_500, 19_000])]
+    const [seat, step, ms] = [pick([seats[0]!, ...seats]), pick(['go', 'go', 'pause', 'seek', 'speed', 'queue', 'queue', 'say', 'blip', 'blip', 'reload']), pick([500, 7_500, 19_000])]
     const { id, old } = seat
     if (step === 'go') {
       page = pick(PAGES)
@@ -131,17 +141,20 @@ const play = async (seed: number) => {
     } else if (step === 'pause') tell({ paused: next() < 0.7 })
     else if (step === 'seek') tell({ time: Math.floor(next() * 1_000) })
     else if (step === 'speed') tell({ rate: pick([0.5, 1, 2]) })
+    else if (step === 'queue') { if (!closed) host().setQueue?.(queue = pick(['a', 'ab', 'cab', ''])) }
     else if (step === 'say') { if (!away.size) { said.push(`line ${index}`); tabs.get(id)!.say(`line ${index}`) } }
     // an old guest that was away waits for the host's next word, and an old tab reloads into a new one
     else if (away.has(id) || old && (id !== 'host' || step === 'reload')) continue
     else {
       away.add(id)
       if (step === 'reload') tabs.get(id)!.close()
+      // a host has back what the others know, which may be what was before
+      if (step === 'reload' && id === 'host') [queue, closed] = [undefined, true]
       setTimeout(async () => {
         away.delete(id)
         if (step === 'blip') return tabs.get(id)!.back()
         await open(seat)
-        if (id === 'host') { host().setPage(page); tell() }
+        if (id === 'host') { closed = false; host().setPage(page); tell() }
       }, ms)
     }
     steps.push(`${id} ${step} ${ms}`)
@@ -150,12 +163,15 @@ const play = async (seed: number) => {
   await pass(60_000)
 
   const truth = player && { paused: player.paused, rate: player.rate, near: true }
+  // an old host says nothing of a queue
+  if (host().old) queue = ''
+  queue ??= host().seen().queue
   const seen = [...tabs].map(([id, { old, since, seen }]) => {
-    const { page: where, player: there, lines, members, over } = seen()
+    const { page: where, player: there, queue: has, lines, members, over } = seen()
     const same = there && { paused: there.paused, rate: there.rate, near: Math.abs(there.time - now(player ?? there).time) < 2.5 }
-    return { id, old, page: id === 'host' ? page : where, player: id === 'host' ? truth : same, missed: said.slice(since).join() === lines.join() ? '' : lines.join(), members, over }
+    return { id, old, page: id === 'host' ? page : where, player: id === 'host' ? truth : same, queue: old ? queue : has, missed: said.slice(since).join() === lines.join() ? '' : lines.join(), members, over }
   })
-  const wanted = seats.map(({ id, old }) => ({ id, old, page, player: truth, missed: '', members: 3, over: false }))
+  const wanted = seats.map(({ id, old }) => ({ id, old, page, player: truth, queue, missed: '', members: 3, over: false }))
   const flood = seats.some(({ sent }) => sent.some((at, index) => sent[index + 30]! - at < 3_000))
   await host().leave()
   await pass(2_000)

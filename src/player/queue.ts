@@ -6,7 +6,7 @@ export type QueueEntry = {
   title: string
   thumbnail?: string | null
   durationSeconds?: number | null
-  channel?: { id: string, name: string } | null
+  channel?: { name: string } | null
 }
 
 /** Snapshot of the session playback queue. */
@@ -16,9 +16,12 @@ export type QueueState = {
   resumeIndex: number
 }
 
+/** A queue with nothing in it. */
+export const NO_QUEUE: QueueState = { items: [], currentIndex: -1, resumeIndex: 0 }
+
 const listeners = new Set<(state: QueueState) => void>()
 
-let state: QueueState = { items: [], currentIndex: -1, resumeIndex: 0 }
+let state = NO_QUEUE
 
 const publish = (next: QueueState) => {
   state = next
@@ -61,7 +64,7 @@ export const removeFromQueue = (index: number) => {
   if (index < 0 || index >= state.items.length) return
   const items = state.items.filter((_, candidate) => candidate !== index)
   if (items.length === 0) {
-    publish({ items: [], currentIndex: -1, resumeIndex: 0 })
+    publish(NO_QUEUE)
     return
   }
   if (index === state.currentIndex) {
@@ -123,7 +126,7 @@ export const syncQueueVideo = (videoId: string | undefined) => {
 /** Empties the session playback queue. */
 export const clearQueue = () => {
   if (state.items.length === 0 && state.currentIndex === -1 && state.resumeIndex === 0) return
-  publish({ items: [], currentIndex: -1, resumeIndex: 0 })
+  publish(NO_QUEUE)
 }
 
 /** Removes an entry matching `id` from the queue if present. */
@@ -168,6 +171,12 @@ export const restoreQueue = (snapshot: QueueState) => {
   const currentIndex = state.currentIndex >= 0 ? state.currentIndex + prepended.length : -1
   const resumeIndex = currentIndex >= 0 ? currentIndex + 1 : state.resumeIndex + prepended.length
   publish({ items, currentIndex, resumeIndex })
+}
+
+/** Puts other videos in the queue. What plays goes on from its own place among them, and any other video with the one at `resumeIndex`. */
+export const replaceQueue = ({ items, resumeIndex }: Pick<QueueState, 'items' | 'resumeIndex'>, playing: string | undefined) => {
+  const currentIndex = items.findIndex(({ id }) => id === playing)
+  publish({ items, currentIndex, resumeIndex: currentIndex >= 0 ? currentIndex + 1 : resumeIndex })
 }
 
 /** Subscribes a component to the session playback queue. */

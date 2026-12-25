@@ -1,31 +1,15 @@
-import type { RoomEventLike, RoomLike, RoomsApi } from '@banou/watch-together'
-
 import { createParty } from '@banou/watch-together'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { suggestFeature } from '../../../src/party/suggest'
-import { fakeRoom } from './fake-room'
+import { fakeLine, fakeRoom } from './fake-room'
 
 const [CATS, DOGS, BIRDS] = ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc'].map(id => ({ id, title: `Video ${id[0]}`, durationSeconds: 90 })) as [Video, Video, Video]
 type Video = { id: string, title: string, durationSeconds: number }
 
 /** One tab in the party, whose connection can drop and come back. */
 const tab = (room: ReturnType<typeof fakeRoom>, id: string) => {
-  let away = false
-  let hear: (event: RoomEventLike) => void = () => {}
-  const line = (seat: RoomLike): RoomLike => ({
-    ...seat,
-    send: async (text) => {
-      if (away) throw new Error('unavailable')
-      return seat.send(text)
-    },
-    on: async (listener) => {
-      hear = listener
-      return seat.on((event) => { if (!away) listener(event) })
-    },
-  })
-  const seats = room.rooms(id)
-  const rooms: RoomsApi = { create: async () => line(await seats.create()), join: async invite => line(await seats.join(invite)) }
+  const { rooms, drop, back } = fakeLine(room, id)
   const party = createParty({ rooms, storage: null })
   const suggest = party.use(suggestFeature).api
   const asked: string[] = []
@@ -33,13 +17,8 @@ const tab = (room: ReturnType<typeof fakeRoom>, id: string) => {
   suggest.onAsked(({ from, id }) => asked.push(`${from} ${id}`))
   suggest.onSettled(({ from, id }, verdict) => settled.push(`${from} ${id} ${verdict}`))
   return {
-    party, suggest, asked, settled,
+    party, suggest, asked, settled, drop, back,
     list: () => suggest.list().map(({ from, id }) => `${from} ${id}`),
-    drop: () => { away = true },
-    back: () => {
-      away = false
-      hear({ type: 'rejoined' } as RoomEventLike)
-    },
   }
 }
 

@@ -15,6 +15,12 @@ export const useParty = (store: PartyStore = party) => {
   return state
 }
 
+/** Whether this tab is in a party that somebody else leads. */
+export const useGuest = () => {
+  const state = useParty()
+  return state.status === 'active' && !state.isLeader
+}
+
 const useTick = (subscribe: (listener: () => void) => () => void) => {
   const [tick, setTick] = useState(0)
   useEffect(() => subscribe(() => setTick(value => value + 1)), [subscribe])

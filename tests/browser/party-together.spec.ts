@@ -280,6 +280,44 @@ test.describe('watching together', () => {
     await close()
   })
 
+  test('a guest sees what the host queued, goes on with it as the next host, and its own is back after the party', async ({ browser }) => {
+    const { host, guest, close } = await meet(browser, { host: { settings: { autoplay: false } } })
+    const queue = ({ page }: typeof host) => page.getByRole('region', { name: 'Queue' })
+    await host.page.getByRole('button', { name: 'More actions for Third Preview Video' }).first().click()
+    await host.page.getByRole('menuitem', { name: 'Add to queue', exact: true }).click()
+    await expect(queue(guest)).toContainText('Third Preview VideoChannel Three')
+    // to fold it, while the host can clear it and move or remove the video as well
+    await expect(queue(guest).getByRole('button')).toHaveCount(1)
+    await expect(queue(host).getByRole('button')).toHaveCount(5)
+
+    await host.page.getByRole('button', { name: /Hosting/ }).click()
+    await host.page.getByRole('button', { name: /^Make host: / }).click()
+    await expect(queue(guest).getByRole('button')).toHaveCount(5)
+    await expect(queue(host).getByRole('button')).toHaveCount(1)
+    // the first of the videos beside this one is another
+    await nextVideo(guest.page)
+    for (const { page } of [guest, host]) await expect(page).toHaveURL(/v=prevvid0003$/)
+    await expect(queue(host)).toContainText('1 / 1')
+
+    // a video that a guest opened for itself ends as if nothing was queued
+    await guest.page.getByRole('button', { name: 'More actions for Second Preview Video' }).first().click()
+    await guest.page.getByRole('menuitem', { name: 'Add to queue', exact: true }).click()
+    await expect(queue(host)).toContainText('Second Preview Video')
+    await host.page.getByRole('link', { name: 'First Search Video' }).first().click()
+    await expect(host.page).toHaveURL(/v=dockvid0001$/)
+    await expect.poll(async () => (await host.now()).time, { timeout: 30_000 }).toBeGreaterThan(0.5)
+    await host.seek(117)
+    await expect(host.page.locator('[data-end-screen="suggestions"]')).toBeVisible({ timeout: 15_000 })
+    await expect(host.page).toHaveURL(/v=dockvid0001$/)
+
+    await queue(guest).getByRole('button', { name: 'Clear queue' }).click()
+    await expect(queue(host)).toHaveCount(0)
+    await host.page.getByRole('button', { name: /Following/ }).click()
+    await host.page.getByRole('button', { name: 'Leave room', exact: true }).click()
+    await expect(queue(host)).toContainText('Third Preview Video')
+    await close()
+  })
+
   test('a guest is let go while the host is on the party page, and its sleep timer stops its video for good', async ({ browser }) => {
     const { host, guest, close } = await meet(browser)
     await openPartyPage(host.page)

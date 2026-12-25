@@ -25,7 +25,7 @@ import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor, shortsLink } from '../player/links'
 import { playlistViewer } from '../player/playlist-data'
 import { useDeArrow, type UseDeArrowResult } from '../player/dearrow'
-import { useParty } from '../party/use-party'
+import { useGuest } from '../party/use-party'
 import { useSession } from '../session'
 import { showUndoableToast } from '../undo'
 import { AvatarStack, BylineNames, CollaboratorsButton } from './byline'
@@ -153,8 +153,7 @@ const CardMenuPanel = (
 ) => {
   const session = useSession()
   const { ready, signedIn } = session
-  const room = useParty()
-  const guest = room.status === 'active' && !room.isLeader
+  const guest = useGuest()
   const client = useClient()
   const [pending, setPending] = useState(false)
   const [, addToPlaylist] = useMutation(AddToPlaylistDocument)

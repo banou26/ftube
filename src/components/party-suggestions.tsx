@@ -76,10 +76,10 @@ const style = css`
 export const queueRuns = ({ videoId, list, kind }: PlayerSession) => Boolean(videoId && !list && kind !== 'short')
 
 /** Plays a suggestion, queues it or passes on it, as whoever leads. One that plays is settled by its page, see `PartySync`. */
-export const settle = (store: PartyStore, { id, title, thumbnail, durationSeconds }: Suggestion, verdict: Verdict, navigate: (to: string) => void) => {
-  if (verdict === 'played') return navigate(watchHrefFor(id))
-  if (verdict === 'queued') addToQueue({ id, title, thumbnail, durationSeconds })
-  store.suggest.settle(id, verdict)
+export const settle = (store: PartyStore, suggestion: Suggestion, verdict: Verdict, navigate: (to: string) => void) => {
+  if (verdict === 'played') return navigate(watchHrefFor(suggestion.id))
+  if (verdict === 'queued') addToQueue(suggestion)
+  store.suggest.settle(suggestion.id, verdict)
 }
 
 const CHOICES = [['played', 'Play now', Play], ['queued', 'Add to queue', ListPlus], ['declined', 'Decline', X]] as const

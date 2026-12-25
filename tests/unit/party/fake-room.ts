@@ -49,3 +49,30 @@ export const fakeRoom = () => {
     rooms: (id: string): RoomsApi => ({ create: async () => sit(id), join: async () => sit(id) }),
   }
 }
+
+/** The way of one tab into the room, whose connection can drop and come back. */
+export const fakeLine = (room: ReturnType<typeof fakeRoom>, id: string) => {
+  let away = false
+  let hear: (event: RoomEventLike) => void = () => {}
+  const line = (seat: RoomLike): RoomLike => ({
+    ...seat,
+    send: async (text) => {
+      if (away) throw new Error('unavailable')
+      return seat.send(text)
+    },
+    on: async (listener) => {
+      hear = listener
+      return seat.on((event) => { if (!away) listener(event) })
+    },
+  })
+  const seats = room.rooms(id)
+  const rooms: RoomsApi = { create: async () => line(await seats.create()), join: async invite => line(await seats.join(invite)) }
+  return {
+    rooms,
+    drop: () => { away = true },
+    back: () => {
+      away = false
+      hear({ type: 'rejoined' } as RoomEventLike)
+    },
+  }
+}

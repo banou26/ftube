@@ -5,11 +5,12 @@ import { party } from '../party'
 import { partySenderLabel } from '../party/over-screen'
 import { normalizePartyPath, videoIdOfPath } from '../party/path'
 import { useSuggestions } from '../party/use-party'
+import { replaceQueue, useQueue } from '../player/queue'
 import { getPlayerSession } from '../player/session'
 import { queueRuns, settle } from './party-suggestions'
 import { showToast } from './ui/toast'
 
-/** Takes this tab where the party's leader goes. Mounted once above the router, so it works from every page. */
+/** Takes this tab where the party's leader goes, and its queue along. Mounted once above the router, so it works from every page. */
 export const PartySync = () => {
   const [location, navigate] = useLocation()
   const path = normalizePartyPath(location, useSearch())
@@ -41,6 +42,9 @@ export const PartySync = () => {
     if (from !== party.selfId() || party.isLeader() || verdict === 'played') return
     showToast(`${verdict === 'queued' ? 'Added to the queue' : 'Declined'}: ${title}`)
   }), [])
+  useEffect(() => party.queue.onTake(next => replaceQueue(next, getPlayerSession().videoId)), [])
+  const queue = useQueue()
+  useEffect(() => party.queue.set(queue), [queue])
   useEffect(() => { void party.resume() }, [])
 
   return null

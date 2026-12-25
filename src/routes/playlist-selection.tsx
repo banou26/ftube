@@ -13,7 +13,7 @@ import { Close, Delete, Playlists, WatchLater } from '../components/symbols'
 import { pillStyle } from '../components/ui/choice-styles'
 import { Dialog, openDialogFromButton } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
-import { useParty } from '../party/use-party'
+import { useGuest } from '../party/use-party'
 import { appendQueueEntry, getQueue, removeFromQueueById } from '../player/queue'
 import { getPlayerSession, openPlayer } from '../player/session'
 import { fullLine } from '../playlists/store'
@@ -193,9 +193,7 @@ export const usePlaylistSelection = ({ listId, title, viewer, scope, editable, v
   const all = count > 0 && count === visible.length
   const mixed = count > 0 && !all
   const locked = pending || disabled
-  const room = useParty()
-  // the queue of a guest waits for the party to end
-  const guest = room.status === 'active' && !room.isLeader
+  const guest = useGuest()
   useLayoutEffect(() => {
     if (master.current) master.current.indeterminate = mixed
   }, [mixed])

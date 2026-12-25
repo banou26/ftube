@@ -15,6 +15,7 @@ import { setMobileSearchOpen, shouldCollapseMiniplayer, useMobileSearchOpen } fr
 import { isPastStreamVideo } from '../feeds/filter'
 import { useRecordWatched } from '../history/record'
 import { party } from '../party'
+import { useFollowing, useGuest } from '../party/use-party'
 import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { isAllowedWithHideShorts } from '../shorts-filter'
 import { isSpaceTarget, isTypingTarget } from './controls'
@@ -55,7 +56,7 @@ import { useDeArrow } from './dearrow'
 import { useEffectiveChapters } from './use-effective-chapters'
 import { useSponsorSegments } from './sponsorblock'
 import { hasNextInQueue, markPlayed, nextQueueIndex, pickAutoplay, previousQueueIndex } from './up-next'
-import { nextInQueueIndex, previousInQueueIndex, syncQueueVideo, useQueue } from './queue'
+import { NO_QUEUE, nextInQueueIndex, previousInQueueIndex, syncQueueVideo, useQueue } from './queue'
 import VideoPlayer from './video-player'
 import { toggleVideoMute } from './volume'
 import { descriptionOf, WATCH_META_QUERY } from './watch-query'
@@ -1014,7 +1015,11 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
     syncQueueVideo(videoId)
   }, [videoId])
 
-  const localQueue = useQueue()
+  const queue = useQueue()
+  const guest = useGuest()
+  useFollowing()
+  // a guest has the party's queue, which goes on after the party's videos and not after one of its own
+  const localQueue = guest && queue.currentIndex < 0 && !party.follow.isOn(videoId ?? '') ? NO_QUEUE : queue
   const playlist = session.list !== undefined && watch?.playlist?.id === session.list ? watch.playlist : undefined
   const count = playlist?.items.length ?? 0
   const current = Math.min(Math.max(playlist?.currentIndex ?? 0, 0), Math.max(count - 1, 0))

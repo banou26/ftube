@@ -3,6 +3,7 @@ import type { QueueEntry } from '../player/queue'
 import { defineFeature } from '@banou/watch-together'
 
 import { addTo } from './follow'
+import { decodeVideo, encodeVideo } from './video'
 
 /** A video that `from`, a member of the party, would like to watch next, and said so at `at`. */
 export type Suggestion = QueueEntry & { from: string, at: number }
@@ -11,7 +12,6 @@ export type Suggestion = QueueEntry & { from: string, at: number }
 export type Verdict = 'played' | 'queued' | 'declined'
 
 const MOST_EACH = 10
-const TITLE_CHARS = 200
 const REPEAT_AFTER_MS = 500
 /** What a tab hears this soon after it came in was suggested before, which is no news. */
 const CATCH_UP_MS = 3_000
@@ -19,18 +19,9 @@ const CATCH_UP_MS = 3_000
 const keyOf = ({ from, id, at }: Suggestion) => `${from} ${id} ${at}`
 
 const decode = (raw: unknown, from: string): Suggestion | undefined => {
-  const { id, title, durationSeconds, at } = (raw ?? {}) as Record<string, unknown>
-  if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id) || typeof title !== 'string' || !title.trim()) return undefined
-  if (typeof at !== 'number') return undefined
-  return {
-    id,
-    title: title.slice(0, TITLE_CHARS),
-    // never an address of the member's choice, which every browser in the party would open
-    thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
-    ...(typeof durationSeconds === 'number' && durationSeconds > 0 ? { durationSeconds } : {}),
-    from,
-    at,
-  }
+  const video = decodeVideo(raw)
+  const { at } = (raw ?? {}) as { at?: unknown }
+  return video && typeof at === 'number' ? { ...video, from, at } : undefined
 }
 
 /**
@@ -56,8 +47,7 @@ export const suggestFeature = defineFeature('suggest', ({ party, send, onMessage
   }
   const by = (member: string | undefined) => all.filter(({ from }) => from === member)
   const drop = (member: string) => set(all.filter(({ from }) => from !== member))
-  const say = (own: readonly Suggestion[]) =>
-    send({ own: own.map(({ id, title, durationSeconds, at }) => ({ id, title, durationSeconds, at })) })
+  const say = (own: readonly Suggestion[]) => send({ own: own.map(one => ({ ...encodeVideo(one), at: one.at })) })
   // one round reaches everybody who asked meanwhile
   const repeat = () => {
     repeating ??= setTimeout(() => {

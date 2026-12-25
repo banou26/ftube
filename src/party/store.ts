@@ -4,15 +4,16 @@ import { createParty } from '@banou/watch-together'
 import { chatFeature } from '@banou/watch-together/chat'
 
 import { followFeature } from './follow'
+import { queueFeature } from './queue'
 import { suggestFeature } from './suggest'
 
 export const PARTY_SESSION_KEY = 'yt-client:party-invite'
 export const PARTY_NAME_KEY = 'yt-client:party-name'
 
 /**
- * FTube's watch together: the shared library's party, its chat, following whoever leads from page to page, and the videos
- * the others suggest. A tab is in one party and comes back to it after a reload. When whoever leads leaves, the party goes
- * on under somebody else.
+ * FTube's watch together: the shared library's party, its chat, following whoever leads from page to page, its queue, and the
+ * videos the others suggest. A tab is in one party and comes back to it after a reload. When whoever leads leaves, the party
+ * goes on under somebody else.
  */
 export const createPartyStore = (rooms: RoomsLoader, storage?: StorageLike | null, social?: SocialLoader) => {
   const party = createParty({
@@ -20,7 +21,13 @@ export const createPartyStore = (rooms: RoomsLoader, storage?: StorageLike | nul
     ...(storage === undefined ? {} : { storage }),
     ...(social ? { social } : {}),
   })
-  return { ...party, chat: party.use(chatFeature()).api, follow: party.use(followFeature).api, suggest: party.use(suggestFeature).api }
+  return {
+    ...party,
+    chat: party.use(chatFeature()).api,
+    follow: party.use(followFeature).api,
+    queue: party.use(queueFeature).api,
+    suggest: party.use(suggestFeature).api,
+  }
 }
 
 export type PartyStore = ReturnType<typeof createPartyStore>

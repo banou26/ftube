@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ListVideo, X } from 'lucide
 import { useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
+import { useGuest } from '../party/use-party'
 import { useDeArrow } from '../player/dearrow'
 import { clearQueue, getQueue, insertQueueEntry, moveInQueue, removeFromQueue, restoreQueue, setQueueIndex, useQueue } from '../player/queue'
 import { showUndoableToast } from '../undo'
@@ -213,11 +214,13 @@ const QueuePanelRow = ({
   index,
   total,
   active,
+  guest,
 }: {
   item: QueueEntry
   index: number
   total: number
   active: boolean
+  guest: boolean
 }) => {
   const rowRef = useRef<HTMLLIElement>(null)
   const deArrow = useDeArrow(item.id, {
@@ -251,50 +254,53 @@ const QueuePanelRow = ({
           {item.channel?.name ? <span className='channel'>{item.channel.name}</span> : undefined}
         </span>
       </Link>
-      <div className='row-actions'>
-        <button
-          type='button'
-          className='icon-btn'
-          aria-label={`Move ${deArrow.title} up`}
-          disabled={index === 0}
-          onClick={() => moveInQueue(index, index - 1)}
-        >
-          <ArrowUp size={14} strokeWidth={1.5} />
-        </button>
-        <button
-          type='button'
-          className='icon-btn'
-          aria-label={`Move ${deArrow.title} down`}
-          disabled={index === total - 1}
-          onClick={() => moveInQueue(index, index + 1)}
-        >
-          <ArrowDown size={14} strokeWidth={1.5} />
-        </button>
-        <button
-          type='button'
-          className='icon-btn'
-          aria-label={`Remove ${deArrow.title} from queue`}
-          onClick={() => {
-            const removed = item
-            const wasCurrent = active
-            removeFromQueue(index)
-            showUndoableToast('Removed from queue', {
-              label: `Remove ${deArrow.title} from queue`,
-              undo: () => insertQueueEntry(removed, index, wasCurrent),
-              undoneMessage: 'Restored to queue',
-            })
-          }}
-        >
-          <X size={14} strokeWidth={1.5} />
-        </button>
-      </div>
+      {!guest && (
+        <div className='row-actions'>
+          <button
+            type='button'
+            className='icon-btn'
+            aria-label={`Move ${deArrow.title} up`}
+            disabled={index === 0}
+            onClick={() => moveInQueue(index, index - 1)}
+          >
+            <ArrowUp size={14} strokeWidth={1.5} />
+          </button>
+          <button
+            type='button'
+            className='icon-btn'
+            aria-label={`Move ${deArrow.title} down`}
+            disabled={index === total - 1}
+            onClick={() => moveInQueue(index, index + 1)}
+          >
+            <ArrowDown size={14} strokeWidth={1.5} />
+          </button>
+          <button
+            type='button'
+            className='icon-btn'
+            aria-label={`Remove ${deArrow.title} from queue`}
+            onClick={() => {
+              const removed = item
+              const wasCurrent = active
+              removeFromQueue(index)
+              showUndoableToast('Removed from queue', {
+                label: `Remove ${deArrow.title} from queue`,
+                undo: () => insertQueueEntry(removed, index, wasCurrent),
+                undoneMessage: 'Restored to queue',
+              })
+            }}
+          >
+            <X size={14} strokeWidth={1.5} />
+          </button>
+        </div>
+      )}
     </li>
   )
 }
 
-/** Watch-page panel displaying the local playback queue with reorder, remove, and clear controls. */
+/** Watch-page panel displaying the playback queue with reorder, remove, and clear controls, which only the host has in a party. */
 export const QueuePanel = () => {
   const queue = useQueue()
+  const guest = useGuest()
   const [collapsed, setCollapsed] = useState(false)
 
   if (queue.items.length === 0) return null
@@ -313,22 +319,24 @@ export const QueuePanel = () => {
           </h2>
           <div className='panel-sub'>{position}</div>
         </div>
-        <button
-          type='button'
-          className='clear'
-          aria-label='Clear queue'
-          onClick={() => {
-            const snapshot = getQueue()
-            clearQueue()
-            showUndoableToast('Queue cleared', {
-              label: 'Clear queue',
-              undo: () => restoreQueue(snapshot),
-              undoneMessage: 'Queue restored',
-            })
-          }}
-        >
-          Clear
-        </button>
+        {!guest && (
+          <button
+            type='button'
+            className='clear'
+            aria-label='Clear queue'
+            onClick={() => {
+              const snapshot = getQueue()
+              clearQueue()
+              showUndoableToast('Queue cleared', {
+                label: 'Clear queue',
+                undo: () => restoreQueue(snapshot),
+                undoneMessage: 'Queue restored',
+              })
+            }}
+          >
+            Clear
+          </button>
+        )}
         <button
           type='button'
           className='collapse'
@@ -349,6 +357,7 @@ export const QueuePanel = () => {
                 index={index}
                 total={queue.items.length}
                 active={index === queue.currentIndex}
+                guest={guest}
               />
             ))}
           </ol>
