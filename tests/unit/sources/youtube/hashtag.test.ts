@@ -18,6 +18,8 @@ describe('encodeHashtagParams', () => {
   it('encodes ALL and SHORTS FEhashtag params matching live YouTube tokens', () => {
     expect(encodeHashtagParams('asmr', 'ALL')).toBe('6gUKCgRhc21yEAAYAQ%3D%3D')
     expect(encodeHashtagParams('asmr', 'SHORTS')).toBe('6gUKCgRhc21yEAAYAw%3D%3D')
+    // the link of #кошки on youtube.com, 2026-12-25
+    expect(encodeHashtagParams('кошки', 'ALL')).toBe('6gUQCgrQutC-0YjQutC4EAAYAQ%3D%3D')
     const jp = base64Bytes(encodeHashtagParams('アニメ', 'ALL'))
     expect(new TextDecoder().decode(protoField(jp, [93, 1]) as Uint8Array)).toBe('アニメ')
     expect(protoField(jp, [93, 2])).toBe(0)

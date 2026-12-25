@@ -54,6 +54,9 @@ const bytesToBase64 = (bytes: Uint8Array) => {
   return btoa(binary)
 }
 
+/** What upstream reads as params: it answers a plain base64 `+` or `/` with HTTP 400, measured 2026-12-25 on #кошки. */
+const bytesToBase64Url = (bytes: Uint8Array) => bytesToBase64(bytes).replaceAll('+', '-').replaceAll('/', '_')
+
 /** Encodes `FEhashtag` browse params (field 93 wrapping `{ 1: tag, 2: 0, 3: 1 | 3 }`). */
 export const encodeHashtagParams = (tag: string, tab: 'ALL' | 'SHORTS' = 'ALL') => {
   const bytes = new BinaryWriter()
@@ -67,7 +70,7 @@ export const encodeHashtagParams = (tag: string, tab: 'ALL' | 'SHORTS' = 'ALL') 
     .int32(tab === 'SHORTS' ? 3 : 1)
     .join()
     .finish()
-  return encodeURIComponent(bytesToBase64(bytes))
+  return encodeURIComponent(bytesToBase64Url(bytes))
 }
 
 /** Encodes fallback InnerTube `send_message` params when `actionPanel` did not supply them. */
@@ -107,10 +110,7 @@ export const encodeHypeInfoParams = (videoId: string, channelId: string) => {
   return encodeURIComponent(bytesToBase64(bytes))
 }
 
-/**
- * Encodes `comment/perform_comment_action` type 22 translation params in URL-safe base64url
- * so non-ASCII UTF-8 bytes that produce `+` or `/` do not trigger HTTP 400 upstream.
- */
+/** Encodes `comment/perform_comment_action` type 22 translation params. */
 export const encodeCommentTranslateAction = (text: string, targetLanguage: string) => {
   const bytes = new BinaryWriter()
     .tag(1, WireType.Varint)
@@ -139,7 +139,7 @@ export const encodeCommentTranslateAction = (text: string, targetLanguage: strin
     .string(targetLanguage)
     .join()
     .finish()
-  return encodeURIComponent(bytesToBase64(bytes).replaceAll('+', '-').replaceAll('/', '_'))
+  return encodeURIComponent(bytesToBase64Url(bytes))
 }
 
 const EXACT_SORT_CODE: Record<string, number> = { POPULARITY: 3 }
@@ -193,5 +193,5 @@ export const encodeSearchParams = (filters: {
   // Field 8 = { field 1 = 1 } signals YouTube to search verbatim without autocorrecting.
   if (filters.exact) writer.tag(8, WireType.LengthDelimited).fork().tag(1, WireType.Varint).int32(1).join()
   if (filters.anyway) writer.tag(30, WireType.Varint).int32(1)
-  return bytesToBase64(writer.finish())
+  return bytesToBase64Url(writer.finish())
 }
