@@ -214,3 +214,18 @@ test('initial video load shows the player and spinner with no Loading player tex
   await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(0)
   await expect(root.locator('.spinner')).toBeHidden()
 })
+
+test.describe('without JavaScript', () => {
+  test.use({ javaScriptEnabled: false })
+
+  for (const [colorScheme, color] of [['light', 'rgb(0, 0, 0)'], ['dark', 'rgb(255, 255, 255)']] as const) {
+    test(`a page says that it needs it, in the ${colorScheme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme })
+      await page.goto('/watch?v=dockvid0001')
+      const line = page.getByText('FTube needs JavaScript.')
+      await expect(line).toBeInViewport()
+      await expect(line).toHaveCSS('color', color)
+      await expect(page.getByRole('link', { name: 'Source on GitHub' })).toHaveAttribute('href', 'https://github.com/banou26/ftube')
+    })
+  }
+})
