@@ -1164,6 +1164,11 @@ describe('youtube normalization', () => {
     })
   })
 
+  it('says "1 view" of a video with one', () => {
+    const memo = new Map<string, unknown[]>([['VideoPrimaryInfo', [{ view_count: { view_count: { text: '1 view' }, extra_short_view_count: { text: '1' } } }]]])
+    expect(normalizeWatchMeta({ contents_memo: memo }, '3kvqX54GLAc')).toMatchObject({ viewCountText: '1 view', shortViewCountText: '1 view' })
+  })
+
   it('follows youtube.com\'s redirect page to an address that a creator wrote without its scheme', () => {
     expect(outboundUrl('https://www.youtube.com/redirect?event=channel_description&q=www.tiktok.com%2F%40linustech')).toBe('https://www.tiktok.com/@linustech')
     expect(outboundUrl('https://www.youtube.com/redirect?q=https%3A%2F%2Flttstore.com%2F')).toBe('https://lttstore.com/')

@@ -2879,7 +2879,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     publishedDateText: text(primary?.published) ?? text(primary?.relative_date),
     shortViewCountText: views?.is_live
       ? undefined
-      : presentText(views?.short_view_count) ?? (extraShort ? `${extraShort} views` : undefined),
+      : presentText(views?.short_view_count) ?? (extraShort ? `${extraShort} ${extraShort === '1' ? 'view' : 'views'}` : undefined),
     relativeDateText: presentText(primary?.relative_date),
     hashtags: superTitleRuns.filter(isHashtag).flatMap((run) => run.text?.trim() || []),
     superTitle: linkedRuns([{ runs: superTitleRuns.filter((run) => !isHashtag(run)) }]).filter((run) => run.url),
