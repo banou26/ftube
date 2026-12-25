@@ -4,7 +4,7 @@ import { Parser, YTNodes } from 'youtubei.js'
 
 import type { AccountRowFixture, AccountSectionFixture } from '../../fixtures/accounts-list'
 
-import { handleFromUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelAbout, normalizeChannelShelf, normalizeChannelTags, normalizeNotification, normalizeRuns, normalizeCommentThread, normalizeCommentView, normalizeCommunityPost, normalizeFeedVideo, normalizeLiveChatEmojis, normalizeLiveChatPinned, normalizeShortsLockup, normalizeGridPlaylist, normalizeLockupVideo, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistPanelVideo, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchTopic, normalizeSession, normalizeVideoDetails, normalizeWatchMeta, normalizeWatchPlaylist, parseChannelKeywords } from '../../../../src/sources/youtube/normalize'
+import { handleFromUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelAbout, normalizeChannelShelf, normalizeChannelTags, normalizeNotification, normalizeRuns, normalizeCommentThread, normalizeCommentView, normalizeCommunityPost, normalizeFeedVideo, normalizeLiveChatEmojis, normalizeLiveChatPinned, normalizeShortsLockup, normalizeGridPlaylist, normalizeLockupVideo, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistPanelVideo, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchTopic, normalizeSession, normalizeVideoDetails, normalizeWatchMeta, normalizeWatchPlaylist, parseChannelKeywords, outboundUrl } from '../../../../src/sources/youtube/normalize'
 import { accountsListAnswer, BRAND_PAGE_ID, multiAccountsListAnswer, OTHER_PAGE_ID, twoChannels, twoGoogleAccounts } from '../../fixtures/accounts-list'
 
 // the AccountItem nodes youtubei.js parses out of a WEB accounts_list answer, as the source's session read takes them
@@ -1162,6 +1162,13 @@ describe('youtube normalization', () => {
       relativeDateText: '17y ago',
       hashtags: ['#OfficialMusicVideo', '#NeverGonnaGiveYouUp'],
     })
+  })
+
+  it('follows youtube.com\'s redirect page to an address that a creator wrote without its scheme', () => {
+    expect(outboundUrl('https://www.youtube.com/redirect?event=channel_description&q=www.tiktok.com%2F%40linustech')).toBe('https://www.tiktok.com/@linustech')
+    expect(outboundUrl('https://www.youtube.com/redirect?q=https%3A%2F%2Flttstore.com%2F')).toBe('https://lttstore.com/')
+    expect(outboundUrl('https://www.youtube.com/redirect?q=javascript%3Aalert(1)')).toBeUndefined()
+    expect(outboundUrl('https://www.youtube.com/redirect')).toBeUndefined()
   })
 
   describe('a watch page youtube.com draws differently', () => {

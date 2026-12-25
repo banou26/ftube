@@ -1071,7 +1071,8 @@ export const outboundUrl = (url: string | undefined) => {
   try {
     const parsed = new URL(url ?? '')
     const target = parsed.hostname === 'www.youtube.com' && parsed.pathname === '/redirect'
-      ? new URL(parsed.searchParams.get('q') ?? '')
+      // written without its scheme by some creators
+      ? new URL((parsed.searchParams.get('q') ?? '').replace(/^(?!\w+:)/, 'https://'))
       : parsed
     return target.protocol === 'https:' || target.protocol === 'http:' ? target.href : undefined
   } catch {
