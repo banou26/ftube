@@ -24,9 +24,23 @@ const SEARCH_RESULT_TYPES = {
   shelf: 'SearchShelf',
 } as const satisfies Record<SourceSearchResult['kind'], string>
 
+// The app keeps one copy of each channel, the last one it got, and YouTube names a channel without its mark in its posts
+// and in some rows. So a mark that was read once is given with every later copy.
+const verified = new Set<string>()
+const artists = new Set<string>()
+
+const marked = (known: Set<string>, id: string, mark: boolean | null | undefined) => {
+  if (mark) known.add(id)
+  return known.has(id) ? true : mark ?? null
+}
+
 export const resolvers = {
   SearchResult: {
     __resolveType: (result) => SEARCH_RESULT_TYPES[result.kind],
+  },
+  Channel: {
+    isVerified: ({ id, isVerified }) => marked(verified, id, isVerified),
+    isVerifiedArtist: ({ id, isVerifiedArtist }) => marked(artists, id, isVerifiedArtist),
   },
   WatchMeta: {
     heatmap: (meta) => meta.heatmap ?? [],

@@ -27,7 +27,7 @@ type RunNode = {
     is_custom?: boolean
     is_custom_emoji?: boolean
   }
-  attachment?: { element?: { type?: { imageType?: { image?: { sources?: { clientResource?: { imageName?: string } }[] } } } } }
+  attachment?: { element?: { type?: { imageType?: { image?: { sources?: { clientResource?: { imageName?: string }, customImageSource?: { youtubeIconSource?: { clientResource?: { icon?: string } } } }[] } } } } }
   endpoint?: {
     payload?: {
       url?: string
@@ -499,9 +499,10 @@ const partTexts = (part: MetadataPartNode) => {
 const metadataTexts = (metadata: MetadataParts | undefined) =>
   metadata?.metadata_rows?.flatMap((row) => row.metadata_parts ?? []).flatMap(partTexts) ?? []
 
-// a lockup or a page header names its badge by icon rather than by an author badge style
-const VERIFIED_ICONS = new Set(['CHECK_CIRCLE_FILLED', 'CHECK_CIRCLE_THICK'])
-const ARTIST_ICONS = new Set(['AUDIO_BADGE', 'OFFICIAL_ARTIST_BADGE'])
+// a lockup or a page header names its badge by icon rather than by an author badge style, and in the form that about one
+// visit in nine gets, by the icon's label or by another name (measured 2026-12-25)
+const VERIFIED_ICONS = new Set(['CHECK_CIRCLE_FILLED', 'CHECK_CIRCLE_THICK', 'Verified', 'YTICON_FILL_VERIFIED_BADGE_S12'])
+const ARTIST_ICONS = new Set(['AUDIO_BADGE', 'OFFICIAL_ARTIST_BADGE', 'Official Artist Channel'])
 
 // the outlined play arrow youtube.com draws before a lockup's view count (measured 2026-11-10)
 const VIEW_COUNT_ICONS = new Set(['PLAY_ARROW_OUTLINED'])
@@ -518,7 +519,7 @@ const authorBadges = (author: Pick<Author, 'is_verified' | 'is_verified_artist'>
 
 const runIcons = (value: Text | undefined) =>
   (value?.runs ?? []).flatMap((run) => run.attachment?.element?.type?.imageType?.image?.sources ?? [])
-    .map((source) => source.clientResource?.imageName)
+    .map((source) => source.clientResource?.imageName ?? source.customImageSource?.youtubeIconSource?.clientResource?.icon)
 
 const authorChannel = (author: Author | undefined): SourceChannel | undefined => {
   const id = presentText(author?.id)

@@ -14,6 +14,19 @@ const rootFields = (type: 'Query' | 'Mutation') =>
     .map((line) => line.split(/[(:]/)[0]!.trim())
     .sort()
 
+describe('a channel', () => {
+  it('keeps a mark that was read once in the copies that come without it', () => {
+    const marks = (id: string, own: object = {}) => {
+      const channel = { id, name: 'Channel', ...own }
+      return [resolvers.Channel.isVerified(channel), resolvers.Channel.isVerifiedArtist(channel)]
+    }
+    expect(marks('UCplain')).toEqual([null, null])
+    expect(marks('UCnews', { isVerified: true })).toEqual([true, null])
+    expect(marks('UCsinger', { isVerifiedArtist: true })).toEqual([null, true])
+    expect([marks('UCnews'), marks('UCsinger'), marks('UCplain')]).toEqual([[true, null], [null, true], [null, null]])
+  })
+})
+
 describe('root queries', () => {
   it('delegates home to the active source', async () => {
     const source = {

@@ -76,7 +76,7 @@ index f6c85ea..94fca65 100644
  //# sourceMappingURL=ChannelVideoPlayer.js.map
 \ No newline at end of file
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js b/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js
-index 6e9c132..adcb829 100644
+index 6e9c132..ec3c3ed 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js
 +++ b/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js
 @@ -13,8 +13,13 @@ export default class ContentMetadataView extends YTNode {
@@ -84,7 +84,7 @@ index 6e9c132..adcb829 100644
                  text: part.text ? Text.fromAttributed(part.text) : null,
                  avatar_stack: Parser.parseItem(part.avatarStack, AvatarStackView),
 +                label: part.accessibilityLabel,
-+                icon_name: part.icon?.name,
++                icon_name: part.icon?.name ?? part.icon?.accessibilityLabel,
 +                leading_icon_name: part.leadingIcon?.name,
                  enable_truncation: data.enableTruncation
              })),
