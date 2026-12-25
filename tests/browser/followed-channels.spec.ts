@@ -244,6 +244,14 @@ test('signed out, a new group takes its channels from those that are followed, a
 test('without anybody followed, the channel list names both ways to have one', async ({ page }) => {
   await open(page, { channels: {} }, '/feed/channels')
   await expect(page.getByRole('heading', { name: 'Follow channels, or sign in to see your YouTube subscriptions' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('main').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-  await expect(page.getByRole('main').getByRole('button', { name: 'Import from YouTube', exact: true })).toBeVisible()
+  const ways = () => Promise.all(['Sign in', 'Import from YouTube'].map(async (name) => {
+    const { x, y, width } = (await page.getByRole('main').getByRole('button', { name, exact: true }).boundingBox())!
+    return { top: y, middle: Math.round(x + width / 2) }
+  }))
+  const beside = await ways()
+  expect(beside[1]!.top).toBe(beside[0]!.top)
+
+  // one under the other
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect.poll(async () => (await ways()).map(({ middle }) => middle)).toEqual([160, 160])
 })
