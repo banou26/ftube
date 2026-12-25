@@ -107,7 +107,7 @@ export const ChannelSearchResults = ({ channel, query, available, native, playli
   const extra = useTabMatches(channel.id, 'VIDEOS', query, !canSearch && available.includes('VIDEOS'), page => page.items)
   const lists = useTabMatches(channel.id, 'PLAYLISTS', query, available.includes('PLAYLISTS'), page => page.playlists)
   const posts = usePostMatches(channel.id, available.includes('COMMUNITY'))
-  const items = channelMatches(native, extra.items, [...playlists, ...lists.items], posts.items, {
+  const items = channelMatches({ videos: native, playlists }, { videos: extra.items, playlists: lists.items }, posts.items, {
     channel, query, kind, newest, settings, hideShorts,
   })
   const sources: Source[] = [

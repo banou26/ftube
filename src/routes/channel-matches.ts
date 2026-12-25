@@ -24,11 +24,12 @@ type Options = {
   hideShorts: boolean
 }
 
-/** Native channel search can match video metadata that is absent from a card. Supplemental feeds require a local match. */
+type Feed = { videos: readonly ChannelVideo[], playlists: readonly ChannelPlaylist[] }
+
+/** Native channel search can match metadata that is absent from a card. Supplemental feeds require a local match. */
 export const channelMatches = (
-  native: readonly ChannelVideo[],
-  extra: readonly ChannelVideo[],
-  playlists: readonly ChannelPlaylist[],
+  native: Feed,
+  extra: Feed,
   posts: readonly ChannelPost[],
   { channel, query, kind, newest, settings, hideShorts }: Options,
 ) => {
@@ -53,8 +54,15 @@ export const channelMatches = (
       push({ kind: 'Videos', video }, video.id, video.title, video.descriptionSnippet ?? video.description, video.publishedText, upstream)
     }
   }
-  videoMatches(native, true)
-  videoMatches(extra, false)
+  const playlistMatches = (playlists: readonly ChannelPlaylist[], upstream: boolean) => {
+    for (const playlist of playlists) {
+      if (playlist.channel?.id && playlist.channel.id !== channel.id) continue
+      if (matchesBlockedKeywords(playlist, settings.blockedKeywords)) continue
+      push({ kind: 'Playlists', playlist }, playlist.id, playlist.title, undefined, playlist.updatedText, upstream)
+    }
+  }
+  videoMatches(native.videos, true)
+  videoMatches(extra.videos, false)
   for (const post of posts) {
     if (post.author?.id && post.author.id !== channel.id) continue
     const secondary = [post.attachedVideo?.title, ...post.poll?.choices.map(choice => choice.text) ?? []].join(' ')
@@ -62,11 +70,8 @@ export const channelMatches = (
     if (post.attachedVideo && !matchesGlobalFeedRules(post.attachedVideo, settings, hideShorts)) continue
     push({ kind: 'Posts', post }, post.id, post.text, secondary, post.publishedText)
   }
-  for (const playlist of playlists) {
-    if (playlist.channel?.id && playlist.channel.id !== channel.id) continue
-    if (matchesBlockedKeywords(playlist, settings.blockedKeywords)) continue
-    push({ kind: 'Playlists', playlist }, playlist.id, playlist.title, undefined, playlist.updatedText)
-  }
+  playlistMatches(native.playlists, true)
+  playlistMatches(extra.playlists, false)
   found.sort((a, b) => (newest ? a.age - b.age : 0) || b.score - a.score)
   return found.map(item => item.entry)
 }
