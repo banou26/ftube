@@ -262,6 +262,30 @@ index 0000000..cfa24b0
 +        this.contents = Parser.parseArray(data.contents);
 +    }
 +}
+diff --git a/node_modules/youtubei.js/dist/src/parser/classes/SingleActionEmergencySupport.js b/node_modules/youtubei.js/dist/src/parser/classes/SingleActionEmergencySupport.js
+index 9a3d20f..ff3ad56 100644
+--- a/node_modules/youtubei.js/dist/src/parser/classes/SingleActionEmergencySupport.js
++++ b/node_modules/youtubei.js/dist/src/parser/classes/SingleActionEmergencySupport.js
+@@ -1,6 +1,8 @@
+ import Text from './misc/Text.js';
+ import NavigationEndpoint from './NavigationEndpoint.js';
+ import { YTNode } from '../helpers.js';
++import { Parser } from '../index.js';
++import Button from './Button.js';
+ export default class SingleActionEmergencySupport extends YTNode {
+     static type = 'SingleActionEmergencySupport';
+     action_text;
+@@ -15,6 +17,9 @@ export default class SingleActionEmergencySupport extends YTNode {
+         this.details = new Text(data.detailsText);
+         this.icon_type = data.icon.iconType;
+         this.endpoint = new NavigationEndpoint(data.navigationEndpoint);
++        this.title = new Text(data.title);
++        this.action_button = Parser.parseItem(data.actionButton, Button);
++        this.contacts = (data.contacts ?? []).map((contact) => new Text(contact.actionText));
+     }
+ }
+ //# sourceMappingURL=SingleActionEmergencySupport.js.map
+\ No newline at end of file
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/SubscribeButtonView.js b/node_modules/youtubei.js/dist/src/parser/classes/SubscribeButtonView.js
 index 07596db..b907770 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/SubscribeButtonView.js

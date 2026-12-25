@@ -13,6 +13,7 @@ const searchFilters = (filters: SearchFilters | null | undefined): SourceSearchF
     features: filters.features ?? undefined,
     unwatched: filters.unwatched ?? undefined,
     exact: filters.exact ?? undefined,
+    anyway: filters.anyway ?? undefined,
   }
 }
 

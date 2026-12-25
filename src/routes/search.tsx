@@ -22,6 +22,7 @@ import { Rail } from '../components/rail'
 import { MusicNote } from '../components/row-marks'
 import { SearchCard } from '../components/search-card'
 import { readSavedSearchFilters, searchCorrectionHref, searchFilters, searchParams, searchQueryHref } from '../components/search-filters'
+import { SearchHelp } from '../components/search-help'
 import { dateOperators, durationCheck } from '../components/search-ranges'
 import { SearchTools } from '../components/search-tools'
 import { ShortsShelf } from '../components/shorts-shelf'
@@ -97,6 +98,14 @@ const SEARCH_RESULTS_QUERY = gql(`
           videos { ...SearchVideo }
           shorts { id title inlinePlayerParams thumbnail animatedThumbnail viewCount shortsSequence durationSeconds isLive isUpcoming progressPercent }
         }
+      }
+      help {
+        title
+        body
+        links { kind label url }
+        details
+        notice
+        showLabel
       }
       topic {
         title
@@ -1008,6 +1017,7 @@ const SearchPage = () => {
   const stalled = Boolean(cursor && loadedPages.length >= EMPTY_PAGES_LIMIT
     && loadedPages.slice(-EMPTY_PAGES_LIMIT).every(entry => visible(entry.results).length === 0))
   const first = loadedPages[0]
+  const help = first?.help
   const topic = videoFilter ? undefined : first?.topic
   // Correction text can echo the operators we appended. Keep viewer-entered operators intact.
   const withoutDates = (text: string) => operators && text.endsWith(operators) ? text.slice(0, -operators.length) : text
@@ -1035,12 +1045,17 @@ const SearchPage = () => {
           ? `Showing results for ${correction.correctedQuery} instead of ${query}`
           : `Results for ${query}`}
       </h1>
-      <SearchTools
-        params={params}
-        hideShorts={hideShorts}
-        unwatched={Boolean(first?.unwatchedChip)}
-        watched={watched || hasWatchedResult(visibleItems)}
-      />
+      {help ? <SearchHelp help={help} showHref={`/results?${new URLSearchParams([...params, ['anyway', '1']])}`} /> : undefined}
+      {help?.showLabel
+        ? undefined
+        : (
+          <SearchTools
+            params={params}
+            hideShorts={hideShorts}
+            unwatched={Boolean(first?.unwatchedChip)}
+            watched={watched || hasWatchedResult(visibleItems)}
+          />
+        )}
       {first?.refinements && first.refinements.length > 0
         ? (
           <div className='refinements'>
@@ -1197,7 +1212,7 @@ const SearchPage = () => {
           )
           : undefined}
       </div>
-      {query.length > 0 && !fetching && !error && !cursor && visibleItems.length === 0
+      {query.length > 0 && !fetching && !error && !cursor && !help?.showLabel && visibleItems.length === 0
         ? emptyNotice
           ? (
             <div className='status empty-notice' role='status'>

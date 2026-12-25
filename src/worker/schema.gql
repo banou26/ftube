@@ -312,8 +312,35 @@ type SearchNotice {
   body: String
 }
 
+enum SearchHelpLinkKind {
+  WEBSITE
+  CHAT
+  PHONE
+}
+
+# A helpline's website, chat or telephone number. Without a url the label is all there is.
+type SearchHelpLink {
+  kind: SearchHelpLinkKind!
+  label: String!
+  url: String
+}
+
+# The panel with a helpline that youtube.com puts first on a search about
+# self-harm and the like, in its own words.
+type SearchHelp {
+  title: String!
+  body: String
+  links: [SearchHelpLink!]!
+  details: String
+  # Only while the results are held back: upstream's sentence about them, and
+  # the label of the link that asks again with `anyway`.
+  notice: String
+  showLabel: String
+}
+
 type SearchPage {
   results: [SearchResult!]!
+  help: SearchHelp
   # Only on a search's first page.
   topic: SearchTopic
   correction: SearchCorrection
@@ -411,6 +438,8 @@ input SearchFilters {
   unwatched: Boolean
   # youtube.com's verbatim exact-query override (sp=QgIIAQ==).
   exact: Boolean
+  # youtube.com's "Show anyway" under a SearchHelp (sp=8AEB).
+  anyway: Boolean
 }
 
 # The tabs a channel can expose. Which ones actually exist varies per channel,

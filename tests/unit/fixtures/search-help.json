@@ -1,0 +1,180 @@
+{
+  "held": {
+    "contents": {
+      "twoColumnSearchResultsRenderer": {
+        "primaryContents": {
+          "sectionListRenderer": {
+            "contents": [
+              {
+                "itemSectionRenderer": {
+                  "contents": [
+                    {
+                      "searchFrictionViewModel": {
+                        "title": {
+                          "content": "You're not alone"
+                        },
+                        "bodyText": [
+                          {
+                            "content": "If you or someone you know is having a hard time, talk to somebody today."
+                          }
+                        ],
+                        "actions": [
+                          {
+                            "buttonViewModel": {
+                              "iconName": "EXTERNAL_LINK",
+                              "onTap": {
+                                "innertubeCommand": {
+                                  "urlEndpoint": {
+                                    "url": "https://988lifeline.org/"
+                                  }
+                                }
+                              },
+                              "accessibilityText": "988 Suicide and Crisis Lifeline",
+                              "titleFormatted": {
+                                "content": "988 Suicide and Crisis Lifeline"
+                              }
+                            }
+                          },
+                          {
+                            "buttonViewModel": {
+                              "iconName": "MESSAGE",
+                              "onTap": {
+                                "innertubeCommand": {
+                                  "urlEndpoint": {
+                                    "url": "https://chat.988lifeline.org"
+                                  }
+                                }
+                              },
+                              "accessibilityText": "Chat",
+                              "titleFormatted": {
+                                "content": "Chat"
+                              }
+                            }
+                          },
+                          {
+                            "buttonViewModel": {
+                              "iconName": "PHONE",
+                              "onTap": {
+                                "innertubeCommand": {}
+                              },
+                              "accessibilityText": "Call 988",
+                              "titleFormatted": {
+                                "content": "Call 988"
+                              }
+                            }
+                          }
+                        ],
+                        "disclaimer": {
+                          "content": "Free · Confidential · Hours: Available 24 hours"
+                        }
+                      }
+                    },
+                    {
+                      "infoPanelContentRenderer": {
+                        "sourceEndpoint": {
+                          "searchEndpoint": {
+                            "query": "suicide prevention",
+                            "params": "8AEB"
+                          }
+                        },
+                        "attributedParagraphs": [
+                          {
+                            "content": "The following results may be about suicide or self-harm.\n   Show anyway",
+                            "commandRuns": [
+                              {
+                                "startIndex": 60,
+                                "length": 11,
+                                "onTap": {
+                                  "innertubeCommand": {
+                                    "searchEndpoint": {
+                                      "query": "suicide prevention",
+                                      "params": "8AEB"
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "over": {
+    "contents": {
+      "twoColumnSearchResultsRenderer": {
+        "primaryContents": {
+          "sectionListRenderer": {
+            "contents": [
+              {
+                "itemSectionRenderer": {
+                  "contents": [
+                    {
+                      "emergencyOneboxRenderer": {
+                        "firstOption": {
+                          "singleActionEmergencySupportRenderer": {
+                            "navigationText": {
+                              "simpleText": "National Domestic Violence Hotline"
+                            },
+                            "navigationEndpoint": {
+                              "urlEndpoint": {
+                                "url": "https://www.thehotline.org/?utm_source=youtube&utm_medium=organic&utm_campaign=domestic_violence",
+                                "target": "TARGET_NEW_WINDOW"
+                              }
+                            },
+                            "detailsText": {
+                              "simpleText": "Free · Confidential · Hours: Available 24 hours"
+                            },
+                            "icon": {
+                              "iconType": "PHONE"
+                            },
+                            "actionButton": {
+                              "buttonRenderer": {
+                                "text": {
+                                  "simpleText": "Chat"
+                                },
+                                "icon": {
+                                  "iconType": "MESSAGE"
+                                },
+                                "navigationEndpoint": {
+                                  "urlEndpoint": {
+                                    "url": "https://www.thehotline.org/",
+                                    "target": "TARGET_NEW_WINDOW"
+                                  }
+                                }
+                              }
+                            },
+                            "title": {
+                              "simpleText": "You're not alone"
+                            },
+                            "contacts": [
+                              {
+                                "icon": {
+                                  "iconType": "PHONE"
+                                },
+                                "actionText": {
+                                  "simpleText": "Call 1-800-799-SAFE (7233)"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

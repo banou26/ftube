@@ -400,7 +400,7 @@ const text = (value: string | Text | undefined) => {
 }
 
 // youtubei.js Text instances stringify empty values as 'N/A': treat that as absent.
-const presentText = (value: string | Text | undefined) => {
+export const presentText = (value: string | Text | undefined) => {
   const result = text(value)
   return result === 'N/A' ? undefined : result
 }

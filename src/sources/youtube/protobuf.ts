@@ -160,22 +160,24 @@ const EXACT_FEATURE_CODE: Record<string, number> = {
   PURCHASED: 9,
 }
 
-/** Encodes verbatim exact-query search params (`QgIIAQ==` plus any active filter fields) matching youtube.com's `sp=`. */
-export const encodeExactSearchParams = (filters?: {
+/** Encodes a verbatim search (`QgIIAQ==`) or one that shows the results held back (`8AEB`), with any filters, as youtube.com's `sp=`. */
+export const encodeSearchParams = (filters: {
   uploadDate?: string
   type?: string
   duration?: string
   sortBy?: string
   features?: readonly string[]
+  exact?: boolean
+  anyway?: boolean
 }): string => {
   const writer = new BinaryWriter()
-  const sortCode = filters?.sortBy ? EXACT_SORT_CODE[filters.sortBy] : undefined
+  const sortCode = filters.sortBy ? EXACT_SORT_CODE[filters.sortBy] : undefined
   if (sortCode !== undefined) writer.tag(1, WireType.Varint).int32(sortCode)
 
-  const uploadCode = filters?.uploadDate ? EXACT_UPLOAD_DATE_CODE[filters.uploadDate] : undefined
-  const typeCode = filters?.type ? EXACT_TYPE_CODE[filters.type] : undefined
-  const durationCode = filters?.duration ? EXACT_DURATION_CODE[filters.duration] : undefined
-  const featureCodes = (filters?.features ?? [])
+  const uploadCode = filters.uploadDate ? EXACT_UPLOAD_DATE_CODE[filters.uploadDate] : undefined
+  const typeCode = filters.type ? EXACT_TYPE_CODE[filters.type] : undefined
+  const durationCode = filters.duration ? EXACT_DURATION_CODE[filters.duration] : undefined
+  const featureCodes = (filters.features ?? [])
     .map(feature => EXACT_FEATURE_CODE[feature])
     .filter((code): code is number => code !== undefined)
 
@@ -189,6 +191,7 @@ export const encodeExactSearchParams = (filters?: {
   }
 
   // Field 8 = { field 1 = 1 } signals YouTube to search verbatim without autocorrecting.
-  writer.tag(8, WireType.LengthDelimited).fork().tag(1, WireType.Varint).int32(1).join()
+  if (filters.exact) writer.tag(8, WireType.LengthDelimited).fork().tag(1, WireType.Varint).int32(1).join()
+  if (filters.anyway) writer.tag(30, WireType.Varint).int32(1)
   return bytesToBase64(writer.finish())
 }

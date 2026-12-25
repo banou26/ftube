@@ -64,6 +64,8 @@ export const createCache = () => cacheExchange({
     SearchPage: () => null,
     SearchCorrection: () => null,
     SearchNotice: () => null,
+    SearchHelp: () => null,
+    SearchHelpLink: () => null,
     HashtagPage: () => null,
     SearchCard: () => null,
     SearchShelf: () => null,

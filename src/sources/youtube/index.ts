@@ -17,10 +17,11 @@ import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
 import { rememberNotificationTargets } from './notification-target'
 import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelLockup, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeHowThisWasMade, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, thumbnail } from './normalize'
-import { base64Bytes, encodeCommentTranslateAction, encodeExactSearchParams, encodeHashtagParams, protoField } from './protobuf'
+import { base64Bytes, encodeCommentTranslateAction, encodeHashtagParams, encodeSearchParams, protoField } from './protobuf'
 import { SHORT_OVERLAY, shortPills } from './short-overlay'
 import { INTERFACE_LANGUAGE } from '../../engine/accept-language'
 import { sortGuideSubscriptions } from '../../subscriptions/guide-order'
+import { normalizeSearchHelp } from './search-help'
 import { readSearchSuggestions, searchSuggestionsUrl } from './suggestions'
 
 type Feed = {
@@ -906,6 +907,7 @@ const filterKey = (filters: SourceSearchFilters | undefined) =>
     [...(filters?.features ?? [])].sort().join('+'),
     filters?.unwatched ? 'unwatched' : '',
     filters?.exact ? 'exact' : '',
+    filters?.anyway ? 'anyway' : '',
   ].join('|')
 
 type SearchChip = {
@@ -1623,6 +1625,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
     const emptyNotice = results.length === 0 ? normalizeSearchEmptyNotice(rawResults, feed.page?.contents_memo) : undefined
     const result: SourceSearchPage = {
       results,
+      help: normalizeSearchHelp(rawResults),
       topic: normalizeSearchTopic(feed.watch_card),
       ...(correction ? { correction } : {}),
       ...(emptyNotice ? { emptyNotice } : {}),
@@ -2639,12 +2642,12 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
       const kind = `search:${query}:${filterKey(filters)}`
       if (cursor) return searchContinuations.resolve(kind, cursor)
       const activeClient = await client
-      const feed = filters?.exact
+      const feed = filters?.exact || filters?.anyway
         ? parsedSearchFeed(
             activeClient,
             await activeClient.actions.execute('/search', {
               query,
-              params: encodeExactSearchParams(filters),
+              params: encodeSearchParams(filters),
               parse: true,
             }),
           )

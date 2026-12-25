@@ -121,6 +121,7 @@ const fromSp = (sp: string) => {
     if (options.length > 0) params.set(group.param, options.map(option => option.value).join(','))
   }
   if (protoField(bytes, [8, 1]) === 1) params.set('exact', '1')
+  if (protoField(bytes, [30]) === 1) params.set('anyway', '1')
   return params
 }
 
@@ -145,9 +146,10 @@ export const searchParams = (search: string) => {
   }
   if (params.get('watched') !== '1') params.delete('watched')
   if (params.get('unwatched') !== '1' || params.has('watched')) params.delete('unwatched')
-  const exact = params.get('exact') === '1' || sp.get('exact') === '1'
-  if (exact) params.set('exact', '1')
-  else params.delete('exact')
+  for (const flag of ['exact', 'anyway']) {
+    if (params.get(flag) === '1' || sp.get(flag) === '1') params.set(flag, '1')
+    else params.delete(flag)
+  }
   return params
 }
 
@@ -296,7 +298,7 @@ export const clearFilterSearch = (params: URLSearchParams): string => {
   const query = params.get('search_query')
   const next = new URLSearchParams()
   if (query !== null) next.set('search_query', query)
-  if (params.get('exact') === '1') next.set('exact', '1')
+  for (const flag of ['exact', 'anyway']) if (params.get(flag) === '1') next.set(flag, '1')
   return next.toString()
 }
 
@@ -324,5 +326,6 @@ export const searchFilters = (params: URLSearchParams): SearchFilters => {
     features,
     unwatched: params.get('unwatched') ? true : undefined,
     ...(params.get('exact') === '1' ? { exact: true } : {}),
+    ...(params.get('anyway') === '1' ? { anyway: true } : {}),
   }
 }

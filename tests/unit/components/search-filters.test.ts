@@ -213,6 +213,15 @@ describe('search filter memory', () => {
     expect(href).toBe('/results?search_query=jazz&upload_date=TODAY')
   })
 
+  it('keeps youtube.com\'s "Show anyway" (sp=8AEB) through the filters, and never saves it', () => {
+    const params = searchParams('search_query=self+harm&sp=8AEB')
+    expect(params.toString()).toBe('search_query=self+harm&anyway=1')
+    expect(searchFilters(params)).toMatchObject({ anyway: true })
+    expect(searchFilters(searchParams('search_query=self+harm')).anyway).toBeUndefined()
+    expect(clearFilterSearch(searchParams(`${params}&type=VIDEO`))).toBe('search_query=self+harm&anyway=1')
+    expect(hasActiveSearchFilters(params)).toBe(false)
+  })
+
   it('decodes verbatim sp=QgIIAQ== to exact=1 without saving it as a persistent filter', () => {
     const exactParams = searchParams('search_query=mincraft&sp=QgIIAQ%253D%253D')
     expect(exactParams.toString()).toBe('search_query=mincraft&exact=1')

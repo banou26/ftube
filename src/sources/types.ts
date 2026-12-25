@@ -189,6 +189,8 @@ export type SourceSearchFilters = {
   unwatched?: boolean
   // youtube.com's "Search instead for" verbatim override (sp=QgIIAQ==)
   exact?: boolean
+  // youtube.com's "Show anyway" (sp=8AEB), for the results it holds back behind `SourceSearchPage.help`
+  anyway?: boolean
 }
 
 export type SourceSearchCorrectionKind = 'SHOWING_RESULTS_FOR' | 'DID_YOU_MEAN'
@@ -272,8 +274,28 @@ export type SourceSearchResult =
   | (SourceSearchCard & { kind: 'card' })
   | (SourceSearchShelf & { kind: 'shelf' })
 
+/** A helpline's website, chat or telephone number. Without a url the label is all there is. */
+export type SourceSearchHelpLink = {
+  kind: 'WEBSITE' | 'CHAT' | 'PHONE'
+  label: string
+  url?: string
+}
+
+/** The panel with a helpline that youtube.com puts first on a search about self-harm and the like. */
+export type SourceSearchHelp = {
+  title: string
+  body?: string
+  links: SourceSearchHelpLink[]
+  // 'Free · Confidential · Hours: Available 24 hours'
+  details?: string
+  // only while the results are held back: upstream's sentence about them, and the label of the link that shows them
+  notice?: string
+  showLabel?: string
+}
+
 export type SourceSearchPage = {
   results: SourceSearchResult[]
+  help?: SourceSearchHelp
   // only on a search's first page
   topic?: SourceSearchTopic
   correction?: SourceSearchCorrection
