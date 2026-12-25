@@ -8,6 +8,7 @@ import type { PlaybackEntry } from './playback'
 import { createYoutubeSource } from '../sources/youtube'
 import { createSessionHomeSeenStore } from '../sources/youtube/home-refresh'
 import { readAuthUser, readChannel } from '../engine/signed-in'
+import { getSettings } from '../settings'
 import { json3ToWebVtt, signedTextUrl, timedTextUrl } from './captions'
 import { cancelAllDownloadSessions, cancelDownloadSession, getDownloadFormats, pollDownloadSession, startDownloadSession } from './download'
 import { parseEndScreen } from './end-screen'
@@ -232,7 +233,8 @@ const buildApi = (): FrameApi => {
       const { source, entry } = opened ?? (options !== undefined
         ? await openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume, options)
         : await openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume))
-      if (!normalized.unwatched) source.registerPlayback?.()
+      // Home suggests from the starts that YouTube is told of. An account has a pause of its own, which YouTube minds itself.
+      if (!normalized.unwatched && (hasSessionCookie() || !getSettings().historyPaused)) source.registerPlayback?.()
       let manifest: string
       try {
         if (engineEpoch !== openEpoch) throw new Error('youtube: engine sessions closed')

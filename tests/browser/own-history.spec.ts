@@ -6,6 +6,7 @@ import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
 const HISTORY = 'yt-client:history'
+const VISITOR = 'www.youtube.com@yt-client:visitor-data'
 
 /** A video counts once five seconds of it played, see record.test.ts. */
 const LONG_ENOUGH = { playedSeconds: 5 }
@@ -106,9 +107,14 @@ test('the history can be paused and cleared (APP-2013)', async ({ page }) => {
   await page.goto('/feed/history')
   await button(page, 'Clear all watch history').click({ timeout: 30_000 })
   await expect(page.getByRole('dialog').getByText('Your FTube watch history will be cleared.')).toBeVisible()
+  // Home suggests from what YouTube knows this browser's visitor watched, so it gets a new one too, on a page loaded anew
+  await page.evaluate(key => localStorage.setItem(key, 'who-likes-bread'), VISITOR)
+  const loaded = page.waitForEvent('load')
   await button(page, 'Clear watch history').click()
-  await expect(page.getByRole('heading', { name: 'Keep track of what you watch' })).toBeVisible()
+  await loaded
+  await expect(page.getByRole('heading', { name: 'Keep track of what you watch' })).toBeVisible({ timeout: 30_000 })
   expect(await kept(page)).toEqual([])
+  expect(await page.evaluate(key => localStorage.getItem(key), VISITOR)).not.toBe('who-likes-bread')
 
   await button(page, 'Turn on watch history').click()
   await watch(page, 'dockvid0001')

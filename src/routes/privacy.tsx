@@ -84,11 +84,11 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Your YouTube visitor ID',
-    what: 'The ID YouTube gives this browser, and the YouTube video server it last used. Replaced when you sign in or sign out.',
+    what: 'The ID YouTube gives this browser, and the YouTube video server it last used. Replaced when you sign in, sign out, or clear your watch history while signed out.',
   },
   {
     title: 'Playback tokens',
-    what: 'A token from YouTube\'s playback check for each video played, previews included, filed under the video\'s ID. Each lasts six hours at most and is removed the next time a token is saved after that. All of them go when you sign in or sign out.',
+    what: 'A token from YouTube\'s playback check for each video played, previews included, filed under the video\'s ID. Each lasts six hours at most and is removed the next time a token is saved after that. All of them go when you sign in, sign out, or clear your watch history while signed out.',
   },
   {
     title: 'The channel you picked',
@@ -96,7 +96,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'YouTube\'s session details and player code',
-    what: 'Kept by youtubei.js, the library FTube reads YouTube with. The session details go when you sign in or sign out. The player code stays.',
+    what: 'Kept by youtubei.js, the library FTube reads YouTube with. The session details go when you sign in, sign out, or clear your watch history while signed out. The player code stays.',
   },
   {
     title: 'Imported watch history',
@@ -212,7 +212,7 @@ export const PrivacyPage = () => {
           <div>
             <dt>What does a video play or preview send?</dt>
             <dd>
-              When a video or preview starts, FTube sends YouTube's playback start report and your YouTube visitor ID (used for Home recommendations). Without the FKN extension, YouTube pages, signed-in requests, and video go through FKN rather than your IP address; thumbnails, captions, unauthenticated API calls, and optional external services (dislike counts, SponsorBlock, and DeArrow) load directly from your browser.{' '}
+              When a video or preview starts, FTube sends YouTube's playback start report and your YouTube visitor ID (used for Home recommendations), except while you are signed out and your watch history is paused. Without the FKN extension, YouTube pages, signed-in requests, and video go through FKN rather than your IP address; thumbnails, captions, unauthenticated API calls, and optional external services (dislike counts, SponsorBlock, and DeArrow) load directly from your browser.{' '}
               <a className='link' href='#preview-reporting'>Preview reporting details</a>{' · '}
               <a className='link' href='#requests'>Where requests go</a>{' · '}
               <a className='link' href='#direct-servers'>Direct servers</a>
@@ -333,7 +333,8 @@ export const PrivacyPage = () => {
         </p>
         <p id='preview-reporting'>
           When a video or a preview starts, FTube tells YouTube it started playing, with the report youtube.com sends at
-          that point and your YouTube visitor ID. YouTube suggests videos on Home from these reports.
+          that point and your YouTube visitor ID. YouTube suggests videos on Home from these reports. While you are signed
+          out and your watch history is paused, FTube sends none.
         </p>
         <p>
           Skip sponsors: Using <a className='link' href={SPONSORBLOCK_URL} target='_blank' rel='noreferrer'>SponsorBlock</a>

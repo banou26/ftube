@@ -32,6 +32,7 @@ import { canImportBrowserHistory, importBrowserHistory, importFailure, keptBrows
 import { isoDay } from '../history/days'
 import { deleteImportedHistory, readImportedHistory } from '../history/store'
 import { entryOf, useWatchedVideos, watchedStore } from '../history/watched'
+import { startEngine } from '../engine/client'
 import { startPlatform } from '../engine/platform'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
@@ -1183,7 +1184,8 @@ const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
     watchedStore.clear()
     removals.forget()
     setClearOpen(false)
-    showToast('Watch history cleared')
+    // Home suggests from what this browser's visitor watched, so YouTube gets a new one, and the page asks for everything anew
+    void startEngine().then(engine => engine.resetIdentity()).catch(() => {}).then(() => location.reload())
   }
 
   if (!entries.length) {

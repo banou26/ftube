@@ -9,9 +9,10 @@ import { logPlayerFailure } from '../../../src/frame/failure-log'
 
 const urlOf = (input: RequestInfo | URL): string =>
   typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-import { anonymousCueTracks, catalogInnertube, getSabrSource, prefetchInitialPlayerResponse, youtubeFetch } from '../../../src/frame/innertube'
+import { anonymousCueTracks, catalogInnertube, getSabrSource, hasSessionCookie, prefetchInitialPlayerResponse, youtubeFetch } from '../../../src/frame/innertube'
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
 import { createSabrSession } from '../../../src/frame/sabr'
+import { updateSettings } from '../../../src/settings'
 import endScreens from '../fixtures/end-screens.json'
 
 vi.mock('../../../src/frame/innertube', () => ({
@@ -20,7 +21,7 @@ vi.mock('../../../src/frame/innertube', () => ({
   askRefusal: vi.fn(),
   catalogInnertube: vi.fn(),
   getSabrSource: vi.fn(),
-  hasSessionCookie: () => false,
+  hasSessionCookie: vi.fn(() => false),
   pendingOwnSession: vi.fn(),
   prefetchInitialPlayerResponse: vi.fn(),
   warmPlaybackResources: vi.fn(),
@@ -439,7 +440,7 @@ describe('speculative pointerdown prewarm', () => {
     await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(closesBeforeTtl + 3))
   })
 
-  it('tells YouTube of a video that is played, not of one that is kept or saved', async () => {
+  it('tells YouTube of a video that is played, not of one that is kept, saved or played with the history paused', async () => {
     const registerPlayback = vi.fn()
     vi.mocked(getSabrSource).mockResolvedValue({
       isLive: false,
@@ -458,7 +459,17 @@ describe('speculative pointerdown prewarm', () => {
     expect((await call('openPlayback', 'video-kept', 720, undefined, false, { prewarm: false, unwatched: true })).error).toBeUndefined()
     expect(registerPlayback).not.toHaveBeenCalled()
 
-    expect((await call('openPlayback', 'video-played', 720)).error).toBeUndefined()
+    updateSettings({ historyPaused: true })
+    expect((await call('openPlayback', 'video-unnoticed', 720)).error).toBeUndefined()
+    expect(registerPlayback).not.toHaveBeenCalled()
+    // the pause of an account is YouTube's own
+    vi.mocked(hasSessionCookie).mockReturnValue(true)
+    expect((await call('openPlayback', 'video-of-an-account', 720)).error).toBeUndefined()
     expect(registerPlayback).toHaveBeenCalledOnce()
+
+    vi.mocked(hasSessionCookie).mockReturnValue(false)
+    updateSettings({ historyPaused: false })
+    expect((await call('openPlayback', 'video-played', 720)).error).toBeUndefined()
+    expect(registerPlayback).toHaveBeenCalledTimes(2)
   })
 })
