@@ -954,6 +954,10 @@ export type SourcePlaylist = {
   channel?: SourceChannel
   // what upstream calls its page: 'View full playlist', 'View full course' or 'View full podcast'
   pageLabel?: string
+  // set on a mix, which has no page: the video it opens, with itself beside it
+  mixVideoId?: string
+  // who is in a mix: 'Ed Sheeran, Charlie Puth, Daddy Yankee, and more'
+  mixNames?: string
 }
 
 // A playlist entry WRAPS its video instead of extending it: `setVideoId` identifies the slot, and the same video can sit in a playlist twice

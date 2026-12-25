@@ -1218,6 +1218,10 @@ type Playlist {
   # What upstream calls its page: 'View full playlist', 'View full course' or
   # 'View full podcast'.
   pageLabel: String
+  # Set on a mix, which has no page: the video it opens, with itself beside it.
+  mixVideoId: ID
+  # Who is in a mix: 'Ed Sheeran, Charlie Puth, Daddy Yankee, and more'.
+  mixNames: String
 }
 
 # An entry wraps its Video instead of extending it. `setVideoId` identifies the

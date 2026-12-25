@@ -48,4 +48,18 @@ describe('the rows of a search', () => {
       },
     ])
   })
+
+  it('gives a mix, which has no page, its first video and who is in it', async () => {
+    expect(await search('mix')).toEqual([{
+      kind: 'playlist',
+      id: 'RDfJ9rUzIMcZQ',
+      title: 'Mix - Queen – Bohemian Rhapsody (Official Video Remastered)',
+      thumbnail: expect.stringContaining('/fJ9rUzIMcZQ/'),
+      videoCountText: 'Mix',
+      mixVideoId: 'fJ9rUzIMcZQ',
+      mixNames: 'Queen, Kiss, a-ha, and more',
+    }])
+    // its press plays a first video too, and it has a page
+    expect(await search('course')).toMatchObject([{ mixVideoId: undefined }])
+  })
 })

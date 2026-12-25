@@ -294,6 +294,8 @@ const RichShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactiv
         videoCountText={playlist.videoCountText}
         updatedText={playlist.updatedText}
         pageLabel={playlist.pageLabel}
+        mixVideoId={playlist.mixVideoId}
+        mixNames={playlist.mixNames}
       />
     )),
     ...shelf.posts.map(post => (
@@ -344,6 +346,8 @@ const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: 
                 videoCountText={playlist.videoCountText}
                 updatedText={playlist.updatedText}
                 pageLabel={playlist.pageLabel}
+                mixVideoId={playlist.mixVideoId}
+                mixNames={playlist.mixNames}
               />
             </div>
           ))}

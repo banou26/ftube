@@ -338,5 +338,125 @@
         }
       }
     }
+  },
+  "mix": {
+    "lockupViewModel": {
+      "contentImage": {
+        "collectionThumbnailViewModel": {
+          "primaryThumbnail": {
+            "thumbnailViewModel": {
+              "image": {
+                "sources": [
+                  {
+                    "url": "https://i.ytimg.com/vi/fJ9rUzIMcZQ/hqdefault.jpg?sqp=-oaymwEXCOADEI4CSFryq4qpAwkIARUAAIhCGAE=&rs=AOn4CLD4ZgLlj6ggIKckX7OQXAOvIAcOcg",
+                    "width": 480,
+                    "height": 270
+                  }
+                ]
+              },
+              "overlays": [
+                {
+                  "thumbnailOverlayBadgeViewModel": {
+                    "thumbnailBadges": [
+                      {
+                        "thumbnailBadgeViewModel": {
+                          "icon": {
+                            "sources": [
+                              {
+                                "clientResource": {
+                                  "imageName": "MIX"
+                                }
+                              }
+                            ]
+                          },
+                          "text": "Mix",
+                          "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+                        }
+                      }
+                    ],
+                    "position": "THUMBNAIL_OVERLAY_BADGE_POSITION_BOTTOM_END"
+                  }
+                }
+              ]
+            }
+          },
+          "stackColor": {
+            "lightTheme": 10066329,
+            "darkTheme": 9211020
+          }
+        }
+      },
+      "metadata": {
+        "lockupMetadataViewModel": {
+          "title": {
+            "content": "Mix - Queen – Bohemian Rhapsody (Official Video Remastered)"
+          },
+          "metadata": {
+            "contentMetadataViewModel": {
+              "metadataRows": [
+                {
+                  "metadataParts": [
+                    {
+                      "text": {
+                        "content": "Queen, Kiss, a-ha, and more"
+                      }
+                    },
+                    {
+                      "text": {
+                        "content": "Playlist"
+                      }
+                    }
+                  ],
+                  "lockupContentMetadataRowExtension": {
+                    "contentType": "METADATA_ROW_CONTENT_TYPE_BYLINE"
+                  }
+                },
+                {
+                  "metadataParts": [
+                    {
+                      "text": {
+                        "content": "Queen – Bohemian Rhapsody (Official Video Remastered) · 6:00",
+                        "commandRuns": [
+                          {
+                            "startIndex": 0,
+                            "length": 63,
+                            "onTap": {
+                              "innertubeCommand": {
+                                "watchEndpoint": {
+                                  "videoId": "fJ9rUzIMcZQ",
+                                  "playlistId": "RDfJ9rUzIMcZQ",
+                                  "params": "wAEB"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "delimiter": " "
+            }
+          }
+        }
+      },
+      "contentId": "RDfJ9rUzIMcZQ",
+      "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+      "rendererContext": {
+        "commandContext": {
+          "onTap": {
+            "innertubeCommand": {
+              "watchEndpoint": {
+                "videoId": "fJ9rUzIMcZQ",
+                "playlistId": "RDfJ9rUzIMcZQ",
+                "params": "OALAAQE%3D",
+                "continuePlayback": true
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }

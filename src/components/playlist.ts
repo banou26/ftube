@@ -6,7 +6,11 @@ import { EyeOff, Globe, Lock } from 'lucide-react'
 export { WATCH_LATER_ID } from '../player/watch-later'
 export const LIKED_VIDEOS_ID = 'LL'
 
-export const playlistHrefFor = (playlistId: string) => `/playlist?list=${encodeURIComponent(playlistId)}`
+/** A playlist's page. A mix has none: it opens on `mixVideoId`, with itself beside it. */
+export const playlistHrefFor = (playlistId: string, mixVideoId?: string | null) =>
+  mixVideoId
+    ? `/watch?${new URLSearchParams({ v: mixVideoId, list: playlistId })}`
+    : `/playlist?list=${encodeURIComponent(playlistId)}`
 
 export type PlaylistIcon = FunctionComponent<{ size?: number, strokeWidth?: number }>
 

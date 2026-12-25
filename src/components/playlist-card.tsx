@@ -181,7 +181,7 @@ export const playlistCardStyle = css`
 `
 
 export const PlaylistCard = (
-  { id, title, highlight, thumbnail, videoCountText, updatedText, privacy, channelName, pageLabel, fallbackIcon: FallbackIcon }: {
+  { id, title, highlight, thumbnail, videoCountText, updatedText, privacy, channelName, pageLabel, mixVideoId, mixNames, fallbackIcon: FallbackIcon }: {
     id: string
     highlight?: string
     title: string
@@ -191,21 +191,23 @@ export const PlaylistCard = (
     privacy?: string | null
     channelName?: string | null
     pageLabel?: string | null
+    mixVideoId?: string | null
+    mixNames?: string | null
     fallbackIcon?: PlaylistIcon
   },
 ) => {
-  const href = playlistHrefFor(id)
+  const href = playlistHrefFor(id, mixVideoId)
   const Privacy = restrictedPrivacyIcon(privacy)
   // a playlist's own cover is a square, often with words up to its edges, where the still of its first video is as wide as the card
   const square = thumbnail?.includes('.ytimg.com/s_p/')
-  const meta = [channelName, updatedText].filter(part => part !== undefined && part !== null && part !== '')
+  const meta = [channelName ?? mixNames, updatedText].filter(part => part !== undefined && part !== null && part !== '')
   return (
     <div css={playlistCardStyle} className='card' data-kb-card='true' data-kb-card-key={`playlist:${id}`}>
       <Link
         href={href}
         className='playlist-link'
         data-kb-card-primary='true'
-        aria-label={`View playlist ${title}`}
+        aria-label={mixVideoId ? title : `View playlist ${title}`}
         aria-description={[videoCountText, ...meta].filter(Boolean).join(' • ') || undefined}
       >
         <div className='cover-stack'>
@@ -236,8 +238,8 @@ export const PlaylistCard = (
         </div>
       </Link>
       <div className='cover-actions'>
-        <span aria-hidden='true'>View playlist</span>
-        <Link className='play-all' href={`${href}&play=1`} aria-label={`Play all in ${title}`}>
+        {mixVideoId ? undefined : <span aria-hidden='true'>View playlist</span>}
+        <Link className='play-all' href={mixVideoId ? href : `${href}&play=1`} aria-label={`Play all in ${title}`}>
           <Play size={18} filled />
           Play all
         </Link>

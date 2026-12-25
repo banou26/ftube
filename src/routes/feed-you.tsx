@@ -60,6 +60,8 @@ const YOU_PLAYLISTS_QUERY = gql(`
         thumbnail
         videoCountText
         channel { id name }
+        mixVideoId
+        mixNames
       }
     }
   }
@@ -215,6 +217,8 @@ const PlaylistShelves = ({ phone, signedIn }: { phone: boolean, signedIn: boolea
           thumbnail={playlist.thumbnail}
           videoCountText={playlist.videoCountText}
           channelName={playlist.channel?.name}
+          mixVideoId={playlist.mixVideoId}
+          mixNames={playlist.mixNames}
         />
       ))}
     </Shelf>

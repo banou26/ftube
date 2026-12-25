@@ -27,6 +27,8 @@ const LIBRARY_PLAYLISTS_QUERY = gql(`
         thumbnail
         videoCountText
         channel { id name }
+        mixVideoId
+        mixNames
       }
       cursor
     }
@@ -212,6 +214,8 @@ const PlaylistsFeedPage = () => {
             thumbnail={playlist.thumbnail}
             videoCountText={playlist.videoCountText}
             channelName={playlist.channel?.name}
+            mixVideoId={playlist.mixVideoId}
+            mixNames={playlist.mixNames}
           />
         ))}
         {fetching

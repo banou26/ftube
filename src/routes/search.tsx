@@ -72,6 +72,8 @@ const SEARCH_RESULTS_QUERY = gql(`
           videoCountText
           channel { id name avatar isVerified isVerifiedArtist }
           pageLabel
+          mixVideoId
+          mixNames
         }
         ... on SearchCard {
           # aliased: the same selection holds a Video's nullable channel, and one field name cannot be both
@@ -1145,7 +1147,7 @@ const SearchPage = () => {
             }
 
             if (row.__typename === 'Playlist') {
-              const href = playlistHrefFor(row.id)
+              const href = playlistHrefFor(row.id, row.mixVideoId)
               const titleId = `${pageId}-pl-${row.id}`
               return (
                 <article
@@ -1186,10 +1188,14 @@ const SearchPage = () => {
                           <span>{row.channel.name}<VerifiedBadge channel={row.channel} size={12} /></span>
                         </CreatorLink>
                       )
-                      : undefined}
-                    <div>
-                      <Link href={href} className='playlist-link'>{row.pageLabel ?? 'View full playlist'}</Link>
-                    </div>
+                      : row.mixNames ? <span className='channel'>{row.mixNames}</span> : undefined}
+                    {row.mixVideoId
+                      ? undefined
+                      : (
+                        <div>
+                          <Link href={href} className='playlist-link'>{row.pageLabel ?? 'View full playlist'}</Link>
+                        </div>
+                      )}
                   </div>
                 </article>
               )

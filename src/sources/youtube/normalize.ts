@@ -1605,6 +1605,8 @@ export const normalizePlaylistLockup = (input: unknown, { own = false }: { own?:
   if (!id || !title) return undefined
   const image = lockup.content_image?.primary_thumbnail ?? lockup.content_image
   const badges = image?.overlays?.flatMap((overlay) => overlay.badges ?? []) ?? []
+  // every playlist's press plays its first video, so that alone does not make a mix
+  const isMix = badges.some((badge) => badge.icon_name === 'MIX')
   return {
     id,
     title,
@@ -1613,6 +1615,8 @@ export const normalizePlaylistLockup = (input: unknown, { own = false }: { own?:
     updatedText: lockupRows(lockup).flat().map((part) => presentText(lockupPartText(part))).find((value) => value?.startsWith('Updated ')),
     channel: playlistLockupChannel(lockup, own),
     pageLabel: presentText(lockupRows(lockup).flat().map(lockupPartText).find((label) => label?.endpoint?.payload?.browseId?.startsWith('VL'))),
+    mixVideoId: isMix ? lockup.renderer_context?.command_context?.on_tap?.payload?.videoId : undefined,
+    mixNames: isMix ? presentText(lockupPartText(lockupRows(lockup)[0]?.[0])) : undefined,
   }
 }
 
@@ -1843,8 +1847,9 @@ type OfficialCardNode = {
 
 const normalizeMixLockup = (input: unknown): SourceMix | undefined => {
   const playlist = normalizePlaylistLockup(input)
-  const videoId = (input as LockupVideo).renderer_context?.command_context?.on_tap?.payload?.videoId
-  return playlist && videoId ? { id: playlist.id, title: playlist.title, thumbnail: playlist.thumbnail, videoId } : undefined
+  return playlist?.mixVideoId
+    ? { id: playlist.id, title: playlist.title, thumbnail: playlist.thumbnail, videoId: playlist.mixVideoId }
+    : undefined
 }
 
 // OfficialCardView and its HorizontalShelfView are this repo's patch of youtubei.js (patches/), which otherwise builds

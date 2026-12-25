@@ -1,16 +1,10 @@
 import type { Page } from '@playwright/test'
 
-import { expect, hideFknNotice, test } from './test'
+import { openAnswers } from './search-answers'
+import { expect, test } from './test'
 
 const open = async (page: Page, search: string) => {
-  await hideFknNotice(page)
-  await page.route('https://**', route => route.abort())
-  await page.route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
-  await page.route('**/__yt_engine__/local.ts*', route => route.fulfill({
-    contentType: 'text/javascript',
-    body: "export { startLocalEngine } from '/tests/browser/fixtures/search-answers-engine.ts'",
-  }))
-  await page.goto(`/results?${search}`)
+  await openAnswers(page, `/results?${search}`)
   const help = page.getByRole('main').getByRole('region', { name: 'You\'re not alone' })
   await expect(help).toBeVisible({ timeout: 30_000 })
   return help

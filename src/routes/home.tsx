@@ -116,7 +116,7 @@ const HOME_FEED_QUERY = gql(`
         notInterestedToken
         dontRecommendToken
       }
-      playlists { id title thumbnail videoCountText channel { id name } }
+      playlists { id title thumbnail videoCountText channel { id name } pageLabel mixVideoId mixNames }
       newsShelves {
         title
         videos {
