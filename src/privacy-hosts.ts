@@ -14,7 +14,7 @@ export const DIRECT_HOSTS: readonly DirectHost[] = [
   { domain: 'ytimg.com', what: 'Video thumbnails and preview frames' },
   { domain: 'ggpht.com', what: 'Channel pictures, post images and channel emoji' },
   { domain: 'googleusercontent.com', what: 'Channel pictures, banners and song covers' },
-  { domain: 'gstatic.com', what: 'Live chat emoji, the pictures of the products in a channel\'s store and the photos in search suggestions' },
+  { domain: 'gstatic.com', what: 'Live chat emoji, the pictures of the products in a channel\'s store and the photos in search suggestions and of the people a video mentions' },
   { domain: 'returnyoutubedislikeapi.com', what: 'Dislike counts, and comments when YouTube comments are turned off, from Return YouTube Dislike, which gets the ID of each video you open' },
   {
     domain: 'ajay.app',

@@ -109,6 +109,10 @@ describe('the hosts the privacy page lists', () => {
     expect(DIRECT_HOSTS.find(({ domain }) => domain === 'www.youtube.com')?.what).toMatch(/\bcaptions\b/)
   })
 
+  it('name the photos of the people a video mentions', () => {
+    expect(DIRECT_HOSTS.find(({ domain }) => domain === 'gstatic.com')?.what).toMatch(/\bpeople a video mentions\b/)
+  })
+
   it('cover the hosts sessions were seen reaching', () => {
     expect(MEASURED.filter((host) => !listed(host))).toEqual([])
   })
