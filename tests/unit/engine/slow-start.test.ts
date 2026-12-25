@@ -1,8 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 describe('a slow start', () => {
   beforeEach(() => {
     vi.resetModules()
+    vi.stubGlobal('document', { documentElement: { dataset: {} } })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   const start = async (startedAt: number) => {
@@ -30,5 +35,14 @@ describe('a slow start', () => {
     const next = await start(3_400)
     next.freeLine()
     expect(next.lineIsBusy()).toBe(false)
+  })
+
+  it('ends after 30 s where neither comes', async () => {
+    vi.useFakeTimers()
+    const { lineIsBusy } = await start(3_400)
+    vi.advanceTimersByTime(29_999)
+    expect(lineIsBusy()).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(lineIsBusy()).toBe(false)
   })
 })

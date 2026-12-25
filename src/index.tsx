@@ -20,7 +20,7 @@ import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { looksForSavedSignIn } from './engine/saved-sign-in'
 import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
 import { endSharedSignIn, playAsNobody, readSignedIn } from './engine/signed-in'
-import { freeLine, noteStart } from './engine/slow-start'
+import { freeLine, GIVE_UP_MS, noteStart } from './engine/slow-start'
 import { innertubeAnswers, stepEnabled } from './engine/step-flag'
 import { safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
@@ -491,9 +491,6 @@ render(
   </Provider>,
   root,
 )
-
-// How long the rest of the app waits for a page that never gets as far as `milestone`.
-const GIVE_UP_MS = 30_000
 
 /**
  * Runs `warm` once the page has what it was opened for, so the rest of the app never competes with that for the line. Not

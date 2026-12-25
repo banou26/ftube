@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { freeLine, noteStart } from '../../../src/engine/slow-start'
 import {
   buildQualityOptions,
   estimatedWatchHeight,
@@ -327,6 +328,8 @@ describe('estimatedWatchHeight', () => {
 })
 
 describe('openingAutoMaxHeight', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
   it('snaps mid-tier desktop viewports (>480 CSS px) at t = 0 to 720p while capping high/small and mobile viewports', () => {
     expect(openingAutoMaxHeight(360, 360, 0)).toBe(360)
     expect(openingAutoMaxHeight(480, 480, 0)).toBe(480)
@@ -343,5 +346,14 @@ describe('openingAutoMaxHeight', () => {
     expect(openingAutoMaxHeight(360, 360, 30)).toBe(360)
     expect(openingAutoMaxHeight(540, 540, 30)).toBe(540)
     expect(openingAutoMaxHeight(1080, 1080, 30)).toBe(1080)
+  })
+
+  it('opens small as long as a slow line is busy with the video, from its start or in the middle', () => {
+    vi.stubGlobal('document', { documentElement: { dataset: {} } })
+    noteStart(3_400)
+    expect(openingAutoMaxHeight(1080, 1080, 0)).toBe(360)
+    expect(openingAutoMaxHeight(1080, 1080, 30)).toBe(360)
+    freeLine()
+    expect(openingAutoMaxHeight(1080, 1080, 0)).toBe(720)
   })
 })

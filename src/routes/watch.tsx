@@ -175,6 +175,11 @@ const style = css`
     min-width: 0;
   }
 
+  /* over a slow line the video comes first: a lazy picture loads once it has a box */
+  html[data-line='busy'] & img[loading='lazy'] {
+    display: none;
+  }
+
   .comments-slot {
     grid-column: 1;
     grid-row: 3;

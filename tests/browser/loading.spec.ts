@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test'
+import type { SourceWatchMeta } from '../../src/sources/types'
 
-import { installMockPlayback } from './mock-playback'
+import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback, rejectFramePlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
 // The engine's frame document, held: the page then stays where a slow network leaves it for its first seconds (about
@@ -149,6 +152,50 @@ test('a thumbnail that failed during a network drop shows its plain slot, and lo
   await expect.poll(() => asked.get('harness-gone')).toBe(2)
   await expect(gone).toBeHidden()
 })
+
+for (const refused of [false, true]) {
+  test(`over a slow line the pictures of the videos beside one wait until ${refused ? 'YouTube refuses it' : 'it plays'}`, async ({ page }) => {
+    await hideFknNotice(page)
+    if (refused) await rejectFramePlayback(page, PLAYBACK_REFUSED + JSON.stringify({ title: 'Private video', final: true }))
+    else await installMockPlayback(page, { firstFrameAfter: 60_000 })
+    // the app takes a line as slow from how late its own code runs
+    await page.addInitScript(() => {
+      const now = performance.now.bind(performance)
+      performance.now = () => now() + 3_000
+    })
+    const asked = new Set<string>()
+    await page.route('https://i.ytimg.com/vi/**', (route) => {
+      asked.add(new URL(route.request().url()).pathname.slice('/vi/'.length))
+      return route.fulfill({ contentType: 'image/png', body: PNG })
+    })
+    await installEngineHook(page, () => ({
+      call: async ({ method, args, next }) => {
+        const answer = await next(...args)
+        if (method !== 'watch') return answer
+        const watch = answer as SourceWatchMeta
+        return { ...watch, related: watch.related.map((video, at) => ({ ...video, thumbnail: `https://i.ytimg.com/vi/beside-${at}/hqdefault.jpg` })) }
+      },
+    }))
+    await page.goto('/watch?v=dockvid0001')
+    await expect(page.locator('main aside.secondary article')).toHaveCount(2)
+    if (!refused) {
+      // the same kind of picture outside that page: once it is asked for, the others would have been
+      await page.evaluate(() => {
+        const control = new Image()
+        control.loading = 'lazy'
+        control.src = 'https://i.ytimg.com/vi/control/hqdefault.jpg'
+        document.body.prepend(control)
+      })
+      await expect.poll(() => [...asked]).toEqual(['dockvid0001/hqdefault.jpg', 'control/hqdefault.jpg'])
+      // which the made-up player does not say
+      await page.evaluate(async () => {
+        const { markStartup } = await import('/src/perf.ts' as string) as typeof import('../../src/perf')
+        markStartup('first-frame')
+      })
+    }
+    await expect.poll(() => [...asked]).toEqual(expect.arrayContaining(['beside-0/hqdefault.jpg', 'beside-1/hqdefault.jpg']))
+  })
+}
 
 test('initial video load shows the player and spinner with no Loading player text', async ({ page }) => {
   await hideFknNotice(page)

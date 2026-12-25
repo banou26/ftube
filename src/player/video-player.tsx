@@ -32,6 +32,7 @@ import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { resetEngine, startEngine } from '../engine/client'
+import { freeLine, lineIsBusy } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
 import { warmShaka } from './prefetch'
@@ -587,9 +588,13 @@ const VideoPlayer = (
     frameVideoIdRef.current = videoId
     if (hasFrame) setHasFrame(false)
   }
-  const [posterTier, setPosterTier] = useState<'maxres' | 'hq' | 'none'>('maxres')
+  const [posterTier, setPosterTier] = useState<'maxres' | 'hq' | 'none'>(() => lineIsBusy() ? 'hq' : 'maxres')
   const [status, setStatus] = useState('')
   const [refusal, setRefusal] = useState<PlaybackRefusal | undefined>(undefined)
+  // what waited for the video on a slow line waits for nothing then
+  useEffect(() => {
+    if (status || refusal) freeLine()
+  }, [status, refusal])
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
   const [player, setPlayer] = useState<shaka.Player | undefined>(undefined)

@@ -42,6 +42,7 @@ const installRealm = ({ challenge = true, signedIn = true } = {}) => {
     removeItem: (key: string) => { storage.delete(key) },
   })
   vi.stubGlobal('document', {
+    documentElement: { dataset: {} },
     createElement: () => ({ textContent: '', remove: () => {} }),
     head: { appendChild: (element: { textContent: string }) => { scripts.push(element.textContent) } },
   })

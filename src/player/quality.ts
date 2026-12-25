@@ -2,6 +2,7 @@ import type { PlaybackFormat } from '../frame/protocol'
 import type { QualityPreference } from '../settings'
 import type { TheaterMode } from './theater'
 
+import { lineIsBusy } from '../engine/slow-start'
 import { heightFromQualityLabel, normalizeQualityHeight, qualityTierHeight } from '../frame/quality-tier'
 
 export { heightFromQualityLabel, normalizeQualityHeight, qualityTierHeight }
@@ -196,9 +197,12 @@ export const estimatedWatchHeight = (width: number, height: number, theater: The
  * Caps auto-selected opening segment height near 720p (in device px) while snapping mid-tier desktop
  * viewports (>480 CSS px tall) up to 720p so segment 0 matches the 720p prewarm format instead of
  * opening at 480p and switching up on loadeddata. Keeps phones (<=480 CSS px tall, even at high DPR)
- * capped by device px so cellular startup stays light.
+ * capped by device px so cellular startup stays light. A slow line that is still busy with the video gets a small one,
+ * and steps up from there: on 2 Mbit/s a first video in 720p begins 2 s later, and stood still again in its first 25 s in
+ * 12 of 32 visits instead of 1 (measured 2026-12-25).
  */
 export const openingAutoMaxHeight = (elementHeight: number, cssHeight: number, startTime: number) => {
+  if (lineIsBusy()) return 360
   if (startTime !== 0) return elementHeight
   if (cssHeight > 480) return 720
   return Math.min(720, elementHeight)
