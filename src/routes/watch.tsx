@@ -480,6 +480,17 @@ const style = css`
 
   .title-row:has(.dearrow-toggle) .title { display: inline; }
 
+  .labels {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.8rem;
+    margin-top: 0.4rem;
+    color: var(--text-primary);
+    font-size: 1.2rem;
+    font-weight: 500;
+    line-height: 1.8rem;
+  }
+
   .dearrow-toggle {
     display: inline-block;
     margin-inline-start: 0.8rem;
@@ -1758,6 +1769,7 @@ const WatchPage = () => {
             : undefined}
           {watch && !inlineFacts && <WatchFacts watch={watch} />}
           {watch?.isMembersOnly ? <MembersOnly /> : undefined}
+          {watch?.badges?.length ? <div className='labels'>{watch.badges.map(label => <span key={label}>{label}</span>)}</div> : undefined}
           {watchError && !watch && !watchFetching ? <DataFailure error={watchError} reexecute={reexecuteWatch} /> : undefined}
           {watch
             ? (

@@ -48,6 +48,7 @@ declare global {
 export type WatchHarnessOptions = {
   videoId?: string
   title?: string
+  badges?: string[]
   comments?: string
   shortViewCountText?: string | null
   relativeDateText?: string | null
@@ -217,6 +218,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
     watch: async (id: string) => ({
       id,
       title: options.title ?? `Harness Video ${id}`,
+      badges: options.badges ?? [],
       isLive: options.isLive ?? false,
       hasChatReplay: options.hasChatReplay ?? false,
       isChatOff: options.isChatOff ?? false,

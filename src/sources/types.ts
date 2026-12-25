@@ -542,6 +542,8 @@ export type SourceWatchMeta = {
   isStored?: true
   isLive?: boolean
   isMembersOnly?: boolean
+  /** youtube.com's other labels under the title: "AI", "Auto-dubbed", "Fundraiser", a film's "Buy or rent" and "PG-13". */
+  badges?: string[]
   /** True when youtube.com's watch page has no comments section at all, as on a members-only or private video. */
   commentsHidden?: boolean
   /** True where youtube.com says "Comments are turned off". */

@@ -1131,6 +1131,7 @@ describe('youtube normalization', () => {
       ],
       chapters: [],
       heatmap: [],
+      badges: [],
       superTitle: [],
       shelves: [],
       details: [],
@@ -1180,6 +1181,7 @@ describe('youtube normalization', () => {
       expect(normalizeWatchMeta(watchNext(membersOnly), 'CNbsMah32Ss')).toMatchObject({
         title: 'Extras - GTA 6 on PC May be Sooner than We Thought',
         isMembersOnly: true,
+        badges: [],
         commentsHidden: true,
         viewCountText: undefined,
         shortViewCountText: undefined,
@@ -1194,6 +1196,15 @@ describe('youtube normalization', () => {
       }
       const owner = { videoSecondaryInfoRenderer: { owner: { videoOwnerRenderer: { title: { runs: [{ text: 'The Witcher' }] } } } } }
       expect(normalizeWatchMeta(watchNext(bare, owner), 'HtVdAasjOgU')).toMatchObject({ description: undefined, descriptionRuns: [] })
+    })
+
+    it('reads the other labels under a title: how it was made, and what a film costs and its age rating', () => {
+      const labels = (...badges: { style: string, label: string }[]) => normalizeWatchMeta(watchNext({
+        videoPrimaryInfoRenderer: { title: { runs: [{ text: 'A video' }] }, badges: badges.map((badge) => ({ metadataBadgeRenderer: badge })) },
+      }), 'a')?.badges
+      expect(labels({ style: 'BADGE_STYLE_TYPE_SIMPLE', label: 'AI' })).toEqual(['AI'])
+      expect(labels({ style: 'BADGE_STYLE_TYPE_YPC', label: 'Buy or rent' }, { style: 'BADGE_STYLE_TYPE_MEDIA', label: 'PG-13' })).toEqual(['Buy or rent', 'PG-13'])
+      expect(labels()).toEqual([])
     })
 
     it('takes a place in a chart, a podcast and a place on the map beside the counts for what they are, not for hashtags', () => {

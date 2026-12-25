@@ -20,6 +20,7 @@ export const WATCH_META_QUERY = gql(`
       concurrentViewers
       title
       isMembersOnly
+      badges
       commentsHidden
       viewCountText
       publishedDateText

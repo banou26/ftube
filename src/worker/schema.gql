@@ -717,6 +717,9 @@ type WatchMeta {
   title: String
   # youtube.com's Members only badge under the title.
   isMembersOnly: Boolean
+  # Its other labels there: "AI", "Auto-dubbed", "Fundraiser", a film's "Buy or
+  # rent" and "PG-13". Null on a page stored with a kept video.
+  badges: [String!]
   # True when youtube.com's watch page has no comments section at all, as on a
   # members-only or private video, so the page shows none rather than "Comments
   # are turned off".

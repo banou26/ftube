@@ -35,6 +35,20 @@ test('a video has one creator row and exact date with keyboard-accessible detail
   await expect(about.getByRole('link', { name: 'Creator site' })).toHaveCount(0)
 })
 
+test('the labels of a video stand under its title, and nothing when it has none', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const host = await watch(page, { badges: ['AI', 'Fundraiser'] })
+  const labels = host.locator('.labels')
+  await expect(labels.locator('span')).toHaveText(['AI', 'Fundraiser'])
+  expect(await labels.evaluate((element) => {
+    const top = element.getBoundingClientRect().top
+    return element.previousElementSibling!.getBoundingClientRect().bottom <= top
+      && element.parentElement!.querySelector('.title')!.getBoundingClientRect().bottom <= top
+      && element.getBoundingClientRect().bottom <= element.parentElement!.querySelector('.owner-row')!.getBoundingClientRect().top
+  })).toBe(true)
+  await expect((await watch(page, {})).locator('.labels')).toHaveCount(0)
+})
+
 test('views and date use white text and icons on dark Watch and dark ink in light mode', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   const host = await watch(page, { publishedDateText: 'Sep 22, 2026' })

@@ -2749,7 +2749,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   const primary = first('VideoPrimaryInfo') as {
     title?: Text
     super_title_link?: Text
-    badges?: { text?: string, style?: string }[]
+    badges?: { text?: string, style?: string, label?: string }[]
     view_count?: {
       view_count?: Text
       short_view_count?: Text
@@ -2852,6 +2852,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     title: text(primary?.title),
     isLive: primary?.view_count?.is_live === true,
     isMembersOnly: hasBadgeStyle(primary?.badges, 'MEMBERS_ONLY') ? true : undefined,
+    badges: badgeTexts(primary?.badges?.filter((badge) => !hasBadgeStyle([badge], 'MEMBERS_ONLY'))),
     commentsHidden: commentsLoad || commentsOff ? undefined : true,
     commentsOff: commentsOff || undefined,
     hasChatReplay: chatReplayToken(input) !== undefined,
