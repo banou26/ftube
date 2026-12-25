@@ -2,7 +2,6 @@ import type { PlaylistRow } from './playlist-view'
 
 import { css } from '@emotion/react'
 import { ListPlus } from 'lucide-react'
-import { createPortal } from 'preact/compat'
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useClient } from 'urql'
 
@@ -299,7 +298,7 @@ export const usePlaylistSelection = ({ listId, title, viewer, scope, editable, v
           {pending && <span className='pending' role='status'>Updating playlist…</span>}
         </>
       )}
-      {dialog && viewer && createPortal(
+      {dialog && viewer && (
         dialog === 'target'
           ? <ChoosePlaylist source={listId} choose={(id: string, title: string) => void edit({ id, title })} close={close} />
           : (
@@ -309,8 +308,7 @@ export const usePlaylistSelection = ({ listId, title, viewer, scope, editable, v
                 <button type='button' className='confirm' onClick={() => void edit()}>Remove</button>
               </div>
             </Dialog>
-          ),
-        document.body,
+          )
       )}
     </div>
   )

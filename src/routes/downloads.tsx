@@ -5,7 +5,6 @@ import type { KeptVideo } from '../offline/store'
 
 import { css } from '@emotion/react'
 import { CloudUpload, Download, RotateCcw, Search, Trash2, X } from 'lucide-react'
-import { createPortal } from 'preact/compat'
 import { useEffect, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -305,7 +304,7 @@ const Question = ({ title, action, onYes, onClose, children }: {
   onYes?: () => void
   onClose: () => void
   children: ComponentChildren
-}) => createPortal(
+}) => (
   <Dialog title={title} onClose={onClose}>
     <div css={questionStyle}>
       {children}
@@ -324,8 +323,7 @@ const Question = ({ title, action, onYes, onClose, children }: {
         )
         : undefined}
     </div>
-  </Dialog>,
-  document.body,
+  </Dialog>
 )
 
 /** The bytes left on the FKN account, once FKN told them, and again when the `copies` there change. */

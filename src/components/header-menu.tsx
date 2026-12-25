@@ -2,14 +2,12 @@ import type { ThemePreference } from '../settings'
 
 import { css } from '@emotion/react'
 import { Keyboard, LogIn, LogOut, Moon } from 'lucide-react'
-import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { Account, Check, ChevronLeft, ChevronRight, Groups, More, Settings, Unlock } from './symbols'
 import { readSignedIn } from '../engine/signed-in'
 import { checkGroups, fknLib, readFkn, signOutOfFkn } from '../groups/sync-live'
 import { chordForRoute, GLOBAL_SHORTCUTS, hasOpenOverlay, isTypingElement } from '../navigation/spatial'
-import { getFullscreenElement } from '../player/fullscreen'
 import { ShortcutsDialog } from '../player/shortcuts'
 import { useSession } from '../session'
 import { updateSettings, useSetting } from '../settings'
@@ -186,7 +184,7 @@ export const HeaderMenu = ({ compact }: { compact: boolean }) => {
       >
         <HeaderMenuPanel compact={compact} onShortcuts={() => setShortcuts(true)} />
       </Menu>
-      {shortcuts ? createPortal(<ShortcutsDialog onClose={closeShortcuts} />, getFullscreenElement() ?? document.body) : undefined}
+      {shortcuts ? <ShortcutsDialog onClose={closeShortcuts} /> : undefined}
     </>
   )
 }

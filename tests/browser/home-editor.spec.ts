@@ -26,7 +26,7 @@ const mount = async (page: Page, signedIn = false, suggestions = false) => {
 test('tags and exclusions can be cancelled, saved and edited without widening other feed rules', async ({ page }) => {
   const root = await mount(page)
   const editor = root.getByRole('button', { name: 'Personalized feed' })
-  const modal = root.getByRole('dialog', { name: 'Personalized feed' })
+  const modal = page.getByRole('dialog', { name: 'Personalized feed' })
   await editor.click()
   const query = modal.getByRole('searchbox', { name: 'Search or add tags' })
   await query.fill('Solar, solar , moon,')
@@ -72,7 +72,7 @@ test('tags and exclusions can be cancelled, saved and edited without widening ot
 test('Home filters nested group members and follows renames and deletions at phone width', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   const root = await mount(page)
-  const modal = root.getByRole('dialog')
+  const modal = page.getByRole('dialog')
   await root.getByRole('button', { name: 'Personalized feed' }).click()
   await modal.getByRole('combobox', { name: 'Tag type' }).selectOption('group')
   await modal.getByRole('button', { name: /Favorites/ }).click()
@@ -101,7 +101,7 @@ test('Home filters nested group members and follows renames and deletions at pho
 test('only three suggested tags show at first and only an accepted one is saved', async ({ page }) => {
   const root = await mount(page)
   const editor = root.getByRole('button', { name: 'Personalized feed' })
-  const dialog = root.getByRole('dialog')
+  const dialog = page.getByRole('dialog')
   await editor.click()
   const pending = dialog.getByRole('button', { name: /^Accept / })
   await expect(pending).toHaveCount(3)
@@ -150,7 +150,7 @@ test('Settings restores one dismissed topic at a time and ungrouping keeps ordin
   const row = root.getByRole('region', { name: 'More about Linux' })
   await row.getByRole('button', { name: 'Not interested' }).click()
   await root.getByRole('button', { name: 'Personalized feed' }).click()
-  const dialog = root.getByRole('dialog')
+  const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'Show more', exact: true }).first().click()
   await dialog.getByRole('button', { name: 'Dismiss Books' }).click()
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()

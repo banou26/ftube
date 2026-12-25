@@ -2,9 +2,11 @@ import type { ComponentChildren, TargetedEvent } from 'preact'
 
 import { css } from '@emotion/react'
 import { X } from 'lucide-react'
-import { useLayoutEffect, useRef } from 'preact/hooks'
+import { createPortal } from 'preact/compat'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { KB_CARD_ATTR, restoreFocusToCardStop } from '../../navigation/spatial'
+import { getFullscreenElement } from '../../player/fullscreen'
 import { syncDocumentPipStyles } from '../../player/session'
 import { useBackCloses } from './back-closes'
 
@@ -118,28 +120,27 @@ export const openDialogFromButton = (open: () => void) => (event: TargetedEvent<
   open()
 }
 
-export const Dialog = (
-  { title, onClose, onEscape = onClose, children, wide = false, closeButton = true, bottomSheet = false }: {
-    title: string
-    onClose: () => void
-    /** Escape's own action, where it differs from the close button's and a click beside the dialog. */
-    onEscape?: () => void
-    children: ComponentChildren
-    wide?: boolean
-    closeButton?: boolean
-    bottomSheet?: boolean
-  },
-) => {
+type DialogProps = {
+  title: string
+  onClose: () => void
+  /** Escape's own action, where it differs from the close button's and a click beside the dialog. */
+  onEscape?: () => void
+  children: ComponentChildren
+  wide?: boolean
+  closeButton?: boolean
+  bottomSheet?: boolean
+}
+
+const DialogWindow = ({ title, onClose, onEscape = onClose, children, wide = false, closeButton = true, bottomSheet = false }: DialogProps) => {
   const panelRef = useRef<HTMLDivElement>(null)
   // often a new function at each draw, for which the effect below must not run again and take the focus
   const escape = useRef(onEscape)
   escape.current = onEscape
-  useBackCloses(true, onClose)
 
   // a layout effect, so Escape and the focus trap are live before the dialog first paints
   useLayoutEffect(() => {
     const panel = panelRef.current
-    // the panel's own document, which is the Document PiP window's for a dialog portalled there
+    // the Document PiP window's for a dialog opened there
     const doc = panel?.ownerDocument ?? document
     // its rules went into the page's sheet: copied over now, they are there before the focus below lays the panel out
     if (doc !== document) syncDocumentPipStyles()
@@ -200,6 +201,22 @@ export const Dialog = (
       </div>
     </div>
   )
+}
+
+/**
+ * A window over the whole page, whatever it is opened from: it is drawn at the end of the document, or of what fills the
+ * screen, so its opener's level, hover and scrolling row do not hold it.
+ */
+export const Dialog = (props: DialogProps) => {
+  const place = useRef<HTMLSpanElement>(null)
+  const [host, setHost] = useState<Element>()
+  // here and not in the window, which comes a moment later: what an opener adds for a second window lies on top of this one
+  useBackCloses(true, props.onClose)
+  useLayoutEffect(() => {
+    const { ownerDocument } = place.current!
+    setHost(getFullscreenElement(ownerDocument) ?? ownerDocument.body)
+  }, [])
+  return host ? createPortal(<DialogWindow {...props} />, host) : <span ref={place} hidden />
 }
 
 export default Dialog

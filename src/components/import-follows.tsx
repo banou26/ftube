@@ -1,7 +1,6 @@
 import type { TargetedEvent } from 'preact'
 
 import { css } from '@emotion/react'
-import { createPortal } from 'preact/compat'
 import { useRef, useState } from 'preact/hooks'
 
 import { groupStore } from '../groups/store'
@@ -70,7 +69,7 @@ export const ImportFollows = ({ className }: { className?: string }) => {
   return (
     <>
       <button type='button' className={className} onClick={() => setOpen(true)}>Import from YouTube</button>
-      {open && createPortal(
+      {open && (
         <Dialog title='Import from YouTube' onClose={() => setOpen(false)}>
           <div css={style}>
             <p>Export your subscriptions from Google Takeout, then choose the ZIP file.</p>
@@ -80,8 +79,7 @@ export const ImportFollows = ({ className }: { className?: string }) => {
             </div>
             <input ref={input} type='file' accept='.zip,.csv,application/zip,text/csv' aria-label='Export from Google Takeout' hidden onChange={(event: TargetedEvent<HTMLInputElement>) => void onFile(event)} />
           </div>
-        </Dialog>,
-        document.body,
+        </Dialog>
       )}
     </>
   )

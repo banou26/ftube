@@ -2698,16 +2698,15 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {!isChromeless && shortcuts ? createPortal(<ShortcutsDialog onClose={closeShortcuts} />, document.body) : undefined}
+      {!isChromeless && shortcuts ? <ShortcutsDialog onClose={closeShortcuts} /> : undefined}
       {!isChromeless && sleepTimerEnabled && timesUp
-        ? createPortal(
+        ? (
           <Dialog title={'Time\'s up'} onClose={closeTimesUp} onEscape={escapeTimesUp} closeButton={false}>
             <div css={timesUpStyle}>
               <button type='button' className='add-time' title='Add time' onClick={addTime}>Add time</button>
               <button type='button' className='done' title='Close' onClick={closeTimesUp}>Close</button>
             </div>
-          </Dialog>,
-          getFullscreenElement() ?? document.body,
+          </Dialog>
         )
         : undefined}
     </div>

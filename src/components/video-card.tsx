@@ -5,7 +5,6 @@ import type { CollaborationData } from './byline'
 
 import { css } from '@emotion/react'
 import { ArrowLeftRight, Ban, CircleMinus, ListPlus } from 'lucide-react'
-import { createPortal } from 'preact/compat'
 import { useCallback, useId, useRef, useState } from 'preact/hooks'
 import { useMutation, useClient } from 'urql'
 import { Link } from 'wouter'
@@ -19,7 +18,6 @@ import { openDownloadDialog } from '../downloads/store'
 import { normalizeDescriptionText, useVideoDescription } from '../feeds/descriptions'
 import { watchedPercent } from '../history/watched'
 import { cardState } from '../player/card-params'
-import { getFullscreenElement } from '../player/fullscreen'
 import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor, shortsLink, watchHrefFor } from '../player/links'
 import { playlistViewer } from '../player/playlist-data'
@@ -351,11 +349,7 @@ export const VideoCardMenu = (
       />
     </Menu>
   )
-  // out of the card, whose hover and scrolling row would hold it
-  const dialog = saving !== undefined && createPortal(
-    <SaveDialog open={saving} includeWatchLater={false} videoId={videoId} onClose={closeSaving} />,
-    getFullscreenElement() ?? document.body,
-  )
+  const dialog = saving !== undefined && <SaveDialog open={saving} includeWatchLater={false} videoId={videoId} onClose={closeSaving} />
   if (!deArrow) return <>{menu}{dialog}</>
   const label = deArrow.showingOriginal ? 'Show DeArrow' : 'Show original'
   const toggle = deArrow.hasDeArrow && (

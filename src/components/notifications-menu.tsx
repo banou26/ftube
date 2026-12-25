@@ -1,7 +1,6 @@
 import type { NotificationsQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMutation, useQuery } from 'urql'
 
@@ -490,10 +489,7 @@ const Inbox = ({ ready, viewer }: { ready: boolean, viewer?: string }) => {
           )
           : undefined}
       </Menu>
-      {sharing && createPortal(
-        <sharing.Dialog videoId={sharing.videoId} isLive={sharing.live} onClose={closeShare} />,
-        document.body,
-      )}
+      {sharing && <sharing.Dialog videoId={sharing.videoId} isLive={sharing.live} onClose={closeShare} />}
     </div>
   )
 }

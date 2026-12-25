@@ -9,7 +9,7 @@ import type { VideoCardData } from '../components/video-card'
 
 import { css } from '@emotion/react'
 import { Flag, FolderPlus, Sparkles } from 'lucide-react'
-import { createPortal, lazy, Suspense } from 'preact/compat'
+import { lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -2212,7 +2212,7 @@ const WatchPage = () => {
         )
         : undefined}
       {sharing ? <ShareDialog videoId={videoId} title={watch?.title ?? undefined} list={listId} isLive={watch?.isLive === true} onClose={() => setSharing(false)} /> : undefined}
-      {sheetOpen && watch && createPortal(
+      {sheetOpen && watch && (
         <Dialog title='Comments' onClose={closeComments} bottomSheet>
           <Suspense fallback={<p role='status'>Loading comments…</p>}>
             <Comments
@@ -2223,8 +2223,7 @@ const WatchPage = () => {
               onClose={closeComments}
             />
           </Suspense>
-        </Dialog>,
-        document.body,
+        </Dialog>
       )}
       {saving ? <SaveDialog includeWatchLater={false} videoId={videoId} onClose={() => setSaving(false)} /> : undefined}
       {hyping && effectiveHype

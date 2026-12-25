@@ -2,7 +2,6 @@ import type { PreferenceProps } from '../../components/settings-fields'
 import type { HomePreferences } from '../../feeds/home-tags'
 
 import { Keyboard } from 'lucide-react'
-import { createPortal } from 'preact/compat'
 import { useRef, useState } from 'preact/hooks'
 
 import { formatCommentLanguageName, resolveCommentTargetLanguage } from '../../comments/translate'
@@ -21,7 +20,6 @@ import { merge } from '../../merge'
 import { COMMON_CAPTION_LANGUAGES } from '../../frame/captions'
 import Keycaps from '../../navigation/keycaps'
 import { GLOBAL_SHORTCUTS } from '../../navigation/spatial'
-import { getFullscreenElement } from '../../player/fullscreen'
 import { ShortcutsDialog } from '../../player/shortcuts'
 import { showUndoableToast } from '../../undo'
 
@@ -175,7 +173,7 @@ export const HomeSettings = ({ settings, onUpdate }: PreferenceProps) => {
           {settings.keyboardNavigation && <Keycaps keys={GLOBAL_SHORTCUTS.shortcutsDialog.keys} dataHint='shortcuts' />}
         </button>
       </SettingsGroup>
-      {shortcuts && createPortal(<ShortcutsDialog onClose={() => setShortcuts(false)} />, getFullscreenElement() ?? document.body)}
+      {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
     </>
   )
 }

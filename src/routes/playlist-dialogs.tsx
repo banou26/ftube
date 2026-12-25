@@ -3,7 +3,6 @@ import type { TargetedEvent } from 'preact'
 import type { PlaylistRow } from './playlist-view'
 
 import { css } from '@emotion/react'
-import { createPortal } from 'preact/compat'
 import { useRef, useState } from 'preact/hooks'
 
 import { pillStyle } from '../components/ui/choice-styles'
@@ -57,7 +56,7 @@ export const AddVideoDialog = ({ onAdd, onClose }: { onAdd: (videoId: string) =>
       setError(fullLine(error) ?? 'Could not confirm the change. Check the playlist before trying again.')
     })
   }
-  return createPortal(
+  return (
     <Dialog title='Add video' onClose={onClose}>
       <form css={style} onSubmit={submit}>
         <label>
@@ -74,8 +73,7 @@ export const AddVideoDialog = ({ onAdd, onClose }: { onAdd: (videoId: string) =>
         {error && <p role='alert'>{error}</p>}
         <button type='submit' disabled={!input.trim() || pending}>{pending ? 'Adding…' : 'Add video'}</button>
       </form>
-    </Dialog>,
-    document.body,
+    </Dialog>
   )
 }
 
@@ -94,7 +92,7 @@ export const RenamePlaylistDialog = ({ title, onRename, onClose }: {
     setPending(true)
     void onRename(name).then(onClose, () => setPending(false))
   }
-  return createPortal(
+  return (
     <Dialog title='Rename playlist' onClose={onClose}>
       <form css={style} onSubmit={submit}>
         <label>
@@ -107,22 +105,19 @@ export const RenamePlaylistDialog = ({ title, onRename, onClose }: {
         </label>
         <button type='submit' disabled={!name || name === title || pending}>Save</button>
       </form>
-    </Dialog>,
-    document.body,
+    </Dialog>
   )
 }
 
 /** Asks before a playlist goes for good. */
-export const DeletePlaylistDialog = ({ title, onDelete, onClose }: { title: string, onDelete: () => void, onClose: () => void }) =>
-  createPortal(
-    <Dialog title='Delete playlist?' onClose={onClose}>
-      <div css={style}>
-        <p>{title} will be deleted from all devices.</p>
-        <button type='button' onClick={onDelete}>Delete</button>
-      </div>
-    </Dialog>,
-    document.body,
-  )
+export const DeletePlaylistDialog = ({ title, onDelete, onClose }: { title: string, onDelete: () => void, onClose: () => void }) => (
+  <Dialog title='Delete playlist?' onClose={onClose}>
+    <div css={style}>
+      <p>{title} will be deleted from all devices.</p>
+      <button type='button' onClick={onDelete}>Delete</button>
+    </div>
+  </Dialog>
+)
 
 /** Hand one explicit selection to the existing format picker. Live and scheduled videos have no download action. */
 export const DownloadVideoDialog = ({ rows, onClose }: { rows: readonly PlaylistRow[], onClose: () => void }) => {
@@ -134,7 +129,7 @@ export const DownloadVideoDialog = ({ rows, onClose }: { rows: readonly Playlist
     onClose()
     openDownloadDialog({ videoId: video.id, title: video.title, thumbnail: video.thumbnail, channelName: video.channel?.name })
   }
-  return createPortal(
+  return (
     <Dialog title='Download a video' onClose={onClose}>
       <div css={style}>
         <label>
@@ -145,7 +140,6 @@ export const DownloadVideoDialog = ({ rows, onClose }: { rows: readonly Playlist
         </label>
         <button type='button' onClick={download} disabled={!rows.length}>Choose format</button>
       </div>
-    </Dialog>,
-    document.body,
+    </Dialog>
   )
 }

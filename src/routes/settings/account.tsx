@@ -5,7 +5,6 @@ import type { LiveActivitySocial } from '../../social/live-activity-bridge'
 import type { LiveActivitySettings } from '../../social/live-activity-settings'
 
 import { ArrowUpRight, ChevronRight, Copy } from 'lucide-react'
-import { createPortal } from 'preact/compat'
 import { useId, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -267,7 +266,7 @@ const DeleteEverything = () => {
       <button type='button' className='settings-action' data-setting-target='delete-everything' onClick={openDialogFromButton(ask)}>
         Delete everything in this browser
       </button>
-      {question && createPortal(
+      {question && (
         <ConfirmDialog
           title='Delete everything in this browser?'
           action='Delete'
@@ -276,8 +275,7 @@ const DeleteEverything = () => {
           onConfirm={() => void onDelete()}
         >
           {question}
-        </ConfirmDialog>,
-        document.body,
+        </ConfirmDialog>
       )}
     </>
   )
