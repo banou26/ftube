@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { FeedViewSettings } from '../../src/feeds/settings'
 
+import { takeoutZip } from '../unit/fixtures/takeout-zip'
 import { expect as expectSoon, test } from './test'
 
 // signed out of YouTube, where a channel is followed in FTube itself and kept in this profile (APP-2013)
@@ -44,17 +45,20 @@ test('subscriptions brought over from the file YouTube exports make the page, th
   test.setTimeout(120_000)
   const harness = await mountSignedOut(page, '/feed/subscriptions')
   const dialog = page.getByRole('dialog', { name: 'Import from YouTube' })
-  const pick = async (text: string) => {
-    await dialog.locator('input[type=file]').setInputFiles({ name: 'subscriptions.csv', mimeType: 'text/csv', buffer: Buffer.from(text) })
+  const pick = async (...files: Parameters<typeof takeoutZip>[0]) => {
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: 'takeout-20261226T090000Z-001.zip', mimeType: 'application/zip', buffer: await takeoutZip(files),
+    })
   }
+  const own: [string, string] = ['Takeout/YouTube und YouTube Music/Kanäle/Kanal.csv', 'Kanal-ID,Kanaltitel (Original),Land des Kanals\nUCownownownownownownown_,Mein Kanal,DE\n']
   await harness.getByRole('button', { name: 'Import from YouTube', exact: true }).click()
-  await pick('nothing,in,here')
-  await expect(page.getByText('No channels in this file. Choose subscriptions.csv.')).toBeVisible()
-  await pick([
-    'Channel Id,Channel Url,Channel Title',
+  await pick(own)
+  await expect(page.getByText('No channels in this file. Choose the ZIP file from Google Takeout.')).toBeVisible()
+  await pick(own, ['Takeout/YouTube und YouTube Music/Abos/Abos.csv', [
+    'Kanal-ID,Kanal-URL,Kanaltitel',
     'UCbbbbbbbbbbbbbbbbbbbbbb,http://www.youtube.com/channel/UCbbbbbbbbbbbbbbbbbbbbbb,Beta Music',
     'UCaaaaaaaaaaaaaaaaaaaaaa,http://www.youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa,Alpha Tech',
-  ].join('\n'))
+  ].join('\n')])
   await expect(page.getByText('Following 2 channels', { exact: true })).toBeVisible()
 
   const cards = harness.locator('main article')

@@ -166,7 +166,7 @@ test('channels brought over from YouTube have their videos on Home at once, and 
   await page.getByRole('button', { name: 'Import from YouTube' }).click()
   await page.getByRole('dialog', { name: 'Import from YouTube' }).locator('input[type=file]').setInputFiles({
     name: 'subscriptions.csv', mimeType: 'text/csv',
-    buffer: Buffer.from(['Channel Id,Channel Url,Channel Title', ...['b', 'a'].map(letter => `UC${letter.repeat(22)},,Channel ${letter}`)].join('\n')),
+    buffer: Buffer.from(['Channel Id,Channel Url,Channel Title', ...['b', 'a'].map(letter => `UC${letter.repeat(22)},http://www.youtube.com/channel/UC${letter.repeat(22)},Channel ${letter}`)].join('\n')),
   })
   await expect(page.locator('main article h3')).toHaveText(['a1', 'b2'])
   await expect(heading(page)).toHaveCount(0)

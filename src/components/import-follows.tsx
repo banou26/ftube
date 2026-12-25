@@ -6,7 +6,7 @@ import { useRef, useState } from 'preact/hooks'
 
 import { groupStore } from '../groups/store'
 import { follow } from '../subscriptions/follows'
-import { parseSubscriptions } from '../subscriptions/import'
+import { readSubscriptions } from '../subscriptions/import'
 import { formatCount } from './format'
 import { pillStyle } from './ui/choice-styles'
 import { Dialog } from './ui/dialog'
@@ -47,17 +47,19 @@ const style = css`
   }
 `
 
-/** Follows the channels in the `subscriptions.csv` of a person's export from YouTube. */
+/** Follows the channels in a person's export from YouTube. */
 export const ImportFollows = ({ className }: { className?: string }) => {
   const [open, setOpen] = useState(false)
   const input = useRef<HTMLInputElement>(null)
 
   const onFile = async (event: TargetedEvent<HTMLInputElement>) => {
     const picker = event.currentTarget
-    const channels = parseSubscriptions(await picker.files?.[0]?.text() ?? '')
+    const [file] = picker.files ?? []
+    if (!file) return
+    const channels = await readSubscriptions(file)
     // so that picking the same file again is a change too
     picker.value = ''
-    if (channels.length === 0) return showToast('No channels in this file. Choose subscriptions.csv.')
+    if (channels.length === 0) return showToast('No channels in this file. Choose the ZIP file from Google Takeout.')
     setOpen(false)
     const followed = new Set(groupStore.getFollows().map(({ id }) => id))
     const added = channels.filter(({ id }) => !followed.has(id))
@@ -71,12 +73,12 @@ export const ImportFollows = ({ className }: { className?: string }) => {
       {open && createPortal(
         <Dialog title='Import from YouTube' onClose={() => setOpen(false)}>
           <div css={style}>
-            <p>Export your subscriptions from Google Takeout, then choose subscriptions.csv.</p>
+            <p>Export your subscriptions from Google Takeout, then choose the ZIP file.</p>
             <div className='import-actions'>
               <a href={EXPORT_URL} target='_blank' rel='noopener noreferrer'>Open Google Takeout</a>
               <button type='button' onClick={() => input.current?.click()}>Choose file</button>
             </div>
-            <input ref={input} type='file' accept='.csv,text/csv' aria-label='subscriptions.csv' hidden onChange={(event: TargetedEvent<HTMLInputElement>) => void onFile(event)} />
+            <input ref={input} type='file' accept='.zip,.csv,application/zip,text/csv' aria-label='Export from Google Takeout' hidden onChange={(event: TargetedEvent<HTMLInputElement>) => void onFile(event)} />
           </div>
         </Dialog>,
         document.body,
