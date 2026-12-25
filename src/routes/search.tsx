@@ -19,7 +19,7 @@ import { GroupsButton } from '../components/groups-button'
 import { playlistHrefFor } from '../components/playlist'
 import { PreviewTriggerButton, usePreviewActivation } from '../components/preview-trigger'
 import { Rail } from '../components/rail'
-import { MusicNote } from '../components/row-marks'
+import { MusicNote, ShortsMark } from '../components/row-marks'
 import { SearchCard } from '../components/search-card'
 import { readSavedSearchFilters, searchCorrectionHref, searchFilters, searchParams, searchQueryHref } from '../components/search-filters'
 import { SearchHelp } from '../components/search-help'
@@ -38,6 +38,7 @@ import { gql } from '../generated'
 import { cardState } from '../player/card-params'
 import { useDeArrow } from '../player/dearrow'
 import { HoverPreview } from '../player/hover-preview'
+import { shortsHrefFor } from '../player/links'
 import { usePrefetchOnIntent } from '../player/prefetch'
 import { useSetting } from '../settings'
 import { withPage } from './feed-pages'
@@ -825,13 +826,14 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
     containerRef: articleRef,
     allowThumbnail: row.isLive !== true && row.isUpcoming !== true,
   })
-  const watchHref = watchHrefFor(row.id)
+  const isShort = row.isShort === true
+  const watchHref = isShort ? shortsHrefFor(row.id) : watchHrefFor(row.id)
   const duration = showDuration ? formatDuration(row.durationSeconds) : undefined
   const meta = formatMeta(row.viewCount, row.publishedText)
   const snippet = row.snippetRuns?.map((run, index) => run.bold ? <b key={index}>{run.text}</b> : run.text)
     ?? row.descriptionSnippet
     ?? row.description
-  const state = cardState(playerParams)
+  const state = isShort ? undefined : cardState(playerParams)
   return (
     <article
       ref={articleRef}
@@ -865,6 +867,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
           {row.isLive
             ? <span className='badge live'>LIVE</span>
             : row.isUpcoming ? <span className='badge'>Upcoming</span>
+            : isShort ? <span className='badge'><ShortsMark /></span>
             : duration ? <span className='badge'>{row.isMusic ? <MusicNote /> : undefined}{duration}</span> : undefined}
         </Link>
         {canPreview
@@ -878,7 +881,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
           )
           : undefined}
         {preview.active
-          ? <HoverPreview videoId={row.id} href={watchHref} thumbnail={row.thumbnail} playerParams={playerParams} immediate={preview.keyboardActive} />
+          ? <HoverPreview videoId={row.id} href={watchHref} thumbnail={row.thumbnail} playerParams={playerParams} carryTime={!isShort} immediate={preview.keyboardActive} />
           : undefined}
       </div>
       <div className='info'>
@@ -896,6 +899,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
             durationSeconds={row.durationSeconds}
             channel={row.channel}
             live={Boolean(row.isLive || row.isUpcoming)}
+            short={isShort}
             iconSize={24}
           />
         </div>

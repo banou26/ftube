@@ -35,7 +35,8 @@ const answers: Record<string, (filters?: SourceSearchFilters) => Partial<SourceS
       },
   mix: () => ({ results: [{ kind: 'playlist', ...MIX }] }),
   shorts: () => ({
-    results: [{
+    // a row says how long the Short is, which youtube.com leaves out for the mark
+    results: [{ ...video('shortrow001', 'A Short as a row'), isShort: true, durationSeconds: 50 } as SourceSearchResult, {
       kind: 'shelf',
       title: 'Shorts',
       videos: [],
