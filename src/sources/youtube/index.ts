@@ -26,6 +26,8 @@ import { readSearchSuggestions, searchSuggestionsUrl } from './suggestions'
 
 type Feed = {
   videos: Iterable<unknown>
+  // a channel tab's later pages only
+  contents?: { contents?: HomeSections }
   memo?: Map<string, unknown[]>
   has_continuation: boolean
   getContinuation(): Promise<Feed>
@@ -177,9 +179,11 @@ type ChannelFeed = Feed & {
   getTabByURL?: (word: string) => Promise<ChannelFeed>
   current_tab?: {
     endpoint?: { metadata?: { url?: string } }
-    content?: { contents?: Iterable<{ contents?: Iterable<unknown>, content?: unknown }> }
+    content?: { contents?: HomeSections }
   }
 }
+
+type HomeSections = Iterable<{ type?: string, contents?: Iterable<unknown>, content?: unknown }>
 
 // youtubei.js 18 adds `selected`; 17 leaves the chip's state unparsed
 type SortChip = { text?: string, display_type?: string, selected?: boolean }
@@ -1000,14 +1004,17 @@ const shelfOwnerBrowseId = (node: unknown) => {
 // Walked rather than read off the memo, which files shelves and Shorts shelves under separate keys and so loses their order.
 // A section list holds its rows in item sections, a topic channel's rich grid one row per rich section.
 const channelHome = (
-  feed: ChannelFeed,
+  sections: HomeSections = [],
   channelId?: string,
   readPost?: typeof normalizeCommunityPost,
-): { home: SourceChannelHome, ownShelfVideos: SourceVideo[], otherShelfVideos: SourceVideo[] } => {
+): { home: SourceChannelHome, ownShelfVideos: SourceVideo[], otherShelfVideos: SourceVideo[], next?: EndpointNode } => {
   const home: SourceChannelHome = { shelves: [] }
   const ownShelfVideos: SourceVideo[] = []
   const otherShelfVideos: SourceVideo[] = []
-  for (const section of feed.current_tab?.content?.contents ?? []) {
+  let next: EndpointNode | undefined
+  for (const section of sections) {
+    // the rows of a long Home go on behind this one (@NFL, 2026-12-25)
+    if (section.type === 'ContinuationItem') next = findContinuation([section])
     for (const node of section.contents ?? [section.content]) {
       const type = (node as { type?: string } | undefined)?.type
       if (type === 'ChannelVideoPlayer') home.featured ??= normalizeFeaturedVideo(node)
@@ -1038,7 +1045,7 @@ const channelHome = (
       }
     }
   }
-  return { home, ownShelfVideos, otherShelfVideos }
+  return { home, ownShelfVideos, otherShelfVideos, next }
 }
 
 const enrichChannelLive = (
@@ -1059,7 +1066,7 @@ const enrichChannelLive = (
 }
 
 const enrichHomeChannelLive = (channel: SourceChannel, feed: ChannelFeed, readPost?: typeof normalizeCommunityPost) => {
-  const { home, ownShelfVideos, otherShelfVideos } = channelHome(feed, channel.id, readPost)
+  const { home, ownShelfVideos, otherShelfVideos, next } = channelHome(feed.current_tab?.content?.contents, channel.id, readPost)
   const ownCandidates = [...(home.featured ? [home.featured] : []), ...ownShelfVideos]
   const featured = new Map<string, SourceChannel>()
   for (const shelf of home.shelves) {
@@ -1069,6 +1076,7 @@ const enrichHomeChannelLive = (channel: SourceChannel, feed: ChannelFeed, readPo
   }
   return {
     home,
+    next,
     featuredChannels: [...featured.values()],
     channel: enrichChannelLive(
       enrichChannelLive(channel, ownCandidates, { allowMissingChannel: true }),
@@ -2380,6 +2388,20 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
     }
   }
 
+  const longHomes = createContinuations<SourceChannelPage>()
+  // Each answer for a long Home holds all of its rows so far.
+  const longHome = (kind: string, answer: SourceChannelPage, next: EndpointNode | undefined): SourceChannelPage => ({
+    ...answer,
+    videos: {
+      items: [],
+      playlists: [],
+      cursor: next && longHomes.register(kind, async () => {
+        const more = channelHome((await callReopenedFeed((await client).actions, next)).contents?.contents, undefined, readFeedPost)
+        return longHome(kind, { ...answer, home: { ...answer.home, shelves: [...answer.home!.shelves, ...more.home.shelves] } }, more.next)
+      }),
+    },
+  })
+
   // Every tab shares the initial browse. Keep the parsed Home alongside it for the same lifetime.
   const channelHomes = new WeakMap<ChannelFeed, ReturnType<typeof enrichHomeChannelLive>>()
   const openChannelState = async (
@@ -2718,7 +2740,13 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
     },
     channel: async (id, tab, sort, query, cursor, filter) => {
       const kind = `channel:${id}:${tab ?? 'DEFAULT'}:${sort ?? ''}:${query ?? ''}:${filter ?? ''}`
-      if (cursor) {
+      const homeKind = `home:${kind}`
+      if (cursor && longHomes.kindOf(cursor)) {
+        const answer = await longHomes.resolve(homeKind, cursor)
+        return { ...answer, channel: channels.get(id) ?? answer.channel }
+      }
+      // one that an engine before this one gave starts the Home anew, as an answer holds all of the rows
+      if (cursor && !cursor.startsWith(`youtube:${homeKind}:`)) {
         const existingKind = videoContinuations.kindOf(cursor)
         const reopened = existingKind === undefined ? reopenedContinuation(cursor) : undefined
         if (reopened && reopened.kind !== kind) {
@@ -2767,11 +2795,12 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
       if (selected === 'HOME' || selected === 'CHANNELS' || selected === 'ABOUT') {
         channels.set(id, channel)
         rememberChannelPage(kind, rest)
-        return {
+        const answer: SourceChannelPage = {
           ...rest, channel, videos: { items: [], playlists: [] },
           home: selected === 'HOME' ? home?.home : undefined,
           featuredChannels: selected === 'CHANNELS' ? home?.featuredChannels : undefined,
         }
+        return selected === 'HOME' ? longHome(homeKind, answer, home?.next) : answer
       }
       if (selected === 'STORE') {
         channels.set(id, channel)

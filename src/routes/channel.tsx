@@ -1058,6 +1058,9 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
               {!visibleHome.featured && visibleHome.shelves.length === 0
                 ? <p className='status'>{visibleHome.message ?? emptyMessageFor('HOME')}</p>
                 : undefined}
+              {fetching && pages.length > 0 ? <p className='status'>Loading more…</p> : undefined}
+              {error && !fetching && pages.length > 0 ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
+              <FeedSentinel onVisible={onMore} disabled={fetching || Boolean(error) || !cursor} />
             </div>
           )
           : (

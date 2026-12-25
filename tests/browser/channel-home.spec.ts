@@ -155,3 +155,28 @@ test('Play all beside a row\'s title starts the row\'s playlist in order', async
   await expect(page).toHaveURL('/watch?v=demovid0001&list=PLnightly')
   expect(await shuffle()).toBe(false)
 })
+
+test('a long Home reads its later rows when a person comes near the end of the first', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const rows = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, index) =>
+    shelf(`Row ${first + index}`, { uploads: true, videos: mockVideos(3) }))
+  const videos = (cursor?: string) => ({ items: [], playlists: [], cursor })
+  await installMockChannel(page, {
+    tabs: { HOME: { home: { shelves: rows(1, 12) }, videos: videos('later') } },
+    later: { later: { home: { shelves: rows(1, 14) }, videos: videos('last') } },
+  })
+  await page.goto('/@demo')
+
+  const row = (number: number) => page.getByRole('region', { name: `Row ${number}`, exact: true })
+  await expect(row(12)).toBeAttached({ timeout: 60_000 })
+  await expect(row(1).getByRole('link', { name: 'Demo video 1' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.dataset.cursor)).toBeUndefined()
+
+  await row(12).scrollIntoViewIfNeeded()
+  await expect(row(14)).toBeAttached()
+  await expect(page.locator('html')).toHaveAttribute('data-cursor', 'last')
+  // the last ones do not come, which leaves the rows in place
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await expect(row(1)).toBeAttached()
+  await expect(row(14)).toBeAttached()
+})

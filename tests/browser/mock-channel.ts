@@ -9,6 +9,8 @@ export type MockChannel = {
   channel?: Partial<SourceChannel>
   /** Its tabs in order, each with what its page holds. */
   tabs: Partial<Record<SourceChannelTab, Partial<SourceChannelPage>>>
+  /** What an answer has in place of its tab's, by the cursor it was asked with. One that is missing here fails. */
+  later?: Record<string, Partial<SourceChannelPage>>
   about?: Partial<SourceChannelAbout>
 }
 
@@ -26,7 +28,7 @@ export const mockVideos = (count: number, title = 'Demo video'): SourceVideo[] =
 export const installMockChannel = async (page: Page, mock: MockChannel) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
-  await installEngineHook(page, ({ channel, tabs, about }: MockChannel) => ({
+  await installEngineHook(page, ({ channel, tabs, later = {}, about }: MockChannel) => ({
     call: ({ method, args, next }) => {
       if (method === 'session') return { signedIn: false, accounts: [] }
       if (method === 'channelTags' || method === 'subscribedChannels') return []
@@ -34,10 +36,14 @@ export const installMockChannel = async (page: Page, mock: MockChannel) => {
       if (method !== 'channel') return next(...args)
       const availableTabs = Object.keys(tabs) as SourceChannelTab[]
       const tab = (args[1] ?? availableTabs[0]) as SourceChannelTab
+      const cursor = args[4] as string | undefined
+      if (cursor) document.documentElement.dataset.cursor = cursor
+      if (cursor && !later[cursor]) throw new Error('youtube: no answer')
       return {
         channel: { id: 'UCdemo', name: 'Demo studio', handle: '@demo', ...channel },
         videos: { items: [], playlists: [] }, availableTabs, tab, sortOptions: [], sortMenu: false, filterOptions: [],
         ...tabs[tab],
+        ...(cursor ? later[cursor] : undefined),
       }
     },
   }), mock)
