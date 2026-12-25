@@ -2,7 +2,9 @@ import type { Page } from '@playwright/test'
 
 export const RELAY_INVITE = `${'A'.repeat(43)}.relay-room`
 
+// as FKN's are, with the origin that opened the room, which a link leaves out
 const roomsJs = (id: string) => `
+const invite = '${RELAY_INVITE}'.replace('.', '.' + location.origin + '/')
 const listeners = new Set()
 window.__relayHear = event => { for (const listener of [...listeners]) listener(event) }
 const sit = async () => {
@@ -10,7 +12,7 @@ const sit = async () => {
   const { promise: closed, resolve: close } = Promise.withResolvers()
   const seat = id => ({ id, maxMessageBytes: 262144, permissions: { remove: id === owner, block: id === owner } })
   return {
-    id: 'relay-room', invite: '${RELAY_INVITE}', owner, self: seat('${id}'), closed,
+    id: 'relay-room', invite, owner, self: seat('${id}'), closed,
     members: async () => (await window.__relayMembers()).map(seat),
     send: text => window.__relaySay(text),
     remove: async () => {},
@@ -38,7 +40,8 @@ export const createRelayRoom = () => {
     }
   }
   return {
-    seat: async (page: Page, id: string) => {
+    /** `rosterAfter` is how long this page waits for who is there. */
+    seat: async (page: Page, id: string, rosterAfter = 0) => {
       await page.route('**/src/party/rooms-bridge.ts*', route =>
         route.fulfill({ status: 200, contentType: 'application/javascript', body: roomsJs(id) }))
       await page.exposeFunction('__relaySit', () => {
@@ -46,7 +49,10 @@ export const createRelayRoom = () => {
         tell({ type: 'joined', member: { id } }, id)
         return [...seats.keys()][0]
       })
-      await page.exposeFunction('__relayMembers', () => [...seats.keys()])
+      await page.exposeFunction('__relayMembers', async () => {
+        await new Promise(resolve => setTimeout(resolve, rosterAfter))
+        return [...seats.keys()]
+      })
       await page.exposeFunction('__relaySay', (text: string) =>
         tell({ type: 'message', message: { seq: ++seq, from: id, at: Date.now(), text }, replayed: false }))
       await page.exposeFunction('__relayLeave', () => {

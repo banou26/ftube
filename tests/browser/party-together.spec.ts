@@ -2,14 +2,50 @@ import type { Browser, Page } from '@playwright/test'
 
 import type { MockAccess } from './mock-social'
 
+import { installEngineHook } from './mock-engine'
 import { installMockSocial, NOTHING, readSocialCalls, setMockAccess, tellMockAccess } from './mock-social'
 import { createRelayRoom, RELAY_INVITE } from './relay-room'
 import { answerLookups, expect, hideFknNotice, test } from './test'
 import { installTwoMinutes } from './two-minutes'
 
-type Options = { settings?: object, loaded?: number, social?: MockAccess }
+type Options = { settings?: object, loaded?: number, social?: MockAccess, rosterAfter?: number }
 
-const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayRoom>, id: string, { settings = {}, loaded, social }: Options = {}) => {
+/** What a page showed since it was loaded, also for a moment, and what it asked YouTube for. */
+type Seen = { toasts: string[], pages: string[], asked: unknown[], keys: Record<string, () => void> }
+
+const see = async (page: Page) => {
+  await installEngineHook(page, () => {
+    const seen: Seen = { toasts: [], pages: [], asked: [], keys: {} }
+    Object.assign(window, { __seen: seen })
+    const known = new WeakSet<Element>()
+    new MutationObserver(() => {
+      for (const toast of document.querySelectorAll('.toast')) {
+        if (known.has(toast)) continue
+        known.add(toast)
+        seen.toasts.push(toast.querySelector('.message')!.textContent!)
+      }
+      const text = document.querySelector('main')?.textContent ?? ''
+      if (seen.pages.at(-1) !== text) seen.pages.push(text)
+    }).observe(document, { childList: true, subtree: true, characterData: true })
+    const listen = MediaSession.prototype.setActionHandler
+    MediaSession.prototype.setActionHandler = function (action, handler) {
+      seen.keys[action] = () => handler?.({ action })
+      listen.call(this, action, handler)
+    }
+    return {
+      call: ({ method, args, next }) => {
+        if (method === 'watch') seen.asked.push(args[0])
+        return next(...args)
+      },
+    }
+  })
+  return () => page.evaluate(() => {
+    const { keys: _, ...seen } = (window as unknown as { __seen: Seen }).__seen
+    return seen
+  })
+}
+
+const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayRoom>, id: string, { settings = {}, loaded, social, rosterAfter }: Options = {}) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   await answerLookups(context)
   const page = await context.newPage()
@@ -20,15 +56,16 @@ const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayR
     ;(window as unknown as { __loaded?: number }).__loaded = loaded
   }, [settings, loaded] as const)
   await installTwoMinutes(page)
+  const seen = await see(page)
   await installMockSocial(page, social)
   await page.route('https://sponsor.ajay.app/api/skipSegments/**', route => route.fulfill({
     headers: { 'access-control-allow-origin': '*' },
     json: [{ videoID: 'dockvid0001', segments: [{ category: 'sponsor', actionType: 'skip', segment: [22, 50] }] }],
   }))
-  await room.seat(page, id)
+  await room.seat(page, id, rosterAfter)
   const video = page.locator('[data-player-root] video')
   return {
-    context, page, video,
+    context, page, video, seen,
     now: () => video.evaluate(({ currentTime: time, paused, playbackRate: rate }: HTMLVideoElement) => ({ time, paused, rate })),
     seek: (to: number) => video.evaluate((video: HTMLVideoElement, to) => { video.currentTime = to }, to),
     /** Runs one of the app's own modules in the page. */
@@ -85,6 +122,52 @@ const openPartyPage = async (page: Page) => {
 
 test.describe('watching together', () => {
   test.setTimeout(180_000)
+
+  test('whoever comes by a link to an empty room is told so, and the ones after them land at the video that they open', async ({ browser }) => {
+    const room = createRelayRoom()
+    const [first, second, third] = [await openViewer(browser, room, 'first'), await openViewer(browser, room, 'second'), await openViewer(browser, room, 'third')]
+    const link = `/party?v=prevvid0002#${RELAY_INVITE}`
+    const page = ({ page }: typeof first) => page.getByRole('main')
+    const watchNow = (viewer: typeof first) => page(viewer).getByRole('link', { name: 'Watch it now' })
+    await first.page.goto(link)
+    await expect(page(first)).toContainText('Nobody is here right now', { timeout: 60_000 })
+    await expect(watchNow(first)).toBeVisible()
+    await expect(page(first)).toContainText('Second Preview Video')
+    expect((await first.seen()).asked).toEqual(['prevvid0002'])
+
+    // whom this one waits for is as lost
+    await second.page.goto(link)
+    await expect(page(second)).toContainText('Connected. Waiting for the host…', { timeout: 60_000 })
+    await expect(watchNow(second)).toBeVisible()
+    await expect(page(second)).toContainText('Second Preview Video')
+    expect((await second.seen()).pages.join()).not.toContain('Nobody is here')
+    await expect(page(first)).not.toContainText('Nobody is here')
+
+    await watchNow(first).click()
+    for (const { page } of [first, second]) await expect(page).toHaveURL(/\/watch\?v=prevvid0002$/)
+    await expect(first.page.getByRole('button', { name: /Hosting/ })).toBeVisible()
+    await third.page.goto(link)
+    await expect(third.page).toHaveURL(/\/watch\?v=prevvid0002$/, { timeout: 60_000 })
+    for (const { context } of [first, second, third]) await context.close()
+  })
+
+  test('a friend who joins a party is not told that nobody is there, however late the room says who is', async ({ browser }) => {
+    const room = createRelayRoom()
+    const host = await openViewer(browser, room, 'host')
+    await startRoom(host)
+    for (const [rosterAfter, words] of [[0, 'Connected. Waiting for the host…'], [3_000, 'Connecting to the party…']] as const) {
+      const guest = await openViewer(browser, room, `guest ${rosterAfter}`, { rosterAfter })
+      // the link is from before the host went on to this video
+      await guest.page.goto(`/party?v=prevvid0002#${RELAY_INVITE}`)
+      await expect(guest.page).toHaveURL(/\/watch\?v=dockvid0001$/, { timeout: 60_000 })
+      const { pages, asked } = await guest.seen()
+      expect(pages.join()).toContain(words)
+      expect(pages.join()).not.toMatch(/Nobody is here|Watch it now/)
+      expect(asked).not.toContain('prevvid0002')
+      await guest.context.close()
+    }
+    await host.context.close()
+  })
 
   test('a guest waits while the host’s video loads, and goes on with it', async ({ browser }) => {
     const { host, guest, apart, close } = await meet(browser, { host: { loaded: 40 } })

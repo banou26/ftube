@@ -3,21 +3,27 @@ import type { TargetedEvent, TargetedSubmitEvent } from 'preact'
 import { css } from '@emotion/react'
 import { Ban, Check, Copy, LogOut, Play, UserX, Users } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Link } from 'wouter'
+import { useQuery } from 'urql'
+import { Link, useSearch } from 'wouter'
 import { NAME_MAX_CHARS } from '@banou/watch-together'
 import { defaultName } from '@banou/social/names'
 
 import { useDocumentTitle } from '../app'
+import { CardCover, covered } from '../components/card-cover'
 import { PartyAvatar } from '../components/party-avatar'
 import { PartyFriends } from '../components/party-friends'
 import { PartyHostButton } from '../components/party-host-button'
 import { PartySuggestions } from '../components/party-suggestions'
 import { endMessage, failMessage, hostFirst } from '../components/party-widget'
+import { Thumbnail } from '../components/thumbnail'
 import { showToast } from '../components/ui/toast'
+import { watchHrefFor } from '../components/video-card'
 import { inviteFromHash, party } from '../party'
 import { inviteLink } from '../party/path'
 import { useFollowing, useParty, usePartyPresence, useSuggestions } from '../party/use-party'
+import { videoIdOf } from '../party/video'
 import { partyOrigin } from '../origins'
+import { WATCH_META_QUERY } from '../player/watch-query'
 
 const style = css`
   max-width: 60rem;
@@ -43,6 +49,53 @@ const style = css`
 
   .status a:hover {
     text-decoration: underline;
+  }
+
+  .linked {
+    ${covered}
+    display: flex;
+    gap: 1.2rem;
+    max-width: 44rem;
+    margin-top: 1.6rem;
+  }
+
+  .still {
+    flex: none;
+    align-self: flex-start;
+    width: min(16.8rem, 40%);
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: 0.8rem;
+    background: var(--bg-elevated);
+  }
+
+  .still img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* with room for a title of two lines, so that the button stays where it is once the title comes */
+  .linked-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    min-width: 0;
+    min-height: 8.4rem;
+  }
+
+  .linked-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 1.4rem;
+    font-weight: 500;
+    line-height: 2rem;
+    overflow-wrap: anywhere;
   }
 
   .section {
@@ -193,6 +246,29 @@ const style = css`
 // the room refuses it for whoever opened it again after everybody was away
 const out = (gone: Promise<void>) => gone.catch(() => showToast('Could not remove them'))
 
+/** How long a host who is on a page may take to tell it. A friend who joins is there by then, and saw no other video before. */
+const HOST_TELLS_MS = 2_000
+
+/** The video that an invite link names, for somebody whom the link brought to nobody. */
+const LinkedVideo = ({ id }: { id: string }) => {
+  // The query of the page behind it, which then shows at once. The smaller `video` had no title for 2 of 3 videos from a server's address (2026-12-26).
+  const [{ data }] = useQuery({ query: WATCH_META_QUERY, variables: { id } })
+  const href = watchHrefFor(id)
+  return (
+    <div className='linked'>
+      <CardCover href={href} />
+      <div className='still'><Thumbnail src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`} /></div>
+      <div className='linked-text'>
+        <div className='linked-title'>{data?.watch?.title}</div>
+        <Link href={href} className='action primary'>
+          <Play size={14} strokeWidth={1.75} />
+          Watch it now
+        </Link>
+      </div>
+    </div>
+  )
+}
+
 const PartyPage = () => {
   useDocumentTitle('Watch together')
   const state = useParty()
@@ -213,9 +289,10 @@ const PartyPage = () => {
     }
   }, [])
 
-  const hasHash = hash.length > 1
-  const invite = hasHash ? inviteFromHash(hash, window.location.origin) : undefined
-  const broken = hasHash && !invite
+  const invite = inviteFromHash(hash, window.location.origin)
+  const linked = videoIdOf(new URLSearchParams(useSearch()).get('v'))
+  // a link that was cut can have lost all of its invite, and names the video still
+  const broken = !invite && (hash.length > 1 || linked !== undefined)
 
   // Join automatically when opened with a valid fragment invite.
   useEffect(() => {
@@ -228,6 +305,17 @@ const PartyPage = () => {
 
   const active = state.status === 'active'
   const leads = active && state.isLeader
+  const came = active && state.invite === invite
+  const waits = came && !leads && !party.follow.page()
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    if (!waits) return
+    const timer = setTimeout(() => setLate(true), HOST_TELLS_MS)
+    return () => {
+      clearTimeout(timer)
+      setLate(false)
+    }
+  }, [waits])
   const members = active ? hostFirst(party.roster()) : []
 
   // on the origin that opened the room, the one whose rooms are FTube's own there: Social proves nobody in another's
@@ -253,22 +341,25 @@ const PartyPage = () => {
     <main css={style}>
       <h1>Watch together</h1>
       <div className='status'>
-        {broken
-          ? 'This invite link is invalid.'
-          : state.status === 'joining'
-            ? 'Connecting to the party…'
+        {state.status === 'joining'
+          ? 'Connecting to the party…'
+          : came && state.members.length === 1
+            ? 'Nobody is here right now'
             : leads
               ? <>Hosting room. You control playback and video switching. <Link href='/'>Browse videos</Link></>
-              : active && invite
+              : waits
                 ? 'Connected. Waiting for the host…'
                 : active
                   ? <>Following host. Host controls playback and video switching. <Link href='/'>Go home</Link></>
-                  : state.status === 'failed'
-                    ? failMessage(state.code)
-                    : state.status === 'ended'
-                      ? endMessage(state.reason)
-                      : 'Not in a party.'}
+                  : broken
+                    ? 'This invite link is invalid.'
+                    : state.status === 'failed'
+                      ? failMessage(state.code)
+                      : state.status === 'ended'
+                        ? endMessage(state.reason)
+                        : 'Not in a party.'}
       </div>
+      {linked && (broken || (came && leads) || late) ? <LinkedVideo id={linked} /> : undefined}
 
       {!active && state.status !== 'joining'
         ? (

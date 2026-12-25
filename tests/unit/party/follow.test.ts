@@ -78,6 +78,25 @@ describe('following whoever leads', () => {
     expect(await comes()).toEqual([])
   })
 
+  it('knows whether the host is somewhere to go', async () => {
+    const room = fakeRoom()
+    const [host, guest] = [tab(room, 'host'), tab(room, 'guest')]
+    await host.party.create()
+    await guest.party.join(room.invite)
+    await pass(30_000)
+    expect(guest.follow.page()).toBeUndefined()
+    host.follow.setPage(WATCH)
+    await pass()
+    expect(guest.follow.page()).toBe(WATCH)
+    // the party page is nowhere, and the others stay
+    host.follow.setPage(undefined)
+    await pass()
+    expect(guest.follow.page()).toBe(WATCH)
+    await host.party.leave()
+    await pass()
+    expect(guest.follow.page()).toBeUndefined()
+  })
+
   it('leaves somebody alone who looked around, until the host goes on', async () => {
     const { room, host, guest } = await pair('/results?search_query=cats')
     guest.follow.setPage('/settings')

@@ -1,5 +1,6 @@
 import type { Browser, Page } from '@playwright/test'
 
+import { installMockPlayback } from './mock-playback'
 import { answerLookups, expect, hideFknNotice, test } from './test'
 import { installTwoMinutes } from './two-minutes'
 
@@ -35,6 +36,19 @@ test('shows a short error on /party for a malformed invite link', async ({ page 
   await expect(page.getByText('This invite link is invalid.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Start watch together' })).toBeVisible()
   expect(errors).toStrictEqual([])
+})
+
+test('a link that was cut still leads to its video, if it names one', async ({ page }) => {
+  await installMockPlayback(page)
+  const watchNow = page.getByRole('link', { name: 'Watch it now' })
+  for (const cut of ['v=javascript:1#AAAA', 'v=prevvid0002#AAAA', 'v=prevvid0002']) {
+    await page.goto(`/party?${cut}`)
+    await expect(page.getByText('This invite link is invalid.')).toBeVisible({ timeout: 30_000 })
+    await expect(watchNow).toHaveCount(cut.includes('prevvid0002') ? 1 : 0)
+  }
+  await expect(page.getByText('Second Preview Video')).toBeVisible()
+  await watchNow.click()
+  await expect(page).toHaveURL(/\/watch\?v=prevvid0002$/)
 })
 
 test('syncs navigation, playback, chat, and moderation between host and guest', async ({ browser }) => {

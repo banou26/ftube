@@ -2,13 +2,17 @@ import type { QueueEntry } from '../player/queue'
 
 const NAME_CHARS = 200
 
+/** The id of a video in text that anybody could have written, such as a link's. */
+export const videoIdOf = (raw: unknown) => typeof raw === 'string' && /^[\w-]{11}$/.test(raw) ? raw : undefined
+
 /** A video as one member tells the others of it. */
 export const encodeVideo = ({ id, title, durationSeconds, channel }: QueueEntry) => ({ id, title, durationSeconds, channel: channel?.name })
 
 /** A video that another member told of. Undefined where it is none. */
 export const decodeVideo = (raw: unknown): QueueEntry | undefined => {
-  const { id, title, durationSeconds, channel } = (raw ?? {}) as Record<string, unknown>
-  if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id) || typeof title !== 'string' || !title.trim()) return undefined
+  const { id: named, title, durationSeconds, channel } = (raw ?? {}) as Record<string, unknown>
+  const id = videoIdOf(named)
+  if (!id || typeof title !== 'string' || !title.trim()) return undefined
   return {
     id,
     title: title.slice(0, NAME_CHARS),

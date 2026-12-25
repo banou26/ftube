@@ -173,6 +173,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     player: (videoId: string) => leads(videoId) && player && Date.now() - player.at < SILENT_MS
       ? advance(player, player.at, Date.now())
       : undefined,
+    /** The page that the leader is on, or was on last, for the others. Undefined until it tells one. */
+    page: () => page,
     /** The video that the leader is on, for everybody, the leader too. */
     videoId: () => videoIdOfPath(party.isLeader() ? ownPage : page),
     isOn,
