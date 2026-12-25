@@ -32,7 +32,8 @@ test('a search for help opens on the helpline, and Show anyway brings the result
   await expect(page).toHaveURL('/results?search_query=hard+time&type=VIDEO&anyway=1')
   await expect(help.getByRole('link', { name: 'Call 1 (866) 555-0100' })).toBeVisible()
   await expect(help.getByRole('link', { name: 'Show anyway' })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Search tools' })).toBeVisible()
+  const [panel, tools] = [(await help.boundingBox())!, (await page.getByRole('region', { name: 'Search tools' }).boundingBox())!]
+  expect(tools.y - panel.y - panel.height, 'room between the helpline and the choices').toBeGreaterThanOrEqual(8)
   expect(await above(page)).toEqual([])
 })
 

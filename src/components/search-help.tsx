@@ -8,6 +8,7 @@ import { Link } from 'wouter'
 type Help = NonNullable<SearchResultsQuery['search']['help']>
 
 const style = css`
+  margin-bottom: 1.6rem;
   /* upstream breaks its Japanese lines by hand */
   white-space: pre-line;
   overflow-wrap: anywhere;
