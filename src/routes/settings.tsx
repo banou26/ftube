@@ -232,7 +232,7 @@ export const SettingsPage = () => {
             />
             {query && <button type='button' aria-label='Clear settings search' onClick={clear}><Close size={18} /></button>}
             <span className='sr-only' role='status'>
-              {searching && (results.length ? `${results.length} matching settings` : 'No matching settings')}
+              {searching && (results.length ? `Matching settings: ${results.length}` : 'No matching settings')}
             </span>
           </div>
         </div>

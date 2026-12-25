@@ -22,7 +22,7 @@ const verifySearchFlow = async (page: Page, width: number, height: number) => {
   await expect(search).toHaveAttribute('aria-expanded', 'true')
   const firstActive = await search.getAttribute('aria-activedescendant')
   expect(firstActive).toBeTruthy()
-  await expect(main.getByRole('status')).toContainText('matching settings')
+  await expect(main.getByRole('status')).toHaveText(/^Matching settings: \d+$/)
   const results = main.getByRole('listbox', { name: 'Matching settings' })
   await expect(results).toBeVisible()
   await expect(results.getByRole('option', { name: /Always show captions/ })).toBeVisible()
