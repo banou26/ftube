@@ -94,30 +94,30 @@ describe('groupButtonLabel', () => {
 
 describe('groupDialogChannelPrompt', () => {
   it('returns neutral text before session loads, actionable empty guidance once ready, and omits when channels exist', () => {
-    expect(groupDialogChannelPrompt({ signedIn: false, ready: false, selectedCount: 0 })).toBe('No channels yet.')
-    expect(groupDialogChannelPrompt({ signedIn: false, ready: true, selectedCount: 0 })).toBe(
+    expect(groupDialogChannelPrompt({ canPick: false, ready: false, selectedCount: 0 })).toBe('No channels yet.')
+    expect(groupDialogChannelPrompt({ canPick: false, ready: true, selectedCount: 0 })).toBe(
       'No channels yet. Create empty, then use Add to group on any channel page.',
     )
-    expect(groupDialogChannelPrompt({ signedIn: true, ready: true, selectedCount: 0, hasSubscriptions: true })).toBe(
+    expect(groupDialogChannelPrompt({ canPick: true, ready: true, selectedCount: 0, hasSubscriptions: true })).toBe(
       'No channels yet. Pick from your subscriptions below, or use Add to group on any channel page.',
     )
-    expect(groupDialogChannelPrompt({ signedIn: true, ready: true, selectedCount: 0, hasSubscriptions: false })).toBe(
+    expect(groupDialogChannelPrompt({ canPick: true, ready: true, selectedCount: 0, hasSubscriptions: false })).toBe(
       'No channels yet. Use Add to group on any channel page.',
     )
-    expect(groupDialogChannelPrompt({ signedIn: false, ready: true, selectedCount: 1 })).toBeUndefined()
-    expect(groupDialogChannelPrompt({ signedIn: true, ready: true, selectedCount: 2 })).toBeUndefined()
+    expect(groupDialogChannelPrompt({ canPick: false, ready: true, selectedCount: 1 })).toBeUndefined()
+    expect(groupDialogChannelPrompt({ canPick: true, ready: true, selectedCount: 2 })).toBeUndefined()
   })
 })
 
 describe('groupEmptyPageAction', () => {
   it('returns concise group page message, primary next step, and session-appropriate browse link', () => {
-    expect(groupEmptyPageAction({ signedIn: false, hasSubgroups: false })).toEqual({
+    expect(groupEmptyPageAction({ canPick: false, hasSubgroups: false })).toEqual({
       message: 'No channels in this group yet. Use Add to group on any channel page.',
       primaryAction: 'sign-in',
       browseHref: '/',
       browseLabel: 'Browse home',
     })
-    expect(groupEmptyPageAction({ signedIn: true, hasSubgroups: true })).toEqual({
+    expect(groupEmptyPageAction({ canPick: true, hasSubgroups: true })).toEqual({
       message: 'No channels in this group or its subfolders yet. Use Add to group on any channel page.',
       primaryAction: 'pick-subscriptions',
       browseHref: '/feed/channels',

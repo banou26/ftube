@@ -10,9 +10,10 @@ import { Link } from 'wouter'
 import { gql } from '../generated'
 import { addGroupIcon, removeGroupIcon, useGroupIcons } from '../groups/icons'
 import { groupDialogChannelPrompt } from '../groups/picker'
-import { DEFAULT_EMOJI, groupEdit, groupStore, groupTreeOrder, isDescendant, NAME_LIMIT, useGroups } from '../groups/store'
+import { DEFAULT_EMOJI, groupEdit, groupStore, groupTreeOrder, isDescendant, NAME_LIMIT, useGroups, withPictures } from '../groups/store'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
+import { byName, useFollows } from '../subscriptions/follows'
 import { showUndoableToast } from '../undo'
 import { ChannelLetter } from './channel-letter'
 import { ChannelPreviewCard } from './channel-preview'
@@ -383,8 +384,9 @@ const SubscriptionPicker = (
   },
 ) => {
   const [filter, setFilter] = useState('')
-  const [{ data, error, fetching }, reexecute] = useQuery({ query: GROUP_SUBSCRIPTIONS_QUERY })
-  const allChannels = data?.subscribedChannels ?? []
+  const follows = useFollows()
+  const [{ data, error, fetching }, reexecute] = useQuery({ query: GROUP_SUBSCRIPTIONS_QUERY, pause: Boolean(follows) })
+  const allChannels = follows ? byName(follows) : data?.subscribedChannels ?? []
   const allCount = allChannels.length
 
   useEffect(() => {
@@ -503,12 +505,16 @@ export const GroupDialog = (
     storedIcons.includes(emoji) ? undefined : emoji,
   )
   const [parentId, setParentId] = useState(group?.parentId ?? initialParentId ?? '')
-  const [channels, setChannels] = useState(group?.channels ?? initialChannels)
+  const [chosen, setChannels] = useState(group?.channels ?? initialChannels)
+  const follows = useFollows()
+  const canPick = signedIn || Boolean(follows?.length)
+  // a followed channel can get its picture after it was chosen
+  const channels = withPictures(chosen, new Map(follows?.flatMap(({ id, avatar }) => avatar ? [[id, avatar] as const] : [])))
   // as the dialog showed it, to tell what was changed here from what another tab changes meanwhile
   const [opened] = useState(group)
   const [hovered, setHovered] = useState<{ channel: GroupChannel, anchor: HTMLElement } | undefined>(undefined)
   const [hasSubscriptions, setHasSubscriptions] = useState(true)
-  const emptyPrompt = groupDialogChannelPrompt({ signedIn, ready, selectedCount: channels.length, hasSubscriptions })
+  const emptyPrompt = groupDialogChannelPrompt({ canPick, ready, selectedCount: channels.length, hasSubscriptions })
 
   const choices = extraIcon && !storedIcons.includes(extraIcon) ? [extraIcon, ...storedIcons] : storedIcons
   const canRemoveIcon = (choice: string) => choice === extraIcon || storedIcons.length > 1
@@ -686,7 +692,7 @@ export const GroupDialog = (
               ))}
             </div>
           </div>
-          {signedIn
+          {canPick
             ? <SubscriptionPicker chosen={channels} onToggle={onToggle} onToggleMany={onToggleMany} preview={preview} onHasSubscriptions={setHasSubscriptions} />
             : ready
               ? (

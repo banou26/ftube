@@ -52,19 +52,20 @@ export const groupButtonLabel = (groups: readonly Group[], channelId: string): '
 
 /** Actionable empty-channels prompt inside the New/Edit group dialog. */
 export const groupDialogChannelPrompt = ({
-  signedIn,
+  canPick,
   ready = true,
   selectedCount,
   hasSubscriptions = true,
 }: {
-  signedIn: boolean
+  /** Signed in, or signed out with channels that FTube follows by itself. */
+  canPick: boolean
   ready?: boolean
   selectedCount: number
   hasSubscriptions?: boolean
 }): string | undefined => {
   if (selectedCount > 0) return undefined
   if (!ready) return 'No channels yet.'
-  if (signedIn) {
+  if (canPick) {
     return hasSubscriptions
       ? 'No channels yet. Pick from your subscriptions below, or use Add to group on any channel page.'
       : 'No channels yet. Use Add to group on any channel page.'
@@ -74,10 +75,10 @@ export const groupDialogChannelPrompt = ({
 
 /** Empty-group message and next step actions shown on `/feed/groups/:id`. */
 export const groupEmptyPageAction = ({
-  signedIn,
+  canPick,
   hasSubgroups,
 }: {
-  signedIn: boolean
+  canPick: boolean
   hasSubgroups: boolean
 }): {
   message: string
@@ -88,7 +89,7 @@ export const groupEmptyPageAction = ({
   message: hasSubgroups
     ? 'No channels in this group or its subfolders yet. Use Add to group on any channel page.'
     : 'No channels in this group yet. Use Add to group on any channel page.',
-  primaryAction: signedIn ? 'pick-subscriptions' : 'sign-in',
-  browseHref: signedIn ? '/feed/channels' : '/',
-  browseLabel: signedIn ? 'Browse channels' : 'Browse home',
+  primaryAction: canPick ? 'pick-subscriptions' : 'sign-in',
+  browseHref: canPick ? '/feed/channels' : '/',
+  browseLabel: canPick ? 'Browse channels' : 'Browse home',
 })

@@ -15,6 +15,7 @@ import { directSubgroups, groupAncestors, groupChannelsWithDescendants, groupHre
 import { groupEmptyPageAction } from '../groups/picker'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
+import { useFollows } from '../subscriptions/follows'
 
 const style = css`
   padding: 2.4rem 1.6rem;
@@ -202,6 +203,7 @@ const ShowOnHome = ({ groupId }: { groupId: string }) => {
 
 const GroupPage = ({ params }: { params: { id: string } }) => {
   const { signedIn, ready } = useSession()
+  const follows = useFollows()
   const groups = useGroups()
   const group = groups.find(candidate => candidate.id === safeDecode(params.id))
   useDocumentTitle(group?.name ?? 'Group')
@@ -278,7 +280,7 @@ const GroupPage = ({ params }: { params: { id: string } }) => {
       <ChannelUploads key={group.id} channels={channels} emptyTitle='No videos from the channels in this group'>
         {channels.length === 0
           ? (() => {
-            const emptyState = groupEmptyPageAction({ signedIn, hasSubgroups: subgroups.length > 0 })
+            const emptyState = groupEmptyPageAction({ canPick: signedIn || Boolean(follows?.length), hasSubgroups: subgroups.length > 0 })
             return (
               <div className='empty-state'>
                 <p className='notice'>{emptyState.message}</p>
