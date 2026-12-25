@@ -52,6 +52,8 @@ const style = css`
     background: var(--bg-chip-hover);
   }
 
+  .bar-label { display: none; }
+
   .unread {
     position: absolute;
     top: -0.3rem;
@@ -66,6 +68,36 @@ const style = css`
     font-weight: 700;
     line-height: 1.8rem;
     text-align: center;
+  }
+
+  /* anywhere else on a phone it would cover the bar, or a video's title */
+  html:has([data-phone-bar]) & {
+    bottom: calc(var(--phone-bar-height) + 1rem);
+
+    .toggle {
+      position: fixed;
+      right: 0;
+      bottom: 0;
+      flex-direction: column;
+      gap: 0.2rem;
+      width: calc(5.6rem + env(safe-area-inset-right, 0px));
+      height: var(--phone-bar-height);
+      padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) 0;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+      color: var(--text-secondary);
+      font-size: 1.1rem;
+      font-weight: 500;
+      line-height: 1.4rem;
+    }
+
+    .toggle:hover, .toggle[aria-expanded='true'] { color: var(--text-primary); }
+    .toggle:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: -2px; }
+    .toggle svg { height: 2.8rem; }
+    .bar-label { display: block; }
+    .unread { top: 0.2rem; right: 0.4rem; }
   }
 
   .panel {
@@ -434,7 +466,7 @@ const senderLabel = (line: { from: string, name?: string, self: boolean }, store
     name: line.name,
   })
 
-/** Floating Watch Together chat drawer pinned bottom-left to stay clear of the bottom-right miniplayer. */
+/** Floating Watch Together chat drawer pinned bottom-left to stay clear of the bottom-right miniplayer, and in a phone's bar. */
 export const PartyChat = ({
   store = party,
   settingsStore = partyChatSettings,
@@ -733,6 +765,7 @@ export const PartyChat = ({
         })}
       >
         <MessageCircle size={22} strokeWidth={1.75} />
+        <span className='bar-label'>Chat</span>
         {!open && unread > 0 ? <span className='unread'>{unread > 99 ? '99+' : unread}</span> : undefined}
       </button>
     </div>

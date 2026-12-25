@@ -131,7 +131,7 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
     await guest.page.getByRole('button', { name: 'Send message' }).click()
     await expect(guest.page.getByText('hello from guest')).toBeVisible()
 
-    await expect(host.page.getByRole('button', { name: 'Party chat' })).toHaveText('1', { timeout: 15_000 })
+    await expect(host.page.getByRole('button', { name: 'Party chat' }).locator('.unread')).toHaveText('1', { timeout: 15_000 })
     await host.page.getByRole('button', { name: 'Party chat' }).click()
     await expect(host.page.getByText('hello from guest')).toBeVisible()
     await host.page.getByRole('textbox', { name: 'Party message' }).fill('hello from host')

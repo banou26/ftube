@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { installMockPartyRooms } from './mock-party-rooms'
 import { expect, hideFknNotice, test } from './test'
 
 const phone = (page: Page) => page.getByRole('navigation', { name: 'Phone navigation' })
@@ -82,6 +83,36 @@ test('only global hiding removes Shorts, and the bar leaves room for safe areas 
   })
   await expect(bar).toBeVisible()
   await expect(input).toHaveValue('typed search')
+})
+
+test('in a party the chat has a place of its own in the bar, and opens above it', async ({ page }) => {
+  await installMockPartyRooms(page)
+  await page.goto('/party')
+  await page.getByRole('button', { name: 'Start watch together' }).tap()
+  const bar = phone(page)
+  const chat = page.getByRole('button', { name: 'Party chat', exact: true })
+  for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport)
+    await expect(async () => {
+      const top = await bar.evaluate(nav => nav.getBoundingClientRect().top)
+      for (const place of [...await bar.locator('a, button').all(), chat]) {
+        const { y, width, height, hit } = await place.evaluate((item) => {
+          const { x, y, width, height } = item.getBoundingClientRect()
+          return { y, width, height, hit: item.contains(document.elementFromPoint(x + width / 2, y + height / 2)) }
+        })
+        expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+        expect(y).toBeGreaterThanOrEqual(top)
+        expect(hit).toBe(true)
+      }
+    }).toPass({ timeout: 10_000 })
+  }
+  await chat.tap()
+  const message = page.getByRole('textbox', { name: 'Party message' })
+  await expect(message).toBeVisible()
+  const box = (await message.boundingBox())!
+  expect(box.y + box.height).toBeLessThan((await bar.boundingBox())!.y)
+  await bar.getByRole('link', { name: 'Home' }).tap()
+  await expect(page).toHaveURL('/')
 })
 
 test('the bottom inset follows native fullscreen and leaves short landscape Watch clear', async ({ page }) => {

@@ -52,6 +52,9 @@ const style = css`
     border-radius: 2rem;
   }
 
+  /* the last place is the button's of a party's chat (party-chat.tsx) */
+  html:has([data-party-chat-root]) & { padding-right: calc(5.6rem + env(safe-area-inset-right, 0px)); }
+
   :is(a, button):hover .symbol { background: var(--bg-hover); }
   :is(a, button):focus-visible { outline: 2px solid var(--accent-focus); outline-offset: -2px; }
   [aria-current] { color: var(--text-primary); font-weight: 600; }
@@ -192,7 +195,7 @@ export const PhoneNavigation = ({ path, hideShorts }: { path: string, hideShorts
     </Link>
   )
   return (
-    <nav ref={bar} css={style} aria-label='Phone navigation'>
+    <nav ref={bar} css={style} aria-label='Phone navigation' data-phone-bar=''>
       {link('Home', '/', Home)}
       {!hideShorts && link('Shorts', '/shorts', Shorts)}
       <button
