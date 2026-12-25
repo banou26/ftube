@@ -489,7 +489,7 @@ const style = css`
   .title-row:has(.dearrow-toggle) .title { display: inline; }
 
   /* the light of the video behind it can be as blue as a link */
-  .title a { color: color-mix(in srgb, var(--accent), var(--text-primary)); }
+  .title-row .title a { color: color-mix(in srgb, var(--accent), var(--text-primary)); }
 
   .labels {
     display: flex;

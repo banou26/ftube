@@ -60,6 +60,7 @@ test('a hashtag in a title leads to its page', async ({ page }) => {
   })
   // the light that a blue picture threw behind a real title
   expect(contrastRatio(color, '#076b8c')).toBeGreaterThan(3)
+  await expect(host.locator('h3.title a').first()).toHaveCSS('color', 'rgb(241, 241, 241)')
 })
 
 test('the labels of a video stand under its title, and nothing when it has none', async ({ page }) => {
@@ -89,7 +90,7 @@ test('the line on a broadcaster stands above the description, with its source in
 test('the labels and the line on a broadcaster have a shadow over a page background, as the title has', async ({ page }) => {
   const host = await watch(page, { badges: ['AI'], publisherNote: [{ text: 'PBS is an American public broadcast service.' }] })
   await page.evaluate(() => { document.documentElement.dataset.pageBackdrop = 'true' })
-  for (const part of ['.title', '.labels', '.publisher-note']) await expect(host.locator(part)).toHaveCSS('text-shadow', /rgba/)
+  for (const part of ['h1', '.labels', '.publisher-note']) await expect(host.locator(part)).toHaveCSS('text-shadow', /rgba/)
 })
 
 test('views and date use white text and icons on dark Watch and dark ink in light mode', async ({ page }) => {
