@@ -564,11 +564,11 @@ const style = css`
       filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7));
     }
 
-    :root[data-theme='light'] & .rail[data-ambient='true'] .rail-button {
+    html[data-theme='light'] & .rail[data-ambient='true'] .rail-button {
       text-shadow: 0 1px 2px rgba(255, 255, 255, 0.65);
     }
 
-    :root[data-theme='light'] & .rail[data-ambient='true'] .rail-button:not(.on) .glyph svg {
+    html[data-theme='light'] & .rail[data-ambient='true'] .rail-button:not(.on) .glyph svg {
       filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.65));
     }
   }

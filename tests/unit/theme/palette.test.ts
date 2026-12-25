@@ -91,12 +91,17 @@ describe('theme palette generator', () => {
     }
   })
 
-  it('sets every brand color that a component asks for', () => {
+  it('sets every variable that a style asks for by itself, and every brand color', () => {
     const names = (pattern: RegExp) => new Set(sources.match(pattern))
-    const used = names(/(?<=var\()--(?:brand|action|live|theme-color)[\w-]*/g)
-    const set = names(/--(?:brand|action|live|theme-color)[\w-]*(?='?:)/g)
-    expect(used.size).toBeGreaterThan(4)
+    const used = names(/(?<=var\()--(?:[\w-]+(?=\))|(?:brand|action|live|theme-color)[\w-]*)/g)
+    const set = names(/--[\w-]+(?='?\]?:)|(?<=setProperty\(')--[\w-]+/g)
+    expect(used.size).toBeGreaterThan(50)
     expect([...used].filter(name => !set.has(name))).toEqual([])
+  })
+
+  // Emotion puts its class in front of a selector that starts with a colon, so `:root[data-theme='light'] &` never matches
+  it('starts no selector with a colon that names its own element later', () => {
+    expect(sources.match(/^\s*:[a-z][^{};]*&[^{};]*\{/gm) ?? []).toEqual([])
   })
 })
 

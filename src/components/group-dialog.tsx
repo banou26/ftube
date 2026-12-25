@@ -111,7 +111,7 @@ const style = css`
     justify-content: center;
     border: 1px solid var(--border-subtle);
     border-radius: 50%;
-    background: var(--bg);
+    background: var(--bg-menu);
     color: var(--text-secondary);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     cursor: pointer;
@@ -135,7 +135,7 @@ const style = css`
 
   .emoji-remove:hover {
     color: var(--text-primary);
-    background: var(--bg-hover);
+    background: var(--bg-chip-hover);
   }
 
   .select-all {

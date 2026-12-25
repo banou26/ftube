@@ -575,7 +575,7 @@ const style = css`
     width: 1.2rem;
     height: 1.2rem;
     border-radius: 50%;
-    background: var(--bg-primary);
+    background: var(--bg-base);
   }
 
   .reply-row > .body {

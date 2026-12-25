@@ -110,6 +110,8 @@ const globalStyles = css`
     --bg-badge: rgba(0, 0, 0, 0.8);
     --text-on-media: #ffffff;
 
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
     --header-height: 5.6rem;
     /* FKN's bar in its Docked mode pushes the page down: @fkn/lib then sets html's margin-top and --fkn-inset-top on
        the root (40 px, 48 px at 620 px wide or less), and in no other mode. The fixed header starts below it, so

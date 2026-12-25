@@ -259,7 +259,7 @@ const overlayStyle = css`
     display: flex;
     align-items: center;
     gap: 0.8rem;
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-family: var(--font-mono);
     font-size: 1.1rem;
     color: var(--text-secondary);
     font-variant-numeric: tabular-nums;
