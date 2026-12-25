@@ -121,7 +121,8 @@ export const bindMediaSession = (
   actions: {
     onPrevious?: () => void
     onNext?: () => void
-    onUserPause?: () => void
+    /** Told of each press before it plays or pauses. */
+    onUserPress?: (plays: boolean) => void
     session?: MediaSessionLike
   } = {},
 ): (() => void) => {
@@ -142,10 +143,11 @@ export const bindMediaSession = (
   }
 
   setHandler(session, 'play', () => {
+    actions.onUserPress?.(true)
     void target.play().catch(() => {})
   })
   setHandler(session, 'pause', () => {
-    actions.onUserPause?.()
+    actions.onUserPress?.(false)
     target.pause()
   })
   setHandler(session, 'seekbackward', (details) => {

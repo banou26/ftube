@@ -54,7 +54,7 @@ import { useChannelSpeed } from './channel-speed'
 import { clearTabPlaybackFields, getEffectivePlaybackRate, getEffectiveQuality, isSoundOnly, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
-import { PartyPlayback } from '../components/party-playback'
+import { PartyPlayback, tellGuest } from '../components/party-playback'
 import { party } from '../party'
 import { useFollowing, useParty } from '../party/use-party'
 import { useKeptVideos } from '../offline/store'
@@ -719,6 +719,11 @@ const VideoPlayer = (
   const markExplicitPause = useCallback(() => {
     nativeTransitionRef.current?.markExplicitPause()
   }, [])
+  // before a press of the viewer's own plays or pauses the video, on it, its button, the keyboard or a media key
+  const onUserPress = useCallback((plays: boolean) => {
+    if (!plays) markExplicitPause()
+    tellGuest(videoId, plays)
+  }, [markExplicitPause, videoId])
   // youtube.com's miniplayer has no Time's up: a timer that runs out there says so in a toast
   const sleepTimer = useSleepTimer(() => {
     if (!getSettings().sleepTimerEnabled) return
@@ -1877,9 +1882,7 @@ const VideoPlayer = (
       fastSeek: typeof videoElement.fastSeek === 'function' ? (time: number) => videoElement.fastSeek(time) : undefined,
       seekRange: () => seekWindow(videoElement, latest.current.player),
     }
-    const unbind = bindMediaSession(target, {
-      onUserPause: markExplicitPause,
-    })
+    const unbind = bindMediaSession(target, { onUserPress })
     const sync = () => syncMediaSessionState(target)
     const events = ['play', 'playing', 'pause', 'ratechange', 'seeked', 'durationchange', 'loadedmetadata'] as const
     for (const event of events) videoElement.addEventListener(event, sync)
@@ -1887,7 +1890,7 @@ const VideoPlayer = (
       for (const event of events) videoElement.removeEventListener(event, sync)
       unbind()
     }
-  }, [videoElement, inDocumentPip, markExplicitPause, isChromeless])
+  }, [videoElement, inDocumentPip, onUserPress, isChromeless])
 
   // Must remain declared after bindMediaSession: Preact runs cleanups before effects in declaration order,
   // so track handlers update cleanly without tearing down metadata or playbackState when hasNext/hasPrevious flip.
@@ -1988,11 +1991,11 @@ const VideoPlayer = (
           // falls through
         case 'k':
           handled()
+          onUserPress(video.paused)
           if (video.paused) {
             void video.play().catch(() => {})
             flash('play')
           } else {
-            markExplicitPause()
             video.pause()
             flash('pause')
           }
@@ -2089,7 +2092,7 @@ const VideoPlayer = (
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [disableKeyboard, wake, flash, syncEmbedLiveAudio, syncEmbedLiveRate])
+  }, [disableKeyboard, wake, flash, onUserPress, syncEmbedLiveAudio, syncEmbedLiveRate])
 
   const video = videoElement
   const showSpinner = !status && !refusal && (loading || (Boolean(player) && (state.buffering || state.seeking)))
@@ -2123,11 +2126,11 @@ const VideoPlayer = (
   const runTogglePlay = (showBezel: boolean) => {
     const current = videoRef.current
     if (!current) return
+    onUserPress(current.paused)
     if (current.paused) {
       void current.play().catch(() => {})
       if (showBezel) flash('play')
     } else {
-      markExplicitPause()
       current.pause()
       if (showBezel) flash('pause')
     }
@@ -2603,7 +2606,7 @@ const VideoPlayer = (
                   onFilmstripChange={setFilmstripOpen}
                   visible={(active || state.paused || touchMiniControls) && !grid}
                   onMenu={setSettingsOpen}
-                  onUserPause={markExplicitPause}
+                  onUserPress={onUserPress}
                   onWheelVolumeChange={handleWheelVolume}
                   onVolumeChange={syncEmbedLiveAudio}
                   onPlaybackRateChange={syncEmbedLiveRate}

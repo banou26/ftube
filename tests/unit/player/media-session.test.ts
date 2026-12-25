@@ -157,7 +157,7 @@ describe('media session integration helpers', () => {
     cleanup()
   })
 
-  it('runs onUserPause before target.pause when the pause action fires', () => {
+  it('tells of a press before it plays or pauses', () => {
     const handlers = new Map<string, ((details: MediaSessionActionDetails) => void) | null>()
     const order: string[] = []
     const session: MediaSessionLike = {
@@ -172,19 +172,22 @@ describe('media session integration helpers', () => {
       currentTime: 10,
       duration: 100,
       playbackRate: 1,
-      play: vi.fn().mockResolvedValue(undefined),
+      play: vi.fn(async () => {
+        order.push('play')
+      }),
       pause: vi.fn(() => {
         order.push('pause')
       }),
     }
 
     const cleanup = bindMediaSession(target, {
-      onUserPause: () => order.push('onUserPause'),
+      onUserPress: plays => order.push(`press ${plays}`),
       session,
     })
 
     handlers.get('pause')?.({ action: 'pause' })
-    expect(order).toEqual(['onUserPause', 'pause'])
+    handlers.get('play')?.({ action: 'play' })
+    expect(order).toEqual(['press false', 'pause', 'press true', 'play'])
 
     cleanup()
   })

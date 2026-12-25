@@ -1646,8 +1646,8 @@ type ControlsProps = {
   clip?: ClipRange
   /** Notified when fine-scrubbing filmstrip opens or closes. */
   onFilmstripChange?: (open: boolean) => void
-  /** Called right before user controls pause playback explicitly. */
-  onUserPause?: () => void
+  /** Told of each press on the button before it plays or pauses. */
+  onUserPress?: (plays: boolean) => void
   onWheelVolumeChange?: (next: { volume: number, muted: boolean }) => void
   onVolumeChange?: (next: { volume: number, muted: boolean }) => void
   onPlaybackRateChange?: (rate: number) => void
@@ -1679,7 +1679,7 @@ export const PlayerControls = (
     theater, onTheater, onMiniplayer, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
     sleepTimer, sleepMenu = 0, repeat = DEFAULT_REPEAT_OFF, onRepeat, docked = false, miniplayer = false, inDocumentPip = false, canDocumentPip = false, onToggleDocumentPip,
     allowFullscreen = true, allowPip = true, allowTheater = true, persist = true, watchHref,
-    clip, onFilmstripChange, onUserPause, onWheelVolumeChange, onVolumeChange, onPlaybackRateChange, liveActivity,
+    clip, onFilmstripChange, onUserPress, onWheelVolumeChange, onVolumeChange, onPlaybackRateChange, liveActivity,
   }: ControlsProps,
 ) => {
   const videoTitle = useFrame()?.details.title
@@ -3251,12 +3251,9 @@ export const PlayerControls = (
             aria-label={state.ended ? 'Replay' : state.paused ? 'Play' : 'Pause'}
             title={state.ended ? 'Replay' : state.paused ? 'Play (k)' : 'Pause (k)'}
             onClick={() => {
-              if (state.paused) {
-                void video.play().catch(() => {})
-                return
-              }
-              onUserPause?.()
-              video.pause()
+              onUserPress?.(state.paused)
+              if (state.paused) void video.play().catch(() => {})
+              else video.pause()
             }}
           >
             {state.ended

@@ -115,6 +115,10 @@ const meet = async (browser: Browser, options: { host?: Options, guest?: Options
 
 const nextVideo = (page: Page) => page.keyboard.press('Shift+N')
 
+/** How often a guest read that its own press to play or pause is undone. */
+const undone = async ({ seen }: Awaited<ReturnType<typeof openViewer>>) =>
+  (await seen()).toasts.filter(text => text === 'The host controls playback').length
+
 const openPartyPage = async (page: Page) => {
   await page.getByRole('button', { name: /Hosting/ }).click()
   await page.getByRole('link', { name: /Manage/ }).click()
@@ -201,6 +205,63 @@ test.describe('watching together', () => {
     await close()
   })
 
+  test('a guest whose own pause or play is undone reads once why, and can stop following there', async ({ browser }) => {
+    const { host, guest, close } = await meet(browser)
+    const told = () => undone(guest)
+    const paused = (is: boolean) => expect.poll(async () => (await guest.now()).paused).toBe(is)
+    const press = {
+      video: () => guest.video.click(),
+      button: () => guest.page.locator('[data-control-id="play"]').click(),
+      keyboard: () => guest.page.keyboard.press('k'),
+      media: (key: string) => guest.page.evaluate(key => (window as unknown as { __seen: Seen }).__seen.keys[key]!(), key),
+    }
+    const again = async () => {
+      await guest.page.reload()
+      await expect(guest.page.getByRole('button', { name: /Following/ })).toBeVisible({ timeout: 60_000 })
+      await expect.poll(async () => (await guest.now()).time, { timeout: 30_000 }).toBeGreaterThan(0.5)
+    }
+
+    // what the host does, and what the player does by itself
+    await host.video.evaluate((video: HTMLVideoElement) => video.pause())
+    await paused(true)
+    await guest.video.evaluate((video: HTMLVideoElement) => video.play())
+    await paused(true)
+    await host.video.evaluate((video: HTMLVideoElement) => video.play())
+    await paused(false)
+    await guest.video.evaluate((video: HTMLVideoElement) => video.pause())
+    await paused(false)
+    expect(await told()).toBe(0)
+
+    await press.video()
+    await expect.poll(told).toBe(1)
+    await paused(false)
+    await press.keyboard()
+    await expect.poll(async () => (await guest.now()).paused, { intervals: [20] }).toBe(true)
+    await paused(false)
+    expect(await told()).toBe(1)
+    for (const own of [press.button, press.keyboard, () => press.media('pause')]) {
+      await again()
+      await own()
+      await expect.poll(told).toBe(1)
+      await paused(false)
+    }
+
+    await again()
+    await host.video.evaluate((video: HTMLVideoElement) => video.pause())
+    await paused(true)
+    expect(await told()).toBe(0)
+    await press.media('play')
+    await expect.poll(told).toBe(1)
+    await paused(true)
+    await guest.page.getByRole('button', { name: 'Stop following', exact: true }).click()
+    await press.keyboard()
+    // longer than a guest's own moves are left alone
+    await guest.page.waitForTimeout(2_000)
+    expect((await guest.now()).paused).toBe(false)
+    expect((await host.now()).paused).toBe(true)
+    await close()
+  })
+
   test('a guest waits while the host’s video loads, and goes on with it', async ({ browser }) => {
     const { host, guest, apart, close } = await meet(browser, { host: { loaded: 40 } })
     await host.seek(60)
@@ -212,6 +273,7 @@ test.describe('watching together', () => {
     await host.page.evaluate(() => (window as unknown as { __load: (seconds: number) => Promise<void> }).__load(120))
     await expect.poll(guest.now, { timeout: 4_000 }).toMatchObject({ paused: false })
     await expect.poll(apart).toBeLessThan(1)
+    expect(await undone(guest)).toBe(0)
     await close()
   })
 
@@ -249,6 +311,7 @@ test.describe('watching together', () => {
     await expect(host.page).toHaveURL(/v=dockvid0001$/)
     await expect.poll(async () => (await guest.now()).time, { timeout: 30_000 }).toBeGreaterThan(1)
     await expect.poll(apart).toBeLessThan(1)
+    expect(await undone(guest)).toBe(0)
     await close()
   })
 
@@ -468,6 +531,7 @@ test.describe('watching together', () => {
     await guest.page.waitForTimeout(2_000)
     expect((await guest.now()).paused).toBe(true)
     expect((await host.now()).paused).toBe(false)
+    expect(await undone(guest)).toBe(0)
     await close()
   })
 
