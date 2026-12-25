@@ -24,6 +24,7 @@ test('a row names the one chapter that fits the search, and its video and previe
   await expect(row.getByRole('link', { name: 'A long talk' })).toHaveAttribute('href', '/watch?v=talk0000002&t=34s')
   await strip.click()
   await expect(row.locator('a.card')).toHaveCount(3)
+  await expect(row.locator('a.card[aria-current="true"]')).toHaveText(/0:34\s*The second part/)
   await row.locator('a.thumb').hover()
   await expect(page.locator('html')).toHaveAttribute('data-opened', /"startTimeMs":34000/, { timeout: 30_000 })
 })

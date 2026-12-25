@@ -227,19 +227,20 @@ export const ChapterCards = (
           </>
         )
         const key = `${index}:${chapter.startSeconds}`
+        const marked = index === current ? 'true' : undefined
         return onSeek
           ? (
             <button
               type='button'
               key={key}
               className='card'
-              aria-current={index === current ? 'true' : undefined}
+              aria-current={marked}
               onClick={() => onSeek(chapter.startSeconds)}
             >
               {body}
             </button>
           )
-          : <Link key={key} className='card' href={watchHrefFor(videoId, { t: chapter.startSeconds })} state={cardState(playerParams)}>{body}</Link>
+          : <Link key={key} className='card' aria-current={marked} href={watchHrefFor(videoId, { t: chapter.startSeconds })} state={cardState(playerParams)}>{body}</Link>
       })}
     </Rail>
   </div>
@@ -346,7 +347,12 @@ export const ChapterStrip = (
           <span className='strip-toggle'><ChevronUp size={24} strokeWidth={1.5} /></span>
         </button>
         <div className='cards'>
-          <ChapterCards videoId={videoId} chapters={chapters} playerParams={playerParams} />
+          <ChapterCards
+            videoId={videoId}
+            chapters={chapters}
+            current={chapters.findIndex(chapter => chapter.startSeconds === matching?.startSeconds)}
+            playerParams={playerParams}
+          />
         </div>
       </div>
     )
