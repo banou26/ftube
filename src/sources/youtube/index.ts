@@ -726,9 +726,9 @@ const pagePlaylists = (feed: Feed, { own = false }: { own?: boolean } = {}) => {
     }
   }
   for (const node of feed.memo?.get('LockupView') ?? []) add(normalizePlaylistLockup(node, { own }))
-  for (const node of feed.memo?.get('GridPlaylist') ?? []) add(normalizeGridPlaylist(node))
-  // Releases and Podcasts serve the legacy `Playlist` renderer, which declares the same fields as GridPlaylist and so needs no normalizer of its own.
-  for (const node of feed.memo?.get('Playlist') ?? []) add(normalizeGridPlaylist(node))
+  for (const node of feed.memo?.get('GridPlaylist') ?? []) add(normalizeGridPlaylist(node, { own }))
+  // Releases and Courses serve the legacy `Playlist` renderer, which declares the same fields as GridPlaylist and so needs no normalizer of its own.
+  for (const node of feed.memo?.get('Playlist') ?? []) add(normalizeGridPlaylist(node, { own }))
   for (const node of feed.memo?.get('GridShow') ?? []) add(normalizeGridShow(node))
   return playlists
 }

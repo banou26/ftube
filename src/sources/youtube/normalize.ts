@@ -301,6 +301,7 @@ type GridPlaylistNode = {
   thumbnails?: Thumbnail[]
   sidebar_thumbnails?: Thumbnail[]
   thumbnail_renderer?: { thumbnail?: Thumbnail[] }
+  thumbnail_overlays?: { text?: Text }[]
   video_count?: Text
   video_count_short?: Text
   author?: Author | Text
@@ -1558,9 +1559,9 @@ export const normalizeLockupVideo = (input: unknown, { own = false }: { own?: bo
   }
 }
 
-// an album's OLAK5uy_ id, a station's RDCLAK5uy_ one and a show's (a series a channel counts in episodes) PL one open at
+// an album's OLAK5uy_ id, a station's RDCLAK5uy_ one and the PL one of a show, a podcast or a course open at
 // /playlist?list= like any playlist's
-const PLAYLIST_LOCKUPS = new Set(['PLAYLIST', 'ALBUM', 'STATION', 'SHOW'])
+const PLAYLIST_LOCKUPS = new Set(['PLAYLIST', 'ALBUM', 'STATION', 'SHOW', 'PODCAST', 'COURSE'])
 
 // Labels youtube.com puts in row 0 of a playlist lockup in place of a channel byline (often still carrying the
 // channel's browseId on the text run, which would overwrite Channel.name in the normalized cache).
@@ -1600,7 +1601,7 @@ export const normalizePlaylistLockup = (input: unknown, { own = false }: { own?:
   }
 }
 
-export const normalizeGridPlaylist = (input: unknown): SourcePlaylist | undefined => {
+export const normalizeGridPlaylist = (input: unknown, { own = false }: { own?: boolean } = {}): SourcePlaylist | undefined => {
   const node = input as GridPlaylistNode
   const id = node.id
   const title = presentText(node.title)
@@ -1608,11 +1609,15 @@ export const normalizeGridPlaylist = (input: unknown): SourcePlaylist | undefine
   return {
     id,
     title,
-    thumbnail: thumbnail(node.thumbnails, STILL_WIDTH)
-      ?? thumbnail(node.sidebar_thumbnails, STILL_WIDTH)
-      ?? thumbnail(node.thumbnail_renderer?.thumbnail, STILL_WIDTH),
-    videoCountText: presentText(node.video_count) ?? presentText(node.video_count_short),
-    channel: bylineChannel(node.author),
+    // the renderer holds an album's own cover, where the plain list starts with the still of its first video
+    thumbnail: thumbnail(node.thumbnail_renderer?.thumbnail, STILL_WIDTH)
+      ?? thumbnail(node.thumbnails, STILL_WIDTH)
+      ?? thumbnail(node.sidebar_thumbnails, STILL_WIDTH),
+    // '3 songs' or '10 lessons' stands on the picture, '3 videos' in the plain field
+    videoCountText: node.thumbnail_overlays?.map((overlay) => presentText(overlay.text)).find((value) => /^\d/.test(value ?? ''))
+      ?? presentText(node.video_count) ?? presentText(node.video_count_short),
+    // on the channel's own tab the byline reads 'Taylor Swift · Album', which would become the channel's name
+    channel: own ? undefined : bylineChannel(node.author),
   }
 }
 
@@ -1749,7 +1754,7 @@ export const normalizeChannelShelf = (
       const short = normalizeShortsLockup(item)
       if (short) shelf.shorts.push(short)
     } else if (type === 'GridPlaylist' || type === 'Playlist') {
-      const playlist = normalizeGridPlaylist(item)
+      const playlist = normalizeGridPlaylist(item, { own: true })
       if (playlist) shelf.playlists.push(playlist)
     } else if (type === 'GridChannel' || type === 'Channel') {
       const channel = normalizeFeedChannel(item)
