@@ -23,6 +23,9 @@ test('search renders channel cards, video channel icons, and playlist channel ic
   await expect(channelRow.locator('.channel-name')).toContainText('TheFantasio974')
   await expect(channelRow.locator('.channel-name svg[aria-label="Verified"]')).toBeVisible()
   await expect(channelRow.locator('.meta')).toContainText('@TheFantasio974 • 1.55M subscribers')
+  const parts = () => Promise.all(['.channel-body > :first-child', '.channel-actions'].map(async part => (await channelRow.locator(part).boundingBox())!))
+  const [text, buttons] = await parts()
+  expect(buttons!.x, 'the buttons stand beside the text').toBeGreaterThanOrEqual(text!.x + text!.width)
 
   const videoRow = root.locator('article.result[data-kb-card-key="video:Hb0lOOOmEjo"]')
   await expect(videoRow).toBeVisible()
@@ -36,4 +39,10 @@ test('search renders channel cards, video channel icons, and playlist channel ic
   await expect(playlistRow.locator('.channel .avatar img')).toHaveAttribute('src', /^data:image\/svg\+xml,/)
   await expect(playlistRow.locator('.channel')).toContainText('TheFantasio974')
   await expect(playlistRow.locator('.channel svg[aria-label="Verified"]')).toBeVisible()
+
+  // as narrow as the results are beside a side panel
+  await page.setViewportSize({ width: 920, height: 900 })
+  const [narrow, below] = await parts()
+  expect(below!.y, 'the buttons go under a text that would be too narrow').toBeGreaterThanOrEqual(narrow!.y + narrow!.height)
+  expect(narrow!.width).toBeGreaterThan(300)
 })

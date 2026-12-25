@@ -601,8 +601,20 @@ const style = css`
      grid's top alignment, with Subscribe on the right, which is what youtube.com
      does and what keeps a row with almost no metadata from looking unbalanced. */
   .result.channel-row {
-    grid-template-columns: minmax(24rem, min(50rem, 50%)) minmax(0, 1fr) auto;
     align-items: center;
+  }
+
+  /* the buttons go under a text that would be too narrow beside them */
+  .channel-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.2rem 1.6rem;
+  }
+
+  .channel-body > :first-child {
+    flex: 1 1 24rem;
+    min-width: 0;
   }
 
   .channel-avatar {
@@ -745,8 +757,7 @@ const style = css`
   }
 
   @media (max-width: 900px) {
-    .result,
-    .result.channel-row {
+    .result {
       grid-template-columns: minmax(0, 1fr);
     }
 
@@ -754,10 +765,6 @@ const style = css`
     .result-placeholder .thumb {
       max-width: none;
       min-width: 0;
-    }
-
-    .channel-actions {
-      margin-top: 0.4rem;
     }
   }
 
@@ -1148,25 +1155,27 @@ const SearchPage = () => {
                       ? <Thumbnail src={row.avatar} />
                       : row.name.slice(0, 1).toUpperCase()}
                   </Link>
-                  <div>
-                    <h2 className='channel-name'>
-                      <CreatorLink id={titleId} channel={row} data-kb-card-primary='true'>{row.name}<VerifiedBadge channel={row} /></CreatorLink>
-                    </h2>
-                    <div className='meta'>
-                      {[row.handle, row.subscriberCountText, row.videoCountText].filter(Boolean).join(' • ')}
+                  <div className='channel-body'>
+                    <div>
+                      <h2 className='channel-name'>
+                        <CreatorLink id={titleId} channel={row} data-kb-card-primary='true'>{row.name}<VerifiedBadge channel={row} /></CreatorLink>
+                      </h2>
+                      <div className='meta'>
+                        {[row.handle, row.subscriberCountText, row.videoCountText].filter(Boolean).join(' • ')}
+                      </div>
+                      {row.description ? <p className='description'>{row.description}</p> : undefined}
                     </div>
-                    {row.description ? <p className='description'>{row.description}</p> : undefined}
-                  </div>
-                  <div className='channel-actions'>
-                    <SubscribeButton
-                      channel={row}
-                      subscribed={row.isSubscribed}
-                      notificationLevel={row.notificationLevel}
-                    />
-                    <GroupsButton
-                      channel={{ id: row.id, name: row.name, avatar: row.avatar ?? undefined }}
-                      hints={{ handle: row.handle, description: row.description, isVerifiedArtist: row.isVerifiedArtist }}
-                    />
+                    <div className='channel-actions'>
+                      <SubscribeButton
+                        channel={row}
+                        subscribed={row.isSubscribed}
+                        notificationLevel={row.notificationLevel}
+                      />
+                      <GroupsButton
+                        channel={{ id: row.id, name: row.name, avatar: row.avatar ?? undefined }}
+                        hints={{ handle: row.handle, description: row.description, isVerifiedArtist: row.isVerifiedArtist }}
+                      />
+                    </div>
                   </div>
                 </article>
               )
