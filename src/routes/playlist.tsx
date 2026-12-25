@@ -1046,7 +1046,7 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
     )
   }
 
-  const duration = !rows.length ? undefined : !runtime.timed ? 'Duration unavailable'
+  const duration = !runtime.timed ? undefined
     : runtime.total ? `${formatDuration(runtime.seconds)} total`
       : `${formatDuration(runtime.seconds)} from ${formatCount(runtime.timed, runtime.complete ? 'video' : 'loaded video')}`
   const count = playlist?.videoCountText || (rows.length ? formatCount(rows.length, hasMore ? 'loaded video' : 'video') : undefined)

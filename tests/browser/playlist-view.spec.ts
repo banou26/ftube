@@ -122,6 +122,11 @@ test('says how many videos are hidden once every other one is loaded', async ({ 
   await expect(main.getByText('loaded video')).toHaveCount(0)
 })
 
+test('says nothing of the length of a playlist of Shorts, which come without one', async ({ page }) => {
+  const main = await openFixture(page, '/playlist?list=PL-shorts')
+  await expect(main.locator('.stats')).toHaveText(/^2 videos • 2,031 views/, { timeout: 30_000 })
+})
+
 test('a row names everyone who made its video, and the search finds each of them', async ({ page }) => {
   const main = await openFixture(page, '/playlist?list=PL-makers')
   const names = main.locator('.rows').getByText('Sample studio and Copper Kettle')

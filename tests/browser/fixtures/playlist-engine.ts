@@ -67,6 +67,7 @@ export const startLocalEngine = async () => {
       },
       { video: { ...video('shared00002', 'A long evening', 60), byline: [{ text: 'Sample studio' }, { text: 'and The Travelling Orchestra of the Northern Harbour' }] } },
     ],
+    'PL-shorts': ['short000008', 'short000009'].map(id => ({ video: { ...video(id, 'A Short'), isShort: true } })),
     WL: [],
     LL: [],
   }
