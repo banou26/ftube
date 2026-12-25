@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { createYoutubeSource } from '../../../../src/sources/youtube'
 import mrbeas from '../../fixtures/suggestions-mrbeas.txt?raw'
@@ -10,7 +10,7 @@ const LATIN_1 = 'text/javascript; charset=ISO-8859-1'
 
 const latin1 = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0))
 
-const sourceAnswering = (body: string | TypeError, hl = 'en', gl: string | undefined = 'US') => {
+const sourceAnswering = (body: string | TypeError) => {
   const asked: string[] = []
   const source = createYoutubeSource({
     fetch: async (input) => {
@@ -18,10 +18,12 @@ const sourceAnswering = (body: string | TypeError, hl = 'en', gl: string | undef
       if (body instanceof TypeError) throw body
       return new Response(latin1(body), { headers: { 'content-type': LATIN_1 } })
     },
-    createClient: async () => ({ session: { logged_in: false, context: { client: { hl, gl } } } }) as never,
+    createClient: async () => ({ session: { logged_in: false, context: { client: { hl: 'fr', gl: 'CZ' } } } }) as never,
   })
   return { source, asked }
 }
+
+afterEach(() => { vi.unstubAllGlobals() })
 
 describe('search suggestions', () => {
   it('keep the person or thing upstream ties a suggestion to, with what it is and its photo', async () => {
@@ -39,14 +41,18 @@ describe('search suggestions', () => {
     ])
     const url = new URL(asked[0]!)
     expect(`${url.origin}${url.pathname}`).toBe('https://suggestqueries-clients6.youtube.com/complete/search')
-    expect(Object.fromEntries(url.searchParams)).toMatchObject({ client: 'youtube', ds: 'yt', hl: 'en', gl: 'US', q: 'taylor s' })
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ client: 'youtube', ds: 'yt', hl: 'en', q: 'taylor s' })
   })
 
-  it('name no country as long as the session knows none', async () => {
-    const { source, asked } = sourceAnswering(taylor, 'en', '')
-    await source.searchSuggestions('taylor s')
-    expect(new URL(asked[0]!).searchParams.has('gl')).toBe(false)
-  })
+  it.each([['en-GB', 'GB'], ['ja', 'JP'], ['pt-BR', 'BR'], ['zh-TW', 'TW'], ['es-419', 'ES'], ['en-001', 'US']])(
+    'are those of the country of a browser in %s, not of the session, and in English', async (language, country) => {
+      vi.stubGlobal('navigator', { language })
+      const { source, asked } = sourceAnswering(taylor)
+      await source.searchSuggestions('taylor s')
+      const params = new URL(asked[0]!).searchParams
+      expect([params.get('gl'), params.get('hl')]).toEqual([country, 'en'])
+    },
+  )
 
   it('mark a suggestion tied to a channel with its id', async () => {
     const [channel, plain] = await sourceAnswering(mrbeas).source.searchSuggestions('mrbeas')
@@ -63,13 +69,6 @@ describe('search suggestions', () => {
   it('read an answer in the charset it names', async () => {
     const { source } = sourceAnswering('window.google.ac.h(["beyonc",[["beyoncé",0,[512]]],{"j":"0","k":1}])')
     expect(await source.searchSuggestions('beyonc')).toEqual([{ query: 'beyoncé' }])
-  })
-
-  it('always requests suggestions with hl=en even when session context has a non-English hl', async () => {
-    const { source, asked } = sourceAnswering(taylor, 'fr', 'FR')
-    await source.searchSuggestions('taylor s')
-    const url = new URL(asked[0]!)
-    expect(Object.fromEntries(url.searchParams)).toMatchObject({ hl: 'en', gl: 'FR', q: 'taylor s' })
   })
 
   it('degrade to an empty list rather than failing the header', async () => {

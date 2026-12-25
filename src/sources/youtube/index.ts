@@ -2695,10 +2695,9 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
     searchSuggestions: async (query, previousQuery) => {
       if (query.trim() === '') return []
       try {
-        const { session } = await client
-        return await readSearchSuggestions(
-          await fetch(searchSuggestionsUrl(query, previousQuery, { hl: INTERFACE_LANGUAGE, gl: session.context.client.gl })),
-        )
+        // YouTube goes by the address without a country, that of FKN's relay, and also with 'es-419', which it knows as none (2026-12-26)
+        const gl = new Intl.Locale(navigator.language.replace(/-\d+$/, '')).maximize().region
+        return await readSearchSuggestions(await fetch(searchSuggestionsUrl(query, previousQuery, { hl: INTERFACE_LANGUAGE, gl })))
       } catch {
         return []
       }
