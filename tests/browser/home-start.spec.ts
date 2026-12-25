@@ -36,7 +36,7 @@ const open = async (page: Page, held: string[] = []) => {
             const age = letter.charCodeAt(0) - 96
             return [{ id: `${letter}${age}`, title: `${letter}${age}`, badges: [], publishedAt: new Date(Date.now() - age * 86_400_000).toISOString() }]
           }
-          case 'channelDurations': return []
+          case 'videosNow': return []
           default: return next(...args)
         }
       },

@@ -7,7 +7,7 @@ export const LAST_UPLOADS_KEYS = { subscriptions: 'yt-client:last-uploads', home
 
 export type UploadsPage = keyof typeof LAST_UPLOADS_KEYS
 
-type Upload = ChannelFeedQuery['videos'][number] & { durationSeconds?: number }
+export type Upload = ChannelFeedQuery['videos'][number] & { durationSeconds?: number, isShort?: boolean | null, isStream?: boolean }
 
 /** By channel. One that was asked and has none among the newest is there without videos. */
 export type LastUploads = Record<string, { videos: Upload[] }>

@@ -15,6 +15,7 @@ import { lineFor } from '../components/data-failure'
 import { formatAgo, formatCount } from '../components/format'
 import { GroupsButton } from '../components/groups-button'
 import { ImportFollows } from '../components/import-follows'
+import { MessageCard } from '../components/message-card'
 import { SET_NOTIFICATION_LEVEL, SET_SUBSCRIBED, SubscribeButton } from '../components/subscribe-button'
 import { Account, ExpandLess, ExpandMore, Grid, List } from '../components/symbols'
 import { chipStyle, pillStyle } from '../components/ui/choice-styles'
@@ -407,22 +408,6 @@ const style = css`
     color: var(--text-secondary);
   }
 
-  .card {
-    max-width: 56rem;
-    margin: 4.8rem auto 0;
-    padding: 2.4rem;
-    border-radius: 1.2rem;
-    background: var(--bg-subtle);
-    text-align: center;
-  }
-
-  .card h2 {
-    margin: 0;
-    font-size: 2rem;
-    font-weight: 700;
-    color: var(--text-primary);
-  }
-
   .sign-in {
     display: inline-flex;
     align-items: center;
@@ -709,14 +694,13 @@ const FeedChannelsPage = () => {
         <div className='head'>
           <h1 className='heading'>All subscriptions</h1>
         </div>
-        <div className='card'>
-          <h2>Sign in to see your subscriptions</h2>
+        <MessageCard title='Sign in to see your subscriptions'>
           <button type='button' className='sign-in' onClick={signIn}>
             <Account size={24} />
             Sign in
           </button>
           <ImportFollows className='sign-in' />
-        </div>
+        </MessageCard>
       </main>
     )
   }

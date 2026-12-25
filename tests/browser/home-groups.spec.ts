@@ -25,7 +25,7 @@ type Engine = {
   uploads: Record<string, number[]>
   long?: string[]
   views?: Record<string, string>
-  /** What answers only once `answer` is called: a channel by its letter, 'lengths a', 'history', or 'home 2.0' for the first page of the second Home. */
+  /** What answers only once `answer` is called: a channel by its letter, 'lengths', 'history', or 'home 2.0' for the first page of the second Home. */
   held?: string[]
   /** Signs in, as somebody who has watched these. */
   watched?: string[]
@@ -106,6 +106,8 @@ const open = async (page: Page, { groups, follows = [], shown = [], excluded = [
             }
           }
           case 'channelUploads': {
+            // the feed of every kind that a group's page asks for as well
+            if (args[2]) return []
             state.asked.push(letter)
             await wait(letter)
             if (!ages) throw new Error('no such feed')
@@ -114,9 +116,9 @@ const open = async (page: Page, { groups, follows = [], shown = [], excluded = [
               publishedAt: new Date(Date.now() - age * 86_400_000 - 60_000).toISOString(),
             }))
           }
-          case 'channelDurations': {
-            await wait(`lengths ${letter}`)
-            return (ages ?? []).map(age => ({ id: `${letter}${age}`, title: '', badges: [], durationSeconds: long.includes(`${letter}${age}`) ? 1_800 : 600 + age }))
+          case 'videosNow': {
+            await wait('lengths')
+            return (args[0] as string[]).map(id => ({ id, title: '', badges: [], durationSeconds: long.includes(id) ? 1_800 : 600 + Number(id.slice(1)) }))
           }
           default: return next(...args)
         }
@@ -355,11 +357,11 @@ test('a filter pressed on Home gives the places to videos that it lets through',
 
 test('with a filter on the length a place is grey until it is known, and goes to a video that is long enough', async ({ page }) => {
   await open(page, {
-    recommended: 12, uploads: { a: [1, 5], b: [2, 6] }, long: ['a5', 'b6'], held: ['lengths a', 'lengths b'],
+    recommended: 12, uploads: { a: [1, 5], b: [2, 6] }, long: ['a5', 'b6'], held: ['lengths'],
     groups: [group('Music', 'a', 'b')], shown: ['Music'], settings: LONG_ONLY,
   })
   await expect.poll(() => titles(page, 7), { timeout: 30_000 }).toEqual(['Pick 1.0', 'Pick 1.1', '', 'Pick 1.2', 'Pick 1.3', 'Pick 1.4', ''])
-  await answer(page, 'lengths a', 'lengths b')
+  await answer(page, 'lengths')
   await expect.poll(() => titles(page, 7)).toEqual(['Pick 1.0', 'Pick 1.1', 'a5', 'Pick 1.2', 'Pick 1.3', 'Pick 1.4', 'b6'])
 })
 

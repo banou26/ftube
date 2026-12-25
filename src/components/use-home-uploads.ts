@@ -13,7 +13,7 @@ import { gql } from '../generated'
 import { groupStore, uniqueById } from '../groups/store'
 import { inTurns, mergeUploads } from '../groups/uploads'
 import { formatAgo } from './format'
-import { lastUploadsOf, useDurations, useUploads } from './use-uploads'
+import { lastUploadsOf, useUploads, useVideosNow } from './use-uploads'
 
 // a channel's feed says nothing of what was watched, and of a signed-in viewer only YouTube knows it
 const WATCHED_QUERY = gql(`
@@ -83,7 +83,7 @@ export const useHomeUploads = ({ groups, view, pressed, recommended, isEarly, en
   // a channel of each group in turn, so that none waits for all of another's
   const channels = useMemo(() => uniqueById(inTurns(groups.map(group => group.channels))), [groups])
   const feeds = useUploads(channels, last)
-  const { durations, durationOf, isWaiting: isLengthWaiting, ask: askLengths } = useDurations(last)
+  const { answers: lengths, durationOf, isWaiting: isLengthWaiting, ask: askLengths } = useVideosNow(last)
   const [history] = useQuery({
     query: WATCHED_QUERY,
     requestPolicy: fresh ? 'network-only' : 'cache-first',
@@ -140,14 +140,14 @@ export const useHomeUploads = ({ groups, view, pressed, recommended, isEarly, en
   const alone = pressed && (waits || kept.length > shown || kept.some(isIn))
   const { videos, more }: { videos: (VideoCardData | Upload | undefined)[], more: boolean } = alone ? byAge() : mix()
 
-  // a list by age changes until every channel has answered
+  // a list by age changes until every channel has answered. A filter on the length gives the place of one that fails it to the next
   useEffect(() => {
-    if (!alone || !waits) askLengths(videos.filter(isOwn))
+    if (!alone || !waits) void askLengths(videos.filter(isOwn), uploads.flat())
   })
 
   useEffect(() => {
     if (!view) groupStore.keepLastUploads('home', groups.map(group => lastUploadsOf(group.channels, feeds, durationOf)))
-  }, [view, groups, feeds.uploads, durations])
+  }, [view, groups, feeds.uploads, lengths])
 
   const cards = videos.flatMap((video): (VideoCardData | undefined)[] => {
     if (!isOwn(video)) return [video]

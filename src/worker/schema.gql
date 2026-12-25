@@ -135,6 +135,19 @@ type Video {
   dontRecommendToken: String
 }
 
+# What a row of a list says of a video at the moment. A type of its own, since the
+# app keeps one copy of each Video, and a row names no channel for a collaboration.
+type VideoNow {
+  id: ID!
+  durationSeconds: Int
+  # '87 watching' and '16 waiting' for a live stream and one to come.
+  viewCount: String
+  # When one to come starts ('Scheduled for 12/28/26, 3:00 AM'), or how long ago one ran ('Streamed 1 day ago').
+  publishedText: String
+  isLive: Boolean
+  isUpcoming: Boolean
+}
+
 type BylinePart {
   text: String!
   isVerified: Boolean
@@ -1430,10 +1443,11 @@ type Query {
   # a 404 included, is an error rather than an empty list. With `includeDurations: false`,
   # rows carry no duration. Rows never carry live state or channel avatar: a query
   # must not select those, or it writes nulls over what other views cached for
-  # the same video.
-  channelUploads(channelId: ID!, includeDurations: Boolean): [Video!]!
-  # The first page of a channel's Videos tab, for the durations its feed lacks.
-  channelDurations(channelId: ID!): [Video!]!
+  # the same video. `everyKind` answers the 15 newest of all uploads instead, live
+  # streams and Shorts among them, and an error for a channel without such a feed.
+  channelUploads(channelId: ID!, includeDurations: Boolean, everyKind: Boolean): [Video!]!
+  # One that is gone, or that nobody but its owner can open, is left out.
+  videosNow(ids: [ID!]!): [VideoNow!]!
   # Results are heterogeneous: see the SearchResult union. A cursor is bound to
   # the query AND the filter set that minted it, so changing a filter starts a
   # fresh feed rather than paging the previous one's results.

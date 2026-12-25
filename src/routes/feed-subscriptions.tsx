@@ -13,9 +13,10 @@ import { ChannelUploads } from '../components/channel-uploads'
 import { DataFailure } from '../components/data-failure'
 import { useDismissed } from '../components/dismissed-videos'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
-import { FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
+import { ContentTypeButtons, FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
 import { PostCard } from '../components/post-card'
 import { ImportFollows } from '../components/import-follows'
+import { MessageCard } from '../components/message-card'
 import { SignedOutPrompt } from '../components/signed-out-prompt'
 import { SubscriptionsGroupBar } from '../components/subscriptions-group-bar'
 import { Subscriptions } from '../components/symbols'
@@ -138,7 +139,7 @@ const style = css`
     margin-bottom: 1.6rem;
   }
 
-  .browse, .formats, .dates {
+  .browse, .dates {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -151,7 +152,7 @@ const style = css`
     margin-bottom: 1.2rem;
   }
 
-  .formats button, .browse select, .browse button {
+  .browse select, .browse > button, .dates button {
     ${chipStyle}
   }
 
@@ -243,8 +244,6 @@ const style = css`
   @media (max-width: 820px) {
     padding: 1.6rem 1.2rem;
 
-    .formats { gap: 0.5rem; }
-    .formats button { padding-inline: 0.8rem; }
     .browse input[type='search'] { max-width: none; }
     .browse input { font-size: 1.6rem; }
     .day { padding-left: 1.2rem; }
@@ -292,22 +291,6 @@ const style = css`
     font-size: 1.4rem;
     color: var(--text-secondary);
     text-align: center;
-  }
-
-  .card {
-    max-width: 56rem;
-    margin: 4.8rem auto 0;
-    padding: 2.4rem;
-    border-radius: 1.2rem;
-    background: var(--bg-subtle);
-    text-align: center;
-  }
-
-  .card h2 {
-    margin: 0;
-    font-size: 2rem;
-    font-weight: 700;
-    color: var(--text-primary);
   }
 `
 
@@ -415,13 +398,7 @@ const SubscriptionsView = ({ home, viewer }: { home?: HomeOptions, viewer?: stri
             >
               {SUBSCRIPTION_VIEWS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
-            <div className='formats' role='group' aria-label='Content type'>
-              {FORMATS.filter(label => !hideShorts || label !== 'Shorts').map(label => (
-                <button key={label} type='button' aria-pressed={type === label} onClick={() => setFormat(label)}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            <ContentTypeButtons types={FORMATS} type={type} hideShorts={hideShorts} onChange={setFormat} />
             <select
               aria-label='Sort subscriptions'
               value={order}
@@ -490,11 +467,9 @@ const SubscriptionsView = ({ home, viewer }: { home?: HomeOptions, viewer?: stri
       })}
       {!sections.length && fetching && <VideoGrid videos={[]} fetching layout={layout} cardStyle={cardStyle} />}
       {!sections.length && !fetching && !error && !invalidRange && (stalled || !more) && !checks.loading && (
-        <div className='card'>
-          <h2>{type === 'Posts'
-            ? 'No matching posts in these updates'
-            : filteredOut ? 'Filters hide everything on this page.' : 'No new videos'}</h2>
-        </div>
+        <MessageCard title={type === 'Posts'
+          ? 'No matching posts in these updates'
+          : filteredOut ? 'Filters hide everything on this page.' : 'No new videos'} />
       )}
       {fetching && sections.length > 0 && <p className='notice'>Loading more…</p>}
       {error && !fetching && <DataFailure error={error} reexecute={reexecute} />}
@@ -514,7 +489,7 @@ const SubscriptionSource = ({ home }: { home?: HomeOptions }) => {
   if (follows?.length) return (
     <>
       <Head />
-      <ChannelUploads channels={follows} keep />
+      <ChannelUploads channels={follows} keep emptyTitle='No videos from the channels you follow' />
     </>
   )
   if (!session.signedIn) return (

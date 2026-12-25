@@ -57,6 +57,13 @@ const bytesToBase64 = (bytes: Uint8Array) => {
 /** What upstream reads as params: it answers a plain base64 `+` or `/` with HTTP 400, measured 2026-12-25 on #кошки. */
 const bytesToBase64Url = (bytes: Uint8Array) => bytesToBase64(bytes).replaceAll('+', '-').replaceAll('/', '_')
 
+/** Encodes the `/next` params that ask for a list of these videos, as a youtube.com `/watch_videos?video_ids=` link does. */
+export const encodeVideoListParams = (ids: readonly string[]) => {
+  const writer = new BinaryWriter()
+  for (const id of ids) writer.tag(5, WireType.LengthDelimited).string(id)
+  return bytesToBase64Url(writer.finish())
+}
+
 /** Encodes `FEhashtag` browse params (field 93 wrapping `{ 1: tag, 2: 0, 3: 1 | 3 }`). */
 export const encodeHashtagParams = (tag: string, tab: 'ALL' | 'SHORTS' = 'ALL') => {
   const bytes = new BinaryWriter()

@@ -1108,9 +1108,10 @@ export type Source = {
   subscribedChannels(all?: boolean): Promise<SourceChannel[]>
   subscriptionDirectory(cursor?: string): Promise<SourceSubscriptionDirectory>
   // A channel's newest long uploads, read off its public feed, or its Videos tab when the feed fails; a channel id that is not of the `UC` form is refused
-  channelUploads(channelId: string, includeDurations?: boolean): Promise<SourceVideo[]>
-  // The first page of a channel's Videos tab, for the durations its feed lacks
-  channelDurations(channelId: string): Promise<SourceVideo[]>
+  // `everyKind` adds its Shorts and live streams, and fails for a channel that has no such feed
+  channelUploads(channelId: string, includeDurations?: boolean, everyKind?: boolean): Promise<SourceVideo[]>
+  // What a row of a list says of each video at the moment: its length, whether it is live or to come. One that is gone is left out
+  videosNow(ids: readonly string[]): Promise<SourceVideo[]>
   search(query: string, filters?: SourceSearchFilters, cursor?: string): Promise<SourceSearchPage>
   hashtag(tag: string, tab?: SourceHashtagTab, cursor?: string): Promise<SourceHashtagPage>
   // Not an InnerTube call: every keystroke that reaches it is a tunneled round trip, so the caller is expected to debounce
@@ -1200,7 +1201,7 @@ export const SOURCE_METHODS = [
   'subscribedChannels',
   'subscriptionDirectory',
   'channelUploads',
-  'channelDurations',
+  'videosNow',
   'search',
   'hashtag',
   'searchSuggestions',
@@ -1304,7 +1305,7 @@ export const SOURCE_REPLAY = {
   subscribedChannels: 'always',
   subscriptionDirectory: 'unless-cursor',
   channelUploads: 'always',
-  channelDurations: 'always',
+  videosNow: 'always',
   search: 'unless-cursor',
   hashtag: 'unless-cursor',
   searchSuggestions: 'always',

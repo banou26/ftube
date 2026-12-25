@@ -7,11 +7,13 @@ import { createYoutubeSource } from '../../../../src/sources/youtube'
 import videosTab from '../../fixtures/channel-videos-blender.json'
 import notFound from '../../fixtures/feed-404.html?raw'
 import feed from '../../fixtures/uulf-computerphile.xml?raw'
+import listRows from '../../fixtures/video-list-rows.json'
 
 /* uulf-computerphile.xml is Computerphile's UULF feed (long uploads only) as YouTube served it on 2026-11-01.
    feed-404.html is the feed server's answer to a feed it does not have, recorded on 2026-11-09; by public reports it
    gives this answer to every feed while it is down. channel-videos-blender.json is described in
-   channel-videos.test.ts. */
+   channel-videos.test.ts. video-list-rows.json is the list YouTube made for six videos on 2026-12-26, cut down by the
+   request itself: a video, a stream that runs, one to come, one that is over, a Short, and a stream without a recording. */
 
 const CHANNEL = 'UC9-y-6csu5WGm29I7JiwpnA'
 
@@ -58,6 +60,16 @@ describe('channel uploads feed', () => {
     expect(videos).toEqual([{ id: 'lmnopqrstuv', title: 'Kept', description: undefined, badges: [], publishedAt: undefined, thumbnail: undefined, viewCount: undefined, channel: undefined }])
   })
 
+  it('tells a Short by its link, where a feed has every kind', () => {
+    const linked = (id: string, path: string) =>
+      entry(`<yt:videoId>${id}</yt:videoId><title>Any</title><link rel="alternate" href="https://www.youtube.com/${path}${id}"/><media:thumbnail url="https://i4.ytimg.com/vi/${id}/hqdefault.jpg" width="480" height="360"/>`)
+    const videos = parseChannelFeed(linked('dQ9NDe3BaEk', 'watch?v=') + linked('aAbSWX4KpUI', 'shorts/'))
+    expect(videos.map(({ id, isShort, thumbnail }) => [id, isShort, thumbnail])).toEqual([
+      ['dQ9NDe3BaEk', undefined, 'https://i4.ytimg.com/vi/dQ9NDe3BaEk/hqdefault.jpg'],
+      ['aAbSWX4KpUI', true, 'https://i.ytimg.com/vi_webp/aAbSWX4KpUI/hq720.webp'],
+    ])
+  })
+
   it('reads an empty feed as no videos', () => {
     expect(parseChannelFeed('<?xml version="1.0"?><feed><title>Videos</title></feed>')).toEqual([])
   })
@@ -67,6 +79,7 @@ describe('channel uploads feed', () => {
     const url = new URL(channelFeedUrl(CHANNEL, at))
     expect(url.origin + url.pathname).toBe('https://www.youtube.com/feeds/videos.xml')
     expect(url.searchParams.get('playlist_id')).toBe('UULF9-y-6csu5WGm29I7JiwpnA')
+    expect(new URL(channelFeedUrl(CHANNEL, at, { everyKind: true })).searchParams.get('playlist_id')).toBe('UU9-y-6csu5WGm29I7JiwpnA')
     expect(channelFeedUrl(CHANNEL, at + 9 * 60_000)).toBe(channelFeedUrl(CHANNEL, at))
     expect(channelFeedUrl(CHANNEL, at + 10 * 60_000)).not.toBe(channelFeedUrl(CHANNEL, at))
   })
@@ -145,44 +158,85 @@ describe('channelUploads', () => {
     createClient: async () => ({ actions: { execute } }) as never,
   })
 
-  it('reads the feed through the source fetch and fills in durations from the Videos tab', async () => {
+  const madeList = { data: { contents: { twoColumnWatchNextResults: { playlist: { playlist: { playlistId: 'TLGGmade' } } } } } }
+
+  it('reads the feed through the source fetch and fills in durations from a list of its videos', async () => {
     const urls: string[] = []
-    const browsed: unknown[] = []
+    const asked: unknown[] = []
     const source = sourceWith(
       async (url) => {
         urls.push(url)
         return new Response(feed)
       },
       async (endpoint, args) => {
-        browsed.push([endpoint, args])
-        return {
-          contents_memo: new Map([['Video', [
-            { video_id: 'NDgS__J1U-M', title: { text: 'Ignored' }, duration: { seconds: 1476 } },
-            { video_id: 'cI8IquVEyVY', title: { text: 'Ignored' }, duration: { seconds: 612 } },
-          ]]]),
-        }
+        asked.push(args)
+        return endpoint.startsWith('/next?')
+          ? madeList
+          : { contents_memo: new Map([['LockupView', ['NDgS__J1U-M', 'cI8IquVEyVY'].map((id, index) => ({
+              content_type: 'VIDEO',
+              content_id: id,
+              content_image: { overlays: [{ badges: [{ text: ['24:36', '10:12'][index] }] }] },
+              metadata: { title: { text: 'Ignored' } },
+            }))]]) }
       },
     )
     const videos = await source.channelUploads(CHANNEL)
     expect(videos).toHaveLength(15)
     expect(new URL(urls[0]!).searchParams.get('playlist_id')).toBe('UULF9-y-6csu5WGm29I7JiwpnA')
-    expect(browsed).toEqual([['/browse', { browseId: CHANNEL, params: 'EgZ2aWRlb3PyBgQKAjoA', parse: true }]])
+    expect(asked).toEqual([
+      { videoId: 'NDgS__J1U-M', params: expect.stringMatching(/^KgtORGdTX19KMVUtTS/) },
+      { browseId: 'VLTLGGmade', parse: true },
+    ])
     expect(videos[0]?.durationSeconds).toBe(1476)
     expect(videos[0]?.publishedAt).toBe('2026-10-30T15:47:25.000Z')
     expect(videos[0]?.viewCount).toBe('173007')
     expect(videos[1]?.durationSeconds).toBe(612)
   })
 
-  it('reads the durations alone from the Videos tab, without the feed', async () => {
+  it('says how long videos are and which are live or to come, in one list for all of them', async () => {
+    const asked: [string, unknown][] = []
     const source = sourceWith(
-      async () => { throw new Error('read the feed') },
-      async () => ({ contents_memo: new Map([['Video', [{ video_id: 'NDgS__J1U-M', title: { text: 'Any' }, duration: { seconds: 1476 } }]]]) }),
+      async () => { throw new Error('read a feed') },
+      async (endpoint, args) => {
+        asked.push([endpoint, args])
+        return endpoint.startsWith('/next?') ? madeList : Parser.parseResponse(listRows as never)
+      },
     )
-    const videos = await source.channelDurations(CHANNEL)
-    expect(videos.map(({ id, durationSeconds }) => [id, durationSeconds])).toEqual([['NDgS__J1U-M', 1476]])
+    const ids = ['dQ9NDe3BaEk', '-7rurBIgjgw', 'PhI1EBqEcmc', '0ZozwjqRTt4', 'aAbSWX4KpUI', 'yFeEP5P1pE8']
+    const videos = await source.videosNow(ids)
+    expect(asked).toHaveLength(2)
+    expect(asked[0]![1]).toEqual({
+      videoId: 'dQ9NDe3BaEk',
+      params: 'KgtkUTlORGUzQmFFayoLLTdydXJCSWdqZ3cqC1BoSTFFQnFFY21jKgswWm96d2pxUlR0NCoLYUFiU1dYNEtwVUkqC3lGZUVQNVAxcEU4',
+    })
+    expect(videos.map(({ id, durationSeconds, viewCount, publishedText, isLive, isUpcoming }) =>
+      [id, durationSeconds, viewCount, publishedText, isLive, isUpcoming])).toEqual([
+      ['dQ9NDe3BaEk', 100, '63K views', '1 day ago', undefined, undefined],
+      ['-7rurBIgjgw', undefined, '98 watching', undefined, true, undefined],
+      ['PhI1EBqEcmc', undefined, '17 waiting', 'Scheduled for 12/28/26, 3:00\u202fAM', undefined, true],
+      ['0ZozwjqRTt4', 29_473, '297K views', 'Streamed 22 hours ago', undefined, undefined],
+      ['aAbSWX4KpUI', 23, '326K views', '2 days ago', undefined, undefined],
+      ['yFeEP5P1pE8', undefined, 'No views', '2 days ago', undefined, undefined],
+    ])
+    expect(videos[1]?.channel).toMatchObject({ id: 'UCLA_DiR1FfKNvjuUpBHmylQ', name: 'NASA', avatar: expect.stringMatching(/^https:\/\/yt3\.ggpht\.com\//) })
   })
 
-  it('keeps the feed results when the Videos tab browse for durations fails', async () => {
+  it('reads every kind of upload from a feed of its own, and nothing else where a channel has none', async () => {
+    const urls: string[] = []
+    const answers = [new Response(feed), new Response(notFound, { status: 404 })]
+    const source = sourceWith(
+      async (url) => {
+        urls.push(url)
+        return answers.shift()!
+      },
+      async () => { throw new Error('asked for more') },
+    )
+    await expect(source.channelUploads(CHANNEL, false, true)).resolves.toHaveLength(15)
+    await expect(source.channelUploads(CHANNEL, false, true)).rejects.toThrow('no feed')
+    expect(urls.map(url => new URL(url).searchParams.get('playlist_id'))).toEqual(['UU9-y-6csu5WGm29I7JiwpnA', 'UU9-y-6csu5WGm29I7JiwpnA'])
+  })
+
+  it('keeps the feed results when the list for their durations fails', async () => {
     const source = sourceWith(
       async () => new Response(feed),
       async () => { throw new Error('browse failed') },
@@ -206,18 +260,18 @@ describe('channelUploads', () => {
     await expect(empty.channelUploads(CHANNEL, false)).resolves.toEqual([])
   })
 
-  it('skips the Videos tab duration browse when includeDurations is false', async () => {
-    let browsed = 0
+  it('asks for no durations when includeDurations is false', async () => {
+    let asked = 0
     const source = sourceWith(
       async () => new Response(feed),
       async () => {
-        browsed += 1
-        return { contents_memo: new Map() }
+        asked += 1
+        return madeList
       },
     )
     const videos = await source.channelUploads(CHANNEL, false)
     expect(videos).toHaveLength(15)
-    expect(browsed).toBe(0)
+    expect(asked).toBe(0)
     expect(videos[0]?.publishedAt).toBe('2026-10-30T15:47:25.000Z')
     expect(videos[0]?.durationSeconds).toBeUndefined()
   })
@@ -263,31 +317,18 @@ describe('channelUploads', () => {
     expect(urls).toEqual([])
   })
 
-  it('spaces the feeds and duration browses of one source 100 ms apart', async () => {
+  it('spaces the feeds of one source 100 ms apart, those of every kind among them', async () => {
     vi.useFakeTimers()
     const begin = Date.now()
-    const starts: [string, number][] = []
-    const source = sourceWith(
-      async () => {
-        starts.push(['feed', Date.now() - begin])
-        return new Response(feed)
-      },
-      async () => {
-        starts.push(['browse', Date.now() - begin])
-        return {}
-      },
-    )
-    const reads = Promise.all([0, 1, 2].map(() => source.channelUploads(CHANNEL)))
+    const starts: number[] = []
+    const source = sourceWith(async () => {
+      starts.push(Date.now() - begin)
+      return new Response(feed)
+    })
+    const reads = Promise.all([false, true, false, true].map(everyKind => source.channelUploads(CHANNEL, false, everyKind)))
     await vi.runAllTimersAsync()
     await reads
-    expect(starts).toEqual([
-      ['feed', 0],
-      ['feed', 100],
-      ['feed', 200],
-      ['browse', 300],
-      ['browse', 400],
-      ['browse', 500],
-    ])
+    expect(starts).toEqual([0, 100, 200, 300])
   })
 
   it('spaces each browse of a failed feed\'s Videos tab 100 ms apart from every other request', async () => {

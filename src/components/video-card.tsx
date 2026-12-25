@@ -812,7 +812,8 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
   showDuration?: boolean
   onOpen?: (video: VideoCardData, startAt?: number) => void
 }) => {
-  const watchHref = wideShort ? shortsHrefFor(video.id) : watchHrefFor(video.id, context)
+  const opensShorts = wideShort || (video.isShort === true && !context)
+  const watchHref = opensShorts ? shortsHrefFor(video.id) : watchHrefFor(video.id, context)
   const articleRef = useRef<HTMLElement>(null)
   const deArrow = useDeArrow(video.id, {
     title: video.title,
@@ -832,7 +833,7 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
     animatedThumbnail: video.animatedThumbnail,
   })
   const preview = usePreviewActivation({ canPreview, hovered: hover.hovered })
-  const state = wideShort ? undefined : cardState(playerParams)
+  const state = opensShorts ? undefined : cardState(playerParams)
   const thumbnail = (
     <div className='thumb-wrap' {...preview.containerProps}>
       <Link href={watchHref} state={state} className='thumb' tabIndex={-1} aria-hidden='true' onClick={interceptOpen(onOpen, video)}>
@@ -886,7 +887,7 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
             href={watchHref}
             thumbnail={video.thumbnail}
             playerParams={playerParams}
-            carryTime={!wideShort}
+            carryTime={!opensShorts}
             immediate={preview.keyboardActive}
             onFail={video.animatedThumbnail ? hover.handlePreviewFail : undefined}
             onOpen={onOpen ? (startAt?: number) => onOpen(video, startAt) : undefined}

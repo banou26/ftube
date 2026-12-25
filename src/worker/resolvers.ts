@@ -59,9 +59,9 @@ export const resolvers = {
     clips: (_, { cursor }, context) => context.source.clips(cursor ?? undefined),
     subscribedChannels: (_, { all }, context) => context.source.subscribedChannels(all ?? undefined),
     subscriptionDirectory: (_, { cursor }, context) => context.source.subscriptionDirectory(cursor ?? undefined),
-    channelUploads: (_, { channelId, includeDurations }, context) =>
-      context.source.channelUploads(channelId, includeDurations ?? true),
-    channelDurations: (_, { channelId }, context) => context.source.channelDurations(channelId),
+    channelUploads: (_, { channelId, includeDurations, everyKind }, context) =>
+      context.source.channelUploads(channelId, includeDurations ?? true, everyKind ?? false),
+    videosNow: (_, { ids }, context) => context.source.videosNow(ids),
     search: (_, { query, filters, cursor }, context) =>
       context.source.search(query, searchFilters(filters), cursor ?? undefined),
     hashtag: (_, { tag, tab, cursor }, context) =>

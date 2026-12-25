@@ -28,7 +28,8 @@ const YOUTUBE_HOST = /(^|\.)(youtube\.com|youtubei\.googleapis\.com)$/
 
 /* a signed-out Home read goes out byte for byte the same each time as one visitor, while its answer follows what that
    visitor watched since: without an answer of its own, Home opened after two watches through the relay was still the
-   relay's first, empty answer (measured 2026-11-10, 2 of 2) */
+   relay's first, empty answer (measured 2026-11-10, 2 of 2). A list that YouTube makes for the videos on a page keeps
+   its id all day, and its rows say which of them are live */
 const decodeBodyText = (body: unknown): string | undefined => {
   if (typeof body === 'string') return body
   if (body instanceof ArrayBuffer) return new TextDecoder().decode(body)
@@ -36,12 +37,12 @@ const decodeBodyText = (body: unknown): string | undefined => {
   return undefined
 }
 
-const isHomeRead = (pathname: string, body: unknown) => {
+const isChangingRead = (pathname: string, body: unknown) => {
   if (pathname !== '/youtubei/v1/browse' || body == null) return false
   const text = decodeBodyText(body)
   if (!text) return false
   try {
-    return (JSON.parse(text) as { browseId?: unknown }).browseId === 'FEwhat_to_watch'
+    return /^(?:FEwhat_to_watch$|VLTLGG)/.test(String((JSON.parse(text) as { browseId?: unknown }).browseId))
   } catch {
     return false
   }
@@ -55,7 +56,7 @@ export const needsFreshAnswer = (url: string, options: { method?: string, header
   } catch {
     return false
   }
-  return YOUTUBE_HOST.test(parsed.hostname) && (FRESH_PATHS.has(parsed.pathname) || isHomeRead(parsed.pathname, options.body))
+  return YOUTUBE_HOST.test(parsed.hostname) && (FRESH_PATHS.has(parsed.pathname) || isChangingRead(parsed.pathname, options.body))
 }
 
 /** The headers a relayed call goes out with: the caller's own, plus a new nonce when its answer must be fresh. */

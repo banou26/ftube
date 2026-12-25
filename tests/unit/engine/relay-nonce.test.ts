@@ -40,6 +40,7 @@ const FRESH: [string, string, TransportRequest][] = [
   ['a live chat poll', 'https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?prettyPrint=false', { method: 'POST', headers: { 'content-type': 'application/json' }, body: json({ continuation: 'same' }) }],
   ['a live chat replay poll', 'https://www.youtube.com/youtubei/v1/live_chat/get_live_chat_replay', { method: 'POST', headers: {}, body: json({ continuation: 'same' }) }],
   ['a signed-out Home read', 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', { method: 'POST', headers: { 'content-type': 'application/json' }, body: json({ context: { client: { visitorData: 'visitor' } }, browseId: 'FEwhat_to_watch' }) }],
+  ['the rows of a list made for the videos on a page', 'https://www.youtube.com/youtubei/v1/browse?$fields=contents&prettyPrint=false', { method: 'POST', headers: { 'content-type': 'application/json' }, body: json({ context: {}, browseId: 'VLTLGGtXOiZNx7clwyNTEyMjAyNg' }) }],
   ['a player read with an empty authorization', 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false&alt=json', { method: 'POST', headers: { authorization: '', 'content-type': 'application/json' }, body: json({ videoId: 'FAlMdord_Fg' }) }],
 ]
 
@@ -49,6 +50,7 @@ const SHARED: [string, string, TransportRequest][] = [
   ['timedtext', 'https://www.youtube.com/api/timedtext?v=FAlMdord_Fg&lang=en&fmt=json3', { method: 'GET', headers: {} }],
   ['a signed-out search', 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false', { method: 'POST', headers: { 'content-type': 'application/json' }, body: json({ query: 'lofi' }) }],
   ['a signed-out channel read', 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', { method: 'POST', headers: { 'content-type': 'application/json' }, body: json({ context: {}, browseId: 'UCBJycsmduvYEL83R_U4JriQ' }) }],
+  ['a signed-out playlist read', 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', { method: 'POST', headers: { 'content-type': 'application/json' }, body: json({ context: {}, browseId: 'VLPL123' }) }],
   ['a signed-out Home page past the first', 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', { method: 'POST', headers: { 'content-type': 'application/json' }, body: json({ context: {}, continuation: 'next' }) }],
   ['a signed-out guide', 'https://www.youtube.com/youtubei/v1/guide?prettyPrint=false', { method: 'POST', headers: { 'content-type': 'application/json' }, body: json({}) }],
   ['a playback registration, unique by its cpn', 'https://s.youtube.com/api/stats/playback?ver=2&cpn=abcdefghijklmnop', { method: 'POST', headers: {} }],

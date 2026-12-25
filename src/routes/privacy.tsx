@@ -52,7 +52,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Followed channels',
-    what: 'The name, ID and picture address of each channel you follow while signed out of YouTube, and when you followed it. A channel stays until you unfollow it or, for one from your FKN account, until you sign out of FKN. The ID of each channel you unfollow, with when, stays until you sign out of FKN, so that a copy of the list on your FKN account does not bring it back. The newest 60 videos on your Subscriptions page (ID, title, start of the description, thumbnail address, view count, upload time and length) stay in this browser as well, so the page opens with them, and go with the channel. A subscriptions.csv you import is read in this browser, and the file itself is not kept.',
+    what: 'The name, ID and picture address of each channel you follow while signed out of YouTube, and when you followed it. A channel stays until you unfollow it or, for one from your FKN account, until you sign out of FKN. The ID of each channel you unfollow, with when, stays until you sign out of FKN, so that a copy of the list on your FKN account does not bring it back. The newest 60 videos on your Subscriptions page (ID, title, start of the description, thumbnail address, view count, upload time, length, and whether it is a Short or a live stream) stay in this browser as well, so the page opens with them, and go with the channel. A subscriptions.csv you import is read in this browser, and the file itself is not kept.',
   },
   {
     title: 'Watch history',

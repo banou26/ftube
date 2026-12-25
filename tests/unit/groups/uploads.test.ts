@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { mergeUploads } from '../../../src/groups/uploads'
+import { inFront, mergeUploads } from '../../../src/groups/uploads'
 
 const upload = (id: string, publishedAt?: string, viewCount?: string) => ({ id, publishedAt, viewCount })
 
@@ -31,6 +31,13 @@ describe('merged group uploads', () => {
     const merged = mergeUploads([ALPHA, [shared, ...BETA]], 'latest')
     expect(merged.filter(video => video.id === 'a-new')).toHaveLength(1)
     expect(merged).toHaveLength(5)
+  })
+
+  it('leaves those that are named ahead, in their order, and the rest behind them as they were', () => {
+    const merged = mergeUploads([ALPHA, BETA], 'latest')
+    expect(inFront(['a-old', 'gone', 'a-new'], merged).map(video => video.id))
+      .toEqual(['a-old', 'a-new', 'b-newest', 'b-mid', 'b-undated'])
+    expect(inFront([], merged)).toEqual(merged)
   })
 
   it('grows as more channels land', () => {

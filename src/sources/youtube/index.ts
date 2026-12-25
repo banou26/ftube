@@ -17,11 +17,12 @@ import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
 import { rememberNotificationTargets } from './notification-target'
 import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelLockup, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeHowThisWasMade, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, thumbnail } from './normalize'
-import { base64Bytes, encodeCommentTranslateAction, encodeHashtagParams, encodeSearchParams, protoField } from './protobuf'
+import { base64Bytes, encodeCommentTranslateAction, encodeHashtagParams, encodeSearchParams, encodeVideoListParams, protoField } from './protobuf'
 import { SHORT_OVERLAY, shortPills } from './short-overlay'
 import { INTERFACE_LANGUAGE } from '../../engine/accept-language'
 import { sortGuideSubscriptions } from '../../subscriptions/guide-order'
 import { normalizeSearchHelp } from './search-help'
+import { MAKE_VIDEO_LIST, madeListId, VIDEO_LIST_ROWS } from './small-answers'
 import { readSearchSuggestions, searchSuggestionsUrl } from './suggestions'
 
 type Feed = {
@@ -580,6 +581,8 @@ export type YoutubeClient = {
     execute(endpoint: 'playlist/delete', args: { playlistId: string }): Promise<ApiResponse>
     execute(endpoint: '/reel/reel_item_watch', args: { params: string, inputType: string }): Promise<SeedlessReelResponse>
     execute(endpoint: typeof SHORT_OVERLAY, args: { playerRequest: { videoId: string }, disablePlayerResponse: boolean }): Promise<{ data: unknown }>
+    execute(endpoint: typeof MAKE_VIDEO_LIST, args: { videoId: string | undefined, params: string }): Promise<{ data: unknown }>
+    execute(endpoint: typeof VIDEO_LIST_ROWS, args: { browseId: string, parse: true }): Promise<{ contents_memo?: Map<string, unknown[]> }>
     execute(endpoint: '/account/accounts_list', args: { client: 'WEB', parse: true }): Promise<{ actions_memo?: { get(type: string): unknown[] | undefined } }>
     execute(endpoint: '/browse', args: { browseId: string, params?: string, parse: true }): Promise<{ header?: { item?: () => unknown }, contents_memo?: Map<string, unknown[]> }>
     execute(endpoint: '/browse', args: { browseId?: string, params?: string, continuation?: string, parse: false }): Promise<{ data: unknown }>
@@ -598,9 +601,6 @@ export type YoutubeClient = {
 
 // the guide's Shorts entry, read off youtube.com signed out (2026-11-01): params `CA8%3D`, decoded
 const SEEDLESS_REEL = { params: 'CA8=', inputType: 'REEL_WATCH_INPUT_TYPE_SEEDLESS' }
-
-// a channel's Videos tab in one /browse call (long uploads newest first, with durations)
-const VIDEOS_TAB_PARAMS = 'EgZ2aWRlb3PyBgQKAjoA'
 
 export type YoutubeSourceOptions = {
   fetch: typeof globalThis.fetch
@@ -1388,18 +1388,11 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
     return result
   }
 
-  const browseVideosTab = async (channelId: string): Promise<SourceVideo[]> => {
-    const response = await paceFeed(async () => (await client).actions.execute('/browse', {
-      browseId: channelId,
-      params: VIDEOS_TAB_PARAMS,
-      parse: true,
-    }))
-    const memo = response.contents_memo
-    return [
-      ...(memo?.get('Video') ?? []).map(normalizeFeedVideo),
-      ...(memo?.get('GridVideo') ?? []).map(normalizeFeedVideo),
-      ...(memo?.get('LockupView') ?? []).map((node) => normalizeLockupVideo(node, { own: true })),
-    ].filter((video) => video !== undefined)
+  const videosNow = async (ids: readonly string[]): Promise<SourceVideo[]> => {
+    const { actions } = await client
+    const { data } = await actions.execute(MAKE_VIDEO_LIST, { videoId: ids[0], params: encodeVideoListParams(ids) })
+    const { contents_memo: memo } = await actions.execute(VIDEO_LIST_ROWS, { browseId: `VL${madeListId(data)}`, parse: true })
+    return (memo?.get('LockupView') ?? []).map((node) => normalizeLockupVideo(node)).filter((video) => video !== undefined)
   }
 
   // YouTube's feed server answers 404 to every feed for hours at a time (public reports since 2025-12), so the Videos
@@ -2666,9 +2659,9 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
       throw new Error('youtube: incomplete subscription list')
     },
     subscriptionDirectory,
-    channelUploads: async (channelId, includeDurations = true) => {
+    channelUploads: async (channelId, includeDurations = true, everyKind = false) => {
       if (!isChannelId(channelId)) throw new Error(`youtube: ${channelId} is not a channel id`)
-      const response = await paceFeed(() => fetch(channelFeedUrl(channelId, Date.now())))
+      const response = await paceFeed(() => fetch(channelFeedUrl(channelId, Date.now(), { everyKind })))
       if (response.ok) {
         const xml = await response.text()
         const feedVideos = parseChannelFeed(xml)
@@ -2679,22 +2672,16 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
           || (xml.match(/<entry\b/g)?.length ?? 0) !== feedVideos.length
         )) throw new Error('youtube: incomplete upload history')
         if (feedVideos.length === 0 || !includeDurations) return feedVideos
-        // The XML feed carries exact timestamps and view counts, never durations. One direct Videos-tab browse fills
-        // in each video's duration without losing that exact ordering; if it fails, the feed still stands on its own.
-        const tabbed = await browseVideosTab(channelId).catch(() => [])
-        const durations = new Map<string, number>()
-        for (const video of tabbed) if (video.durationSeconds !== undefined) durations.set(video.id, video.durationSeconds)
-        return durations.size === 0
-          ? feedVideos
-          : feedVideos.map((video) => {
-              const durationSeconds = durations.get(video.id)
-              return durationSeconds === undefined ? video : { ...video, durationSeconds }
-            })
+        // The XML feed carries exact timestamps and view counts, never durations, and still stands on its own without them.
+        const rows = await videosNow(feedVideos.map(({ id }) => id)).catch(() => [])
+        const durations = new Map(rows.map(({ id, durationSeconds }) => [id, durationSeconds]))
+        return feedVideos.map((video) => ({ ...video, durationSeconds: durations.get(video.id) }))
       }
       void response.body?.cancel().catch(() => {})
+      if (everyKind) throw new Error(`youtube: no feed of all that ${channelId} uploads`)
       return tabUploads(channelId)
     },
-    channelDurations: browseVideosTab,
+    videosNow,
     search: async (query, filters, cursor) => {
       const kind = `search:${query}:${filterKey(filters)}`
       if (cursor) return searchContinuations.resolve(kind, cursor)

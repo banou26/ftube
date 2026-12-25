@@ -111,7 +111,8 @@ test('nests subfolders, collapses in the guide, rolls up child uploads on the pa
   const upload: SourceVideo = { id: 'blender0001', title: 'A new release', publishedAt: new Date(Date.now() - 86_400_000).toISOString(), durationSeconds: 95, badges: [] }
   await installEngineHook(page, ({ upload, channelId }) => ({
     call: ({ method, args, next }) => {
-      if (method === 'channelUploads' || method === 'channelDurations') return args[0] === channelId ? [upload] : []
+      if (method === 'channelUploads') return args[0] === channelId ? [upload] : []
+      if (method === 'videosNow') return [upload]
       return next(...args)
     },
   }), { upload, channelId: BLENDER })

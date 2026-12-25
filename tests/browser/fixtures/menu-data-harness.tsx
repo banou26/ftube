@@ -299,11 +299,12 @@ export const mountChannelsSurface = (options?: {
         items: author ? [{ id: `post-${channelId}`, author, text: `New post by ${author.name}`, runs: [] }] : [],
       }
     },
-    channelDurations: async (channelId: string) => {
-      host.dataset.durationLookups = String(Number(host.dataset.durationLookups ?? 0) + 1)
-      return uploadsOf(channelId).map(upload => ({ ...upload, durationSeconds: 125 }))
+    videosNow: async (ids: string[]) => {
+      host.dataset.durationLookups = String(Number(host.dataset.durationLookups ?? 0) + ids.length)
+      return ids.map(id => ({ id, title: '', badges: [], durationSeconds: 125 }))
     },
-    channelUploads: async (channelId: string) => {
+    channelUploads: async (channelId: string, _: boolean, everyKind: boolean) => {
+      if (everyKind) return uploadsOf(channelId)
       host.dataset.uploadLookups = String(Number(host.dataset.uploadLookups ?? 0) + 1)
       if (failedOnceRemaining.delete(channelId)) {
         throw new Error(`Request to channel ${channelId} failed with status code 500`)

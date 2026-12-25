@@ -1,4 +1,5 @@
 import type { FeedLayoutSurface } from '../feeds/settings'
+import type { SubscriptionType } from '../subscriptions/timeline'
 
 import { css } from '@emotion/react'
 
@@ -49,6 +50,38 @@ const filterChipsStyle = css`
     ${chipStyle}
   }
 `
+
+const contentTypesStyle = css`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  min-width: 0;
+
+  button { ${chipStyle} }
+
+  @media (max-width: 820px) {
+    gap: 0.5rem;
+
+    button { padding-inline: 0.8rem; }
+  }
+`
+
+/** The kinds of uploads that a page can show alone, without Shorts where they are hidden. */
+export const ContentTypeButtons = ({ types, type, hideShorts, onChange }: {
+  types: readonly SubscriptionType[]
+  type: SubscriptionType
+  hideShorts: boolean
+  onChange: (type: SubscriptionType) => void
+}) => (
+  <div css={contentTypesStyle} role='group' aria-label='Content type'>
+    {types.filter(label => !hideShorts || label !== 'Shorts').map(label => (
+      <button key={label} type='button' aria-pressed={type === label} onClick={() => onChange(label)}>
+        {label}
+      </button>
+    ))}
+  </div>
+)
 
 /** Posts use the layout switch without the video display settings. */
 export const FeedViewButtons = (
