@@ -572,6 +572,8 @@ const style = css`
 
   .grid :is(.row, .row-skeleton) { flex-wrap: wrap; align-items: flex-start; }
   .grid .card { flex-basis: 100%; order: 1; }
+  /* narrower cards than in the other grids: the views go below the names where one line does not hold both */
+  .grid .subline { flex-wrap: wrap; row-gap: 0; }
   .grid .remove { margin-left: auto; opacity: 1; }
 
   .row,

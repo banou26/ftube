@@ -59,7 +59,12 @@ export const startLocalEngine = async () => {
       { setVideoId: 'live', video: { ...video('livestream1', 'Last result'), isLive: true } },
     ],
     'PL-makers': [
-      { video: { ...video('shared00001', 'A shared song', 60), byline: [{ text: 'Sample studio' }, { text: 'and Copper Kettle' }] } },
+      {
+        video: {
+          ...video('shared00001', 'A shared song', 60), viewCount: '3.2M', publishedText: '2 weeks ago',
+          byline: [{ text: 'Sample studio' }, { text: 'and Copper Kettle' }],
+        },
+      },
       { video: { ...video('shared00002', 'A long evening', 60), byline: [{ text: 'Sample studio' }, { text: 'and The Travelling Orchestra of the Northern Harbour' }] } },
     ],
     WL: [],
