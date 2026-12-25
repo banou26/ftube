@@ -371,6 +371,8 @@ export type SourcePost = {
   unavailableVideoText?: string
   // a quiz too, whose choices have no percentages
   poll?: SourcePostPoll
+  // the post that this one shares, which alone has likes and comments
+  shared?: SourcePost
 }
 
 export type SourcePostPage = {

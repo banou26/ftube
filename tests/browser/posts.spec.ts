@@ -120,6 +120,54 @@ test('shows a quiz\'s choices, everyone who made a post\'s video, and YouTube\'s
   await expect(post('We made this').getByRole('link', { name: 'Blue and Green', exact: true })).toBeVisible({ timeout: 30_000 })
 })
 
+for (const width of [320, 1280]) {
+  test(`draws a shared post inside the one that shares it, with its own likes and comments, ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await hideFknNotice(page)
+    await closeYouTube(page)
+    await installEngineHook(page, () => {
+      const author = { id: 'UCjournal', name: 'The Journal' }
+      const shared = { id: 'original', text: 'What changed at YouTube', publishedText: '6 days ago', voteCountText: '250', author: { id: 'UCpress', name: 'The Press' } }
+      const sharing = { id: 'sharing', text: 'new updates for the week!', publishedText: 'shared 6 days ago', author, shared }
+      const counted = { ...sharing, shared: { ...shared, commentCountText: '58', commentCountLabel: '58 comments' } }
+      return {
+        call: ({ method, args, next }) => {
+          switch (method) {
+            case 'session': return { signedIn: false, accounts: [] }
+            case 'channelTags': return []
+            case 'channel': return {
+              channel: author, videos: { items: [], playlists: [] }, tab: 'COMMUNITY', availableTabs: ['HOME', 'COMMUNITY'],
+              sortOptions: [], filterOptions: [], sortMenu: false, posts: { items: [counted] },
+            }
+            case 'post': return [sharing, shared].find(({ id }) => id === args[0]) ?? null
+            case 'postComments': return { items: [], countText: `Comments on ${args[0]} by ${args[1]}` }
+            default: return next(...args)
+          }
+        },
+      }
+    })
+    const sharing = page.getByRole('main').locator('article.post', { hasText: 'new updates for the week!' })
+    const original = sharing.locator('article.post')
+    await page.goto('/@journal/posts')
+    await expect(original).toContainText('What changed at YouTube', { timeout: 30_000 })
+    await expect(sharing.getByRole('button', { name: 'Like post', exact: true })).toHaveCount(1)
+    await expect(original.locator('.post-vote-count')).toHaveText('250')
+    await expect(original.getByRole('link', { name: '58 comments', exact: true })).toHaveAttribute('href', '/post/original')
+
+    await sharing.getByRole('link', { name: 'shared 6 days ago', exact: true }).click()
+    await expect(page).toHaveURL('/post/sharing')
+    await expect(page.getByRole('main').locator('.comments-column .heading')).toHaveText('Comments on original by UCpress')
+    const [outer, inner] = [(await sharing.boundingBox())!, (await original.boundingBox())!]
+    expect([inner.x, inner.width]).toEqual([outer.x, outer.width])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+
+    await original.getByRole('link', { name: '6 days ago', exact: true }).click()
+    await expect(page).toHaveURL('/post/original')
+    await expect(page.getByRole('main').locator('article.post')).toHaveCount(1)
+    await expect(page.getByRole('main').locator('article.post')).toContainText('What changed at YouTube')
+  })
+}
+
 test('finds the posts of a real channel, and a post\'s own page with its comments', { tag: '@youtube' }, async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/@mkbhd/posts')

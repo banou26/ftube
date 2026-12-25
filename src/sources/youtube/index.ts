@@ -188,6 +188,8 @@ type PostsFeed = Feed & {
   posts?: Iterable<unknown>
 }
 
+type SharingNode = { original_post?: unknown }
+
 type FeedWithPage = Feed & {
   page?: { header_memo?: Map<string, unknown[]> }
 }
@@ -1160,6 +1162,8 @@ export const installPostMembersOnlyParsers = () => {
 
     constructor(data: ConstructorParameters<typeof YTNodes.SharedPost>[0]) {
       super(data)
+      // youtubei.js leaves the sharer's picture out of its author
+      this.author.thumbnails = this.thumbnail
       attachMembersOnlyFields(this, data)
       const original = this.original_post as { is_members_only?: boolean, members_only_label?: string } | undefined
       if (!this.is_members_only && original?.is_members_only) {
@@ -2028,12 +2032,19 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
     }
   }
 
-  const readFeedPost = (node: unknown) => {
+  const readFeedPost = (node: unknown): SourcePost | undefined => {
     const post = normalizeCommunityPost(node)
-    return post ? withPostActionToken(post, extractParsedPostActions(node)) : undefined
+    if (!post) return undefined
+    const shared = readFeedPost((node as SharingNode).original_post)
+    return withPostActionToken(shared ? { ...post, shared } : post, extractParsedPostActions(node))
   }
 
-  const feedPosts = (feed: PostsFeed) => [...(feed.posts ?? [])].flatMap(node => readFeedPost(node) ?? [])
+  // youtubei.js lists a shared post in the place of the one that shares it, and that one behind all others
+  const feedPosts = (feed: PostsFeed) => {
+    const nodes = [...(feed.posts ?? [])] as SharingNode[]
+    const sharing = new Map(nodes.flatMap((node) => node.original_post ? [[node.original_post, node]] : []))
+    return nodes.filter((node) => !node.original_post).flatMap((node) => readFeedPost(sharing.get(node) ?? node) ?? [])
+  }
 
   const postPage = (kind: string, feed: PostsFeed): SourcePostPage => {
     const result: SourcePostPage = { items: feedPosts(feed) }
@@ -2892,12 +2903,9 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
       }
       const parsed = raw?.data !== undefined ? Parser.parseResponse(raw.data as never) : raw
       const memo = parsed?.contents_memo
-      const nodes = [...(memo?.get('BackstagePost') ?? []), ...(memo?.get('Post') ?? [])] as { id?: string }[]
-      const match = nodes.find((node) => node.id === id)
-      const normalized = normalizeCommunityPost(match)
-      if (!normalized) return undefined
-      const membersMap = collectMembersOnlyPosts(raw?.data)
-      return withPostActionToken(mergeMembersOnly(normalized, membersMap), extractParsedPostActions(match))
+      const nodes = ['BackstagePost', 'Post', 'SharedPost'].flatMap((type) => memo?.get(type) ?? []) as { id?: string }[]
+      const post = readFeedPost(nodes.find((node) => node.id === id))
+      return post && mergeMembersOnly(post, collectMembersOnlyPosts(raw?.data))
     },
     clip: async (id) => {
       const endpoint = await (await client).resolveURL(`https://www.youtube.com/clip/${encodeURIComponent(id)}`)

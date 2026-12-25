@@ -16,6 +16,7 @@ const POST_QUERY = gql(`
   query PostView($id: ID!) {
     post(id: $id) {
       ...PostCore
+      shared { ...PostCore }
     }
   }
 `)
@@ -63,6 +64,7 @@ const style = css`
 export const PostPage = ({ params, sourceTitle }: { params: { postId: string }, sourceTitle?: string }) => {
   const [{ data, error, fetching }, reexecute] = useQuery({ query: POST_QUERY, variables: { id: safeDecode(params.postId) } })
   const post = data?.post
+  const discussed = post?.shared ?? post
   const back = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => { back.current?.focus({ preventScroll: true }) }, [])
   useDocumentTitle(post?.text.split('\n')[0] || 'Post', sourceTitle)
@@ -76,10 +78,10 @@ export const PostPage = ({ params, sourceTitle }: { params: { postId: string }, 
           </Link>
         )}
       {post ? <PostCard post={post} showCommentLink={false} /> : undefined}
-      {post?.author
+      {discussed?.author
         ? (
           <div className='comments-column'>
-            <Comments key={post.id} post={{ id: post.id, channelId: post.author.id }} />
+            <Comments key={discussed.id} post={{ id: discussed.id, channelId: discussed.author.id }} />
           </div>
         )
         : undefined}

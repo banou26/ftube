@@ -43,5 +43,10 @@ gql(`
     ...PostCore
     commentCountText
     commentCountLabel
+    shared {
+      ...PostCore
+      commentCountText
+      commentCountLabel
+    }
   }
 `)

@@ -506,6 +506,8 @@ type Post {
   unavailableVideoText: String
   # A quiz too, whose choices have no percentages.
   poll: PostPoll
+  # The post that this one shares, which alone has likes and comments.
+  shared: Post
 }
 
 type PostPage {

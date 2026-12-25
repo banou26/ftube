@@ -63,6 +63,7 @@ export type PostCardData = {
   attachedVideo?: VideoCardData | null
   unavailableVideoText?: string | null
   poll?: PostCardPoll | null
+  shared?: PostCardData | null
 }
 
 // Keep selection minimal (`{ id likeStatus }`): returning `text` would overwrite or require re-sending it under non-null cache rules.
@@ -349,6 +350,19 @@ const style = css`
     margin-top: 1.2rem;
     font-size: 1.4rem;
     color: var(--text-secondary);
+  }
+
+  /* only the post inside has a frame, as on youtube.com */
+  &.sharing {
+    flex-wrap: wrap;
+    padding-bottom: 0;
+    border: 0;
+  }
+
+  &.sharing > .post {
+    flex: none;
+    width: calc(100% + 3.2rem);
+    margin: 0 -1.6rem;
   }
 
   &.post-shelf-card {
@@ -743,12 +757,13 @@ const rememberImageRatio = ({ currentTarget: image }: TargetedEvent<HTMLImageEle
  * tests without an urql Provider keep rendering cleanly.
  */
 export const PostCard = (
-  { post, highlight, variant = 'default', readMore = true, showCommentLink = readMore, showShare = false, interactive = readMore }: {
+  { post, highlight, variant = 'default', readMore = true, showCommentLink = readMore, linkDate = showCommentLink, showShare = false, interactive = readMore }: {
     post: PostCardData
     highlight?: string
     variant?: 'default' | 'shelf'
     readMore?: boolean
     showCommentLink?: boolean
+    linkDate?: boolean
     showShare?: boolean
     interactive?: boolean
   },
@@ -847,7 +862,7 @@ export const PostCard = (
         : undefined}
       {post.isCreator ? <span className='creator-badge'>Creator</span> : undefined}
       {isShelf && post.author && post.publishedText ? <span className='post-dot' aria-hidden='true'>•</span> : undefined}
-      {post.publishedText && (showCommentLink
+      {post.publishedText && (linkDate
         ? <Link href={`/post/${post.id}`} className='post-date'>{post.publishedText}</Link>
         : <span className='post-date'>{post.publishedText}</span>)}
       {post.isMembersOnly
@@ -870,7 +885,7 @@ export const PostCard = (
   return (
     <article
       css={style}
-      className={isShelf ? 'post post-shelf-card' : 'post'}
+      className={isShelf ? 'post post-shelf-card' : post.shared ? 'post sharing' : 'post'}
       data-post-variant={variant}
     >
       {!isShelf ? avatarLink : undefined}
@@ -1011,7 +1026,7 @@ export const PostCard = (
                   </div>
                 )
                 : undefined}
-              {(interactive || post.voteCountText || hasCommentLink || showShare)
+              {!post.shared && (interactive || post.voteCountText || hasCommentLink || showShare)
                 ? (
                   <div className='post-footer'>
                     {interactive
@@ -1045,6 +1060,19 @@ export const PostCard = (
             </>
           )}
       </div>
+      {post.shared && !isShelf
+        ? (
+          <PostCard
+            post={post.shared}
+            highlight={highlight}
+            readMore={readMore}
+            showCommentLink={showCommentLink}
+            linkDate
+            showShare={showShare}
+            interactive={interactive}
+          />
+        )
+        : undefined}
       {gallery && <PostGallery key={gallery.key} visit={gallery} images={allImages} />}
     </article>
   )
