@@ -1,6 +1,7 @@
 import type { SourceApi, SourcePlaylist, SourceVideo } from '../sources/types'
 import type { PlaylistStore, SavedVideo } from './store'
 
+import { inTime, ownLanguage } from '../engine/accept-language'
 import { usesOwnPlaylists } from '../engine/signed-in'
 import { watchedStore } from '../history/watched'
 import { WATCH_LATER_ID } from '../player/watch-later'
@@ -27,7 +28,12 @@ export const ownPlaylists = (youtube: SourceApi, store: PlaylistStore = playlist
     const { title, channel, durationSeconds, isShort } = video
     return { id, title, channel: channel && { id: channel.id, name: channel.name }, durationSeconds, isShort: isShort || undefined }
   }
-  const videosOf = (ids: readonly string[] = []) => Promise.all(ids.map(videoOf))
+  const videosOf = async (ids: readonly string[] = []) => {
+    const own = ownLanguage() ? inTime(youtube.videoTitles(ids).catch(() => [])) : undefined
+    const videos = await Promise.all(ids.map(videoOf))
+    const titles = new Map((await own)?.map(({ id, title }) => [id, title]))
+    return videos.map(video => ({ ...video, title: titles.get(video.id) ?? video.title }))
+  }
   const add = (id: string, videos: readonly SavedVideo[]) => {
     listOf(id)
     const addedSetVideoId = store.add(id, videos).at(-1)

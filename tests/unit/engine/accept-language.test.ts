@@ -1,11 +1,23 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
   INTERFACE_ACCEPT_LANGUAGE,
   INTERFACE_LANGUAGE,
+  ownLanguage,
   withInterfaceLanguage,
   withLanguage,
 } from '../../../src/engine/accept-language'
+
+afterEach(() => { vi.unstubAllGlobals() })
+
+it('a browser has a language of its own when its first one is not English', () => {
+  const own = (language: string) => {
+    vi.stubGlobal('navigator', { language })
+    return ownLanguage()
+  }
+  expect(['fr-FR', 'de', 'zh-Hant-TW', 'enm'].map(own)).toEqual(['fr-FR', 'de', 'zh-Hant-TW', 'enm'])
+  expect(['en', 'en-US', 'EN-gb'].map(own)).toEqual([undefined, undefined, undefined])
+})
 
 describe('accept-language headers', () => {
   it('adds the browser languages when Accept-Language is absent', () => {

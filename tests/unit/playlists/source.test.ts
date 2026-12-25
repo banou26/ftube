@@ -14,6 +14,7 @@ const setUp = () => {
   const youtube = new Proxy({}, {
     get: (_target, method: string) => async (...args: unknown[]) => {
       asked.push([method, ...args.filter(arg => arg !== undefined).map(arg => JSON.stringify(arg))].join(' '))
+      if (method === 'videoTitles') return (args[0] as string[]).filter(id => id !== 'private').map(id => ({ id, title: `${id} en français` }))
       if (method === 'video') return { id: args[0], title: `YouTube's ${String(args[0])}`, durationSeconds: 30, badges: [] }
       if (method === 'watch') return { id: args[0], title: 'Watched' }
       if (method === 'playlist') return { playlist: { id: args[0] }, items: ['x', 'y'].map(id => ({ video: { id, title: `Read ${id}`, badges: [] } satisfies SourceVideo })) }
@@ -59,6 +60,15 @@ describe('signed out of YouTube', () => {
     await api.addToPlaylist('WL', ['y', 'x'])
     expect(store.find('WL')!.videos.map(({ title }) => title)).toEqual(['Read y', 'Read x'])
     expect(asked).toEqual(['playlist "PL1"'])
+  })
+
+  it('keeps the titles of the browser\'s language, and YouTube\'s English one where there is none', async () => {
+    vi.stubGlobal('navigator', { language: 'fr-FR' })
+    const { api, asked, store } = setUp()
+    await api.playlist('PL1')
+    await api.addToPlaylist('WL', ['x', 'private'])
+    expect(store.find('WL')!.videos.map(({ title }) => title)).toEqual(['x en français', "YouTube's private"])
+    expect(asked).toEqual(['playlist "PL1"', 'videoTitles ["x","private"]', 'video "private"'])
   })
 
   it('a video opened from a playlist comes with the playlist around it, and alone from one that is gone', async () => {

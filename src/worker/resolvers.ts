@@ -2,6 +2,9 @@ import type { SearchFilters } from '../generated/graphql'
 import type { Resolvers } from '../generated/resolvers'
 import type { SourceSearchFilters, SourceSearchResult } from '../sources/types'
 
+import { ownLanguage } from '../engine/accept-language'
+import { ownTitle } from './own-titles'
+
 // A null reaching youtubei.js is a real filter value, not an absent one, so every field is converted rather than passed through
 const searchFilters = (filters: SearchFilters | null | undefined): SourceSearchFilters | undefined => {
   if (!filters) return undefined
@@ -43,6 +46,19 @@ export const resolvers = {
     isVerified: ({ id, isVerified }) => marked(verified, id, isVerified),
     isVerifiedArtist: ({ id, isVerifiedArtist }) => marked(artists, id, isVerifiedArtist),
   },
+  Video: {
+    title: async ({ id, title }, _, { source }) => await ownTitle(id, source) ?? title,
+  },
+  TopicVideo: {
+    title: async ({ id, title }, _, { source }) => await ownTitle(id, source) ?? title,
+  },
+  InfoCard: {
+    title: async ({ videoId, title }, _, { source }) => (videoId && await ownTitle(videoId, source)) || title,
+  },
+  Short: {
+    // its slide asks for the watch page, which has the other one
+    title: ({ title }) => ownLanguage() ? null : title ?? null,
+  },
   WatchMeta: {
     heatmap: (meta) => meta.heatmap ?? [],
   },
@@ -70,6 +86,7 @@ export const resolvers = {
     searchSuggestions: (_, { query, previousQuery }, context) =>
       context.source.searchSuggestions(query, previousQuery ?? undefined),
     video: (_, { id }, context) => context.source.video(id).then((video) => video ?? null),
+    videoTitles: (_, { ids }, { source }) => Promise.all(ids.map(async (id) => await ownTitle(id, source) ?? null)),
     videoDescription: (_, { id }, context) => context.source.videoDescription(id).then((text) => text ?? null),
     channel: async (_, { id, tab, sort, query, cursor, filter }, context) => {
       const page = await context.source.channel(id, tab ?? undefined, sort ?? undefined, query ?? undefined, cursor ?? undefined, filter ?? undefined)

@@ -11,6 +11,7 @@ const urlOf = (input: RequestInfo | URL): string =>
   typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
 import { anonymousCueTracks, catalogInnertube, getSabrSource, hasSessionCookie, prefetchInitialPlayerResponse, youtubeFetch } from '../../../src/frame/innertube'
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
+import { realm } from '../../../src/frame/realm'
 import { createSabrSession } from '../../../src/frame/sabr'
 import { updateSettings } from '../../../src/settings'
 import endScreens from '../fixtures/end-screens.json'
@@ -237,6 +238,14 @@ it('names what a player that went on to live is at, as soon as it has come', asy
   }, 300))
   expect((await call('liveManifest', id, 1_199 * 5_000)).result).toContain('<S t="6000000" d="5000"/>')
   expect(live.startLivePump).toHaveBeenLastCalledWith(1_199 * 5_000)
+})
+
+it('asks for titles in the browser\'s language as nobody, whoever is signed in', async () => {
+  const asNobody = vi.spyOn(realm, 'anonymousFetch').mockImplementation(async () => Response.json({}))
+  vi.mocked(youtubeFetch).mockClear()
+  expect(await call('videoTitles', ['0e3GPea1Tyg'])).toEqual({ result: [] })
+  expect(asNobody).toHaveBeenCalledOnce()
+  expect(youtubeFetch).not.toHaveBeenCalled()
 })
 
 it('answers the end screen of the plain page an intent prefetch read, which a card\'s playback leaves out', async () => {

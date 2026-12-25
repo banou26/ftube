@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { SourceApi } from '../../../src/sources/types'
 
@@ -24,6 +24,28 @@ describe('a channel', () => {
     expect(marks('UCnews', { isVerified: true })).toEqual([true, null])
     expect(marks('UCsinger', { isVerifiedArtist: true })).toEqual([null, true])
     expect([marks('UCnews'), marks('UCsinger'), marks('UCplain')]).toEqual([[true, null], [null, true], [null, null]])
+  })
+})
+
+describe('titles in the language of the browser', () => {
+  const source = { videoTitles: async (ids: string[]) => ids.map(id => ({ id, title: `${id} en français` })) } as unknown as SourceApi
+  beforeEach(() => { vi.stubGlobal('navigator', { language: 'fr-FR' }) })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('stand on a creator\'s cards for videos, and not on those for a channel or a page', async () => {
+    const titleOf = (card: object) => resolvers.InfoCard.title({ title: 'In English', ...card }, {}, { source } as never)
+    expect(await Promise.all([{ videoId: 'card' }, { channelId: 'UC1' }, { url: 'https://example.com/' }].map(titleOf)))
+      .toEqual(['card en français', 'In English', 'In English'])
+  })
+
+  it('stand on a topic\'s videos', async () => {
+    expect(await resolvers.TopicVideo.title({ id: 'topic', title: 'In English' }, {}, { source } as never)).toBe('topic en français')
+  })
+
+  it('come to a Short with its own page rather than with the feed, whose English one would be replaced in front of the viewer', () => {
+    expect(resolvers.Short.title({ id: 'a', title: 'In English' })).toBeNull()
+    vi.stubGlobal('navigator', { language: 'en-US' })
+    expect(resolvers.Short.title({ id: 'a', title: 'In English' })).toBe('In English')
   })
 })
 

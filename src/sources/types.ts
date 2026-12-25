@@ -1119,6 +1119,8 @@ export type Source = {
   // Not an InnerTube call: every keystroke that reaches it is a tunneled round trip, so the caller is expected to debounce
   searchSuggestions(query: string, previousQuery?: string): Promise<SourceSearchSuggestion[]>
   video(id: string): Promise<SourceVideo | undefined>
+  // In the browser's language, where all else is in English. A video that nobody can watch has none
+  videoTitles(ids: readonly string[]): Promise<{ id: string, title: string }[]>
   videoDescription(id: string): Promise<string | undefined>
   // `id` is a UC id or a youtube.com channel path without its leading slash: `@handle`, `c/<name>` or `user/<name>`
   channel(id: string, tab?: SourceChannelTab, sort?: string, query?: string, cursor?: string, filter?: string): Promise<SourceChannelPage>
@@ -1209,6 +1211,7 @@ export const SOURCE_METHODS = [
   'hashtag',
   'searchSuggestions',
   'video',
+  'videoTitles',
   'videoDescription',
   'channel',
   'channelLiveVideo',
@@ -1314,6 +1317,7 @@ export const SOURCE_REPLAY = {
   hashtag: 'unless-cursor',
   searchSuggestions: 'always',
   video: 'always',
+  videoTitles: 'always',
   videoDescription: 'always',
   channel: 'always',
   channelLiveVideo: 'always',

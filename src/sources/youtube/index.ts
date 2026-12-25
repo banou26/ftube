@@ -17,9 +17,10 @@ import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
 import { rememberNotificationTargets } from './notification-target'
 import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelLockup, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeHowThisWasMade, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, thumbnail } from './normalize'
+import { ownPageText, ownTitles } from './own-language'
 import { base64Bytes, encodeCommentTranslateAction, encodeHashtagParams, encodeSearchParams, encodeVideoListParams, protoField } from './protobuf'
 import { SHORT_OVERLAY, shortPills } from './short-overlay'
-import { INTERFACE_LANGUAGE } from '../../engine/accept-language'
+import { INTERFACE_LANGUAGE, inTime, ownLanguage } from '../../engine/accept-language'
 import { sortGuideSubscriptions } from '../../subscriptions/guide-order'
 import { normalizeSearchHelp } from './search-help'
 import { CHANNEL_PICTURE, channelPicture, MAKE_VIDEO_LIST, madeListId, VIDEO_LIST_ROWS } from './small-answers'
@@ -608,6 +609,8 @@ const SEEDLESS_REEL = { params: 'CA8=', inputType: 'REEL_WATCH_INPUT_TYPE_SEEDLE
 
 export type YoutubeSourceOptions = {
   fetch: typeof globalThis.fetch
+  /** Asks as nobody, also while somebody is signed in. */
+  anonymousFetch?: typeof globalThis.fetch
   createClient?: () => Promise<YoutubeClient>
   signedIn?: () => boolean
   /** Pending while a first visit asks with a session made up on the device, until it has the one that YouTube gave it. */
@@ -1229,7 +1232,9 @@ class WatchResults extends YTNodes.TwoColumnWatchNextResults {
 }
 Parser.addRuntimeParser('TwoColumnWatchNextResults', WatchResults as never)
 
-export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession, homeSeen, onShortsSeed }: YoutubeSourceOptions): Source => {
+export const createYoutubeSource = (
+  { fetch, anonymousFetch = fetch, createClient, signedIn, ownSession, homeSeen, onShortsSeed }: YoutubeSourceOptions,
+): Source => {
   installPostMembersOnlyParsers()
   const client = createClient?.() ?? Innertube.create({ fetch, lang: INTERFACE_LANGUAGE, retrieve_player: false }) as unknown as Promise<YoutubeClient>
   const directoryContinuations = createContinuations<SourceSubscriptionDirectory>()
@@ -2751,6 +2756,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
       }
     },
     video: async (id) => normalizeVideoDetails((await (await client).getBasicInfo(id)).basic_info),
+    videoTitles: (ids) => ownTitles(anonymousFetch, ids),
     videoDescription: async (id) => {
       const cached = videoDescriptions.get(id)
       if (cached && Date.now() - cached.at < VIDEO_DESCRIPTION_TTL_MS) return cached.text || undefined
@@ -3021,6 +3027,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
       }
     },
     watch: async (id, playlistId, playlistIndex) => {
+      const ownText = ownLanguage() ? ownPageText(anonymousFetch, id).catch(() => undefined) : undefined
       const response = await (await client).actions.execute('/next', {
         videoId: id,
         racyCheckOk: true,
@@ -3059,6 +3066,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
       const relatedChips = mappedChips.length >= 2 ? mappedChips : []
       return {
         ...meta,
+        ...(ownText && await inTime(ownText)),
         ...(continuation ? { relatedCursor: registerRelated(id, continuation) } : {}),
         relatedChips,
       }

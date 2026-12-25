@@ -6,10 +6,13 @@ import type { UpNext } from './up-next'
 import { css } from '@emotion/react'
 import { Eye, EyeOff, Link as LinkIcon, ListVideo } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { useQuery } from 'urql'
 
 import { FollowButton } from '../components/follow-button'
 import { useToggleSubscription } from '../components/subscribe-button'
+import { ownLanguage } from '../engine/accept-language'
 import { playsAsNobody } from '../engine/signed-in'
+import { gql } from '../generated'
 import { useSession } from '../session'
 import { askToSignIn } from '../sign-in'
 import { openOnClick, upNextHref } from './end-screen'
@@ -17,6 +20,12 @@ import { pictureOf, placeElement, showsAt } from './end-screen-layout'
 
 // the elements and their images load this long before they are due rather than with the video, which most never play to
 const PRELOAD_MS = 10_000
+
+const VIDEO_TITLES_QUERY = gql(`
+  query VideoTitles($ids: [ID!]!) {
+    videoTitles(ids: $ids)
+  }
+`)
 
 const usePicture = (video: HTMLVideoElement) => {
   const [picture, setPicture] = useState(() => pictureOf(video))
@@ -638,6 +647,10 @@ export const EndScreenElements = (
   const ms = time * 1_000
   const due = elements.map(element => showsAt(element, ms, ended))
   const near = elements.some(element => showsAt(element, ms, ended, PRELOAD_MS))
+  const ids = elements.flatMap(element => element.kind === 'video' ? [element.videoId] : [])
+  const [{ data }] = useQuery({ query: VIDEO_TITLES_QUERY, variables: { ids }, pause: !near || ids.length === 0 || !ownLanguage() })
+  const titled = (element: EndScreenElement) =>
+    element.kind === 'video' ? { ...element, title: data?.videoTitles[ids.indexOf(element.videoId)] ?? element.title } : element
   return (
     <div css={style} className={[docked && 'docked', underCards && 'under-cards'].filter(Boolean).join(' ') || undefined} data-end-screen='elements'>
       {near
@@ -647,7 +660,7 @@ export const EndScreenElements = (
             style={{ left: `${picture.x}px`, top: `${picture.y}px`, width: `${picture.width}px`, height: `${picture.height}px` }}
           >
             {elements.map((element, index) => (
-              <ElementView key={index} element={element} picture={picture} shown={due[index]! && !hidden} onOpen={onOpen} />
+              <ElementView key={index} element={titled(element)} picture={picture} shown={due[index]! && !hidden} onOpen={onOpen} />
             ))}
           </div>
         )

@@ -19,6 +19,7 @@ import { openLiveManifest } from './live-open'
 import { cancelPlaybackRequest, cancelTrackMediaRequests, closePlaybackEntry, isCancellation, openPlaybackEntry, requestPlaybackSegment } from './playback'
 import { resetIdentity } from './identity'
 import { FRAME_METHODS } from './protocol'
+import { realm } from './realm'
 
 const sessions = new Map<string, PlaybackEntry>()
 let sessionId = 0
@@ -114,6 +115,7 @@ const liveManifestFor = (entry: PlaybackEntry) => {
 const buildApi = (): FrameApi => {
   const { id: _sourceId, ...sourceApi } = createYoutubeSource({
     fetch: youtubeFetch,
+    anonymousFetch: (input, init) => realm.anonymousFetch(input, init),
     createClient: () => catalogInnertube() as unknown as Promise<YoutubeClient>,
     signedIn: hasSessionCookie,
     ownSession: pendingOwnSession,
