@@ -1219,6 +1219,10 @@ describe('youtube normalization', () => {
       expect(labels()).toEqual([])
     })
 
+    it('has no date for a film, whose answer has none, rather than the text N/A', () => {
+      expect(normalizeWatchMeta(watchNext({ videoPrimaryInfoRenderer: { title: { runs: [{ text: 'A film' }] } } }), 'a')?.publishedDateText).toBeUndefined()
+    })
+
     it('reads the rows under a film\'s description, each name with its link, and the notice of an age limit', () => {
       const linked = (text: string, url: string) => ({ runs: [{ text, navigationEndpoint: { commandMetadata: { webCommandMetadata: { url } }, urlEndpoint: { url } } }] })
       const details = (...rows: { title: string, contents: unknown[] }[]) => normalizeWatchMeta(watchNext({

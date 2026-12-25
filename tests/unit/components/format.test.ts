@@ -161,6 +161,11 @@ describe('video details', () => {
     })).toEqual([])
   })
 
+  it('counts the viewers of a live stream, and those who wait for one', () => {
+    expect(videoDetailsOf({ viewCountText: '5,130 watching now' })).toEqual([{ key: 'views', label: 'Viewers', value: '5,130' }])
+    expect(videoDetailsOf({ viewCountText: '31 waiting' })).toEqual([{ key: 'views', label: 'Waiting', value: '31' }])
+  })
+
   it('includes a Hype points row only when Hype points are present', () => {
     expect(videoDetailsOf({
       publishedDateText: 'Nov 27, 2026',

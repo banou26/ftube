@@ -163,9 +163,11 @@ export const videoDetailsOf = (
   if (date) rows.push({ key: 'date', label: 'Date', value: date })
   const rawViews = (viewCountText ?? shortViewCountText)?.trim()
   const views = rawViews
-    ? (/^no\s+views?$/i.test(rawViews) ? '0' : rawViews.replace(/\s+views?$/i, '').trim())
+    ? (/^no\s+views?$/i.test(rawViews) ? '0' : rawViews.replace(/\s+(?:views?|watching now|waiting)$/i, '').trim())
     : undefined
-  if (views) rows.push({ key: 'views', label: 'Views', value: views })
+  // a stream counts who watches or waits for it
+  const label = /watching now$/i.test(rawViews ?? '') ? 'Viewers' : /waiting$/i.test(rawViews ?? '') ? 'Waiting' : 'Views'
+  if (views) rows.push({ key: 'views', label, value: views })
   const fallbackLikes = likeCountText?.trim()
   const likes = typeof likeCount === 'number' && Number.isFinite(likeCount) && likeCount >= 0
     ? exactNumber.format(Math.trunc(likeCount))

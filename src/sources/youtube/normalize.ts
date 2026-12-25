@@ -2876,7 +2876,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     isChatOff: conversationBar(input)?.type === 'ConversationBar' ? true : undefined,
     concurrentViewers: primary?.view_count?.original_view_count,
     viewCountText: presentText(views?.view_count) ?? presentText(views?.short_view_count),
-    publishedDateText: text(primary?.published) ?? text(primary?.relative_date),
+    publishedDateText: presentText(primary?.published) ?? presentText(primary?.relative_date),
     shortViewCountText: views?.is_live
       ? undefined
       : presentText(views?.short_view_count) ?? (extraShort ? `${extraShort} ${extraShort === '1' ? 'view' : 'views'}` : undefined),
