@@ -5,7 +5,7 @@ import { Link } from 'wouter'
 export const covered = css`
   position: relative;
 
-  .cover {
+  .card-cover {
     position: absolute;
     inset: 0;
   }
@@ -22,5 +22,5 @@ export const covered = css`
  * then takes the whole text for that link's box, and the middle of it is often the channel's name.
  */
 export const CardCover = (props: { href: string, state?: unknown, onClick?: (event: MouseEvent) => void }) => (
-  <Link {...props} className='cover' tabIndex={-1} aria-hidden='true' />
+  <Link {...props} className='card-cover' tabIndex={-1} aria-hidden='true' />
 )

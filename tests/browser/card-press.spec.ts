@@ -21,7 +21,7 @@ const places = (card: Locator) => card.evaluate((card) => {
   const text = card.querySelector('[data-kb-card-primary]')!.closest('.details, .info') ?? card
   const control = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('a, button')
   // the title's box goes on behind the place where a long one is cut, and the preview's button is there for the keyboard alone
-  const own = [...text.querySelectorAll('a:not(.cover, [data-kb-card-primary]), button:not(.preview-toggle)')]
+  const own = [...text.querySelectorAll('a:not(.card-cover, [data-kb-card-primary]), button:not(.preview-toggle)')]
     .map(other => ({ other, box: other.getBoundingClientRect() })).filter(({ box }) => box.width > 0)
   const { left, top, right, bottom } = text.getBoundingClientRect()
   let all = 0

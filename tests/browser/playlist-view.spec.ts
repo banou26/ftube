@@ -81,6 +81,17 @@ test('keeps the original queue and both copies when ranking, reversing, filterin
   await expect(main.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('nothing lies over the views and the age of a row, as a list and as a grid', async ({ page }) => {
+  const main = await openFixture(page)
+  const age = main.getByText('Streamed 2 days ago')
+  for (const view of ['List view', 'Grid view']) {
+    await main.getByRole('button', { name: view }).click()
+    const seen = await age.screenshot()
+    await age.evaluate(text => { text.style.color = 'transparent' })
+    expect((await age.screenshot()).equals(seen), view).toBe(false)
+  }
+})
+
 test('marks loaded runtimes, searches continuations explicitly and omits unavailable downloads', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 })
   const main = await openFixture(page, '/playlist?list=PL-paged')
