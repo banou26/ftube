@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-import { expect, hideFknNotice, test } from './test'
+import { expect, hideFknNotice, pressSignIn, test } from './test'
 
 // FKN holds the site in frames of its own in both the window and the inline dialog.
 const showsGoogleForm = async (page: Page) => {
@@ -18,7 +18,7 @@ test("Sign in opens FKN's window and reaches Google's form from YouTube, includi
   await page.goto('/')
   await engineReady(page)
   const opened = page.context().waitForEvent('page')
-  await page.locator('header button.sign-in').click()
+  await pressSignIn(page)
   const popup = await opened
   // Only this refusal moves the consent card to the broker in the original tab.
   const refused = popup.locator('[data-refusal="jar-unreachable"]')
@@ -57,7 +57,7 @@ test("Sign in opens FKN's window and reaches Google's form from YouTube, includi
   }
   expect(new URL(page.url()).pathname).toBe('/results')
   expect(await page.evaluate(() => localStorage.getItem('yt-client:signed-in'))).toBeNull()
-  await expect(page.locator('header button.sign-in')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Account menu' })).toHaveCount(0)
 })
 
 test('opens an inline FKN sign-in modal instead of a popup in standalone WebApp mode', async ({ page }) => {
@@ -72,10 +72,11 @@ test('opens an inline FKN sign-in modal instead of a popup in standalone WebApp 
 
   await page.goto('/')
   await engineReady(page)
-  await page.locator('header button.sign-in').click()
+  await pressSignIn(page)
 
   const dialog = page.getByRole('dialog', { name: 'Sign in to YouTube' })
   await expect(dialog).toBeVisible({ timeout: 15_000 })
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
   const iframe = dialog.locator('iframe[title="Sign in to YouTube"]')
   await expect(iframe).toBeVisible()
   await expect.poll(async () => {

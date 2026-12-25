@@ -35,6 +35,46 @@ test('signed out, the guide keeps You and History beside a Sign in button, and i
   await expect(guide.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute('href', '/privacy')
 })
 
+for (const [device, size] of [
+  ['computer', { viewport: { width: 1440, height: 900 } }],
+  ['phone', { viewport: { width: 390, height: 844 }, hasTouch: true }],
+] as const) {
+  test.describe(() => {
+    test.use(size)
+    test(`on a ${device}, Sign in waits in More and on the You page, and stands in the header with the extension`, async ({ page }) => {
+      test.setTimeout(120_000)
+      await page.goto('/feed/you')
+      const header = page.getByRole('banner')
+      const more = header.getByRole('button', { name: 'More', exact: true })
+      const inMore = page.getByRole('menuitem', { name: 'Sign in to YouTube' })
+      const inHeader = header.getByRole('button', { name: 'Sign in' })
+      const onPage = page.getByRole('main').getByRole('button', { name: 'Sign in' })
+      await expect(onPage).toBeVisible({ timeout: 90_000 })
+      await expect(inHeader).toHaveCount(0)
+      await more.click()
+      await expect(inMore).toBeVisible()
+      if (device === 'phone') {
+        await page.evaluate(async (path) => {
+          const { askToSignIn } = await import(path) as typeof import('../../src/sign-in')
+          askToSignIn('Liking')
+        }, '/src/sign-in.ts')
+        const heights = await Promise.all([inMore, onPage, page.locator('.toast').getByRole('button', { name: 'Sign in' })]
+          .map(async control => (await control.boundingBox())!.height))
+        expect(Math.min(...heights), heights.join(', ')).toBeGreaterThanOrEqual(44)
+      }
+
+      // the extension comes while the page is open
+      await page.evaluate(() => {
+        document.documentElement.dataset.fknExtension = 'true'
+        document.dispatchEvent(new CustomEvent('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY'))
+      })
+      await expect(inHeader).toBeVisible()
+      await expect(page.getByRole('menuitem', { name: 'Watch together' })).toBeVisible()
+      await expect(inMore).toHaveCount(0)
+    })
+  })
+}
+
 test('signed in, the guide keeps its You section and asks no one to sign in, even before the session answers', async ({ page }) => {
   test.setTimeout(180_000)
   await page.setViewportSize({ width: 1600, height: 900 })

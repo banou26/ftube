@@ -53,6 +53,8 @@ const startRoom = async ({ page, now }: Awaited<ReturnType<typeof openViewer>>) 
   await expect(page.getByRole('button', { name: /Hosting/ })).toBeVisible()
   await namesItsVideo(page)
   await page.keyboard.press('Escape')
+  // off the related videos, or the preview of one takes `__load`
+  await page.mouse.move(2, 2)
 }
 
 /** A host on a video and a guest who came by the link, both playing it. */

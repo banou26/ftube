@@ -74,13 +74,13 @@ test('downloads audio (M4A) and muxed video (MP4) over SABR and manages them via
   await expect(trayTrigger).toBeVisible()
 
   await page.setViewportSize({ width: 360, height: 860 })
-  const signInButton = page.getByRole('button', { name: 'Sign in', exact: true })
-  await expect(signInButton).toBeVisible({ timeout: 30_000 })
+  // which is in More at this width
+  await expect(page.locator('header').getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0)
   const trayBox = (await trayTrigger.boundingBox())!
-  const signInBox = (await signInButton.boundingBox())!
+  const moreBox = (await page.locator('header').getByRole('button', { name: 'More', exact: true }).boundingBox())!
   expect(trayBox.x).toBeGreaterThanOrEqual(0)
-  expect(trayBox.x + trayBox.width).toBeLessThanOrEqual(signInBox.x + 0.5)
-  expect(signInBox.x + signInBox.width).toBeLessThanOrEqual(360)
+  expect(trayBox.x + trayBox.width).toBeLessThanOrEqual(moreBox.x + 0.5)
+  expect(moreBox.x + moreBox.width).toBeLessThanOrEqual(360)
   await page.setViewportSize({ width: 1280, height: 900 })
 
   await downloadBtn.click()

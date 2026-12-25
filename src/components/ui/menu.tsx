@@ -407,8 +407,9 @@ export const MenuItem = (
       data-menu-initial-focus={initialFocus ? 'true' : undefined}
       onClick={() => {
         if (disabled) return
-        onSelect?.()
+        // before the select, which may move the focus on, as the sign-in dialog of an installed app does
         if (dismisses) menu?.close()
+        onSelect?.()
       }}
     >
       {body}

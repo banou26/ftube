@@ -59,7 +59,7 @@ const style = css`
     margin-top: 0;
     padding: 0.6rem 1.5rem;
     border: 1px solid var(--border-strong);
-    border-radius: 1.8rem;
+    border-radius: 2.2rem;
     background: transparent;
     color: var(--accent);
     font-size: 1.4rem;
@@ -89,6 +89,10 @@ const style = css`
 
   @media (max-width: 656px) {
     padding: 4.8rem 0 3.2rem;
+
+    > .prompt-actions .sign-in {
+      min-height: 4.4rem;
+    }
   }
 `
 

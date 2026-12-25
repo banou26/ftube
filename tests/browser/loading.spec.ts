@@ -52,20 +52,19 @@ test('a search waiting on the engine shows placeholder rows where its results wi
   expect(shown.width).toBeCloseTo(held.width, 0)
 })
 
-test('signed out, the header shows no bell while the session is unknown, and its search box stays put', async ({ page }) => {
+test('signed out, the header keeps no places for a bell and an avatar, and its search box stays put', async ({ page }) => {
   test.setTimeout(180_000)
   await page.setViewportSize({ width: 1280, height: 800 })
   const release = await holdEngine(page)
-  await page.goto('/', { waitUntil: 'domcontentloaded' })
+  await page.goto('/feed/you', { waitUntil: 'domcontentloaded' })
   const header = page.locator('header')
   const box = page.getByRole('combobox', { name: 'Search' })
   await expect(box).toBeVisible({ timeout: 30_000 })
   const settings = header.getByRole('link', { name: 'Settings', exact: true })
   await expect(settings).toHaveAttribute('href', '/settings')
+  const account = header.locator('.pending-bell, .pending-avatar').or(header.getByRole('button', { name: /Notifications|Sign in/ }))
   await expect(settings).toBeVisible()
-  await expect(header.getByRole('button', { name: 'Notifications' })).toHaveCount(0)
-  // as the guide, it asks no one to sign in before it knows who is there
-  await expect(header.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
+  await expect(account).toHaveCount(0)
   const readSearchGeometry = () =>
     box.evaluate((el) => {
       const r = el.getBoundingClientRect()
@@ -80,9 +79,10 @@ test('signed out, the header shows no bell while the session is unknown, and its
   const before = await readSearchGeometry()
 
   release()
-  await expect(header.getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 90_000 })
+  // the page asks to sign in once the session has answered
+  await expect(page.getByRole('main').getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 90_000 })
   await expect(settings).toBeVisible()
-  await expect(header.getByRole('button', { name: 'Notifications' })).toHaveCount(0)
+  await expect(account).toHaveCount(0)
   expect(await readSearchGeometry()).toEqual(before)
 })
 
@@ -91,6 +91,7 @@ test('signed in, the bell and the avatar take the places the header held for the
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/settings')
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 90_000 })
+  await page.evaluate(() => localStorage.setItem('yt-client:signed-in', '1'))
   await mountHarness(page, '/tests/browser/fixtures/header-harness.tsx', 'mountHeader', 'pending', 100)
   await mountHarness(page, '/tests/browser/fixtures/header-harness.tsx', 'mountHeader', 'signed-in', 200)
 

@@ -115,14 +115,13 @@ test("a switch back to the account's own channel shows on its row, holds every o
   expect(await storedChannel(page)).toBeNull()
 })
 
-test('signed out, the header offers Sign in and the account page asks to sign in', async ({ page }) => {
+test('signed out, the header has no account menu and the account page asks to sign in', async ({ page }) => {
   test.setTimeout(150_000)
   await page.goto('/account')
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 90_000 })
-  await expect(page.locator('header button.sign-in')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Account menu' })).toHaveCount(0)
   const main = page.locator('main')
   await expect(main).toContainText('You are not signed in.')
+  await expect(page.getByRole('button', { name: 'Account menu' })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'Sign in' })).toBeVisible()
   expect(await storedChannel(page)).toBeNull()
 })

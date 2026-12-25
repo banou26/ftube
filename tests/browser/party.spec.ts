@@ -1,13 +1,13 @@
 import type { Browser, Page } from '@playwright/test'
 
-import { answerLookups, dismissFknNotice, expect, test } from './test'
+import { answerLookups, expect, hideFknNotice, test } from './test'
 import { installTwoMinutes } from './two-minutes'
 
 const newViewer = async (browser: Browser) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   await answerLookups(context)
   const page = await context.newPage()
-  await dismissFknNotice(page)
+  await hideFknNotice(page)
   await installTwoMinutes(page)
   const errors: string[] = []
   page.on('pageerror', (error) => {
@@ -19,8 +19,11 @@ const newViewer = async (browser: Browser) => {
 }
 
 /** Its video plays, and not only stands at its first picture. */
-const plays = (page: Page) =>
-  expect.poll(() => page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime), { timeout: 60_000 }).toBeGreaterThan(0.5)
+const plays = async (page: Page) => {
+  // off the related videos, or the preview of one is a second video
+  await page.mouse.move(2, 2)
+  await expect.poll(() => page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime), { timeout: 60_000 }).toBeGreaterThan(0.5)
+}
 
 const partyButton = (page: Page) => page.getByRole('button', { name: /Watch together|Hosting|Following|Joining|Party ended/ })
 

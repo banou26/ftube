@@ -6,13 +6,17 @@ import { Keyboard, LogIn, LogOut, Moon } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { Check, ChevronLeft, ChevronRight, Groups, More, Settings, Unlock } from './symbols'
+import { Account, Check, ChevronLeft, ChevronRight, Groups, More, Settings, Unlock } from './symbols'
 import { FKN_BOUND_MS, within } from '../account/sync'
+import { readSignedIn } from '../engine/signed-in'
 import { checkGroups, fknLib, readFkn } from '../groups/sync-live'
 import { chordForRoute, GLOBAL_SHORTCUTS, hasOpenOverlay, isTypingElement } from '../navigation/spatial'
 import { getFullscreenElement } from '../player/fullscreen'
 import { ShortcutsDialog } from '../player/shortcuts'
+import { useSession } from '../session'
 import { updateSettings, useSetting } from '../settings'
+import { signIn } from '../sign-in'
+import { useExtensionExposed } from './extension-notice'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
 
@@ -27,6 +31,12 @@ const THEME_ORDER: ThemePreference[] = ['device', 'dark', 'light']
 const panelStyle = css`
   min-width: min(28rem, calc(100vw - 1.6rem));
   max-width: calc(100vw - 1.6rem);
+
+  @media (pointer: coarse) {
+    [role='menuitem'] {
+      min-height: 4.4rem;
+    }
+  }
 `
 
 const Blank = ({ size = 20 }: { size?: number, strokeWidth?: number }) =>
@@ -80,6 +90,9 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
   const kbNav = useSetting('keyboardNavigation')
   const settingsChord = chordForRoute('/settings')
   const fkn = useFkn()
+  const session = useSession()
+  // the header has the button for the others (HeaderAccount)
+  const signInHere = !useExtensionExposed() && !readSignedIn() && !session.signedIn
   const panelRef = useRef<HTMLDivElement>(null)
   const shown = useRef(view)
 
@@ -144,14 +157,9 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
           />
         </>
       )}
-      {fkn
-        ? (
-          <>
-            <MenuSeparator />
-            <FknRows fkn={fkn} />
-          </>
-        )
-        : undefined}
+      {signInHere || fkn ? <MenuSeparator /> : undefined}
+      {signInHere ? <MenuItem icon={Account} label='Sign in to YouTube' onSelect={signIn} /> : undefined}
+      {fkn ? <FknRows fkn={fkn} /> : undefined}
     </div>
   )
 }

@@ -56,8 +56,9 @@ test('an unavailable account list reaches the header through the session query a
 
 test('a return with no saved sign-in never offers a redundant reload or opens a popup', async ({ page, context }) => {
   test.setTimeout(120_000)
-  await page.goto('/privacy')
-  const button = page.locator('header button.sign-in')
+  // where the page asks to sign in once the session has answered
+  await page.goto('/feed/you')
+  const button = page.getByRole('main').getByRole('button', { name: 'Sign in', exact: true })
   await expect(button).toBeVisible({ timeout: 45_000 })
   const retry = page.getByRole('button', { name: 'Check again', exact: true })
   await expect(retry).toHaveCount(0)
@@ -84,6 +85,8 @@ const mountLookup = async (page: import('@playwright/test').Page, failures: numb
       const path = '/tests/browser/fixtures/header-harness.tsx'
       const { mountHeader } = await import(path) as typeof import('./fixtures/header-harness')
       if (!document.querySelector('[data-header-harness]')) {
+        // with the extension the header has Sign in
+        document.documentElement.dataset.fknExtension = 'true'
         mountHeader(count === 0 ? 'signed-out' : 'signed-in', 0, '/privacy', { lookupFailures: count })
       }
     }, failures)

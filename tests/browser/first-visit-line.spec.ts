@@ -131,7 +131,7 @@ test("a search does not wait for FKN's page", async ({ page }) => {
 })
 
 // @fkn/lib loads FKN's page once more after 10 s by itself, and FTube goes on without it after 15
-test("a search has its answer, and the header its Sign in, also where FKN's page took longer than FTube waits for it", async ({ page }) => {
+test("a search has its answer, and the You page its Sign in, also where FKN's page took longer than FTube waits for it", async ({ page }) => {
   test.setTimeout(120_000)
   // so that only that page brings the answer
   await page.route('https://www.youtube.com/youtubei/**', route => route.abort('failed'))
@@ -140,7 +140,9 @@ test("a search has its answer, and the header its Sign in, also where FKN's page
   await page.waitForTimeout(18_000)
   arrive()
   await expect(page.locator('article.result').first()).toBeVisible({ timeout: 60_000 })
-  await expect(page.locator('header').getByRole('button', { name: 'Sign in' })).toBeVisible()
+  // which it asks for once the session has answered
+  await page.getByRole('navigation', { name: 'Guide' }).getByRole('link', { name: 'You', exact: true }).click()
+  await expect(page.getByRole('main').getByRole('button', { name: 'Sign in' })).toBeVisible()
 })
 
 test('a page that asks YouTube for nothing has the rest of the app fetched soon', async ({ page }) => {

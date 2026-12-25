@@ -12,7 +12,7 @@ import { PAGE_BACKDROP_CHROME_BG } from './page-backdrop'
 import { BrandMark } from './brand-mark'
 import { AccountMenu } from './account-menu'
 import { DownloadsMenu } from './downloads-menu'
-import { ExtensionNotice } from './extension-notice'
+import { ExtensionNotice, useExtensionExposed } from './extension-notice'
 import { HeaderMenu } from './header-menu'
 import { MOBILE_SEARCH_MAX_WIDTH, registerHeaderSearchFocus, setMobileSearchOpen, useMobileSearchOpen } from './mobile-search'
 import { NotificationsMenu } from './notifications-menu'
@@ -30,6 +30,7 @@ import {
   registerEasterEggSearchBox,
   useEasterEggHeaderActive,
 } from '../easter-egg/header-bridge'
+import { readSignedIn } from '../engine/signed-in'
 import { useSession } from '../session'
 import { getSettings, useSetting } from '../settings'
 import { checkSignInReturn, signIn } from '../sign-in'
@@ -663,6 +664,8 @@ const style = css`
 const HeaderAccount = ({ compact }: { compact: boolean }) => {
   const [path] = useLocation()
   const session = useSession()
+  // with the extension Sign in is one press, and a stored sign-in can miss its session; for anybody else it is in More
+  const offered = useExtensionExposed() || readSignedIn()
   const settingsChord = useSetting('keyboardNavigation') ? chordForRoute('/settings') : undefined
   const [retried, setRetried] = useState(false)
   const retry = session.retry
@@ -681,7 +684,7 @@ const HeaderAccount = ({ compact }: { compact: boolean }) => {
     if (session.ready) checkSignInReturn(session.signedIn)
   }, [session.ready, session.signedIn])
   const retryCheck = !automatic ? retry : undefined
-  const pending = !session.ready && !retryCheck
+  const pending = !session.ready && !retryCheck && offered
   const signedIn = session.ready && session.signedIn && !retryCheck
   return (
     <>
@@ -702,7 +705,7 @@ const HeaderAccount = ({ compact }: { compact: boolean }) => {
         ? <span className='pending-avatar' aria-hidden='true' />
         : signedIn
           ? <AccountMenu name={session.name} avatar={session.avatar} handle={session.handle} accounts={session.accounts} />
-          : (
+          : (retryCheck || offered) && (
             <button
               type='button'
               className='sign-in'

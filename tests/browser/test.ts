@@ -37,6 +37,32 @@ export const startCaptionsOff = (page: Page) => page.addInitScript(() => {
   localStorage.setItem('yt-client:settings', JSON.stringify({ captionsEnabled: false, captionsChosen: true }))
 })
 
+/** As somebody whose latest video here was so many days ago: the extension is not offered on a first visit. */
+export const visitedBefore = (page: Page, daysAgo = 3) => page.addInitScript((updatedAt) => {
+  if (window !== top || localStorage.getItem('yt-client:history')) return
+  localStorage.setItem('yt-client:history', JSON.stringify({ videos: [{ id: 'dockvid0001', title: 'Watched before', updatedAt }], deleted: {} }))
+}, Date.now() - daysAgo * 86_400_000)
+
+/**
+ * As with FKN's extension in the browser, by the attribute its content script sets, which is what `isExtensionExposed()` of
+ * `@fkn/lib` reads. An init script can run before the parser has made <html>.
+ */
+export const exposeExtension = (page: Page) => page.addInitScript(() => {
+  const mark = () => { document.documentElement.dataset.fknExtension = 'true' }
+  if (document.documentElement) return mark()
+  new MutationObserver((_, observer) => {
+    if (!document.documentElement) return
+    mark()
+    observer.disconnect()
+  }).observe(document, { childList: true })
+})
+
+/** Presses Sign in where it is without the extension, in the header's More menu. */
+export const pressSignIn = async (page: Page) => {
+  await page.locator('header').getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Sign in to YouTube' }).click()
+}
+
 /**
  * Answers the watch page's third-party lookups with nothing, so no spec depends on their live data. Every fixture
  * context gets it; a spec that makes its own context calls it too. A page route still wins over these.

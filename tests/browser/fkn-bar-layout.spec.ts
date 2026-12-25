@@ -30,6 +30,9 @@ const mountHarness = async (
     document.querySelectorAll('[data-header-harness]').forEach(element => element.remove())
     // the session answers only once the engine is up
     document.documentElement.dataset.engine = 'ready'
+    // each header at its fullest: Sign in is there with the extension, and somebody signed in is offered it without
+    document.documentElement.dataset.fknExtension = String(session === 'signed-out')
+    localStorage.setItem('yt-client:signed-in', session === 'signed-in' ? '1' : '')
     const harness = await import(path) as typeof import('./fixtures/header-harness')
     harness.mountHeader(session, 0, undefined, options)
   }, [HARNESS, session, options] as const)

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { AmbientArea } from '../../src/player/ambient-options'
 
-import { expect, hideFknNotice, test } from './test'
+import { expect, exposeExtension, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/ambient-full-page-harness.tsx'
 const DYNAMICS_HARNESS = '/tests/browser/fixtures/ambient-edges-harness.tsx'
@@ -393,6 +393,8 @@ const mountWatchHeaderSeam = async (
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
   await hideFknNotice(page)
+  // which puts Sign in in the header
+  if (!options.signedIn) await exposeExtension(page)
   await page.emulateMedia({ colorScheme: options.theme ?? 'dark' })
   await page.setViewportSize(viewport)
   await page.goto('/privacy')

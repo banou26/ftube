@@ -1,9 +1,11 @@
 import type { Locator } from '@playwright/test'
 
-import { expect, test } from './test'
+import { expect, exposeExtension, test } from './test'
 
 test('searches from the header\'s search icon at a phone\'s width', async ({ page }) => {
   test.setTimeout(180_000)
+  // Sign in is in the header with the extension, which makes it the fullest one of a signed-out visitor
+  await exposeExtension(page)
   const input = page.getByRole('combobox', { name: 'Search', exact: true })
   const home = page.getByRole('link', { name: 'FTube home' })
   const searchButton = page.getByRole('button', { name: 'Search', exact: true })
