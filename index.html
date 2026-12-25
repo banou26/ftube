@@ -17,6 +17,23 @@
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>FTube</title>
+    <!-- No browser asks again for a file that a page starts with, so one that does not arrive leaves the page empty for
+         good. The page then fetches its files again and reloads, by itself once. A reload alone is not enough: WebKit
+         hands a failed file on to the next document until a fetch of it works (src/warm-code.ts). -->
+    <script>
+      addEventListener('error', async ({ target }) => {
+        if (target.type !== 'module') return
+        const files = [...document.querySelectorAll('[type=module], [rel=modulepreload]')].map(({ src, href }) => src || href)
+        const arrive = () => Promise.all(files.map(file => fetch(file))).then(() => true, () => false)
+        const reload = () => location.reload()
+        if (performance.getEntriesByType('navigation')[0]?.type !== 'reload' && await arrive()) return reload()
+        if (!document.body) await new Promise(resolve => { addEventListener('DOMContentLoaded', resolve) })
+        document.documentElement.style.colorScheme = 'light dark'
+        document.body.insertAdjacentHTML('beforeend', '<div role="alert" style="margin: 25vh auto; text-align: center; font: 16px sans-serif"><p>FTube didn\'t load.</p><button type="button" style="padding: 8px 16px; font: inherit">Reload</button></div>')
+        document.querySelector('button').onclick = () => arrive().then(reload)
+        addEventListener('online', async () => { if (await arrive()) reload() })
+      }, true)
+    </script>
   </head>
   <body>
     <script type="module" src="/src/index.tsx"></script>
