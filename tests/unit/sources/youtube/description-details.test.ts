@@ -29,3 +29,18 @@ describe('the expanded description\'s Music section, of one song', () => {
     })
   })
 })
+
+describe('how a video was made', () => {
+  it('reads YouTube\'s words off the sheet that the details\' row opens', () => {
+    expect(metaOf('3kvqX54GLAc')?.howThisWasMade).toEqual({
+      title: 'How this was made',
+      header: 'Made with AI',
+      body: 'Sounds or visuals were altered or fully generated. Learn more',
+      bodyRuns: [
+        { text: 'Sounds or visuals were altered or fully generated. ' },
+        { text: 'Learn more', url: 'https://support.google.com/youtube/answer/15447836?hl=en' },
+      ],
+    })
+    expect(metaOf('dQw4w9WgXcQ')?.howThisWasMade).toBeUndefined()
+  })
+})

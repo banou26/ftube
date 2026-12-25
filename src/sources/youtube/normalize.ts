@@ -2243,6 +2243,7 @@ type DetailsNode = {
   subtitle?: Text
   trailing_label?: Text
   leading_image?: Thumbnail[]
+  paragraphs?: Text[]
   renderer_context?: {
     command_context?: {
       on_tap?: {
@@ -2262,6 +2263,12 @@ const detailsRow = (input: unknown, name: string) => detailsRows(input).find((ro
 
 const sheetItems = (row: DetailsNode | undefined) =>
   row?.renderer_context?.command_context?.on_tap?.command?.inline_content?.content?.items ?? []
+
+// "How this was made" of a video since December 2026: a Short still has the section
+const howThisWasMadeRow = (input: unknown): HowThisWasMadeNode => {
+  const [header, content] = sheetItems(detailsRow(input, 'How this was made'))
+  return { body_header: header?.title, body_text: content?.paragraphs?.[0] }
+}
 
 type HeroCardNode = {
   body_content?: {
@@ -2326,7 +2333,7 @@ const normalizeVideoSummary = (input: unknown): SourceVideoSummary | undefined =
 export const normalizeHowThisWasMade = (input: unknown): SourceHowThisWasMade | undefined => {
   const node = descriptionItems(input).find((item): item is HowThisWasMadeNode =>
     item.type === 'HowThisWasMadeSectionView',
-  )
+  ) ?? howThisWasMadeRow(input)
   if (!node) return undefined
   const header = presentText(node.body_header)?.trim() || undefined
   const body = presentText(node.body_text)?.trim() ?? ''
