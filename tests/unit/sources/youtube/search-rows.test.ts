@@ -98,6 +98,16 @@ describe('the rows of a search', () => {
     expect(await search('course')).toMatchObject([{ mixVideoId: undefined }])
   })
 
+  it('names the several channels that made a video on a card', async () => {
+    expect((await page([], 'people')).topic).toMatchObject({
+      hero: { id: 'TAa8aV8iOHM', subtitle: 'UR · Cristiano • 517K • 1d ago' },
+      videos: [
+        { id: 'TAa8aV8iOHM', channel: { name: 'UR · Cristiano' }, byline: undefined, subtitle: '517K • 1d ago' },
+        { channel: undefined, byline: 'UR · Cristiano and 2 more', subtitle: '1.7M • Streamed 2mo ago' },
+      ],
+    })
+  })
+
   it('opens an album\'s card on the album, with its cover, the button on it and its songs', async () => {
     expect((await page([], 'album')).topic).toEqual({
       title: 'Random Access Memories',

@@ -1032,5 +1032,151 @@
         }
       }
     }
+  },
+  "people": {
+    "universalWatchCardRenderer": {
+      "header": {
+        "watchCardRichHeaderRenderer": {
+          "title": {
+            "simpleText": "UR · Cristiano"
+          },
+          "titleNavigationEndpoint": {
+            "browseEndpoint": {
+              "browseId": "UCtxD0x6AuNNqdXO9Wp5GHew"
+            }
+          },
+          "subtitle": {
+            "simpleText": "@cristiano"
+          },
+          "style": "WATCH_CARD_RICH_HEADER_RENDERER_STYLE_LEFT_AVATAR"
+        }
+      },
+      "callToAction": {
+        "watchCardHeroVideoRenderer": {
+          "navigationEndpoint": {
+            "watchEndpoint": {
+              "videoId": "TAa8aV8iOHM"
+            }
+          },
+          "title": {
+            "simpleText": "🏆"
+          },
+          "subtitle": {
+            "simpleText": "UR · Cristiano • 517K • 1d ago"
+          },
+          "lengthText": {
+            "accessibility": {
+              "accessibilityData": {
+                "label": "18 seconds"
+              }
+            },
+            "simpleText": "0:18"
+          },
+          "heroImage": {
+            "singleHeroImageRenderer": {
+              "thumbnail": {
+                "thumbnails": [
+                  {
+                    "url": "https://i.ytimg.com/vi/TAa8aV8iOHM/hq720_2.jpg?sqp=-oaymwE2COgCEMoBSFXyq4qpAygIARUAAIhCGABwAcABBvABAfgBvgSAAoAIigIMCAAQARhZIGUoHzAP&rs=AOn4CLDVeskWsCc0szcs4RzL0JSrUiHOwA",
+                    "width": 360,
+                    "height": 202
+                  }
+                ]
+              },
+              "style": "SINGLE_HERO_IMAGE_STYLE_RECTANGULAR"
+            }
+          }
+        }
+      },
+      "sections": [
+        {
+          "watchCardSectionSequenceRenderer": {
+            "lists": [
+              {
+                "verticalWatchCardListRenderer": {
+                  "items": [
+                    {
+                      "watchCardCompactVideoRenderer": {
+                        "thumbnail": {
+                          "thumbnails": [
+                            {
+                              "url": "https://i.ytimg.com/vi/TAa8aV8iOHM/hq720_2.jpg?sqp=-oaymwE2COgCEMoBSFXyq4qpAygIARUAAIhCGABwAcABBvABAfgBvgSAAoAIigIMCAAQARhZIGUoHzAP&rs=AOn4CLDVeskWsCc0szcs4RzL0JSrUiHOwA",
+                              "width": 360,
+                              "height": 202
+                            }
+                          ]
+                        },
+                        "title": {
+                          "simpleText": "🏆"
+                        },
+                        "subtitle": {
+                          "simpleText": "517K • 1d ago"
+                        },
+                        "lengthText": {
+                          "simpleText": "0:18"
+                        },
+                        "navigationEndpoint": {
+                          "watchEndpoint": {
+                            "videoId": "TAa8aV8iOHM"
+                          }
+                        },
+                        "byline": {
+                          "runs": [
+                            {
+                              "text": "UR · Cristiano",
+                              "navigationEndpoint": {
+                                "browseEndpoint": {
+                                  "browseId": "UCtxD0x6AuNNqdXO9Wp5GHew",
+                                  "canonicalBaseUrl": "/@cristiano"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "watchCardCompactVideoRenderer": {
+                        "thumbnail": {
+                          "thumbnails": [
+                            {
+                              "url": "https://i.ytimg.com/vi/pwR3vQRvdkA/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLB17qwxE-2GvyUeujdJtwkym6xzbA",
+                              "width": 360,
+                              "height": 202
+                            }
+                          ]
+                        },
+                        "title": {
+                          "simpleText": "WOW 33 LIVE 🔥 | The MMA Greatest Spectacle"
+                        },
+                        "subtitle": {
+                          "simpleText": "1.7M • Streamed 2mo ago"
+                        },
+                        "lengthText": {
+                          "simpleText": "6:36:35"
+                        },
+                        "navigationEndpoint": {
+                          "watchEndpoint": {
+                            "videoId": "pwR3vQRvdkA"
+                          }
+                        },
+                        "byline": {
+                          "runs": [
+                            {
+                              "text": "UR · Cristiano and 2 more",
+                              "navigationEndpoint": {}
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
   }
 }

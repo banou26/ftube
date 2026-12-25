@@ -41,6 +41,15 @@ test('an album\'s card opens the album, plays it from its cover and lists its so
   await expect(card.locator('.topic-row-thumb')).toHaveCount(0)
 })
 
+test('a channel\'s card names who made its large video, and the several who made another', async ({ page }) => {
+  await openAnswers(page, '/results?search_query=people')
+  const card = page.getByRole('complementary', { name: 'Studio' })
+  await expect(card.getByRole('link', { name: 'The newest Studio • 517K • 1d ago' })).toBeVisible({ timeout: 30_000 })
+  const together = card.getByRole('article').nth(1)
+  await expect(together).toContainText('Studio and 2 more')
+  await expect(together.getByRole('link')).toHaveText(['Made together'])
+})
+
 test('a film shows its whole poster, its maker without a link, its kind and year and what it costs', async ({ page }) => {
   await openAnswers(page, '/results?search_query=film')
   const row = page.getByRole('main').getByRole('article', { name: 'A film' })

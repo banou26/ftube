@@ -70,6 +70,17 @@ const answers: Record<string, (filters?: SourceSearchFilters) => Partial<SourceS
       } as SourceSearchResult],
     }
   },
+  people: () => ({
+    topic: {
+      title: 'Studio',
+      channelId: 'UC-demo',
+      hero: { id: 'newest00001', title: 'The newest', subtitle: 'Studio • 517K • 1d ago' },
+      videos: [
+        { id: 'newest00001', title: 'The newest', subtitle: '517K • 1d ago', channel: { id: 'UC-demo', name: 'Studio' } },
+        { id: 'together001', title: 'Made together', subtitle: '1.7M • 2mo ago', byline: 'Studio and 2 more' },
+      ],
+    },
+  }),
   album: () => ({
     results: [video('albumvideo1', 'The whole album')],
     topic: {

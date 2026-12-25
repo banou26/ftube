@@ -252,6 +252,8 @@ export type SourceTopicVideo = {
   // as upstream prints it: 'Minecraft • 172K • 11h ago' under the newest video, '301K • 3d ago' in the list
   subtitle?: string
   channel?: SourceChannel
+  // the names of a video by several channels, which open no one's page: 'Gordon Ramsay and Tilly Ramsay'
+  byline?: string
   // ISO 8601, on a video not yet out, whose date upstream leaves for the page to print
   scheduledAt?: string
 }

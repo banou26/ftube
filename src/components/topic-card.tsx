@@ -260,7 +260,9 @@ const TopicRow = ({ video, list }: { video: TopicVideo, list?: string | null }) 
         <h3 className='topic-row-title'>
           <Link href={href}>{video.title}</Link>
         </h3>
-        {video.channel ? <CreatorLink channel={video.channel} className='topic-row-line'>{video.channel.name}</CreatorLink> : undefined}
+        {video.channel
+          ? <CreatorLink channel={video.channel} className='topic-row-line'>{video.channel.name}</CreatorLink>
+          : video.byline ? <span className='topic-row-line'>{video.byline}</span> : undefined}
         {line ? <span className='topic-row-line'>{line}</span> : undefined}
       </div>
       {list ? <span className='topic-row-line'>{duration}</span> : undefined}

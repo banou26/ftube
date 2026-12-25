@@ -71,6 +71,8 @@ export const createCache = () => cacheExchange({
     SearchShelf: () => null,
     SearchSuggestion: () => null,
     SearchTopic: () => null,
+    // one video stands on a card twice, with its channel's name under the large still and without it in the list
+    TopicVideo: () => null,
     CommentPage: () => null,
     PostPage: () => null,
     PostPoll: () => null,

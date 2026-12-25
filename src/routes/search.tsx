@@ -123,7 +123,7 @@ const SEARCH_RESULTS_QUERY = gql(`
         isVerified
         isVerifiedArtist
         hero { id title thumbnail subtitle }
-        videos { id title thumbnail durationSeconds subtitle scheduledAt channel { id name } }
+        videos { id title thumbnail durationSeconds subtitle scheduledAt channel { id name } byline }
       }
       refinements
       correction {

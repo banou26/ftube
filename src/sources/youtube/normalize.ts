@@ -1985,6 +1985,7 @@ const normalizeTopicVideo = (node: TopicVideoNode | undefined): SourceTopicVideo
   const id = node?.endpoint?.payload?.videoId
   const title = presentText(node?.title)
   if (!id || !title) return undefined
+  const channel = bylineChannel(node.byline)
   return {
     id,
     title,
@@ -1992,7 +1993,8 @@ const normalizeTopicVideo = (node: TopicVideoNode | undefined): SourceTopicVideo
     durationSeconds: node.duration?.seconds || undefined,
     // a scheduled video's subtitle is 'Scheduled for DATE_PLACEHOLDER', the date left for the page to print
     subtitle: node.upcoming ? undefined : presentText(node.subtitle),
-    channel: bylineChannel(node.byline),
+    channel,
+    byline: channel ? undefined : presentText(node.byline),
     scheduledAt: node.upcoming?.toISOString(),
   }
 }

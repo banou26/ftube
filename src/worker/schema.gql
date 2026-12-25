@@ -270,6 +270,8 @@ type TopicVideo {
   # '301K • 3d ago' in the list. Null on a scheduled video.
   subtitle: String
   channel: Channel
+  # The names of a video by several channels, which open no one's page.
+  byline: String
   # An ISO 8601 time, on a video not yet out.
   scheduledAt: String
 }

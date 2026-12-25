@@ -44,6 +44,7 @@ const topicVideo = (id: string, title: string, rest: { durationSeconds: number |
   thumbnail: null,
   ...rest,
   channel: { __typename: 'Channel', id: 'UC1sELGmy5jp5fQUugmuYlXQ', name: 'Minecraft' },
+  byline: null,
 })
 
 // a Short as a carousel holds it, with no length
