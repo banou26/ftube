@@ -14,6 +14,7 @@ import { indexAudioLayouts, retainAudioCodecs } from './audio-layout'
 import { buildQualityOptions, resolveQualityHeight } from './quality'
 import { createPinnedQualityGuard, pickFallbackFormat } from './pinned-quality'
 import { createStallWatch, isStreamRefusal, isTerminalSessionError, VOD_STALLED } from './restart'
+import { atLiveEdge } from './seek-window'
 import { bufferedAhead } from './use-player-state'
 
 type Bridge = {
@@ -849,6 +850,11 @@ export const startShakaPlayback = async ({
     // no goToLive(): it seeks to the availability end, which is where the NEXT segment will begin, not where the newest one is
     if (session.isLive) {
       activePlayer.configure({ abr: { restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } } })
+      // Shaka starts where the edge was as the first manifest came, and the edge has gone on by the time that it takes to play
+      if (!safeStartTime) video.addEventListener('playing', () => {
+        const range = activePlayer.seekRange()
+        if (!destroyed && !atLiveEdge(range, video.currentTime)) video.currentTime = range.end
+      }, { once: true, signal })
       const waitForBuffered = () => new Promise<void>((resolve) => {
         if (destroyed || signal.aborted || video.buffered.length > 0) return resolve()
         const events = ['progress', 'loadeddata', 'canplay', 'loadedmetadata'] as const
