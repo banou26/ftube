@@ -234,7 +234,7 @@ test('names the chapter the playhead is in, beside the clock', async ({ page }) 
     call: async ({ method, args, next }) => method === 'watch'
       ? {
         ...await next(...args) as object,
-        chapters: [{ title: 'Intro', startSeconds: 0 }, { title: 'The cool thing', startSeconds: 5 }, { title: 'End', startSeconds: 17 }],
+        chapters: [{ title: 'Intro', startSeconds: 0 }, { title: 'The cool thing', startSeconds: 5 }, { title: 'End', startSeconds: 17 }, { title: 'A last chapter whose title is longer than the room for it', startSeconds: 19 }],
       }
       : next(...args),
   }))
@@ -274,6 +274,20 @@ test('names the chapter the playhead is in, beside the clock', async ({ page }) 
       expect(measured.clipped, `the clock clips in ${where}`).toBe(false)
       expect(measured.overflow, `the bar overflows ${where}`).toBeLessThanOrEqual(0)
       expect(measured.chapter === 0 || measured.chapter >= 80, `the chapter is a ${measured.chapter} px sliver in ${where}`).toBe(true)
+      previous = measured.width
+    }
+  }
+
+  // on a laptop's watch page a long title gives way before a button does
+  await seek(19.5)
+  await expect(chapter).toHaveText(/^A last chapter/)
+  for (const width of [1280, 1366]) {
+    await page.setViewportSize({ width, height: 768 })
+    await expect.poll(async () => (await fit(page)).width).toBeGreaterThan(previous)
+    for (const target of ['player', 'volume'] as const) {
+      await pointAt(page, target)
+      const measured = await fit(page)
+      expect(measured.outside, `buttons outside a ${measured.width} px player, pointer on the ${target}`).toBe(0)
       previous = measured.width
     }
   }

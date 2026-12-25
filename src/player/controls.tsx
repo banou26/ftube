@@ -781,11 +781,10 @@ const style = css`
 
   .right {
     display: flex;
-    flex: 0 1 auto;
+    flex: none;
     align-items: center;
     margin-left: 0.8rem;
     padding: 0 0.4rem;
-    min-width: 0;
   }
 
   .right > .group {
@@ -1195,6 +1194,8 @@ const style = css`
     }
 
     .right {
+      flex: 0 1 auto;
+      min-width: 0;
       margin-left: 0.25rem;
     }
 
