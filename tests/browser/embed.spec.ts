@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test'
+import type { PlaybackRefusal } from '../../src/frame/protocol'
+import type { SourceWatchMeta } from '../../src/sources/types'
 
 import { installEngineHook } from './mock-engine'
 import { rejectFramePlayback } from './mock-playback'
@@ -12,6 +14,7 @@ const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
 const SHAKA_EMBED_MOCK_JS = `
 export const startShakaPlayback = async (options) => {
   const video = options.video
+  await options.sessionPromise
   await new Promise((resolve) => setTimeout(resolve, 60))
   if (options.signal?.aborted) throw options.signal.reason
 
@@ -256,6 +259,8 @@ const installIframeEngineMock = (page: Page, thumbUrl: string) => installEngineH
           return { id: `session-${typeof args[0] === 'string' ? args[0] : 'v'}` }
         case 'endScreen':
           return []
+        case 'askRefusal':
+          return undefined
         case 'closePlayback':
         case 'prefetchPlayback':
         case 'warmPlayback':
@@ -266,6 +271,25 @@ const installIframeEngineMock = (page: Page, thumbUrl: string) => installEngineH
     },
   }
 }, thumbUrl, { allowSubframes: true })
+
+/** What YouTube says of `embedvid1`, on its page and in its player. A page can change `window.refusal` as it goes. */
+const answerRefused = (page: Page, refusal: PlaybackRefusal, watch: { [Key in keyof SourceWatchMeta]?: SourceWatchMeta[Key] | null } = {}) =>
+  installEngineHook(page, ({ refusal, watch, prefix }) => {
+    const state = window as unknown as { refusal?: PlaybackRefusal }
+    state.refusal = refusal
+    return {
+      call: async ({ method, args, next }) => {
+        if (method === 'watch') return { ...await next(...args) as object, ...watch }
+        if (method === 'askRefusal') return state.refusal
+        if (method === 'openPlayback' && state.refusal) throw new Error(prefix + JSON.stringify(state.refusal))
+        return next(...args)
+      },
+    }
+  }, { refusal, watch, prefix: PLAYBACK_REFUSED }, { allowSubframes: true })
+
+const errorsHeard = (page: Page) => page.evaluate(() =>
+  (window as unknown as { __embedMessages: { event: string, info?: number }[] }).__embedMessages
+    .filter(message => message.event === 'onError').map(message => message.info))
 
 const installOfflineEmbedEnv = async (page: Page) => {
   await page.route('**/src/player/shaka.ts*', route =>
@@ -491,6 +515,119 @@ test('chromeless missing/unavailable video emits onError once without showing er
   expect(
     await page.evaluate(() => (window as unknown as { __embedMessages: { event: string }[] }).__embedMessages.filter(m => m.event === 'onError').length),
   ).toBe(1)
+})
+
+test.describe('before the press', () => {
+  test.use({ timezoneId: 'America/New_York' })
+
+  const startsAt = Date.UTC(2026, 11, 28, 11)
+  const coming: PlaybackRefusal = { status: 'LIVE_STREAM_OFFLINE', title: 'Live in 2 days', startsAt, pollMs: 15_000, final: false }
+
+  test('an embed says when a stream begins, with its picture and title, and gets its play button then', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    await answerRefused(page, coming)
+    await page.clock.install({ time: startsAt - 60_000 })
+    await mountHostWithIframe(page, `/embed/embedvid1?enablejsapi=1&origin=${encodeURIComponent(new URL(baseURL!).origin)}`)
+    const embed = page.frameLocator('#player')
+    await expect(embed.locator('[data-refusal]')).toHaveText('Live in 2 daysDecember 28 at 6:00 AM', { timeout: 20_000 })
+    await expect(embed.locator('.embed-poster')).toBeVisible()
+    await expect(embed.locator('[data-embed-title-bar]')).toContainText('Embed Title: embedvid1')
+    await expect(embed.locator('[data-embed-play], .spinner')).toHaveCount(0)
+
+    await page.frames().find(frame => frame.url().includes('/embed/'))!.evaluate(() => { delete (window as unknown as { refusal?: unknown }).refusal })
+    await page.clock.fastForward(16_000)
+    await expect(embed.locator('[data-embed-play]')).toBeVisible()
+    await expect(embed.locator('[data-refusal]')).toHaveCount(0)
+    expect(await errorsHeard(page)).toEqual([])
+  })
+
+  test('a press on a stream that has not begun waits for it, still with its picture and title', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    await answerRefused(page, coming)
+    await page.clock.install({ time: startsAt - 60_000 })
+    await mountHostWithIframe(page, `/embed/embedvid1?enablejsapi=1&origin=${encodeURIComponent(new URL(baseURL!).origin)}`)
+    const embed = page.frameLocator('#player')
+    await expect(embed.locator('[data-refusal]')).toBeVisible({ timeout: 20_000 })
+    await embed.locator('[data-embed-facade]').click()
+    await expect(embed.locator('[data-embed-facade]')).toHaveCount(0)
+    await expect(embed.locator('[data-refusal]')).toHaveText('Live in 2 daysDecember 28 at 6:00 AM')
+    await expect(embed.locator('.poster')).toBeVisible()
+    await expect(embed.locator('[data-embed-title-bar]')).toHaveCSS('opacity', '1')
+    await expect(embed.locator('.spinner, [data-control-id="time"]')).toHaveCount(0)
+
+    await page.frames().find(frame => frame.url().includes('/embed/'))!.evaluate(() => { delete (window as unknown as { refusal?: unknown }).refusal })
+    await page.clock.fastForward(16_000)
+    await expect.poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => !video.paused && video.currentTime > 0)).toBe(true)
+    await expect(embed.locator('[data-refusal]')).toHaveCount(0)
+    expect(await errorsHeard(page)).toEqual([])
+  })
+
+  for (const { name, refusal, watch, title } of [
+    {
+      name: 'a video that is gone',
+      refusal: { status: 'ERROR', title: 'Video unavailable', description: 'This video is unavailable', final: true },
+      watch: { title: null, channel: null },
+      title: undefined,
+    },
+    {
+      name: 'an ended stream without a recording',
+      refusal: { status: 'UNPLAYABLE', title: 'Video unavailable', description: 'This live stream recording is not available.', final: true },
+      watch: {},
+      title: 'Embed Title: embedvid1',
+    },
+  ]) {
+    test(`an embed of ${name} says so and why, with nothing to press`, async ({ page, baseURL }) => {
+      await installOfflineEmbedEnv(page)
+      await answerRefused(page, refusal, watch)
+      await mountHostWithIframe(page, `/embed/embedvid1?enablejsapi=1&origin=${encodeURIComponent(new URL(baseURL!).origin)}`)
+      const embed = page.frameLocator('#player')
+      await expect(embed.locator('[data-refusal]')).toHaveText(`${refusal.title}${refusal.description}`, { timeout: 20_000 })
+      await expect(embed.locator('[data-embed-play], [data-control-id="embed-brand"], .embed-poster')).toHaveCount(0)
+      if (title) await expect(embed.locator('[data-embed-title-bar]')).toContainText(title)
+      else await expect(embed.locator('body')).not.toContainText('embedvid1')
+      await embed.locator('[data-refusal]').click()
+      await expect(embed.locator('video')).toHaveCount(0)
+      expect(await errorsHeard(page)).toEqual([100])
+    })
+  }
+
+  test('an embed of a video that YouTube\'s page has no title for says that it is unavailable, unless the player knows it', async ({ page }) => {
+    await installOfflineEmbedEnv(page)
+    await answerRefused(page, { status: 'LOGIN_REQUIRED', title: 'Sign in to confirm you’re not a bot', final: false }, { title: null, unavailableText: 'This video isn\'t available anymore' })
+    await page.goto('/embed/embedvid1')
+    await expect(page.locator('[data-refusal]')).toHaveText('Video unavailableThis video isn\'t available anymore', { timeout: 20_000 })
+    await expect(page.locator('[data-embed-play]')).toHaveCount(0)
+    await page.addInitScript(() => { delete (window as unknown as { refusal?: unknown }).refusal })
+    await page.reload()
+    await expect(page.locator('[data-embed-play]')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('body')).not.toContainText('embedvid1')
+  })
+
+  test('an embed of a film says what it takes to watch it, with a link to youtube.com', async ({ page }) => {
+    await installOfflineEmbedEnv(page)
+    await answerRefused(page, { status: 'UNPLAYABLE', title: 'Video unavailable', final: true }, { offerText: 'Free with ads' })
+    await page.goto('/embed/embedvid1')
+    await expect(page.locator('.refusal-title')).toHaveText('Free with ads', { timeout: 20_000 })
+    await expect(page.getByRole('link', { name: 'Watch on YouTube' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=embedvid1')
+    await expect(page.locator('[data-embed-play]')).toHaveCount(0)
+  })
+
+  test('an embed leads to FTube, unless the site asks for no name on it', async ({ page, context }) => {
+    await installOfflineEmbedEnv(page)
+    await context.route('**/watch?v=embedvid1', route => route.fulfill({ contentType: 'text/html', body: 'The watch page' }))
+    await page.goto('/embed/embedvid1')
+    const link = page.locator('[data-embed-facade]').getByRole('link', { name: 'Watch on FTube' })
+    await expect(link).toHaveText('FTube')
+    const opened = context.waitForEvent('page')
+    await link.click()
+    await expect((await opened).locator('body')).toHaveText('The watch page')
+    await expect(page.locator('[data-embed-play]')).toBeVisible()
+    for (const without of ['modestbranding=1', 'controls=0']) {
+      await page.goto(`/embed/embedvid1?${without}`)
+      await expect(page.locator('[data-embed-play]')).toBeVisible()
+      await expect(link).toHaveCount(0)
+    }
+  })
 })
 
 test('standard embed supports pre-play facade, YouTube styling/feature params, clip end stop/loop, and playlist JS API', async ({ page, baseURL }) => {
