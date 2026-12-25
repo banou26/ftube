@@ -8,6 +8,7 @@ import { installEngineHook } from './mock-engine'
 export const SESSION: PlaybackSession = {
   id: 'stream',
   durationMs: 16_000,
+  lengthSeconds: 17,
   manifest: buildVodManifest({ videoFormats: [VIDEO], audioFormats: [AUDIO], durationMs: 16_000 }, byRange),
   videoFormats: [VIDEO],
   audioFormats: [AUDIO],
