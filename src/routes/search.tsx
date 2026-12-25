@@ -164,6 +164,7 @@ const SEARCH_RESULTS_QUERY = gql(`
     channel { id name avatar isVerified isVerifiedArtist }
     chapters { title startSeconds thumbnail }
     chaptersTitle
+    matchingChapter { title startSeconds thumbnail }
     byline { text isVerified isVerifiedArtist }
     collaborators { id name avatar handle subscriberCountText isVerified isVerifiedArtist }
   }
@@ -843,7 +844,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
     allowThumbnail: row.isLive !== true && row.isUpcoming !== true,
   })
   const isShort = row.isShort === true
-  const watchHref = isShort ? shortsHrefFor(row.id) : watchHrefFor(row.id)
+  const watchHref = isShort ? shortsHrefFor(row.id) : watchHrefFor(row.id, { t: row.matchingChapter?.startSeconds })
   const duration = showDuration ? formatDuration(row.durationSeconds) : undefined
   const meta = formatMeta(row.viewCount, row.publishedText)
   const snippet = row.snippetRuns?.map((run, index) => run.bold ? <b key={index}>{run.text}</b> : run.text)
@@ -957,7 +958,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
           )
           : undefined}
         {row.chapters?.length
-          ? <ChapterStrip videoId={row.id} chapters={row.chapters} title={row.chaptersTitle} playerParams={playerParams} />
+          ? <ChapterStrip videoId={row.id} chapters={row.chapters} matching={row.matchingChapter} title={row.chaptersTitle} playerParams={playerParams} />
           : undefined}
       </div>
     </article>

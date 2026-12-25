@@ -59,6 +59,17 @@ const answers: Record<string, (filters?: SourceSearchFilters) => Partial<SourceS
       ],
     }],
   }),
+  chapter: () => {
+    const matchingChapter = { title: 'The second part', startSeconds: 34 }
+    return {
+      results: [{
+        ...video('talk0000002', 'A long talk'),
+        chapters: [{ title: 'Intro', startSeconds: 0 }, matchingChapter, { title: 'The end', startSeconds: 100 }],
+        chaptersTitle: 'Matching chapter',
+        matchingChapter,
+      } as SourceSearchResult],
+    }
+  },
   album: () => ({
     results: [video('albumvideo1', 'The whole album')],
     topic: {
@@ -95,6 +106,10 @@ export const startLocalEngine = async () => ({
       results: [], refinements: [], unwatchedChip: false, ...answers[query]?.(filters),
     }),
     channel,
+    openPlayback: async (...asked: unknown[]) => {
+      document.documentElement.dataset.opened = JSON.stringify(asked)
+      throw new Error('no playback here')
+    },
     searchSuggestions: async () => [],
     subscribedChannels: async () => [],
   },

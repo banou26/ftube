@@ -36,6 +36,7 @@ const longVideo = (id: string, title: string, overrides?: Record<string, unknown
   chapters: null,
   chaptersTitle: null,
   verticalPoster: null,
+  matchingChapter: null,
   byline: null,
   collaborators: null,
   ...overrides,

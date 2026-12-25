@@ -241,7 +241,7 @@ test('a search row lists its chapters on one line, and opens on cards that start
   })
   const strip = page.locator('[data-chapters-harness]')
   const head = strip.getByRole('button', { expanded: false })
-  await expect(head).toHaveText('3 chaptersIntro | Disassembly | Cartridge Replacement')
+  await expect(head).toHaveText('3 chapters Intro | Disassembly | Cartridge Replacement')
   await head.click()
   await expect(strip.getByRole('button', { expanded: true })).toHaveText('3 auto-generated chapters in this video')
   await expect(strip.locator('a.card')).toHaveCount(3)

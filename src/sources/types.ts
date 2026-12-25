@@ -78,6 +78,8 @@ export type SourceVideo = {
   /** Only a search row carries them, with upstream's heading for the list ('3 chapters in this video'). */
   chapters?: SourceChapter[]
   chaptersTitle?: string
+  /** The one of them that fits the search, where upstream names it. */
+  matchingChapter?: SourceChapter
   /**
    * Set only on a video two or more channels made (a collaboration): its byline as youtube.com prints it, one part per
    * name ('Cleo Abram', 'and Marques Brownlee', or 'and 2 more'). And on a film whose maker has no page.

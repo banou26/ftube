@@ -16,6 +16,18 @@ test('a mix says who is in it and opens its first video with itself beside it, i
   expect(await hrefs()).toEqual(['/watch?v=mixvideo001&list=RDmixvideo01'])
 })
 
+test('a row names the one chapter that fits the search, and its video and preview start there', async ({ page }) => {
+  await openAnswers(page, '/results?search_query=chapter')
+  const row = page.getByRole('main').getByRole('article', { name: 'A long talk' })
+  const strip = row.getByRole('button', { name: 'Matching chapter 0:34 The second part' })
+  await expect(strip).toBeVisible({ timeout: 30_000 })
+  await expect(row.getByRole('link', { name: 'A long talk' })).toHaveAttribute('href', '/watch?v=talk0000002&t=34s')
+  await strip.click()
+  await expect(row.locator('a.card')).toHaveCount(3)
+  await row.locator('a.thumb').hover()
+  await expect(page.locator('html')).toHaveAttribute('data-opened', /"startTimeMs":34000/, { timeout: 30_000 })
+})
+
 test('an album\'s card opens the album, plays it from its cover and lists its songs without boxes', async ({ page }) => {
   await openAnswers(page, '/results?search_query=album')
   const card = page.getByRole('complementary', { name: 'Sample Album' })

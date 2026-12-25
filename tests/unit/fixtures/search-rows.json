@@ -854,5 +854,183 @@
         }
       ]
     }
+  },
+  "matching": {
+    "videoRenderer": {
+      "videoId": "8x4Fn3eFV3k",
+      "thumbnail": {
+        "thumbnails": [
+          {
+            "url": "https://i.ytimg.com/vi/8x4Fn3eFV3k/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBzcdZ12bFPj3Z388lMwPwDnMA8ng",
+            "width": 360,
+            "height": 202
+          }
+        ]
+      },
+      "title": {
+        "runs": [
+          {
+            "text": "What is going on with Blender videos"
+          }
+        ]
+      },
+      "publishedTimeText": {
+        "simpleText": "2mo ago"
+      },
+      "lengthText": {
+        "simpleText": "4:07"
+      },
+      "viewCountText": {
+        "simpleText": "346,574 views"
+      },
+      "shortViewCountText": {
+        "simpleText": "346K"
+      },
+      "thumbnailOverlays": [
+        {
+          "thumbnailOverlayResumePlaybackRenderer": {
+            "percentDurationWatched": 13
+          }
+        },
+        {
+          "thumbnailOverlayTimeStatusRenderer": {
+            "text": {
+              "simpleText": "4:07"
+            },
+            "style": "DEFAULT"
+          }
+        }
+      ],
+      "expandableMetadata": {
+        "expandableMetadataRenderer": {
+          "header": {
+            "collapsedTitle": {
+              "runs": [
+                {
+                  "text": "0:34 Blender GOATS"
+                }
+              ]
+            },
+            "collapsedThumbnail": {
+              "thumbnails": [
+                {
+                  "url": "https://i.ytimg.com/vi/8x4Fn3eFV3k/hqdefault_34933.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLArkERl1kXz6Z6R-RU9atljUI3mjQ",
+                  "width": 336,
+                  "height": 188
+                }
+              ]
+            },
+            "collapsedLabel": {
+              "runs": [
+                {
+                  "text": "Matching chapter"
+                }
+              ]
+            },
+            "expandedTitle": {
+              "runs": [
+                {
+                  "text": "Matching chapter"
+                }
+              ]
+            },
+            "showLeadingCollapsedLabel": true
+          },
+          "expandedContent": {
+            "horizontalCardListRenderer": {
+              "cards": [
+                {
+                  "macroMarkersListItemRenderer": {
+                    "title": {
+                      "runs": [
+                        {
+                          "text": "Intro"
+                        }
+                      ]
+                    },
+                    "timeDescription": {
+                      "runs": [
+                        {
+                          "text": "0:00"
+                        }
+                      ]
+                    },
+                    "thumbnail": {
+                      "thumbnails": [
+                        {
+                          "url": "https://i.ytimg.com/vi/8x4Fn3eFV3k/hqdefault_5933.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLChkqptLjjQf10ZZlLzso8U3zTTcw",
+                          "width": 336,
+                          "height": 188
+                        }
+                      ]
+                    },
+                    "layout": "MACRO_MARKERS_LIST_ITEM_RENDERER_LAYOUT_VERTICAL",
+                    "isHighlighted": false
+                  }
+                },
+                {
+                  "macroMarkersListItemRenderer": {
+                    "title": {
+                      "runs": [
+                        {
+                          "text": "Important context"
+                        }
+                      ]
+                    },
+                    "timeDescription": {
+                      "runs": [
+                        {
+                          "text": "0:10"
+                        }
+                      ]
+                    },
+                    "thumbnail": {
+                      "thumbnails": [
+                        {
+                          "url": "https://i.ytimg.com/vi/8x4Fn3eFV3k/hqdefault_17000.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLCTQk2tRbY3bOKz--xB7pAbOUqN9Q",
+                          "width": 336,
+                          "height": 188
+                        }
+                      ]
+                    },
+                    "layout": "MACRO_MARKERS_LIST_ITEM_RENDERER_LAYOUT_VERTICAL",
+                    "isHighlighted": false
+                  }
+                },
+                {
+                  "macroMarkersListItemRenderer": {
+                    "title": {
+                      "runs": [
+                        {
+                          "text": "Blender GOATS"
+                        }
+                      ]
+                    },
+                    "timeDescription": {
+                      "runs": [
+                        {
+                          "text": "0:34"
+                        }
+                      ]
+                    },
+                    "thumbnail": {
+                      "thumbnails": [
+                        {
+                          "url": "https://i.ytimg.com/vi/8x4Fn3eFV3k/hqdefault_34933.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLArkERl1kXz6Z6R-RU9atljUI3mjQ",
+                          "width": 336,
+                          "height": 188
+                        }
+                      ]
+                    },
+                    "layout": "MACRO_MARKERS_LIST_ITEM_RENDERER_LAYOUT_VERTICAL",
+                    "isHighlighted": true
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
   }
 }

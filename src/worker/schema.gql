@@ -122,6 +122,8 @@ type Video {
   # description, with upstream's heading for them ('3 chapters in this video').
   chapters: [Chapter!]
   chaptersTitle: String
+  # The one of them that fits the search, where upstream names it.
+  matchingChapter: Chapter
   # Set only on a video two or more channels made (a collaboration): its
   # byline as youtube.com prints it, one part per name ('Cleo Abram', 'and
   # Marques Brownlee', or 'and 2 more'). And on a film whose maker has no page.

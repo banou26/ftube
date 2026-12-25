@@ -43,6 +43,15 @@ describe('the rows of a search', () => {
     }])
   })
 
+  it('names the one chapter that fits the search, whose place is no sign that the video was watched', async () => {
+    const [row] = await search('matching')
+    expect(row).toMatchObject({
+      matchingChapter: { title: 'Blender GOATS', startSeconds: 34, thumbnail: expect.stringContaining('/hqdefault_34933.jpg') },
+      chapters: [{ title: 'Intro' }, { title: 'Important context' }, { title: 'Blender GOATS' }],
+      progressPercent: undefined,
+    })
+  })
+
   it('says nothing where YouTube has no views or no words about a video', async () => {
     const [premiere, undescribed] = await search('premiere', 'undescribed')
     expect(premiere).toMatchObject({ kind: 'shelf', videos: [{ title: 'A premiere', viewCount: undefined }] })

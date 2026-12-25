@@ -287,7 +287,7 @@ const stripStyle = css`
   }
 
   .strip-count {
-    margin-right: 0.6rem;
+    margin-right: 0.2rem;
     font-weight: 500;
   }
 
@@ -327,11 +327,12 @@ const stripStyle = css`
   }
 `
 
-/** A search row's chapters: their count and names on one line, which opens on their cards. */
+/** A search row's chapters: their count and names on one line, or the one that fits the search, which opens on their cards. */
 export const ChapterStrip = (
-  { videoId, chapters, title, playerParams }: {
+  { videoId, chapters, matching, title, playerParams }: {
     videoId: string
     chapters: readonly PlayerChapter[]
+    matching?: PlayerChapter | null
     title?: string | null
     playerParams?: string
   },
@@ -350,14 +351,16 @@ export const ChapterStrip = (
       </div>
     )
   }
-  const still = chapters[0]?.thumbnail
+  const still = (matching ?? chapters[0])?.thumbnail
   return (
     <div css={stripStyle}>
       <button type='button' className='strip-head' aria-expanded='false' onClick={() => setOpen(true)}>
         {still ? <img className='strip-thumb' loading='lazy' src={still} alt='' /> : undefined}
         <span className='strip-text'>
-          <span className='strip-count'>{`${chapters.length} chapters`}</span>
-          <span className='strip-names'>{chapters.map(chapter => chapter.title).join(' | ')}</span>
+          <span className='strip-count'>{matching ? 'Matching chapter' : `${chapters.length} chapters`}</span>{' '}
+          <span className='strip-names'>
+            {matching ? `${formatClockSeconds(matching.startSeconds)} ${matching.title}` : chapters.map(chapter => chapter.title).join(' | ')}
+          </span>
         </span>
         <ChevronDown size={24} strokeWidth={1.5} />
       </button>

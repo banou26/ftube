@@ -9,6 +9,7 @@ import type { AudioTrack, CaptionTrack, Storyboard } from '../frame/protocol'
 import type { StoryboardFrame } from '../frame/storyboard'
 import type { SeekHandle } from '../theme/seek-handle'
 
+import { parseWatchStartSeconds } from '../components/format'
 import { TRANSPARENT_GIF } from '../components/link-image-cover'
 import { detectVideoLanguage, languageMatches, preferredTrack } from '../frame/captions'
 import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
@@ -616,8 +617,8 @@ export const HoverPreview = (
         const api = await startEngine({ warmAgent: true })
         if (abort.signal.aborted || token !== activeToken) return
         const maxHeight = Math.min(PREVIEW_MAX_HEIGHT, Math.max(240, Math.ceil(video.getBoundingClientRect().height * devicePixelRatio)))
-        // a video left half way goes on in its preview already, as it does once opened
-        const from = (carryTime ? placeOf(videoId) : undefined) ?? 0
+        // where the video starts once opened: at the link's own moment, or where it was left
+        const from = (carryTime ? parseWatchStartSeconds(new URL(href, location.origin).searchParams) ?? placeOf(videoId) : undefined) ?? 0
         const sessionPromise = api.openPlayback(videoId, maxHeight, playerParams, undefined, from > 0 ? { preview: true, startTimeMs: from * 1_000 } : true)
         void sessionPromise.catch(() => {})
         ownedSession = { api, promise: sessionPromise }

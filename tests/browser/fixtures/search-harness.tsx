@@ -32,6 +32,7 @@ const video = (id: string, title: string): Required<SearchVideoFragment> => ({
   chapters: null,
   chaptersTitle: null,
   verticalPoster: null,
+  matchingChapter: null,
   byline: null,
   collaborators: null,
 })

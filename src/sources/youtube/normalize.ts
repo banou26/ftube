@@ -90,7 +90,7 @@ type FeedVideo = {
   thumbnail_overlays?: { type?: string, icon_type?: string, style?: string }[]
   endpoint?: { name?: string, metadata?: { url?: string } }
   expandable_metadata?: {
-    header?: { expanded_title?: Text }
+    header?: { collapsed_label?: Text, collapsed_title?: Text, expanded_title?: Text }
     expanded_content?: { cards?: { title?: Text, time_description?: Text, thumbnail?: Thumbnail[] }[] }
   }
   menu?: { items?: MenuServiceNode[] }
@@ -1351,9 +1351,13 @@ const searchChapters = (metadata: FeedVideo['expandable_metadata']) => {
       ? [{ title, startSeconds: start, thumbnail: thumbnail(card.thumbnail) }]
       : []
   })
-  return chapters.length > 0
-    ? { chapters, chaptersTitle: presentText(metadata?.header?.expanded_title) }
-    : undefined
+  if (chapters.length === 0) return undefined
+  const { collapsed_label: label, collapsed_title: line, expanded_title: heading } = metadata?.header ?? {}
+  const strip = { chapters, chaptersTitle: presentText(heading) }
+  if (presentText(label) !== 'Matching chapter') return strip
+  // '0:34 Blender GOATS', the chapter that fits the search. The bar of its row stands there too, and says nothing of what was watched
+  const start = durationSeconds(presentText(line)?.split(' ')[0])
+  return { ...strip, matchingChapter: chapters.find((chapter) => chapter.startSeconds === start), progressPercent: undefined }
 }
 
 const isShortFeedVideo = (video: FeedVideo) =>

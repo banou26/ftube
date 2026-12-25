@@ -58,6 +58,7 @@ const makeVideo = (id: string, title: string, isShort = false) => ({
   chapters: null,
   chaptersTitle: null,
   verticalPoster: null,
+  matchingChapter: null,
   byline: null,
   collaborators: null,
   notInterestedToken: null,
@@ -88,6 +89,7 @@ const makeSearchVideo = (id: string, title: string, isShort = false) => ({
   chapters: null,
   chaptersTitle: null,
   verticalPoster: null,
+  matchingChapter: null,
   byline: null,
   collaborators: null,
 })
