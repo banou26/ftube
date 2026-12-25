@@ -47,7 +47,7 @@ const openChannel = async (page: Page, scenario: Scenario) => {
             isLive: long, liveVideoId: long ? 'current-live' : undefined,
             avatar: long ? undefined : artwork(160, 160), banner: banner ? artwork(2800, 400) : undefined,
             description: 'A description about the channel. '.repeat(4),
-            subscriberCountText: '125K subscribers', videoCountText: '155 videos', tags: [],
+            pronouns: 'she/her', subscriberCountText: '125K subscribers', videoCountText: '155 videos', tags: [],
           },
           videos: { items: [], playlists: [] }, availableTabs: ['VIDEOS', 'ABOUT'],
           tab: args[1] ?? 'VIDEOS', sortOptions: [], sortMenu: false, filterOptions: [],
@@ -178,6 +178,7 @@ test('preserves both Studio destinations and a standalone link without banner ar
 
 test('omits an empty links strip and keeps the description linked to About', async ({ page }) => {
   const header = await openChannel(page, { links: [] })
+  await expect(header.locator('.meta')).toHaveText('@creator • she/her • 125K subscribers • 155 videos')
   await expect(header.locator('.links')).toHaveCount(0)
   await expect(header.locator('a.description')).toHaveAttribute('href', '/@creator/about')
 })
