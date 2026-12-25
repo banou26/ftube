@@ -31,7 +31,6 @@ vi.mock('../../../src/components/data-failure', () => ({
 import type { FrameApi } from '../../../src/frame/protocol'
 
 import { shouldPollNotifications } from '../../../src/components/notifications-menu'
-import { wrapDirectFrameApi } from '../../../src/engine/client'
 
 describe('notification polling focus guard', () => {
   it('skips polling while hidden or unfocused (such as macOS Safari behind a native app)', () => {
@@ -43,8 +42,17 @@ describe('notification polling focus guard', () => {
 })
 
 describe('wrapDirectFrameApi timeouts across background suspension', () => {
-  beforeEach(() => {
+  const askLine = vi.fn(async () => new Response(null))
+  let wrapDirectFrameApi: typeof import('../../../src/engine/client').wrapDirectFrameApi
+  let lineAnswers: typeof import('../../../src/engine/line').lineAnswers
+
+  beforeEach(async () => {
+    vi.resetModules()
+    ;({ wrapDirectFrameApi } = await import('../../../src/engine/client'))
+    ;({ lineAnswers } = await import('../../../src/engine/line'))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    askLine.mockReset().mockImplementation(async () => new Response(null))
+    vi.stubGlobal('fetch', askLine)
     vi.stubGlobal('document', {
       hidden: false,
       hasFocus: () => true,
@@ -138,6 +146,49 @@ describe('wrapDirectFrameApi timeouts across background suspension', () => {
     await vi.advanceTimersByTimeAsync(20_000)
     await rejected
     expect(onFatal).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the engine as it is over a line that is gone: a piece goes back to the player, and the rest waits on', async () => {
+    const onFatal = vi.fn()
+    const rawApi = { requestSegment: () => new Promise(() => {}), watch: () => new Promise(() => {}) } as unknown as FrameApi
+    const { api } = wrapDirectFrameApi(rawApi, onFatal)
+    askLine.mockImplementation(async () => { throw new TypeError('Failed to fetch') })
+    const settled = vi.fn()
+    const watch = api.watch('dQw4w9WgXcQ')
+    watch.catch(settled)
+    const piece = expect(api.requestSegment({} as Parameters<FrameApi['requestSegment']>[0])).rejects.toThrow('nothing came over the line')
+    await vi.advanceTimersByTimeAsync(20_000)
+    await piece
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(settled).not.toHaveBeenCalled()
+    expect(onFatal).not.toHaveBeenCalled()
+
+    askLine.mockImplementation(async () => new Response(null))
+    await vi.advanceTimersByTimeAsync(90_000)
+    await expect(watch).rejects.toThrow('timed out after 90s')
+    expect(onFatal).toHaveBeenCalledOnce()
+  })
+
+  it('goes on where the engine says something while the line is asked, and takes the bytes of a piece for its answer', async () => {
+    const onFatal = vi.fn()
+    let tell!: (phase: string) => void
+    const rawApi = { requestSegment: (_request: unknown, progress: typeof tell) => { tell = progress; return new Promise(() => {}) } } as unknown as FrameApi
+    const { api } = wrapDirectFrameApi(rawApi, onFatal)
+    let lineSpeaks!: () => void
+    askLine.mockImplementation(() => new Promise((resolve) => { lineSpeaks = () => resolve(new Response(null)) }))
+    const settled = vi.fn()
+    api.requestSegment({} as Parameters<FrameApi['requestSegment']>[0]).then(settled, settled)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(askLine).toHaveBeenCalledOnce()
+    tell('body')
+    lineSpeaks()
+    await vi.advanceTimersByTimeAsync(19_000)
+    expect(settled).not.toHaveBeenCalled()
+    expect(onFatal).not.toHaveBeenCalled()
+    tell('body')
+    askLine.mockClear()
+    expect(await lineAnswers()).toBe(true)
+    expect(askLine).not.toHaveBeenCalled()
   })
 
   it('fails what a video needs as soon as it is known that none can start, and closes what still opens', async () => {

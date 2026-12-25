@@ -52,6 +52,7 @@ const sessionOf = (fetch: Fetch) => ({
   selectVideoFormat: () => {},
   selectAudioFormat: () => {},
   startLivePump: () => {},
+  cancelHarvest: vi.fn(),
   close: () => {},
   requestSegment: fetch,
 }) as unknown as Session
@@ -122,6 +123,17 @@ describe("the frame's log of failed calls", () => {
     await call('closePlayback', id)
     expect(await closed).toMatchObject({ error: 'youtube: segment request cancelled' })
     expect(errors).not.toHaveBeenCalled()
+  })
+
+  it('ends what still streams in behind a piece as well, where the line went silent', async () => {
+    const id = await open(untilCancelled)
+    const { cancelHarvest } = vi.mocked(createSabrSession).mock.results.at(-1)!.value as { cancelHarvest: ReturnType<typeof vi.fn> }
+    const request = call('requestSegment', segment('a', id))
+    await call('cancelSegment', id, 'a')
+    expect(cancelHarvest).not.toHaveBeenCalled()
+    await call('cancelSegment', id, 'a', true)
+    expect(cancelHarvest).toHaveBeenCalledOnce()
+    await request
   })
 
   it('leaves out an abort', async () => {

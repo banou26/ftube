@@ -2,6 +2,7 @@ import type { FrameApi, FrameMethod, PlaybackSession } from '../frame/protocol'
 
 import { FRAME_METHODS } from '../frame/protocol'
 import { startAgentHost } from './agent-host'
+import { lineIsToBlame, noteLine } from './line'
 import { abortPlatformEgress, openPlatform, startPlatform } from './platform'
 import { noteEngine, readSignedIn } from './signed-in'
 import { lineIsBusy } from './slow-start'
@@ -57,7 +58,7 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
     clearTimeout(request.timeout)
     const timeoutMs = request.method === 'requestSegment' ? 20_000 : 90_000
     const armedAt = Date.now()
-    request.timeout = setTimeout(() => {
+    const timer = setTimeout(async () => {
       if (!pending.has(id)) return
       if (NON_FATAL_TIMEOUT_METHODS.has(request.method)) {
         pending.delete(id)
@@ -71,10 +72,23 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
         armTimeout(id, request, true)
         return
       }
+      const lineGone = await lineIsToBlame()
+      if (!pending.has(id) || request.timeout !== timer) return
+      if (lineGone) {
+        // no fault of the engine then: a piece goes back to the player, which asks anew, and anything else waits on
+        if (request.method !== 'requestSegment') {
+          armTimeout(id, request)
+          return
+        }
+        pending.delete(id)
+        request.reject(new Error('youtube: nothing came over the line'))
+        return
+      }
       const error = new Error(`yt-client: ${request.method} timed out after ${timeoutMs / 1_000}s of inactivity`)
       document.documentElement.dataset.playbackRecovery = error.message
       fail(error)
     }, timeoutMs)
+    request.timeout = timer
   }
 
   const call = (method: FrameMethod, args: unknown[]) => new Promise<unknown>((resolve, reject) => {
@@ -93,6 +107,7 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
     const onProgress = (phase: string) => {
       if (closed || !pending.has(id)) return
       document.documentElement.dataset.frameProgress = phase
+      if (phase === 'headers' || phase === 'body') noteLine()
       armTimeout(id, request)
     }
     const run = method === 'requestSegment'

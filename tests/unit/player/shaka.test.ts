@@ -120,6 +120,9 @@ const fake = vi.hoisted(() => {
 
 vi.mock('shaka-player/dist/shaka-player.dash-es2021', () => ({ default: fake.shaka }))
 
+const line = vi.hoisted(() => ({ gone: false }))
+vi.mock('../../../src/engine/line', () => ({ lineWasGone: () => line.gone, lineIsToBlame: async () => line.gone }))
+
 const { RECOVERABLE, CRITICAL } = fake.ShakaError.Severity
 
 const failure = (severity: number, cause: Error) => Object.assign(new Event('error'), {
@@ -151,6 +154,7 @@ const start = async (
     onAudioLayouts?: (layout: AudioLayoutState | undefined) => void
     signal?: AbortSignal
     onAutoplayMuted?: () => void
+    onDevice?: () => boolean
   },
 ) => {
   const api = {
@@ -194,6 +198,7 @@ const start = async (
     onQualityFallback: options?.onQualityFallback,
     onAudioLayouts: options?.onAudioLayouts,
     signal: options?.signal ?? new AbortController().signal,
+    onDevice: options?.onDevice,
     onError,
     onEndScreen,
     onAutoplayMuted,
@@ -251,6 +256,96 @@ describe('a Shaka player whose stream the frame refused', () => {
     expect(player.destroyed).toBe(true)
     player.dispatchEvent(failure(RECOVERABLE, closed))
     expect(onError).toHaveBeenCalledOnce()
+  })
+
+  describe('over a line that is gone', () => {
+    const ask = (player: Awaited<ReturnType<typeof start>>['player']) => {
+      const request = { uris: ['sabr://video?key=398%3A'], headers: {} }
+      player.requestFilter!(fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, request, { segment: { getStartTime: () => 0 } })
+      return fake.getScheme()!(request.uris[0], request, fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, () => {}, () => {}) as { promise: Promise<unknown>, abort: () => Promise<void> }
+    }
+    const failing = async (options?: Parameters<typeof start>[3]) => {
+      const started = await start({}, undefined, undefined, options)
+      const requestSegment = vi.fn(async (_request: { requestId: string }) => { throw new Error('Request failed with error code 7: Could not connect to server') })
+      const cancelSegment = vi.fn(async () => {})
+      Object.assign(started.api, { requestSegment, cancelSegment })
+      return { ...started, requestSegment, cancelSegment }
+    }
+
+    beforeEach(() => { vi.useFakeTimers() })
+    afterEach(() => {
+      line.gone = false
+      vi.useRealTimers()
+    })
+
+    it('asks for a piece until it comes, with no word to Shaka, and drops what hangs behind the last try', async () => {
+      const { player, requestSegment, cancelSegment, controller } = await failing()
+      line.gone = true
+      const settled = vi.fn()
+      const { promise } = ask(player)
+      promise.then(settled, settled)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(settled).not.toHaveBeenCalled()
+      expect(requestSegment.mock.calls.length).toBeGreaterThan(50)
+      const ids = requestSegment.mock.calls.map(([request]) => request.requestId)
+      expect(new Set(ids).size).toBe(ids.length)
+      expect(cancelSegment).toHaveBeenLastCalledWith('playback:1', ids.at(-1), true)
+      line.gone = false
+      requestSegment.mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'media', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 120, end: false, data: new Uint8Array(8).buffer } as never)
+      await vi.advanceTimersByTimeAsync(1_000)
+      await expect(promise).resolves.toMatchObject({ status: 200 })
+      await controller.destroy()
+    })
+
+    it('stops asking once Shaka wants the piece no more', async () => {
+      const { player, requestSegment, controller } = await failing()
+      line.gone = true
+      const { promise, abort } = ask(player)
+      const ended = expect(promise).rejects.toMatchObject({ code: fake.ShakaError.Code.OPERATION_ABORTED })
+      await vi.advanceTimersByTimeAsync(5_000)
+      await abort()
+      await ended
+      requestSegment.mockClear()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(requestSegment).not.toHaveBeenCalled()
+      await controller.destroy()
+    })
+
+    it('leaves a failure to Shaka where the line answers, the session has ended, or this device has the video', async () => {
+      const { player, requestSegment, controller } = await failing()
+      await expect(ask(player).promise).rejects.toMatchObject({ code: fake.ShakaError.Code.HTTP_ERROR })
+      line.gone = true
+      requestSegment.mockRejectedValueOnce(new Error('yt-client: engine reset'))
+      await expect(ask(player).promise).rejects.toMatchObject({ severity: CRITICAL })
+      await controller.destroy()
+      const kept = await failing({ onDevice: () => true })
+      await expect(ask(kept.player).promise).rejects.toMatchObject({ code: fake.ShakaError.Code.HTTP_ERROR })
+      expect(kept.requestSegment).toHaveBeenCalledOnce()
+      await kept.controller.destroy()
+    })
+
+    it('leaves a chosen quality as it is', async () => {
+      const onQualityFallback = vi.fn()
+      const { player, controller } = await start({
+        videoFormats: [
+          { key: '399:', itag: 399, mimeType: 'video/mp4; codecs="av01.0.08M.08"', bitrate: 2_000_000, width: 1_920, height: 1_080 },
+          { key: '398:', itag: 398, mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 900_000, width: 1_280, height: 720 },
+        ],
+        selectedVideoKey: '399:',
+      }, undefined, undefined, { pinVideoFormat: true, autoPlay: false, readyState: 1, onQualityFallback })
+      player.variants = [
+        { active: true, audioId: 1, height: 1_080, bandwidth: 2_000_000, originalVideoId: '399' },
+        { active: false, audioId: 1, height: 720, bandwidth: 900_000, originalVideoId: '398' },
+      ]
+      player.dispatchEvent(Object.assign(new Event('buffering'), { buffering: true }))
+      line.gone = true
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(onQualityFallback).not.toHaveBeenCalled()
+      line.gone = false
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(onQualityFallback).toHaveBeenCalledOnce()
+      await controller.destroy()
+    })
   })
 
   it('hands on YouTube\'s own length of a video with its session', async () => {
@@ -331,6 +426,20 @@ describe('VOD startup play timeout and stall watch in Shaka', () => {
     await vi.advanceTimersByTimeAsync(40_000)
     expect(previewVod.onError).not.toHaveBeenCalled()
     await previewVod.controller.destroy()
+  })
+
+  it.each([{ isLive: false }, { isLive: true, manifest: '' }])('counts no second in which the line is gone, and the 30 s begin once it is back (%o)', async (session) => {
+    vi.useFakeTimers()
+    const { onError, controller } = await start(session)
+    line.gone = true
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(onError).not.toHaveBeenCalled()
+    line.gone = false
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(onError).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(onError).toHaveBeenCalledOnce()
+    await controller.destroy()
   })
 
   it('does not treat a VOD stopped within 0.5s of its duration without video.ended as stalled', async () => {

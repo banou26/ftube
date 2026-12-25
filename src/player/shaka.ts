@@ -4,6 +4,7 @@ import type { AudioLayoutState } from './audio-layout'
 import { MediaSource } from '@banou/ponyfill'
 import shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
+import { lineIsToBlame, lineWasGone } from '../engine/line'
 import { noteLineSpeed } from '../engine/slow-start'
 import { captionLabel } from '../frame/captions'
 import { audioManifestLabel, audioManifestRole, audioRepresentationId, audioTracksOf, pickAudioFormat, trackHasDrc } from '../frame/formats'
@@ -31,6 +32,7 @@ type Bridge = {
   videoSwitchDone?: Promise<void>
   onVideoMediaSample?: (bytes: number, elapsedMs: number) => void
   onVideoMediaDelivered?: (formatKey: string) => void
+  onDevice?: () => boolean
   player: shaka.Player
   requestNumber: number
   session: PlaybackSession
@@ -38,6 +40,7 @@ type Bridge = {
 }
 
 const SAFE_MARGIN_SECONDS = 1
+const LINE_GONE_WAIT_MS = 1_000
 const AUDIO_LAYOUT_EVENTS = ['adaptation', 'variantchanged', 'trackschanged', 'audiotrackschanged']
 
 const trackPendingInit = (bridge: Bridge, settled: Promise<unknown>) => {
@@ -232,6 +235,12 @@ const networkError = (uri: string, error: unknown) => error instanceof shaka.uti
       error,
     )
 
+/** Whether a piece failed only because the line is gone. */
+const failedByLine = async (error: unknown) =>
+  !isTerminalSessionError(error)
+  && !(error instanceof Error && error.message === SEGMENT_CANCELLED)
+  && await lineIsToBlame()
+
 // errors the player made on purpose and that end nothing: the player error handler skips them
 const quietErrors = new WeakSet<object>()
 
@@ -371,9 +380,15 @@ const installScheme = () => {
             // the frame cancels what a seek outdated, an init included; an init Shaka still waits on is asked again
             const outdated = isInit && !isAborted && stamp < activeBridge.generation
               && error instanceof Error && error.message === SEGMENT_CANCELLED
-            if (!outdated) throw error
+            if (!outdated) {
+              if (isAborted || activeBridge.onDevice?.() || !await failedByLine(error)) throw error
+              // asked again for as long as the line is gone, unseen by Shaka, which would end the video after a few failures
+              void activeBridge.api.cancelSegment(activeBridge.session.id, segmentRequestId!, true).catch(() => {})
+              await new Promise((resolve) => setTimeout(resolve, LINE_GONE_WAIT_MS))
+              if (isAborted) throw abortError(uri)
+            }
             if (superseded()) throw supersededInit(uri)
-            catchUp()
+            if (isInit && stamp < activeBridge.generation) catchUp()
             continue
           }
           if (superseded()) throw supersededInit(uri)
@@ -523,6 +538,7 @@ export const startShakaPlayback = async ({
   onAutoplayMuted,
   onQualityFallback,
   onAudioLayouts,
+  onDevice,
 }: {
   api: PlaybackApi
   video: HTMLVideoElement
@@ -551,6 +567,8 @@ export const startShakaPlayback = async ({
   onQualityFallback?: (height: number) => void
   /** Report the current channel count and playable alternatives for the active audio track. */
   onAudioLayouts?: (state: AudioLayoutState | undefined) => void
+  /** Whether this device has the video: then a piece that fails for the line fails, and the video plays on from here. */
+  onDevice?: () => boolean
 }) => {
   if (signal.aborted) throw signal.reason
   installScheme()
@@ -718,6 +736,7 @@ export const startShakaPlayback = async ({
       videoMediaOpId: 0,
       videoSwitchId: 0,
       initialLiveManifest: session.isLive && session.manifest ? session.manifest : undefined,
+      onDevice,
       player: activePlayer,
       requestNumber: 0,
       session,
@@ -880,14 +899,14 @@ export const startShakaPlayback = async ({
       }
       const stalled = createStallWatch()
       if (!destroyed) stallTimer = setInterval(() => {
-        const playing = !video.paused && !video.ended && document.visibilityState === 'visible'
+        const playing = !video.paused && !video.ended && document.visibilityState === 'visible' && !lineWasGone()
         if (!destroyed && stalled(video.currentTime, playing, Date.now())) onError(new Error(LIVE_STALLED))
       }, 1_000)
     } else if (!preview && !destroyed) {
       const stalled = createStallWatch()
       stallTimer = setInterval(() => {
         const atEnd = Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration - 0.5
-        const playing = !video.paused && !video.ended && !atEnd && document.visibilityState === 'visible'
+        const playing = !video.paused && !video.ended && !atEnd && document.visibilityState === 'visible' && !lineWasGone()
         if (!destroyed && stalled(video.currentTime, playing, Date.now())) {
           failed = true
           void destroy()
@@ -1052,7 +1071,7 @@ export const startShakaPlayback = async ({
       pinnedWatchTimer = setInterval(() => {
         if (destroyed || steppingDown || pinnedGuard.activeHeight === undefined) return
         const ahead = video.buffered ? bufferedAhead(video.buffered, video.currentTime) - video.currentTime : 0
-        const stalled = isBuffering || (typeof video.readyState === 'number' && video.readyState < 3 && ahead < 0.25)
+        const stalled = !lineWasGone() && (isBuffering || (typeof video.readyState === 'number' && video.readyState < 3 && ahead < 0.25))
         if (!pinnedGuard.check(Date.now(), {
           paused: video.paused,
           ended: Boolean(video.ended),

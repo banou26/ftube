@@ -236,11 +236,12 @@ test('Call of Duty 4 clip shows 1:50 duration cap and finishes playback at 110s 
   await dockVideo.evaluate((el) => {
     ;(el as HTMLVideoElement).currentTime = 110.2
   })
-  await expect(dock.getByRole('status')).toHaveText('Playback finished.')
+  const finished = dock.getByRole('status').filter({ hasText: 'Playback finished.' })
+  await expect(finished).toBeVisible()
   await expect(dock.getByRole('button', { name: 'Replay', exact: true })).toBeVisible()
 
   await dock.getByRole('button', { name: 'Replay', exact: true }).click()
-  await expect(dock.getByRole('status')).toHaveCount(0)
+  await expect(finished).toHaveCount(0)
   await expect(dock.locator('.ee-dock-row').getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   await expect.poll(() => dockVideo.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThan(10)
   await expect.poll(() => dockVideo.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)

@@ -36,6 +36,8 @@ const installEnv = () => {
     },
   })
   vi.stubGlobal('localStorage', { getItem: () => null })
+  // the line itself is fine
+  vi.stubGlobal('fetch', async () => new Response(null))
   return {
     dataset,
     fireOnline: () => {

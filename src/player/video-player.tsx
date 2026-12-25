@@ -33,6 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useHistoryState } from 'wouter/use-browser-location'
 
 import { resetEngine, startEngine } from '../engine/client'
+import { lineIsToBlame } from '../engine/line'
 import { freeLine, lineIsBusy } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
@@ -79,6 +80,7 @@ import { bindNativeTransitionResume } from './ios-playback'
 import { endLouder } from './louder'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
 import { MiniplayerControls, MiniplayerCorners } from './miniplayer'
+import { NoConnection, useLineGone } from './no-connection'
 import { isVideoInPip, subscribeVideoPip } from './pip'
 import { useFrame } from './player-frame'
 import { RefusalScreen } from './refusal-screen'
@@ -1185,7 +1187,7 @@ const VideoPlayer = (
           startupTimer = setTimeout(() => {
             startupTimer = undefined
             if (!settled && !restarting && !abort.signal.aborted && document.visibilityState === 'visible') {
-              restart(new Error('youtube: playback startup timed out'))
+              void restart(new Error('youtube: playback startup timed out'))
             }
           }, STARTUP_TIMEOUT_MS)
         }
@@ -1209,14 +1211,18 @@ const VideoPlayer = (
       setRefusal(refused)
       setStatus(refused ? '' : words)
     }
-    const restart = (error: unknown) => {
+    const restart = async (error: unknown) => {
       if (abort.signal.aborted || restarting || retryTimer !== undefined) return
       restarting = true
       clearStartupTimer()
       document.removeEventListener('visibilitychange', onVisibility)
       holdPlace()
+      const refused = playbackRefusal(error)
+      const hopeless = cannotStart(error)
+      const lineGone = !fromDevice && !refused && !hopeless && !isStreamRefusal(error) && await lineIsToBlame()
+      if (abort.signal.aborted) return
       // the browser cleared the files, or the stream lost its connection
-      if (fromDevice || (keptRef.current && !navigator.onLine && restarts.spend())) {
+      if (fromDevice || (keptRef.current && lineGone && restarts.spend())) {
         turns = true
         setFromDevice(!fromDevice)
         return
@@ -1236,10 +1242,9 @@ const VideoPlayer = (
         retryTimer = setTimeout(() => setAttempt((value) => value + 1), wait)
         return
       }
-      const refused = playbackRefusal(error)
       const waits = isComing(refused)
-      const hopeless = cannotStart(error)
-      if (waits || refused?.final === true || hopeless || !restarts.spend()) {
+      // a try over a line that is gone tells nothing, so it takes none away and leaves the engine as it is
+      if (waits || refused?.final === true || hopeless || (!lineGone && !restarts.spend())) {
         abort.abort()
         closeOwnedSession()
         void controller?.destroy()
@@ -1249,7 +1254,7 @@ const VideoPlayer = (
         if (!waits || isChromeless) embedRef.current?.onFatalError?.(classifyEmbedError(error, refused))
         return
       }
-      const engineFailure = resetsEngine(error)
+      const engineFailure = !lineGone && resetsEngine(error)
       retryTimer = setTimeout(() => {
         if (!abort.signal.aborted) {
           if (engineFailure) resetEngine()
@@ -1341,6 +1346,7 @@ const VideoPlayer = (
         onError: restart,
         onEndScreen: setEndScreen,
         onAudioLayouts: setAudioLayout,
+        onDevice: () => fromDevice || Boolean(keptRef.current),
         onAutoplayMuted: () => {
           if (!abort.signal.aborted) setAutoMuted(true)
         },
@@ -1467,7 +1473,7 @@ const VideoPlayer = (
         selectCaption: (choice) => applyCaptionCbRef.current(choice),
       })
     })().catch((error) => {
-      if (!abort.signal.aborted && !restarting) restart(error)
+      if (!abort.signal.aborted && !restarting) void restart(error)
     })
     return () => {
       // a failure held the place as it came, and what it left behind stands still
@@ -2097,6 +2103,7 @@ const VideoPlayer = (
 
   const video = videoElement
   const showSpinner = !status && !refusal && (loading || (Boolean(player) && (state.buffering || state.seeking)))
+  const lineGone = useLineGone(showSpinner && (loading || !state.paused))
   const hasPicture = hasFrame && !soundOnly
   const posterUrl = !hasPicture && !status && (!refusal || coming) && (keptThumbnail || posterTier !== 'none')
     ? keptThumbnail ?? poster ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
@@ -2398,6 +2405,7 @@ const VideoPlayer = (
         )
         : undefined}
       {!isChromeless && showSpinner ? <div className='spinner' /> : undefined}
+      {isChromeless ? undefined : <NoConnection gone={lineGone} />}
       {video && !inPip && !status && !refusal && (!isChromeless || caption !== undefined)
         ? (
           <CaptionOverlay

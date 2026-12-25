@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { showToast } from '../components/ui/toast'
 import { startEngine } from '../engine/client'
+import { lineIsToBlame } from '../engine/line'
 import { captionControlCopy, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { CANNOT_START, cannotStart, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
@@ -24,6 +25,7 @@ import { isTypingTarget } from './controls'
 import { pictureOf } from './end-screen-layout'
 import { getFullscreenElement, isVideoFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
+import { NoConnection, useLineGone } from './no-connection'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { warmShaka } from './prefetch'
 import { toRate } from './rates'
@@ -486,6 +488,8 @@ const ShortsPlayer = (
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
   const [paused, setPaused] = useState(false)
+  // it plays and has nothing more to show
+  const [starved, setStarved] = useState(false)
   const autoAdvance = useSetting('shortsAutoAdvance')
   const playingToEnd = useRef(false)
   const ambientMode = useSetting('ambientMode')
@@ -596,8 +600,9 @@ const ShortsPlayer = (
     video.addEventListener('loadeddata', onFrame)
     video.addEventListener('canplay', onFrame)
     video.addEventListener('playing', onFrame)
-    const fail = (error: unknown) => {
-      if (abort.signal.aborted || retryTimer !== undefined) return
+    let failing = false
+    const fail = async (error: unknown) => {
+      if (abort.signal.aborted || failing) return
       const refused = playbackRefusal(error)
       if (refused?.final === true) {
         if (activeRef.current) {
@@ -608,7 +613,10 @@ const ShortsPlayer = (
         }
         return
       }
-      failures.current += 1
+      failing = true
+      // a try over a line that is gone tells nothing
+      if (cannotStart(error) || !await lineIsToBlame()) failures.current += 1
+      if (abort.signal.aborted) return
       if (cannotStart(error) || failures.current > 2) {
         setStatus(cannotStart(error) ? CANNOT_START : UNPLAYABLE)
         return
@@ -939,6 +947,8 @@ const ShortsPlayer = (
     video.addEventListener('timeupdate', reportPlayback)
     video.addEventListener('seeked', reportPlayback)
     video.addEventListener('volumechange', sync)
+    const flow = ({ type }: Event) => setStarved(type === 'waiting')
+    for (const type of ['waiting', 'playing', 'pause']) video.addEventListener(type, flow)
     reportPlayback()
     const unbindProgress = bindSmoothPlaybackLoop(video, tick, () => active && !scrubbing)
     const unsubscribe = subscribeSettings((next) => {
@@ -1000,6 +1010,8 @@ const ShortsPlayer = (
       video.removeEventListener('timeupdate', reportPlayback)
       video.removeEventListener('seeked', reportPlayback)
       video.removeEventListener('volumechange', sync)
+      for (const type of ['waiting', 'playing', 'pause']) video.removeEventListener(type, flow)
+      setStarved(false)
       unbindProgress()
       unsubscribe()
       unsubscribeTab()
@@ -1183,6 +1195,7 @@ const ShortsPlayer = (
 
   const effectiveVolume = muted ? 0 : volume
   const visibleStatus = active ? status : ''
+  const lineGone = useLineGone(active && !visibleStatus && (!hasFrame || starved))
   const captionCopy = captionControlCopy(Boolean(caption))
 
   const longPress = useLongPressSpeed({
@@ -1300,7 +1313,8 @@ const ShortsPlayer = (
           if (canAdvance && !video.error) onNext?.()
         }}
       />
-      {active && !hasFrame && !visibleStatus ? <div className='spinner' /> : undefined}
+      {active && !visibleStatus && (!hasFrame || lineGone) ? <div className='spinner' /> : undefined}
+      {active ? <NoConnection gone={lineGone} /> : undefined}
       {active && longPress.boosted ? <SpeedBoostPill placement='shorts' /> : undefined}
       {visibleStatus
         ? (

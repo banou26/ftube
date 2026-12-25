@@ -283,7 +283,8 @@ export type FrameApi = SourceApi & {
   /** The manifest of a live stream as far as it has come, for a player that is at `playerMs`. */
   liveManifest(sessionId: string, playerMs: number): Promise<string>
   captionCues(sessionId: string, trackId: string, translateTo?: string): Promise<string>
-  cancelSegment(sessionId: string, requestId: string): Promise<void>
+  /** `withStream` also ends what still comes in behind the piece, which can wait for good on a line that went silent. */
+  cancelSegment(sessionId: string, requestId: string, withStream?: boolean): Promise<void>
   selectVideoFormat(sessionId: string, formatKey: string): Promise<void>
   selectAudioFormat(sessionId: string, formatKey: string): Promise<void>
   closePlayback(sessionId: string): Promise<void>

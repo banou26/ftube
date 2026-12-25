@@ -324,9 +324,11 @@ const buildApi = (): FrameApi => {
       if (primaryFailure instanceof Error) throw primaryFailure
       throw new Error(`youtube: ${subject} was answered with no cues`)
     },
-    cancelSegment: async (id, requestId) => {
+    cancelSegment: async (id, requestId, withStream) => {
       const entry = sessions.get(id)
-      if (entry) cancelPlaybackRequest(entry, requestId)
+      if (!entry) return
+      cancelPlaybackRequest(entry, requestId)
+      if (withStream) entry.player.cancelHarvest()
     },
     selectVideoFormat: async (id, key) => {
       const entry = sessions.get(id)
