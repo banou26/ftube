@@ -156,11 +156,9 @@ const embedStyle = css`
     outline-offset: 2px;
   }
 
-  /* too narrow for the start of a stream and the link beside each other */
-  @container player (max-width: 300px) {
-    .slate ~ .embed-brand {
-      display: none;
-    }
+  /* YouTube's line, which can hold a channel's whole name, ends before the link */
+  .embed-facade .slate {
+    padding-right: 8.4rem;
   }
 
   .embed-poster {
