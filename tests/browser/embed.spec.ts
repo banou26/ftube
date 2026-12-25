@@ -559,11 +559,11 @@ test('standard embed supports pre-play facade, YouTube styling/feature params, c
   await expect(page.locator('[data-embed-play="true"]')).toHaveCSS('background-color', 'rgb(255, 194, 26)')
 
   // 2. start & end advances playlist automatically when loop=0, and playlist buttons + videoseries work.
-  await page.goto('/embed/embedvid1?playlist=embedvid1,prevvid0002&autoplay=1&mute=1&start=2&end=2.5&enablejsapi=1')
+  await page.goto('/embed/embedvid1?playlist=embedvid1,prevvid0002&autoplay=1&mute=1&start=2&end=5&enablejsapi=1')
   await expect(page.locator('[data-control-id="next"]')).toBeAttached()
   await expect(page.locator('[data-control-id="embed-brand"]')).toHaveAttribute('href', /\/watch\?v=embedvid1/)
 
-  // Reaches end=2.5 and advances playlist to prevvid0002 automatically, where Previous becomes available.
+  // Reaches end=5 and advances playlist to prevvid0002 automatically, where Previous becomes available.
   await expect(page.locator('[data-embed-root="true"]')).toHaveAttribute('data-embed-video-id', 'prevvid0002', { timeout: 10_000 })
   await expect(page.locator('[data-control-id="previous"]')).toBeAttached()
 
