@@ -738,7 +738,9 @@ const lockupByline = (lockup: LockupVideo, parts: LockupPart[]): Byline => {
     }
     // a film's line is its kind and year ('Comedy 2001'), and its picture leads to YouTube Movies
     if (lockup.content_type === 'MOVIE' && name && !label?.endpoint) return { byline: [bylinePart(name)] }
-    return { channel: lockupChannel(lockup, parts[0]) }
+    const channel = lockupChannel(lockup, parts[0])
+    // some collaborations name their makers in one text with no link and no avatars ("Someone and 2 more", measured 2026-12-25)
+    return !channel && name?.includes(' and ') ? { byline: [bylinePart(name)] } : { channel }
   }
   const collaborators = lockupCollaborators(lockup, parts[0])
   const primaryBadges = iconBadges([parts[0]?.icon_name, ...runIcons(lockupPartText(parts[0]))])

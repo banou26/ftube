@@ -97,6 +97,13 @@ describe('a coming game among the live streams', () => {
   })
 })
 
+it('names the makers of a joint video that come without a link', () => {
+  const [joint] = row([lockup('VIDEO', 'jointvideo1', 'Christmas ideas', [
+    [{ text: { content: 'A Potter and 2 more' } }, { text: { content: '263' } }, { text: { content: '5mo ago' } }],
+  ])])?.videos ?? []
+  expect(joint).toMatchObject({ byline: [{ text: 'A Potter and 2 more' }], viewCount: '263', publishedText: '5mo ago' })
+})
+
 // @LofiGirl's Live tab, with a stream that ran for years
 it('reads the length of a stream of more than a thousand hours', () => {
   const [stream] = row([badged(own('5qap5aO4i9A', 'beats to relax to'), '20,843:43:51', 'DEFAULT')])?.videos ?? []
