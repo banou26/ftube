@@ -17,6 +17,7 @@ import { shortsLink } from './links'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { useFrame } from './player-frame'
 import { SeekKnob } from './seek-knob'
+import { clockLength } from './seek-window'
 import { closePlayer } from './session'
 import { VolumeControl } from './volume-control'
 
@@ -585,6 +586,7 @@ export const MiniplayerControls = ({
   videoId,
   state,
   isLive,
+  lengthSeconds,
   revealed = false,
   isShort = false,
   shortsAutoplay = true,
@@ -607,6 +609,7 @@ export const MiniplayerControls = ({
   videoId?: string
   state: PlayerState
   isLive: boolean
+  lengthSeconds?: number
   revealed?: boolean
   isShort?: boolean
   shortsAutoplay?: boolean
@@ -715,6 +718,7 @@ export const MiniplayerControls = ({
   const currentTime = Math.max(0, Math.min(duration || Number.MAX_SAFE_INTEGER, state.currentTime))
   const displayTime = scrubbing && scrubTime !== undefined ? scrubTime : currentTime
   const progress = duration > 0 ? Math.max(0, Math.min(1, displayTime / duration)) : 0
+  const total = formatClockSeconds(clockLength(duration, lengthSeconds))
   const showShortTimeline = isShort && video !== undefined && !isLive
   const classes = [
     playing || isShort ? 'washed' : undefined,
@@ -900,7 +904,7 @@ export const MiniplayerControls = ({
           ? (
             <>
               {/* a live presentation timeline is the stream's own clock, with no duration to show */}
-              {isLive ? undefined : <span className='time'>{formatClockSeconds(displayTime)} / {formatClockSeconds(duration)}</span>}
+              {isLive ? undefined : <span className='time'>{formatClockSeconds(displayTime)} / {total}</span>}
               {playing
                 ? (
                   <VolumeControl
@@ -931,7 +935,7 @@ export const MiniplayerControls = ({
             aria-valuemin={0}
             aria-valuemax={Math.round(duration)}
             aria-valuenow={Math.round(displayTime)}
-            aria-valuetext={`${formatClockSeconds(displayTime)} of ${formatClockSeconds(duration)}`}
+            aria-valuetext={`${formatClockSeconds(displayTime)} of ${total}`}
             onClick={(event: TargetedMouseEvent<HTMLDivElement>) => event.stopPropagation()}
             onKeyDown={onShortProgressKeyDown}
             onPointerDown={(event: TargetedPointerEvent<HTMLDivElement>) => {

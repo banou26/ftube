@@ -1297,6 +1297,7 @@ export const startShakaPlayback = async ({
       audioTrackId: initialAudio?.audioTrackId,
       hasDrc,
       selectAudio,
+      lengthSeconds: session.lengthSeconds,
       storyboards: session.storyboards,
       captionTracks: session.captionTracks,
       translationLanguages: session.translationLanguages,
