@@ -1480,6 +1480,8 @@ const mobileSheetOverlayStyle = css`
     border-radius: 1.6rem;
     border: 1px solid rgba(255, 255, 255, 0.1);
     --bg-menu: #212121;
+    --bg-chip: #272727;
+    --bg-chip-hover: #3f3f3f;
     --text-primary: #ffffff;
     --text-secondary: rgba(255, 255, 255, 0.72);
     --bg-hover: rgba(255, 255, 255, 0.1);

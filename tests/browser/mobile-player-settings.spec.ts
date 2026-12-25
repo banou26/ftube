@@ -47,8 +47,15 @@ test('renders player settings as a bottom sheet on phone viewports and as a popu
   await page.keyboard.press('Tab')
   await expect.poll(() => page.evaluate(() => Boolean(document.querySelector('[data-player-settings-sheet="true"]')?.contains(document.activeElement)))).toBe(true)
 
-  await sheet.getByRole('menuitem', { name: 'More options' }).click()
+  // the sheet is dark over a light page too, and so are its buttons
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+  const editLayout = sheet.getByRole('button', { name: 'Edit player layout' })
+  await expect(editLayout).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(editLayout).toHaveCSS('background-color', 'rgb(39, 39, 39)')
+  await editLayout.hover()
+  await expect(editLayout).toHaveCSS('background-color', 'rgb(63, 63, 63)')
+
+  await sheet.getByRole('menuitem', { name: 'More options' }).click()
   await expect(sheet.getByRole('menuitemcheckbox', { name: /^Ambient mode/ }).locator('.menu-switch')).toHaveCSS('background-color', 'rgb(255, 194, 26)')
   await sheet.getByRole('button', { name: 'Back', exact: true }).click()
 
