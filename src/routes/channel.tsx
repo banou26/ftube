@@ -152,6 +152,7 @@ const CHANNEL_VIEW_QUERY = gql(`
           url
           expandable
           uploads
+          lead
           videos {
             id
             title

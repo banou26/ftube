@@ -978,7 +978,7 @@ const landedTab = (feed: ChannelFeed): SourceChannelTab | undefined => {
 // youtube.com's addresses for a channel other than /channel/<UC id>, which have to be resolved to it first
 const CHANNEL_PATH = /^(?:@|c\/|user\/)/
 
-const HOME_SHELVES = new Set(['Shelf', 'ReelShelf', 'RichShelf', 'HorizontalCardList'])
+const HOME_SHELVES = new Set(['Shelf', 'ReelShelf', 'RichShelf', 'HorizontalCardList', 'ChannelFeaturedContent'])
 
 type ShelfEndpointTitle = {
   endpoint?: { payload?: { browseId?: string } }
@@ -1020,6 +1020,9 @@ const channelHome = (
       }
     }
   }
+  // a "Live now" row has the same programme without its channel and its description, and the cache keeps one copy of a video
+  const lead = home.shelves.find((shelf) => shelf.lead)?.videos[0]
+  for (const shelf of home.shelves) shelf.videos = shelf.videos.map((video) => (video.id === lead?.id ? lead : video))
   // ChannelVideoPlayer carries no length or still of its own; borrow both when the same video sits in a Home row
   if (home.featured) {
     const match = home.shelves.flatMap((shelf) => shelf.videos).find((video) => video.id === home.featured!.id)

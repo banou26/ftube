@@ -94,3 +94,26 @@ test('a row that mixes videos and Shorts has them in order, with pictures of one
   expect(tall![1]).toBe(wide![1])
   expect(tall![0]).toBeLessThan(tall![1]!)
 })
+
+test('a news channel\'s Home starts with its live programme, its channel, viewers and description beside the picture', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await installMockChannel(page, { tabs: { HOME: { home: { shelves: [
+    shelf('Featured', { lead: true, videos: [{
+      id: 'livevideo01', title: 'LIVE: Demo news', thumbnail: still(336, 188), isLive: true, viewCount: '1.4K watching', badges: [],
+      descriptionSnippet: 'News in real time.', channel: { id: 'UCdemo', name: 'Demo studio', isVerified: true },
+    }] }),
+    shelf('Nightly news', { uploads: true, videos: mockVideos(2) }),
+  ] } } } })
+  await page.goto('/@demo')
+
+  const programme = page.getByRole('region', { name: 'Featured', exact: true })
+  await expect(programme.getByRole('link', { name: 'LIVE: Demo news' })).toHaveAttribute('href', '/watch?v=livevideo01', { timeout: 60_000 })
+  await expect(programme.getByRole('link', { name: 'Demo studio' })).toBeVisible()
+  await expect(programme.getByText('1.4K watching')).toBeVisible()
+  await expect(programme.getByText('News in real time.')).toBeVisible()
+  await expect(programme.getByRole('heading', { level: 2 })).toHaveCount(0)
+  const picture = (await programme.locator('.thumb-wrap').boundingBox())!
+  expect(Math.round(picture.width)).toBe(246)
+  expect((await programme.locator('h3').boundingBox())!.x).toBeGreaterThan(picture.x + picture.width)
+  expect((await page.getByRole('region', { name: 'Nightly news' }).boundingBox())!.y).toBeGreaterThan(picture.y + picture.height)
+})

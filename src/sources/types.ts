@@ -449,6 +449,8 @@ export type SourceChannelShelf = {
   expandable?: boolean
   // the channel's own uploads, whose rows youtube.com prints without the channel's name
   uploads?: boolean
+  // one video across the column with its description and no heading, as the live programme that leads a news channel's Home
+  lead?: boolean
   videos: SourceVideo[]
   shorts: SourceVideo[]
   playlists: SourcePlaylist[]

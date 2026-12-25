@@ -143,6 +143,13 @@ const style = css`
     color: var(--text-primary);
   }
 
+  /* youtube.com's: a 246px picture, and texts that end at 862px (measured 2026-12-25) */
+  .lead {
+    --feed-list-thumb-width: 24.6rem;
+    --feed-list-max-width: 86.2rem;
+    --feed-title-size: 1.6rem;
+  }
+
   .shelf-title {
     margin: 0;
     font-size: 2rem;
@@ -338,6 +345,13 @@ const RichShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactiv
 }
 
 const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: boolean }) => {
+  if (shelf.lead) {
+    return (
+      <section className='lead' aria-label={shelf.title}>
+        {shelf.videos.map(video => <VideoCard key={video.id} video={video} variant='shelf' layout='list' showDescription />)}
+      </section>
+    )
+  }
   if (shelf.shorts.length > 0 && shelf.videos.length + shelf.playlists.length + shelf.channels.length + shelf.games.length + shelf.posts.length === 0) {
     return <ShortsShelf shorts={shelf.shorts} />
   }

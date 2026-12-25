@@ -601,6 +601,9 @@ type ChannelShelf {
   # channel's name. A row's video can carry the name all the same: the cache
   # keys a video by its id, so another row of the same video lends it.
   uploads: Boolean
+  # One video across the column with its description and no heading, as the live
+  # programme that leads a news channel's Home.
+  lead: Boolean
   videos: [Video!]!
   shorts: [Video!]!
   playlists: [Playlist!]!

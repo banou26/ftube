@@ -1739,7 +1739,9 @@ export const normalizeChannelShelf = (
     contents?: unknown[]
     cards?: unknown[]
   } | undefined
-  const title = presentText(node?.title) ?? presentText(node?.header?.title)
+  // comes without a title, and its lockup has a search result's rows: the channel with the viewers, then the description
+  const lead = node?.type === 'ChannelFeaturedContent'
+  const title = lead ? 'Featured' : presentText(node?.title) ?? presentText(node?.header?.title)
   if (!title) return undefined
   const url = node?.endpoint?.metadata?.url
   const rich = node?.type === 'RichShelf'
@@ -1748,6 +1750,7 @@ export const normalizeChannelShelf = (
     subtitle: presentText(node?.subtitle) ?? presentText(node?.header?.subtitle),
     url: url?.startsWith('/') && !url.startsWith('//') && !UNROUTED_ROW.test(url) ? url : undefined,
     expandable: rich ? true : undefined,
+    lead: lead ? true : undefined,
     videos: [],
     shorts: [],
     playlists: [],
@@ -1764,7 +1767,7 @@ export const normalizeChannelShelf = (
         shelf.channels.push(channel)
         continue
       }
-      const video = normalizeLockupVideo(item, { own: true })
+      const video = normalizeLockupVideo(item, { own: !lead })
       const playlist = video ? undefined : normalizePlaylistLockup(item, { own: true })
       if (video && lockupLines(item as LockupVideo, true).byline.length === 0) shelf.uploads = true
       if (video) shelf.videos.push(video)

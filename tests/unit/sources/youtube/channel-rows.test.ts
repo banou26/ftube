@@ -2,20 +2,41 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { Parser } from 'youtubei.js'
 
+import { createYoutubeSource } from '../../../../src/sources/youtube'
 import { normalizeChannelShelf } from '../../../../src/sources/youtube/normalize'
 
 /* Rows of a channel's Home as youtube.com sent them signed out on 2026-12-25, cut to the fields that are read. */
 
-const row = (items: object[], extra: object = {}) => normalizeChannelShelf(Parser.parseItem({
+const shelf = (items: object[], extra: object = {}) => ({
   shelfRenderer: { title: { runs: [{ text: 'A row' }] }, content: { horizontalListRenderer: { items } }, ...extra },
-} as never))
+})
 
-const lockup = (kind: string, id: string, title: string, rows: object[][]) => ({ lockupViewModel: {
+const row = (items: object[], extra?: object) => normalizeChannelShelf(Parser.parseItem(shelf(items, extra) as never))
+
+/** The Home of a channel whose page holds these nodes. */
+const home = async (channelId: string, ...nodes: object[]) => {
+  const contents = nodes.map(node => Parser.parseItem(node as never))
+  const source = createYoutubeSource({
+    fetch: globalThis.fetch,
+    createClient: async () => ({
+      getChannel: async () => ({ has_home: true, current_tab: { content: { contents: [{ contents }] } } }),
+    }) as never,
+  })
+  return (await source.channel(channelId)).home
+}
+
+const lockup = (kind: string, id: string, title: string, rows: object[][], description?: string) => ({ lockupViewModel: {
   contentType: `LOCKUP_CONTENT_TYPE_${kind}`,
   contentId: id,
   metadata: { lockupMetadataViewModel: {
     title: { content: title },
-    metadata: { contentMetadataViewModel: { metadataRows: rows.map(metadataParts => ({ metadataParts })) } },
+    metadata: { contentMetadataViewModel: { metadataRows: [
+      ...rows.map(metadataParts => ({ metadataParts })),
+      ...(description ? [{
+        metadataParts: [{ text: { content: description } }],
+        lockupContentMetadataRowExtension: { contentType: 'METADATA_ROW_CONTENT_TYPE_DESCRIPTION' },
+      }] : []),
+    ] } },
   } },
 } })
 
@@ -45,5 +66,39 @@ describe('a row that mixes videos and Shorts', () => {
     expect(row([short('B4htzGNMqNA', 'Tensions'), short('rBKDLJfKvGk', 'Eerie music')]))
       .toMatchObject({ videos: [], shorts: [{ id: 'B4htzGNMqNA' }, { id: 'rBKDLJfKvGk' }] })
     expect(row([own('39n5BNubF8k', 'Ceasefire')])).toMatchObject({ videos: [{ id: '39n5BNubF8k' }], shorts: [] })
+  })
+})
+
+const NBC = 'UCeY0bbntWzzVIaj2z3QigXg'
+
+const channelPart = (id: string, name: string) => ({ text: {
+  content: name,
+  commandRuns: [{ startIndex: 0, length: name.length, onTap: { innertubeCommand: { browseEndpoint: { browseId: id } } } }],
+} })
+
+const live = (lockupNode: ReturnType<typeof lockup>) => ({ lockupViewModel: { ...lockupNode.lockupViewModel, contentImage: { thumbnailViewModel: {
+  image: { sources: [{ url: 'https://i.ytimg.com/vi/2u1tIBwoSN0/hq720_live.jpg', width: 336, height: 188 }] },
+  overlays: [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: 'LIVE', badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE' } }] } }],
+} } } })
+
+describe('the live programme that leads a news channel\'s Home', () => {
+  const programme = live(lockup('VIDEO', '2u1tIBwoSN0', 'LIVE: NBC News NOW', [
+    [channelPart(NBC, 'NBC News'), { text: { content: '1.4K watching' } }],
+  ], 'NBC News NOW is live.'))
+  const lead = {
+    id: '2u1tIBwoSN0', isLive: true, viewCount: '1.4K watching', descriptionSnippet: 'NBC News NOW is live.', channel: { id: NBC, name: 'NBC News' },
+  }
+
+  it('comes first, with its channel, its viewers and its description', async () => {
+    const page = await home(NBC, { channelFeaturedContentRenderer: { items: [programme] } }, shelf([own('39n5BNubF8k', 'Nightly News')]))
+    expect(page?.shelves).toMatchObject([{ lead: true, videos: [lead] }, { videos: [{ id: '39n5BNubF8k' }] }])
+    expect(page?.shelves[1]?.lead).toBeUndefined()
+  })
+
+  // the app's cache keeps one copy of a video, and the later one, without channel and description, would take both away
+  it('is the same in the row of live videos below, which sends neither its channel nor its description', async () => {
+    const twin = live(lockup('VIDEO', '2u1tIBwoSN0', 'LIVE: NBC News NOW', [[{ text: { content: '1.4K watching' } }]]))
+    const page = await home(NBC, { channelFeaturedContentRenderer: { items: [programme] } }, shelf([twin]))
+    expect(page?.shelves[1]).toMatchObject({ uploads: true, videos: [lead] })
   })
 })
