@@ -156,6 +156,13 @@ const embedStyle = css`
     outline-offset: 2px;
   }
 
+  /* too narrow for the start of a stream and the link beside each other */
+  @container player (max-width: 300px) {
+    .slate ~ .embed-brand {
+      display: none;
+    }
+  }
+
   .embed-poster {
     position: absolute;
     inset: 0;
