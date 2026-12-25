@@ -952,6 +952,8 @@ export type SourcePlaylist = {
   /** '28 unavailable videos are hidden': the count holds them, the rows do not. */
   hiddenVideosText?: string
   channel?: SourceChannel
+  // what upstream calls its page: 'View full playlist', 'View full course' or 'View full podcast'
+  pageLabel?: string
 }
 
 // A playlist entry WRAPS its video instead of extending it: `setVideoId` identifies the slot, and the same video can sit in a playlist twice

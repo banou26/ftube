@@ -71,6 +71,7 @@ const SEARCH_RESULTS_QUERY = gql(`
           thumbnail
           videoCountText
           channel { id name avatar isVerified isVerifiedArtist }
+          pageLabel
         }
         ... on SearchCard {
           # aliased: the same selection holds a Video's nullable channel, and one field name cannot be both
@@ -1187,7 +1188,7 @@ const SearchPage = () => {
                       )
                       : undefined}
                     <div>
-                      <Link href={href} className='playlist-link'>View full playlist</Link>
+                      <Link href={href} className='playlist-link'>{row.pageLabel ?? 'View full playlist'}</Link>
                     </div>
                   </div>
                 </article>

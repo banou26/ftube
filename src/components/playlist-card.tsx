@@ -181,7 +181,7 @@ export const playlistCardStyle = css`
 `
 
 export const PlaylistCard = (
-  { id, title, highlight, thumbnail, videoCountText, updatedText, privacy, channelName, fallbackIcon: FallbackIcon }: {
+  { id, title, highlight, thumbnail, videoCountText, updatedText, privacy, channelName, pageLabel, fallbackIcon: FallbackIcon }: {
     id: string
     highlight?: string
     title: string
@@ -190,6 +190,7 @@ export const PlaylistCard = (
     updatedText?: string | null
     privacy?: string | null
     channelName?: string | null
+    pageLabel?: string | null
     fallbackIcon?: PlaylistIcon
   },
 ) => {
@@ -231,7 +232,7 @@ export const PlaylistCard = (
         <h3 className='card-title'>{emphasize(title, highlight)}</h3>
         <div className='card-meta'>
           {Privacy ? <Privacy size={14} strokeWidth={1.5} /> : undefined}
-          <span>{meta.length > 0 ? meta.join(' • ') : 'View full playlist'}</span>
+          <span>{meta.length > 0 ? meta.join(' • ') : pageLabel ?? 'View full playlist'}</span>
         </div>
       </Link>
       <div className='cover-actions'>

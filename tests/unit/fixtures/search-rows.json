@@ -1,0 +1,342 @@
+{
+  "course": {
+    "lockupViewModel": {
+      "contentImage": {
+        "collectionThumbnailViewModel": {
+          "primaryThumbnail": {
+            "thumbnailViewModel": {
+              "image": {
+                "sources": [
+                  {
+                    "url": "https://i.ytimg.com/vi/7UJ4CFRGd-U/hq720.jpg?sqp=-oaymwEXCOgCEMoBSFryq4qpAwkIARUAAIhCGAE=&rs=AOn4CLARrbkMy_L4tOes3g2nSP6UKH4Eew",
+                    "width": 360,
+                    "height": 202
+                  }
+                ]
+              },
+              "overlays": [
+                {
+                  "thumbnailOverlayBadgeViewModel": {
+                    "thumbnailBadges": [
+                      {
+                        "thumbnailBadgeViewModel": {
+                          "icon": {
+                            "sources": [
+                              {
+                                "clientResource": {
+                                  "imageName": "GRADUATION_CAP"
+                                }
+                              }
+                            ]
+                          },
+                          "text": "36 lessons",
+                          "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+                        }
+                      }
+                    ],
+                    "position": "THUMBNAIL_OVERLAY_BADGE_POSITION_BOTTOM_END"
+                  }
+                }
+              ]
+            }
+          },
+          "stackColor": {
+            "lightTheme": 12566463,
+            "darkTheme": 9211020
+          }
+        }
+      },
+      "metadata": {
+        "lockupMetadataViewModel": {
+          "title": {
+            "content": "MIT 18.06 Linear Algebra, Spring 2005"
+          },
+          "metadata": {
+            "contentMetadataViewModel": {
+              "metadataRows": [
+                {
+                  "metadataParts": [
+                    {
+                      "text": {
+                        "content": "MIT OpenCourseWare",
+                        "commandRuns": [
+                          {
+                            "startIndex": 0,
+                            "length": 18,
+                            "onTap": {
+                              "innertubeCommand": {
+                                "browseEndpoint": {
+                                  "browseId": "UCEBb1b_L6zDS3xTUrIALZOw",
+                                  "canonicalBaseUrl": "/@mitocw"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "icon": {
+                        "name": "CHECK_CIRCLE_FILLED",
+                        "height": 14,
+                        "width": 14,
+                        "accessibilityLabel": "Verified"
+                      }
+                    },
+                    {
+                      "text": {
+                        "content": "Course",
+                        "commandRuns": [
+                          {
+                            "startIndex": 0,
+                            "length": 6,
+                            "onTap": {
+                              "innertubeCommand": {
+                                "browseEndpoint": {
+                                  "browseId": "UCEBb1b_L6zDS3xTUrIALZOw",
+                                  "canonicalBaseUrl": "/@mitocw"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "lockupContentMetadataRowExtension": {
+                    "contentType": "METADATA_ROW_CONTENT_TYPE_BYLINE"
+                  }
+                },
+                {
+                  "metadataParts": [
+                    {
+                      "text": {
+                        "content": "An Interview with Gilbert Strang on Teaching Linear Algebra · 7:34",
+                        "commandRuns": [
+                          {
+                            "startIndex": 0,
+                            "length": 67,
+                            "onTap": {
+                              "innertubeCommand": {
+                                "watchEndpoint": {
+                                  "videoId": "7UJ4CFRGd-U",
+                                  "playlistId": "PLE7DDD91010BC51F8"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "metadataParts": [
+                    {
+                      "text": {
+                        "content": "View full course",
+                        "commandRuns": [
+                          {
+                            "startIndex": 0,
+                            "length": 16,
+                            "onTap": {
+                              "innertubeCommand": {
+                                "browseEndpoint": {
+                                  "browseId": "VLPLE7DDD91010BC51F8"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "delimiter": " "
+            }
+          }
+        }
+      },
+      "contentId": "PLE7DDD91010BC51F8",
+      "contentType": "LOCKUP_CONTENT_TYPE_COURSE",
+      "rendererContext": {
+        "commandContext": {
+          "onTap": {
+            "innertubeCommand": {
+              "watchEndpoint": {
+                "videoId": "7UJ4CFRGd-U",
+                "playlistId": "PLE7DDD91010BC51F8",
+                "params": "OAI%3D"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "podcast": {
+    "lockupViewModel": {
+      "contentImage": {
+        "collectionThumbnailViewModel": {
+          "primaryThumbnail": {
+            "thumbnailViewModel": {
+              "image": {
+                "sources": [
+                  {
+                    "url": "https://i.ytimg.com/vi/Ghu6Od2nCuA/hq720.jpg?sqp=-oaymwEXCOgCEMoBSFryq4qpAwkIARUAAIhCGAE=&rs=AOn4CLAOk3EHUj6GNkoX5uNxe9s4T2G2Ww",
+                    "width": 360,
+                    "height": 202
+                  }
+                ]
+              },
+              "overlays": [
+                {
+                  "thumbnailOverlayBadgeViewModel": {
+                    "thumbnailBadges": [
+                      {
+                        "thumbnailBadgeViewModel": {
+                          "icon": {
+                            "sources": [
+                              {
+                                "clientResource": {
+                                  "imageName": "BROADCAST"
+                                }
+                              }
+                            ]
+                          },
+                          "text": "452 episodes",
+                          "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+                        }
+                      }
+                    ],
+                    "position": "THUMBNAIL_OVERLAY_BADGE_POSITION_BOTTOM_END"
+                  }
+                }
+              ]
+            }
+          },
+          "stackColor": {
+            "lightTheme": 10058347,
+            "darkTheme": 9666678
+          }
+        }
+      },
+      "metadata": {
+        "lockupMetadataViewModel": {
+          "title": {
+            "content": "Lex Fridman Podcast"
+          },
+          "metadata": {
+            "contentMetadataViewModel": {
+              "metadataRows": [
+                {
+                  "metadataParts": [
+                    {
+                      "text": {
+                        "content": "Lex Fridman",
+                        "commandRuns": [
+                          {
+                            "startIndex": 0,
+                            "length": 11,
+                            "onTap": {
+                              "innertubeCommand": {
+                                "browseEndpoint": {
+                                  "browseId": "UCSHZKyawb77ixDdsGog4iWA",
+                                  "canonicalBaseUrl": "/@lexfridman"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "icon": {
+                        "name": "CHECK_CIRCLE_FILLED",
+                        "height": 14,
+                        "width": 14,
+                        "accessibilityLabel": "Verified"
+                      }
+                    }
+                  ],
+                  "lockupContentMetadataRowExtension": {
+                    "contentType": "METADATA_ROW_CONTENT_TYPE_BYLINE"
+                  }
+                },
+                {
+                  "metadataParts": [
+                    {
+                      "text": {
+                        "content": "Updated 4 days ago"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "metadataParts": [
+                    {
+                      "text": {
+                        "content": "Anthropic, Claude, Claude Code, AI Agents & the Future of Programming | Lex Fridman Podcast #507 · 2:33:49",
+                        "commandRuns": [
+                          {
+                            "startIndex": 0,
+                            "length": 107,
+                            "onTap": {
+                              "innertubeCommand": {
+                                "watchEndpoint": {
+                                  "videoId": "Ghu6Od2nCuA",
+                                  "playlistId": "PLrAXtmErZgOdP_8GztsuKi9nrraNbKKp4",
+                                  "playerParams": "mAUB"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "metadataParts": [
+                    {
+                      "text": {
+                        "content": "View full podcast",
+                        "commandRuns": [
+                          {
+                            "startIndex": 0,
+                            "length": 17,
+                            "onTap": {
+                              "innertubeCommand": {
+                                "browseEndpoint": {
+                                  "browseId": "VLPLrAXtmErZgOdP_8GztsuKi9nrraNbKKp4"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "delimiter": " "
+            }
+          }
+        }
+      },
+      "contentId": "PLrAXtmErZgOdP_8GztsuKi9nrraNbKKp4",
+      "contentType": "LOCKUP_CONTENT_TYPE_PODCAST",
+      "rendererContext": {
+        "commandContext": {
+          "onTap": {
+            "innertubeCommand": {
+              "watchEndpoint": {
+                "videoId": "Ghu6Od2nCuA",
+                "playlistId": "PLrAXtmErZgOdP_8GztsuKi9nrraNbKKp4",
+                "params": "OAI%3D",
+                "playerParams": "mAUB"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

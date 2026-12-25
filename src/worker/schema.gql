@@ -1215,6 +1215,9 @@ type Playlist {
   # "28 unavailable videos are hidden": the count holds them, the rows do not.
   hiddenVideosText: String
   channel: Channel
+  # What upstream calls its page: 'View full playlist', 'View full course' or
+  # 'View full podcast'.
+  pageLabel: String
 }
 
 # An entry wraps its Video instead of extending it. `setVideoId` identifies the

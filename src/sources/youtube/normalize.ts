@@ -1612,6 +1612,7 @@ export const normalizePlaylistLockup = (input: unknown, { own = false }: { own?:
     videoCountText: badges.map((badge) => badge.text).find((value) => Boolean(value)),
     updatedText: lockupRows(lockup).flat().map((part) => presentText(lockupPartText(part))).find((value) => value?.startsWith('Updated ')),
     channel: playlistLockupChannel(lockup, own),
+    pageLabel: presentText(lockupRows(lockup).flat().map(lockupPartText).find((label) => label?.endpoint?.payload?.browseId?.startsWith('VL'))),
   }
 }
 

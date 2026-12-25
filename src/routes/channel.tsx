@@ -109,6 +109,7 @@ const CHANNEL_VIEW_QUERY = gql(`
           videoCountText
           updatedText
           channel { id name }
+          pageLabel
         }
         cursor
       }
@@ -190,6 +191,7 @@ const CHANNEL_VIEW_QUERY = gql(`
             thumbnail
             videoCountText
             updatedText
+            pageLabel
           }
           channels {
             id
@@ -1081,6 +1083,7 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
                             videoCountText={playlist.videoCountText}
                             updatedText={playlist.updatedText}
                             channelName={activeTab === 'SHOWS' ? playlist.channel?.name : undefined}
+                            pageLabel={playlist.pageLabel}
                           />
                         ))}
                       </div>
