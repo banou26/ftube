@@ -1009,14 +1009,16 @@ export const normalizeSearchChannel = (input: unknown): SourceChannel | undefine
   const id = node.id ?? presentText(node.author?.id)
   const name = presentText(node.author?.name)
   if (!id || !name) return undefined
-  // MISNAMED upstream (youtubei.js parser/classes/Channel.js:25): subscriber_count holds the handle, video_count the subscriber count
-  const handle = handleFromUrl(node.author?.url) ?? presentText(node.subscriber_count)
+  // MISNAMED upstream (youtubei.js parser/classes/Channel.js:25): subscriber_count holds the handle, video_count the subscriber
+  // count. Without a handle ('YouTube Movies') subscriber_count is what it says
+  const line = presentText(node.subscriber_count)
+  const handle = handleFromUrl(node.author?.url) ?? line
   return {
     id,
     name,
     avatar: thumbnail(node.author?.thumbnails, AVATAR_WIDTH),
     handle: handle?.startsWith('@') ? handle : undefined,
-    subscriberCountText: presentText(node.video_count),
+    subscriberCountText: presentText(node.video_count) ?? (line?.startsWith('@') ? undefined : line),
     description: presentText(node.description_snippet),
     isSubscribed: node.subscribe_button?.subscribed,
     ...authorBadges(node.author),

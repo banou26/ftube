@@ -1178,5 +1178,70 @@
         }
       ]
     }
+  },
+  "unhandled": {
+    "channelRenderer": {
+      "channelId": "UClgRkhTL3_hImCAmdLfDE4g",
+      "title": {
+        "simpleText": "YouTube Movies"
+      },
+      "navigationEndpoint": {
+        "browseEndpoint": {
+          "browseId": "UClgRkhTL3_hImCAmdLfDE4g",
+          "canonicalBaseUrl": "/channel/UClgRkhTL3_hImCAmdLfDE4g"
+        }
+      },
+      "thumbnail": {
+        "thumbnails": [
+          {
+            "url": "//yt3.ggpht.com/CLO0IG1iXpslTdxt1UExH-26tWO-yvwag7QjDdIt0udde0o-EJHg0Wv435_ZXDEz-EhI7vId0YU=s88-c-k-c0x00ffffff-no-rj-mo",
+            "width": 88,
+            "height": 88
+          },
+          {
+            "url": "//yt3.ggpht.com/CLO0IG1iXpslTdxt1UExH-26tWO-yvwag7QjDdIt0udde0o-EJHg0Wv435_ZXDEz-EhI7vId0YU=s176-c-k-c0x00ffffff-no-rj-mo",
+            "width": 176,
+            "height": 176
+          }
+        ]
+      },
+      "descriptionSnippet": {
+        "runs": [
+          {
+            "text": "YouTube's movies destination featuring the latest new releases, blockbusters and more."
+          }
+        ]
+      },
+      "shortBylineText": {
+        "runs": [
+          {
+            "text": "YouTube Movies",
+            "navigationEndpoint": {
+              "browseEndpoint": {
+                "browseId": "UClgRkhTL3_hImCAmdLfDE4g",
+                "canonicalBaseUrl": "/channel/UClgRkhTL3_hImCAmdLfDE4g"
+              }
+            }
+          }
+        ]
+      },
+      "subscriptionButton": {
+        "subscribed": false
+      },
+      "ownerBadges": [
+        {
+          "metadataBadgeRenderer": {
+            "icon": {
+              "iconType": "CHECK_CIRCLE_THICK"
+            },
+            "style": "BADGE_STYLE_TYPE_VERIFIED",
+            "tooltip": "Verified"
+          }
+        }
+      ],
+      "subscriberCountText": {
+        "simpleText": "201M subscribers"
+      }
+    }
   }
 }

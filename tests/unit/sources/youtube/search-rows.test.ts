@@ -98,6 +98,10 @@ describe('the rows of a search', () => {
     expect(await search('course')).toMatchObject([{ mixVideoId: undefined }])
   })
 
+  it('says how many follow a channel without a handle', async () => {
+    expect(await search('unhandled')).toMatchObject([{ kind: 'channel', name: 'YouTube Movies', handle: undefined, subscriberCountText: '201M subscribers' }])
+  })
+
   it('names the several channels that made a video on a card', async () => {
     expect((await page([], 'people')).topic).toMatchObject({
       hero: { id: 'TAa8aV8iOHM', subtitle: 'UR · Cristiano • 517K • 1d ago' },
