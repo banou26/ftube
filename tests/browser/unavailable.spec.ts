@@ -222,6 +222,13 @@ test('a film says what it takes to watch it, with a link to youtube.com', async 
   await expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=dockvid0001')
   await expect(link).toHaveAttribute('target', '_blank')
   await expect(page.locator('[data-player-root]')).not.toContainText('unavailable')
+
+  // in the dock of a phone a press opens the player again, not youtube.com
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('header a[href="/"]').first().click()
+  await expect(page.getByRole('complementary', { name: 'Miniplayer' })).toBeVisible()
+  await expect(refusal(page)).toBeVisible()
+  await expect(link).toBeHidden()
 })
 
 test('a refusal a new identity can clear is asked again, then shown and logged', async ({ page }) => {
