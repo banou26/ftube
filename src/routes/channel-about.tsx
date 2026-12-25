@@ -8,7 +8,7 @@ import { Calendar, Channel as ChannelIcon, Explore, Groups, Share, Videos, Views
 import { pillStyle } from '../components/ui/choice-styles'
 import { showToast } from '../components/ui/toast'
 import { gql } from '../generated'
-import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { FTUBE_ORIGIN } from '../origins'
 import { copyShareLink } from '../player/quick-share'
 import { channelLinks } from './channel-links'
 
@@ -120,7 +120,7 @@ const canonicalChannelUrl = (value: string | null | undefined) => {
 }
 
 const shareChannel = async (channel: Channel, button: HTMLButtonElement) => {
-  const url = `${FTUBE_SHARE_ORIGIN}/channel/${encodeURIComponent(channel.id)}`
+  const url = `${FTUBE_ORIGIN}/channel/${encodeURIComponent(channel.id)}`
   if (typeof navigator.share === 'function') {
     try {
       await navigator.share({ title: channel.name, url })

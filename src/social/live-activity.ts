@@ -3,7 +3,7 @@ import type { PartyState, PartyStore } from '../party'
 import type { LiveActivitySocial } from './live-activity-bridge'
 import type { LiveActivitySettings } from './live-activity-settings'
 
-import { FTUBE_SHARE_ORIGIN, partyOrigin } from '../origins'
+import { FTUBE_ORIGIN, partyOrigin } from '../origins'
 import { party as defaultParty, partyLink } from '../party'
 import { getSettings, subscribeSettings } from '../settings'
 import { loadLiveActivitySocial } from './live-activity-bridge'
@@ -12,9 +12,6 @@ import { isSeen } from './places'
 
 /** FTube's Discord Developer Portal application ID used for Social Rich Presence cards. */
 export const FTUBE_DISCORD_APPLICATION_ID = '1580328900880367688'
-
-/** Canonical FTube origin used in clickable Discord Rich Presence links. */
-export const FTUBE_CANONICAL_ORIGIN = FTUBE_SHARE_ORIGIN
 
 /**
  * How long a pause shows, as Social shows one. A session sets nothing once it is over: the library sets a session's
@@ -94,9 +91,9 @@ const httpsOf = (raw: string | undefined): string | undefined => {
 }
 
 const resolvePartyShareOrigin = (): string => {
-  if (typeof window === 'undefined') return FTUBE_CANONICAL_ORIGIN
+  if (typeof window === 'undefined') return FTUBE_ORIGIN
   const origin = partyOrigin(window.location)
-  return origin.startsWith('https://') ? origin : FTUBE_CANONICAL_ORIGIN
+  return origin.startsWith('https://') ? origin : FTUBE_ORIGIN
 }
 
 const mediaPathOf = (meta: Pick<WatchLiveActivityMetadata, 'videoId' | 'isShort'>): string =>
@@ -140,7 +137,7 @@ export const buildWatchLiveActivity = (
   const title = input.title?.trim()
   if (!videoId || !title) return undefined
 
-  const watchUrl = `${FTUBE_CANONICAL_ORIGIN}${mediaPathOf({ videoId, isShort: input.isShort })}`
+  const watchUrl = `${FTUBE_ORIGIN}${mediaPathOf({ videoId, isShort: input.isShort })}`
   const safePartyUrl = httpsOf(input.partyUrl)
   const primaryUrl = safePartyUrl ?? watchUrl
   const sharePrimaryLink = options.showButtons || Boolean(safePartyUrl)
@@ -149,7 +146,7 @@ export const buildWatchLiveActivity = (
   const detail = options.showChannel ? input.channelName?.trim() || undefined : undefined
   const channelId = input.channelId?.trim()
   const channelUrl = detail && options.showButtons && channelId
-    ? `${FTUBE_CANONICAL_ORIGIN}/channel/${encodeURIComponent(channelId)}`
+    ? `${FTUBE_ORIGIN}/channel/${encodeURIComponent(channelId)}`
     : undefined
 
   const image = options.showThumbnail

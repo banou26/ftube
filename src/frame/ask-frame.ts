@@ -1,37 +1,41 @@
-import { keepOnSuccess } from '../keep-on-success'
-import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { toResponse } from './lanes'
 
-// it takes 0.1 to 0.2 s (measured 2026-12-25), and some seconds on a line that is slow and busy
-const PAGE_MS = 8_000
+/*
+ * InnerTube answers a page only where its address holds "youtube", or where it has none, as this one, which its sandbox
+ * takes the origin from (`Origin: null`: each kind of request FTube makes, measured 2026-12-25).
+ */
+const PAGE = `<!doctype html><script>
+  onmessage = async ({ data: [url, init], ports: [port] }) => {
+    const stopped = new AbortController()
+    port.onmessage = () => stopped.abort()
+    try {
+      const response = await fetch(url, { ...init, referrerPolicy: 'no-referrer', signal: stopped.signal })
+      const body = await response.arrayBuffer()
+      port.postMessage({ status: response.status, statusText: response.statusText, headers: [...response.headers], body }, [body])
+    } catch (error) {
+      port.postMessage({ failed: String(error) })
+    }
+  }
+</script>`
 
-/** Opens the page that `askThroughFrame` sends from, so that it is there for the first request. */
-export const openAskPage = keepOnSuccess(() => {
+let asker: Promise<Window> | undefined
+
+/** Opens the frame that `askThroughFrame` sends from, so that it is there for the first request. */
+export const openAskFrame = () => asker ??= new Promise<Window>((resolve) => {
   const frame = document.createElement('iframe')
   frame.hidden = true
-  frame.src = `${FTUBE_SHARE_ORIGIN}/__yt_engine__/ask`
-  const comes = new Promise<Window>((resolve, reject) => {
-    addEventListener('message', function hear({ source, data }) {
-      if (source !== frame.contentWindow || data !== 'ftube-ask-ready') return
-      removeEventListener('message', hear)
-      resolve(frame.contentWindow!)
-    })
-    const fail = () => reject(new TypeError(`${frame.src} did not come`))
-    setTimeout(fail, PAGE_MS)
-    // offline, or where a network blocks that address: a frame tells nobody that its page failed
-    fetch(frame.src, { mode: 'no-cors' }).catch(fail)
-  })
-  comes.catch(() => frame.remove())
+  frame.sandbox.add('allow-scripts')
+  frame.srcdoc = PAGE
+  frame.onload = () => resolve(frame.contentWindow!)
   document.body.append(frame)
-  return comes
 })
 
 /**
- * Sends an InnerTube POST from a page of youtube.fkn.app in a hidden frame, for a site that InnerTube does not answer
- * (`innertubeAnswers`). Through the relay YouTube would answer for the country of FKN's server. It fails as a fetch
- * does: with the signal's reason, else with a TypeError, also where that page does not come.
+ * Sends an InnerTube POST from a hidden frame, for a site that InnerTube does not answer itself. Through the relay
+ * YouTube would answer for the country of FKN's server. It fails as a fetch does: with the signal's reason, else with a
+ * TypeError.
  */
-export const askThroughFrame = (url: string, { body, signal }: RequestInit) => new Promise<Response>((resolve, reject) => {
+export const askThroughFrame = (url: string, { signal, ...init }: RequestInit) => new Promise<Response>((resolve, reject) => {
   signal?.throwIfAborted()
   const { port1, port2 } = new MessageChannel()
   port1.onmessage = ({ data }) => {
@@ -43,5 +47,5 @@ export const askThroughFrame = (url: string, { body, signal }: RequestInit) => n
     port1.postMessage('stop')
     reject(signal.reason)
   }, { once: true })
-  openAskPage().then(asker => asker.postMessage({ url, body }, FTUBE_SHARE_ORIGIN, [port2]), reject)
+  void openAskFrame().then(frame => frame.postMessage([url, init], '*', [port2]))
 })

@@ -2,6 +2,8 @@ import type { BrowserSession } from '../history/browser-history'
 import type { PageRequest, PageResponse } from './agent-protocol'
 import type { TransportRequest, TransportResponse } from './protocol'
 
+import { askThroughFrame } from '../frame/ask-frame'
+import { simpleRequest } from '../frame/lanes'
 import { keepOnSuccess } from '../keep-on-success'
 import { fastPlayerRequestBody, PLAYER_ENDPOINT } from './last-player'
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from './protocol'
@@ -217,15 +219,8 @@ export const armEarlyPlayerPrefetch = (videoId: string, signatureTimestamp: numb
   if (!videoId || !(signatureTimestamp > 0)) return
   clearEarlyPlayer(true)
   const controller = new AbortController()
-  const promise = fetch(PLAYER_ENDPOINT, {
-    method: 'POST',
-    headers: { 'content-type': 'text/plain;charset=UTF-8' },
-    body: fastPlayerRequestBody(videoId, signatureTimestamp),
-    credentials: 'omit',
-    mode: 'cors',
-    redirect: 'follow',
-    signal: controller.signal,
-  }).catch(() => undefined)
+  const promise = askThroughFrame(PLAYER_ENDPOINT, simpleRequest('POST', fastPlayerRequestBody(videoId, signatureTimestamp), controller.signal))
+    .catch(() => undefined)
   const timer = setTimeout(() => {
     if (earlyPlayer?.promise === promise) clearEarlyPlayer(true)
   }, EARLY_PLAYER_TTL_MS)

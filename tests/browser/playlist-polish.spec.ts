@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-import { expect, laneOrigin, test } from './test'
+import { expect, test } from './test'
 
 const PLAYLIST_ID = 'PLBsP89CPrMeNIuvr9j3_EQaMwaNJ6rhuQ'
 const PLAYLIST_PATH = `/playlist?list=${PLAYLIST_ID}`
@@ -97,7 +97,7 @@ test('renders ambient hero, direct Share, and expandable description on desktop'
   await expect(shareButton).toBeVisible()
   await shareButton.click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { __copiedLinks: string[] }).__copiedLinks)).toEqual([
-    `https://youtube.fkn.app${PLAYLIST_PATH}`,
+    `https://ftube.fkn.app${PLAYLIST_PATH}`,
   ])
   await expect(page.getByText('Link copied to clipboard')).toBeVisible()
 
@@ -197,7 +197,7 @@ test('keeps CLS below 0.10 and avoids horizontal overflow on phone 390x844', asy
   expect(errors).toEqual([])
 })
 
-test('linkifies URLs in playlist descriptions with high contrast in light mode and resets expansion across playlists', async ({ page, baseURL }) => {
+test('linkifies URLs in playlist descriptions with high contrast in light mode and resets expansion across playlists', async ({ page }) => {
   test.setTimeout(240_000)
   const errors = collectPageErrors(page)
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -216,7 +216,7 @@ test('linkifies URLs in playlist descriptions with high contrast in light mode a
     await route.fulfill({ response, body: injected })
   })
 
-  await page.goto(`${laneOrigin(baseURL)}${PLAYLIST_PATH}`)
+  await page.goto(PLAYLIST_PATH)
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 
   const side = page.locator('section.playlist-summary.ambient')

@@ -17,7 +17,7 @@ import {
 } from '@fkn/lib/extension'
 import { useEffect, useState } from 'preact/hooks'
 
-import { FTUBE_SHARE_ORIGIN, isSandboxHostname } from './origins'
+import { FTUBE_ORIGIN, isSandboxHostname } from './origins'
 
 /** Exact YouTube hostnames offered for opt-in link handling. youtube.com and youtu.be only forward to these. */
 export const YOUTUBE_LINK_HOSTS = ['www.youtube.com', 'm.youtube.com'] as const
@@ -27,8 +27,8 @@ export type YoutubeLinkHost = typeof YOUTUBE_LINK_HOSTS[number]
 /** What Turn off takes back. FTube 0.0.87 asked for youtube.com as well. */
 export const YOUTUBE_LINK_HOSTS_EVER = ['youtube.com', ...YOUTUBE_LINK_HOSTS] as const
 
-/** Verified FTube origin where approved YouTube links open. Preserves primary and share origins. */
-export const YOUTUBE_LINK_DESTINATION = FTUBE_SHARE_ORIGIN
+/** Where approved YouTube links open. */
+export const YOUTUBE_LINK_DESTINATION = FTUBE_ORIGIN
 
 /** User-visible reason shown inside the extension's consent tab (<= 100 chars, no control or bidi characters). */
 export const YOUTUBE_LINK_REASON = 'Open YouTube links in FTube'
@@ -42,8 +42,8 @@ export type YoutubeLinkSupport =
 
 export type YoutubeLinkRow = {
   host: YoutubeLinkHost
-  state: UrlHandlerState['state']
-  destination?: string
+  /** `old` where it still opens youtube.fkn.app, FTube's other address until December 2026: only its viewer can change that. */
+  state: UrlHandlerState['state'] | 'old'
   decision?: UrlHandlerState['decision']
 }
 
@@ -51,6 +51,7 @@ export type YoutubeLinkSummary = {
   status: UrlHandlerResult['status']
   rows: YoutubeLinkRow[]
   enabledHosts: YoutubeLinkHost[]
+  oldHosts: YoutubeLinkHost[]
   missingHosts: YoutubeLinkHost[]
   enabledCount: number
   allEnabled: boolean
@@ -140,8 +141,7 @@ export const summarizeYoutubeLinkState = (result: UrlHandlerResult): YoutubeLink
     }
     return {
       host,
-      state: match.state,
-      ...(match.destination ? { destination: match.destination } : {}),
+      state: match.state === 'enabled' && match.destination !== YOUTUBE_LINK_DESTINATION ? 'old' : match.state,
       ...(match.decision ? { decision: match.decision } : {}),
     }
   })
@@ -153,6 +153,7 @@ export const summarizeYoutubeLinkState = (result: UrlHandlerResult): YoutubeLink
     status: result.status,
     rows,
     enabledHosts,
+    oldHosts: rows.filter(row => row.state === 'old').map(row => row.host),
     missingHosts,
     enabledCount,
     allEnabled: enabledCount === YOUTUBE_LINK_HOSTS.length,

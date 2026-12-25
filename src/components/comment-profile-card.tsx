@@ -5,7 +5,7 @@ import { useQuery } from 'urql'
 import { Link } from 'wouter'
 
 import { gql } from '../generated'
-import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { FTUBE_ORIGIN } from '../origins'
 import { getFullscreenElement } from '../player/fullscreen'
 import { watchLink } from '../player/links'
 import { subscribeFknInsetTop } from '../player/miniplayer-size'
@@ -472,7 +472,7 @@ export const CommentProfileCard = (
   const videos = (data?.channel?.videos?.items ?? []).slice(0, PREVIEW_VIDEOS)
   const channelHref = `/channel/${author.id}`
   const copyChannel = async () => {
-    const copied = await copyShareLink(`${FTUBE_SHARE_ORIGIN}${channelHref}`, anchor)
+    const copied = await copyShareLink(`${FTUBE_ORIGIN}${channelHref}`, anchor)
     showToast(copied ? 'Link copied to clipboard' : 'Could not copy the link')
     setMore(false)
     moreRef.current?.focus({ preventScroll: true })

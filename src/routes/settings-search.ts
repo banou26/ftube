@@ -224,7 +224,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     ['offer-extension', 'Offer the extension in the header', 'extension|relay|offer|header|connection|banner', {
       condition: 'extension-not-exposed',
     }],
-    ['open-youtube-links', 'Open YouTube links in FTube', 'youtube|links|redirect|handler|open links|extension|youtube.com|www.youtube.com|m.youtube.com|youtube.fkn.app|browser|default'],
+    ['open-youtube-links', 'Open YouTube links in FTube', 'youtube|links|redirect|handler|open links|extension|youtube.com|www.youtube.com|m.youtube.com|browser|default'],
   ]),
   ...group('notifications', 'Channels', [
     ['channel-notifications', 'Manage channel notifications', 'notifications|bell|alerts|channels|subscriptions|per-channel notification levels', {

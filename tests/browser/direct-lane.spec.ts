@@ -4,14 +4,15 @@ import { chromium, firefox } from '@playwright/test'
 
 import { extensionBuild } from './extension-build'
 import { extensionChromiumOptions } from './extension-launch'
-import { dismissFknNotice, expect, laneOrigin, startCaptionsOff, test } from './test'
+import { dismissFknNotice, expect, startCaptionsOff, test } from './test'
 
-// both arms run on laneOrigin, so the flag is the only difference
 const turnOff = (page: Page) => page.addInitScript(() => localStorage.setItem('yt-client:step:direct', '0'))
 
 type Seen = { url: string, method: string, fromEngine: boolean, headers: Record<string, string> }
 
-const sentByEngine = (page: Page, request: Request) => request.frame() === page.mainFrame()
+// what is posted to InnerTube leaves from the engine's hidden frame, and captions from the page
+const sentByEngine = (page: Page, request: Request) =>
+  (request.method() === 'POST' ? request.frame().parentFrame() : request.frame()) === page.mainFrame()
 
 // every request the browser sends itself under a www.youtube.com path from the in-process engine; the catalog lane's
 // requests leave from the relay or the extension, so none of them is seen here
@@ -45,16 +46,15 @@ const expectSimple = (request: Seen) => {
   }
 }
 
-test('signed out, home and a search send InnerTube from the engine frame by default', async ({ page, baseURL }) => {
+test('signed out, home and a search send InnerTube from the engine frame by default', async ({ page }) => {
   test.setTimeout(240_000)
-  const origin = laneOrigin(baseURL)
   const innertube = watchYoutube(page)
 
-  await page.goto(`${origin}/`)
+  await page.goto('/')
   await homeSettled(page)
   await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')
 
-  await page.goto(`${origin}/results?search_query=blender`)
+  await page.goto('/results?search_query=blender')
   await searchShown(page)
   await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')
 
@@ -63,12 +63,12 @@ test('signed out, home and a search send InnerTube from the engine frame by defa
   for (const request of direct) expectSimple(request)
 })
 
-test('with the direct lane, a watch page plays, draws captions read from the engine frame, and seeks', async ({ page, baseURL }) => {
+test('with the direct lane, a watch page plays, draws captions read from the engine frame, and seeks', async ({ page }) => {
   test.setTimeout(240_000)
   await startCaptionsOff(page)
   const innertube = watchYoutube(page)
   const captions = watchYoutube(page, '/api/timedtext')
-  await page.goto(`${laneOrigin(baseURL)}/watch?v=dQw4w9WgXcQ`)
+  await page.goto('/watch?v=dQw4w9WgXcQ')
   const currentTime = () => page.locator('video').evaluate(element => (element as HTMLVideoElement).currentTime)
   await expect.poll(currentTime, { timeout: 120_000 }).toBeGreaterThan(1)
   await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')
@@ -97,30 +97,29 @@ test('with the direct lane, a watch page plays, draws captions read from the eng
 })
 
 // the other arms show the watch sees a direct request, so its empty list here means none was sent
-test('with the direct step turned off, InnerTube takes the catalog lane and nothing leaves from the engine frame (control)', async ({ page, baseURL }) => {
+test('with the direct step turned off, InnerTube takes the catalog lane and nothing leaves from the engine frame (control)', async ({ page }) => {
   test.setTimeout(240_000)
-  const origin = laneOrigin(baseURL)
   await turnOff(page)
   const innertube = watchYoutube(page)
-  await page.goto(`${origin}/`)
+  await page.goto('/')
   await homeSettled(page)
-  await page.goto(`${origin}/results?search_query=blender`)
+  await page.goto('/results?search_query=blender')
   await searchShown(page)
   await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'off')
   expect(await innertube.direct()).toEqual([])
 })
 
-test('with direct requests failing, a search still shows through the catalog lane, which pauses the direct one', async ({ page, baseURL }) => {
+test('with direct requests failing, a search still shows through the catalog lane, which pauses the direct one', async ({ page }) => {
   test.setTimeout(240_000)
   const innertube = watchYoutube(page)
   await page.route('https://www.youtube.com/youtubei/**', (route) => route.abort('failed'))
-  await page.goto(`${laneOrigin(baseURL)}/results?search_query=blender`)
+  await page.goto('/results?search_query=blender')
   await searchShown(page)
   await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'skipped')
   expect((await innertube.direct()).length).toBeGreaterThan(0)
 })
 
-// Firefox refuses youtubei.js's preflighted shape from this origin, so this is the case the simple shape exists for
+// Firefox refuses youtubei.js's preflighted shape, so this is the case the simple shape exists for
 test('in Firefox, a search sends InnerTube from the engine frame', async ({ baseURL }) => {
   test.setTimeout(240_000)
   // the runner hands every browser type the config's launch options, so Chrome's executable and arguments are cleared
@@ -134,7 +133,7 @@ test('in Firefox, a search sends InnerTube from the engine frame', async ({ base
     const page = await browser.newPage()
     await dismissFknNotice(page)
     const innertube = watchYoutube(page)
-    await page.goto(`${laneOrigin(baseURL)}/results?search_query=blender`)
+    await page.goto(`${baseURL}/results?search_query=blender`)
     await searchShown(page)
     await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')
     const direct = await innertube.direct()
@@ -170,7 +169,7 @@ test.describe('with the FKN extension installed', () => {
       page.on('console', (message) => {
         if (message.text().includes('egress →')) egress.push(message.text())
       })
-      await page.goto(`${laneOrigin(baseURL)}/results?search_query=blender`, { waitUntil: 'domcontentloaded' })
+      await page.goto(`${baseURL}/results?search_query=blender`, { waitUntil: 'domcontentloaded' })
       await searchShown(page)
       await expect(page.locator('html')).toHaveAttribute('data-fkn-extension', 'true')
       await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')

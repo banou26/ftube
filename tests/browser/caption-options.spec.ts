@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { cueReader, holdOnCue } from './cues'
 import { installMockPlayback } from './mock-playback'
-import { expect, laneOrigin, startCaptionsOff, test } from './test'
+import { expect, startCaptionsOff, test } from './test'
 
 // the Subtitles menu's Auto-translate and Options against the live source: `dQw4w9WgXcQ` publishes an authored English
 // track and 156 Auto-translate languages
@@ -28,9 +28,8 @@ const shownTrack = (page: Page) => page.locator('video').evaluate((element) => {
   return track && { label: track.label, language: track.language, cues: [...track.cues ?? []].map(cue => (cue as VTTCue).text) }
 })
 
-// Deterministic browser specs stand in for the translation answer on `youtube.localhost` (where the direct lane stays
-// active, as on youtube.fkn.app) so test runs never trigger bursts of translation fetches while still inspecting the
-// real signed URL.
+// Deterministic browser specs stand in for the translation answer so test runs never trigger bursts of translation
+// fetches while still inspecting the real signed URL.
 const answerTranslations = async (page: Page, status: number, body: string) => {
   const asked: URL[] = []
   await page.route(url => url.hostname === 'www.youtube.com' && url.pathname === '/api/timedtext' && url.searchParams.has('tlang'), async (route) => {
@@ -62,7 +61,7 @@ const remembered = (page: Page) => page.evaluate(() => JSON.parse(localStorage.g
 
 test('the Subtitles list offers Auto-translate for a track on screen, and a pick asks YouTube for the translated track, turns the captions into the language, and is remembered', async ({ page, baseURL }) => {
   test.setTimeout(300_000)
-  const url = `${laneOrigin(baseURL)}${VIDEO}`
+  const url = `${baseURL}${VIDEO}`
   const asked = await answerTranslations(page, 200, french)
   await startPlayback(page, url)
   await page.locator('video').evaluate(video => (video as HTMLVideoElement).pause())
@@ -114,7 +113,7 @@ test('the Subtitles list offers Auto-translate for a track on screen, and a pick
 
 test('a refused Auto-translate keeps the captions on screen and named, and a remembered one opens on its track', async ({ page, baseURL }) => {
   test.setTimeout(300_000)
-  const url = `${laneOrigin(baseURL)}${VIDEO}`
+  const url = `${baseURL}${VIDEO}`
   await answerTranslations(page, 429, 'Sorry...')
   await startPlayback(page, url)
   await page.locator('video').evaluate(video => (video as HTMLVideoElement).pause())

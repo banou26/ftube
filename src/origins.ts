@@ -1,18 +1,12 @@
-/** Primary canonical FTube web origin advertised in manifests, docs, and embed defaults. */
-export const FTUBE_PRIMARY_ORIGIN = 'https://ftube.fkn.app'
+/** FTube's address. */
+export const FTUBE_ORIGIN = 'https://ftube.fkn.app'
 
-/** Origin used for external share links and preserved as a first-class live web origin. */
-export const FTUBE_SHARE_ORIGIN = 'https://youtube.fkn.app'
+// the second is the address FTube had beside it until December 2026, which older links name
+const FTUBE_HOSTNAMES = ['ftube.fkn.app', 'youtube.fkn.app']
 
-/** First-party public web origins serving the FTube app. */
-export const FTUBE_ORIGINS = [FTUBE_PRIMARY_ORIGIN, FTUBE_SHARE_ORIGIN] as const
-
-/** Hostnames accepted as first-party FTube origins across middleware and metadata helpers. */
-export const FTUBE_HOSTNAMES = new Set(['ftube.fkn.app', 'youtube.fkn.app'])
-
-/** Returns true when `hostname` identifies one of FTube's public `*.fkn.app` origins. */
+/** Whether a link to `hostname` is one to FTube. */
 export const isFtubeHostname = (hostname: string): boolean =>
-  FTUBE_HOSTNAMES.has(hostname.trim().toLowerCase())
+  FTUBE_HOSTNAMES.includes(hostname.trim().toLowerCase())
 
 /** Returns true when `hostname` is an ephemeral FKN package sandbox host (`*.sdbx.app` or `*.sdbx.localhost`). */
 export const isSandboxHostname = (hostname: string): boolean => {

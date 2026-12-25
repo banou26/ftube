@@ -32,7 +32,7 @@ for (const owner of [true, false]) {
     await expect(row.locator('.post-shelf-card')).toHaveCount(1)
     await expect(row.getByRole('link', { name: 'Comments' })).toHaveAttribute('href', '/post/new')
     await row.getByRole('button', { name: 'Share post' }).click()
-    await expect(host).toHaveAttribute('data-copied', 'https://youtube.fkn.app/post/new')
+    await expect(host).toHaveAttribute('data-copied', 'https://ftube.fkn.app/post/new')
     await row.locator('.post-more').click()
     await expect(page.getByRole('menuitem', { name: 'View post' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: /pin/i })).toHaveCount(0)
@@ -51,6 +51,6 @@ for (const owner of [true, false]) {
     await expect(rich.getByRole('button', { name: 'Like post', exact: true })).toBeDisabled()
     await expect(rich.getByRole('link', { name: 'Comments' })).toHaveAttribute('href', '/post/older')
     await rich.getByRole('button', { name: 'Share post' }).click()
-    await expect(host).toHaveAttribute('data-copied', 'https://youtube.fkn.app/post/older')
+    await expect(host).toHaveAttribute('data-copied', 'https://ftube.fkn.app/post/older')
   })
 }

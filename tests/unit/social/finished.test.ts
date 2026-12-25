@@ -20,7 +20,7 @@ describe('postFinished', () => {
       kind: 'watched',
       title: 'Me at the zoo',
       detail: 'jawed',
-      link: 'https://youtube.fkn.app/watch?v=jNQXAC9IVRw',
+      link: 'https://ftube.fkn.app/watch?v=jNQXAC9IVRw',
       image: 'https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg',
       subject: 'jNQXAC9IVRw',
     }]])

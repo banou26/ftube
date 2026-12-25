@@ -77,7 +77,7 @@ const createControlledParty = () => {
   const buildRoom = (): RoomLike => {
     closed = Promise.withResolvers<RoomEndLike>()
     return {
-      id: 'https://youtube.fkn.app/party-overlay-test',
+      id: 'https://ftube.fkn.app/party-overlay-test',
       invite: `${'A'.repeat(43)}.party-overlay-test`,
       self: member(SELF_ID),
       owner: 'host-1',

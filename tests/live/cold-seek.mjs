@@ -11,7 +11,7 @@ import { extensionChromiumOptions } from '../browser/extension-launch.ts'
 
 const build = extensionBuild(process.env)
 if (!build.path) throw new Error('The cold seek comparison needs the FKN extension')
-const base = new URL(process.env.ORIGIN ?? 'https://youtube.fkn.app')
+const base = new URL(process.env.ORIGIN ?? 'https://ftube.fkn.app')
 
 // YouTube refuses far jumps to a browser that says it is automated, so start one like a viewer's, as plainTest does
 const options = extensionChromiumOptions()

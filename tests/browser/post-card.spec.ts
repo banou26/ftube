@@ -203,7 +203,7 @@ test('renders channel Home Posts shelf cards matching YouTube compact horizontal
   await expect(copyLinkItem).toBeVisible()
   await copyLinkItem.click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { __copiedPostUrls: string[] }).__copiedPostUrls)).toEqual([
-    'https://youtube.fkn.app/post/post-shelf-text',
+    'https://ftube.fkn.app/post/post-shelf-text',
   ])
 })
 

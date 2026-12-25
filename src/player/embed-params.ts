@@ -1,5 +1,5 @@
 import { parseStartSeconds, safeDecode } from '../components/format'
-import { FTUBE_PRIMARY_ORIGIN, isSandboxHostname } from '../origins'
+import { FTUBE_ORIGIN, isSandboxHostname } from '../origins'
 import { MAX_RATE, MIN_RATE } from './rates'
 
 export type EmbedFit = 'contain' | 'cover'
@@ -81,7 +81,7 @@ export type BuildEmbedUrlOptions = {
   showTitle?: boolean
 }
 
-const DEFAULT_EMBED_ORIGIN = FTUBE_PRIMARY_ORIGIN
+const DEFAULT_EMBED_ORIGIN = FTUBE_ORIGIN
 const EMBED_MAX_RATE = Math.max(MAX_RATE, 4)
 
 /** Clamps a playback rate into the range supported by FTube embeds. */

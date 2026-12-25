@@ -145,7 +145,7 @@ test('an open share dialog picks up the active Short’s title even when its seq
   await current.getByRole('button', { name: 'Share', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Share', exact: true })
   const target = dialog.getByRole('link', { name: 'X', exact: true })
-  const link = 'https://youtube.fkn.app/shorts/untitled001'
+  const link = 'https://ftube.fkn.app/shorts/untitled001'
   await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(link)
   await expect(target).toHaveAttribute('href', `https://twitter.com/intent/tweet?url=${encodeURIComponent(link)}`)
   await page.evaluate(() => document.dispatchEvent(new Event('show-title')))
@@ -163,5 +163,5 @@ test('Share in a Shorts tile\'s menu copies the Short\'s /shorts/ link', async (
   const main = await open(page)
   await main.getByRole('button', { name: 'More actions for shorts clip 1', exact: true }).click()
   await page.getByRole('menu', { name: /^More actions for / }).getByRole('menuitem', { name: 'Share', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('https://youtube.fkn.app/shorts/shor0000001')
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('https://ftube.fkn.app/shorts/shor0000001')
 })

@@ -92,7 +92,7 @@ test('Watch later and Share use the exact destination without opening or reading
   await expect(share).toBeFocused()
   await share.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Share', exact: true })
-  await expect(dialog.getByLabel('Share link')).toHaveValue('https://youtube.fkn.app/watch?v=clipAbCdE01')
+  await expect(dialog.getByLabel('Share link')).toHaveValue('https://ftube.fkn.app/watch?v=clipAbCdE01')
   await expect(menu).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)

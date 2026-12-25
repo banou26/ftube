@@ -6,7 +6,7 @@ import { Scissors } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { clampTrimRange, MIN_CLIP_MS } from '../downloads/trim'
-import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { FTUBE_ORIGIN } from '../origins'
 import { clampClipRange, trimRangeToClip } from '../player/clips'
 import { embedCode, shortsLink, watchLink, youtubeShortsLink, youtubeWatchLink } from '../player/links'
 import { playheadOf } from '../player/seek'
@@ -503,10 +503,10 @@ export const ShareDialog = (
     : undefined
 
   const baseUrl = short
-    ? shortsLink(FTUBE_SHARE_ORIGIN, videoId)
-    : watchLink(FTUBE_SHARE_ORIGIN, videoId, { list, clip: activeClip })
+    ? shortsLink(FTUBE_ORIGIN, videoId)
+    : watchLink(FTUBE_ORIGIN, videoId, { list, clip: activeClip })
   const timedUrl = !short && !activeClip && startAt !== undefined && startAt > 0
-    ? watchLink(FTUBE_SHARE_ORIGIN, videoId, { list, t: startAt })
+    ? watchLink(FTUBE_ORIGIN, videoId, { list, t: startAt })
     : undefined
   const url = useStart && timedUrl ? timedUrl : baseUrl
   const youtubeUrl = short

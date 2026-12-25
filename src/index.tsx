@@ -21,8 +21,9 @@ import { looksForSavedSignIn } from './engine/saved-sign-in'
 import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
 import { endSharedSignIn, playAsNobody, readSignedIn } from './engine/signed-in'
 import { freeLine, GIVE_UP_MS, lineIsBusy, noteStart } from './engine/slow-start'
-import { innertubeAnswers, stepEnabled } from './engine/step-flag'
+import { stepEnabled } from './engine/step-flag'
 import { safeDecode } from './components/format'
+import { isSandboxHostname } from './origins'
 import { cardParamsIn } from './player/card-params'
 import { startIn } from './player/places'
 import { parseClipParams } from './player/clips'
@@ -357,8 +358,8 @@ const bootVideoId = bootPath === '/watch' && !cardParamsIn(history.state)
       : undefined
 if (bootVideoId && !readSignedIn()) {
   const lastPlayer = readLastPlayer()
-  // elsewhere the engine asks, once it is there
-  if (lastPlayer?.directSafe && stepEnabled('direct') && innertubeAnswers(location.hostname)) armEarlyPlayerPrefetch(bootVideoId, lastPlayer.signatureTimestamp)
+  // in FKN's sandbox the engine asks, once it is there
+  if (lastPlayer?.directSafe && stepEnabled('direct') && !isSandboxHostname(location.hostname)) armEarlyPlayerPrefetch(bootVideoId, lastPlayer.signatureTimestamp)
 }
 
 let readySource: Awaited<ReturnType<typeof startEngine>> | undefined

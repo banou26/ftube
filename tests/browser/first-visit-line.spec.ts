@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { startBuildServer } from './built-server'
-import { expect, laneOrigin, test } from './test'
+import { expect, test } from './test'
 
 /* What a first visit on a slow line waits for (APP-2310). These run on the built app (`npm run build` first), since only
    there is a worker one file, and the list of the other pages' code there at all. */
@@ -17,28 +17,28 @@ test.beforeAll(async () => {
 
 test.afterAll(() => closeServer?.())
 
-test('a returning visitor\'s early request for the video goes to YouTube only from a site that YouTube answers', async ({ page }) => {
+test('a returning visitor\'s early request for the video goes to YouTube at once, and not from FKN\'s sandbox', async ({ page }) => {
   const early: string[] = []
   await page.route('https://www.youtube.com/youtubei/v1/player**', (route) => {
-    early.push(new URL(route.request().headers().origin!).hostname)
+    early.push(new URL(page.url()).hostname)
     return route.abort()
   })
   await page.addInitScript(() => localStorage.setItem('yt-client:last-player', JSON.stringify({ playerId: '05692067', signatureTimestamp: Math.floor(Date.now() / 86_400_000), directSafe: true })))
-  for (const site of [origin, laneOrigin(origin)]) {
+  for (const site of [origin.replace('localhost', 'ftube.sdbx.localhost'), origin]) {
     await page.goto(`${site}/watch?v=aqz-KE-bpKQ`)
     await expect(page.locator('header')).toBeVisible()
   }
-  expect(early).toEqual(['youtube.localhost'])
+  expect(early).toEqual(['localhost'])
 })
 
 const lazyCode = async (page: Page) => JSON.parse(await page.locator('#lazy-code').textContent({ timeout: 10_000 }) ?? '[]') as string[]
 
 // what the page asked of its own site, with what `held` matches kept back until `arrive`
-const watchSite = async (page: Page, held?: string) => {
+const watchSite = async (page: Page, held?: string | RegExp) => {
   const asked = new Set<string>()
   page.context().on('request', (request) => {
     const url = new URL(request.url())
-    if ([origin, laneOrigin(origin)].includes(url.origin)) asked.add(url.pathname)
+    if (url.origin === origin) asked.add(url.pathname)
   })
   const { promise: arrived, resolve: arrive } = Promise.withResolvers<void>()
   if (held) await page.route(held, async (route) => {
@@ -48,8 +48,9 @@ const watchSite = async (page: Page, held?: string) => {
   return { asked, arrive }
 }
 
-// without it nothing of YouTube's arrives on this address, which InnerTube does not answer
 const FKN_PAGE = 'https://fkn.app/api**'
+// a search's own request, and the page through which it is asked again
+const SEARCH_ANSWER = /^https:\/\/(www\.youtube\.com\/youtubei\/v1\/search|fkn\.app\/api)/
 
 // longer than any page took to fetch the rest of the app
 const FETCHED_BY_MS = 6_000
@@ -85,7 +86,7 @@ test('a video shows its title before any of the media code is there, and nothing
   await expectAllAhead(page, asked)
 })
 
-for (const [what, held] of [['answer', () => FKN_PAGE], ['code', () => `${origin}/assets/search-*.js`]] as const) {
+for (const [what, held] of [['answer', () => SEARCH_ANSWER], ['code', () => `${origin}/assets/search-*.js`]] as const) {
   test(`nothing is fetched ahead until a search has its ${what}`, async ({ page }) => {
     test.setTimeout(240_000)
     const { asked, arrive } = await watchSite(page, held())
@@ -108,7 +109,7 @@ test('over a slow line a search has only what a video starts with fetched ahead,
     performance.now = () => now.call(performance) + 3_000
   })
   const { asked } = await watchSite(page)
-  await page.goto(`${laneOrigin(origin)}/results?search_query=blender`, { waitUntil: 'commit' })
+  await page.goto(`${origin}/results?search_query=blender`, { waitUntil: 'commit' })
   await expect(page.locator('article.result').first()).toBeVisible({ timeout: 90_000 })
   const tunnel = () => [...asked].some(path => /\/libcurl-.*\.wasm$/.test(path))
   expect(tunnel()).toBe(false)
@@ -122,9 +123,9 @@ test('over a slow line a search has only what a video starts with fetched ahead,
   await expectAllAhead(page, asked)
 })
 
-test("a search does not wait for FKN's page where YouTube answers the site itself", async ({ page }) => {
+test("a search does not wait for FKN's page", async ({ page }) => {
   await watchSite(page, FKN_PAGE)
-  await page.goto(`${laneOrigin(origin)}/results?search_query=blender`, { waitUntil: 'commit' })
+  await page.goto(`${origin}/results?search_query=blender`, { waitUntil: 'commit' })
   // FTube goes on without that page after 15 s
   await expect(page.locator('article.result').first()).toBeVisible({ timeout: 12_000 })
 })
@@ -132,6 +133,8 @@ test("a search does not wait for FKN's page where YouTube answers the site itsel
 // @fkn/lib loads FKN's page once more after 10 s by itself, and FTube goes on without it after 15
 test("a search has its answer, and the header its Sign in, also where FKN's page took longer than FTube waits for it", async ({ page }) => {
   test.setTimeout(120_000)
+  // so that only that page brings the answer
+  await page.route('https://www.youtube.com/youtubei/**', route => route.abort('failed'))
   const { arrive } = await watchSite(page, FKN_PAGE)
   await page.goto(`${origin}/results?search_query=blender`, { waitUntil: 'commit' })
   await page.waitForTimeout(18_000)

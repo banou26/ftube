@@ -75,8 +75,8 @@ test('puts Copy link and Copy at current time above share targets, plus Open on 
 
   const copied = await page.evaluate(() => (window as unknown as { __copiedShareUrls: string[] }).__copiedShareUrls)
   expect(copied).toEqual([
-    'https://youtube.fkn.app/watch?v=dockvid0001&list=PLshare1',
-    'https://youtube.fkn.app/watch?v=dockvid0001&list=PLshare1&t=2',
+    'https://ftube.fkn.app/watch?v=dockvid0001&list=PLshare1',
+    'https://ftube.fkn.app/watch?v=dockvid0001&list=PLshare1&t=2',
     'https://www.youtube.com/watch?v=dockvid0001&list=PLshare1',
   ])
 
@@ -98,5 +98,5 @@ test('uses a consistent Copy link label even when playback starts at 0 seconds (
   await dialog.getByRole('button', { name: 'Copy link', exact: true }).click()
 
   const copied = await page.evaluate(() => (window as unknown as { __copiedShareUrls: string[] }).__copiedShareUrls)
-  expect(copied).toEqual(['https://youtube.fkn.app/watch?v=dockvid0001&list=PLshare1'])
+  expect(copied).toEqual(['https://ftube.fkn.app/watch?v=dockvid0001&list=PLshare1'])
 })

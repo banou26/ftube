@@ -30,6 +30,9 @@ vi.mock('../../../src/engine/platform', async (importOriginal) => {
   }
 })
 
+// the early request leaves through a frame, which only a browser has
+vi.mock('../../../src/frame/ask-frame', () => ({ askThroughFrame: (url: string, init: RequestInit) => fetch(url, init) }))
+
 vi.mock('../../../src/frame/known-player', () => ({
   knownPlayer: () => state.knownPlayer,
   loadKnownPlayer: async (id: string) => state.knownPlayerParts?.(id),

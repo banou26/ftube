@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { installMockSocial, readSocialCalls, setMockShare } from './mock-social'
 import { expect, hideFknNotice, test } from './test'
 
-const LINK = 'https://youtube.fkn.app/watch?v=dockvid0001'
+const LINK = 'https://ftube.fkn.app/watch?v=dockvid0001'
 // Social, then youtube.com's targets in its order, measured signed out at 1280 and 412 px on 2026-11-10
 const TARGETS = ['Social', 'Embed', 'Messages', 'WhatsApp', 'Facebook', 'X', 'Email', 'Reddit', 'Pinterest', 'LinkedIn']
 
@@ -92,7 +92,7 @@ test('each target of the Share window opens its share address with the link, its
 
   await dialog.getByRole('button', { name: 'Embed', exact: true }).click()
   const embed = page.getByRole('dialog', { name: 'Embed Video' })
-  // Public shares use youtube.fkn.app. The iframe belongs to the app serving this page.
+  // Public shares use ftube.fkn.app. The iframe belongs to the app serving this page.
   const markup = await embed.getByRole('textbox', { name: 'Embed code' }).inputValue()
   expect(markup.match(/src="([^"]+)"/)?.[1]).toBe(`${new URL(page.url()).origin}/embed/dockvid0001?start=2`)
   await expect(dialog).toHaveCount(0)

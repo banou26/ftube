@@ -14,7 +14,7 @@ import SaveMenu from '../components/save-menu'
 import ShareDialog from '../components/share-dialog'
 import { Thumbnail } from '../components/thumbnail'
 import { useQuickShare } from '../components/use-quick-share'
-import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { FTUBE_ORIGIN } from '../origins'
 import { isTypingTarget } from './controls'
 import { openOnClick, upNextHref } from './end-screen'
 import { ViewingTopics } from './viewing-topics'
@@ -244,7 +244,7 @@ const style = css`
 const ActionPill = ({ onShare }: { onShare: () => void }) => {
   const { details, actions, aside, setAside } = useFrame()!
   const { rate, rating, presses, burst } = useRateVideo(details.videoId, details.likeStatus)
-  const quickShare = useQuickShare(watchLink(FTUBE_SHARE_ORIGIN, details.videoId, { list: details.list }))
+  const quickShare = useQuickShare(watchLink(FTUBE_ORIGIN, details.videoId, { list: details.list }))
   const suggestions = details.conversation ? 'Chat and suggestions' : 'Suggestions'
 
   return (

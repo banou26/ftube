@@ -6,7 +6,7 @@ type HostState = 'off' | 'enabled' | 'denied' | 'revoked' | 'unavailable'
 type MockMode = 'ok' | 'granted' | 'partial' | 'denied' | 'dismissed' | 'changed'
 
 const HOSTS = ['www.youtube.com', 'm.youtube.com'] as const
-const DESTINATION = 'https://youtube.fkn.app'
+const DESTINATION = 'https://ftube.fkn.app'
 const REASON = 'Open YouTube links in FTube'
 
 type BridgeControl = {
@@ -26,6 +26,7 @@ const installUrlHandlerBridge = async (
     hosts?: Partial<Record<typeof HOSTS[number], HostState>>
     mode?: MockMode
     originalStatus?: 'opening' | 'no-original' | 'gesture-required' | 'unavailable'
+    destination?: string
   } = {},
 ) => {
   await page.addInitScript((config) => {
@@ -52,16 +53,18 @@ const installUrlHandlerBridge = async (
     const subscribers = new Set<MessagePort>()
     let mode: MockMode = config.mode ?? 'granted'
     let originalStatus: 'opening' | 'no-original' | 'gesture-required' | 'unavailable' = config.originalStatus ?? 'no-original'
+    // of every choice, until the page asks for another
+    let destination = config.destination
 
     const snapshot = (hosts: readonly string[]) => hosts.map(host => ({
       host,
       state: hostMap[host] ?? 'off',
-      ...(hostMap[host] === 'enabled' ? { destination: 'https://youtube.fkn.app' } : {}),
+      ...(hostMap[host] === 'enabled' ? { destination } : {}),
     }))
 
     window.addEventListener('message', (event: MessageEvent) => {
       if (event.source !== window || event.origin !== location.origin) return
-      const data = event.data as { channel?: string, command?: { action: string, input?: { hosts?: string[] } } } | null
+      const data = event.data as { channel?: string, command?: { action: string, input?: { hosts?: string[], destination?: string } } } | null
       if (!data || data.channel !== 'fkn-url-handlers-v1' || event.ports.length !== 1) return
       const port = event.ports[0]!
       const command = data.command
@@ -96,6 +99,7 @@ const installUrlHandlerBridge = async (
         return
       }
       if (command.action === 'request') {
+        if (mode === 'granted' || mode === 'partial') destination = command.input!.destination!
         if (mode === 'dismissed' || mode === 'changed') {
           port.postMessage({ status: mode, hosts: [] })
           port.close()
@@ -109,7 +113,7 @@ const installUrlHandlerBridge = async (
               host,
               state: hostMap[host] ?? 'denied',
               decision: 'denied',
-              ...(hostMap[host] === 'enabled' ? { destination: 'https://youtube.fkn.app' } : {}),
+              ...(hostMap[host] === 'enabled' ? { destination } : {}),
             })),
           })
           port.close()
@@ -127,7 +131,7 @@ const installUrlHandlerBridge = async (
               host,
               state: hostMap[host] ?? 'off',
               decision: allowed.includes(host) ? 'allowed' : 'denied',
-              ...(hostMap[host] === 'enabled' ? { destination: 'https://youtube.fkn.app' } : {}),
+              ...(hostMap[host] === 'enabled' ? { destination } : {}),
             })),
           })
           port.close()
@@ -141,7 +145,7 @@ const installUrlHandlerBridge = async (
             host,
             state: 'enabled',
             decision: 'allowed',
-            destination: 'https://youtube.fkn.app',
+            destination,
           })),
         })
         port.close()
@@ -165,6 +169,7 @@ const installUrlHandlerBridge = async (
     hosts: initial.hosts ?? {},
     mode: initial.mode ?? 'granted',
     originalStatus: initial.originalStatus ?? 'no-original',
+    destination: initial.destination ?? DESTINATION,
   })
 }
 
@@ -226,7 +231,7 @@ test('manages partial, granted, dismissed, changed, per-host, external revocatio
   await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.setMode('granted'))
   await row.getByRole('button', { name: 'Enable all', exact: true }).click()
   await expect(row.locator('[data-youtube-links-status]')).toHaveAttribute('data-youtube-links-status', 'enabled')
-  await expect(row.locator('[data-youtube-links-status]')).toHaveText('Enabled (youtube.fkn.app). Browser-only.')
+  await expect(row.locator('[data-youtube-links-status]')).toHaveText('Enabled. Browser-only.')
 
   if (process.env.SAVE_APP_1648_SHOTS === '1') {
     await page.setViewportSize({ width: 1280, height: 900 })
@@ -265,6 +270,23 @@ test('manages partial, granted, dismissed, changed, per-host, external revocatio
   // Nothing persisted to FTube settings store
   const stored = await page.evaluate(() => localStorage.getItem('yt-client:settings') ?? '')
   expect(stored).not.toMatch(/urlhandler|linkhandler|openyoutube|youtube\.com/i)
+})
+
+test('a choice that still opens the old address shows as one to update, and a press renews it', async ({ page }) => {
+  await blockExternal(page)
+  await installUrlHandlerBridge(page, { hosts: { 'www.youtube.com': 'enabled' }, destination: 'https://youtube.fkn.app' })
+  await page.goto('/settings?section=account')
+  const row = page.locator('[data-setting-row="open-youtube-links"]')
+  const status = row.locator('[data-youtube-links-status]')
+  await expect(status).toHaveText('YouTube links open youtube.fkn.app, the old address.', { timeout: 20_000 })
+  await expect(page.locator('[data-youtube-link-host="www.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'old')
+  await expect(row.getByRole('button', { name: 'Turn off', exact: true })).toBeVisible()
+
+  await row.getByRole('button', { name: 'Update', exact: true }).click()
+  await expect(page.locator('[data-youtube-link-host="www.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'enabled')
+  await expect(status).toContainText('1 of 2 sites')
+  const asked = await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.calls.filter(call => call.action === 'request'))
+  expect(asked).toEqual([{ action: 'request', input: { hosts: ['www.youtube.com'], destination: DESTINATION, reason: REASON }, userActivation: true }])
 })
 
 test('preserves YouTube routes, encoded query, duplicate params, lc, start, and fragment', async ({ page }) => {

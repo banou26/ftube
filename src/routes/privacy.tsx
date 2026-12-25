@@ -397,8 +397,8 @@ export const PrivacyPage = () => {
         </ul>
         <p>
           Your browser also reaches FKN's own servers ({FKN_DOMAINS.join(' and ')}), and loads FTube itself from
-          ftube.fkn.app or youtube.fkn.app and the videos you keep in FKN from cdn.fkn.app, which Cloudflare serves for
-          FKN, so Cloudflare sees your IP address too.
+          ftube.fkn.app and the videos you keep in FKN from cdn.fkn.app, which Cloudflare serves for FKN, so Cloudflare
+          sees your IP address too.
         </p>
       </section>
 

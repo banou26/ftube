@@ -12,7 +12,7 @@ import { useLocationProperty } from 'wouter/use-browser-location'
 import { highlight as emphasize } from './highlight'
 import { gql } from '../generated'
 import { Check, ChevronLeft, ChevronRight, Close, Comments as MessageSquareText, Dislike, Like, More, Share as Forward } from './symbols'
-import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { FTUBE_ORIGIN } from '../origins'
 import { copyShareLink } from '../player/quick-share'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
@@ -782,7 +782,7 @@ export const PostCard = (
 
   const sharePost = async () => {
     const seq = shareSeqRef.current
-    const url = new URL(`/post/${post.id}`, FTUBE_SHARE_ORIGIN).href
+    const url = new URL(`/post/${post.id}`, FTUBE_ORIGIN).href
     const ok = await copyShareLink(url, shareRef.current)
     if (!mountedRef.current || shareSeqRef.current !== seq) return
     if (ok) {

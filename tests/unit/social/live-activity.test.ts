@@ -31,7 +31,7 @@ const ALLOWED: Access = { ready: true, posts: [], activity: true, asked: [] }
 const NOT_ALLOWED: Access = { ready: true, posts: [], activity: false, asked: [] }
 const AWAY: Access[] = (['signed-out', 'locked', 'setup', 'unavailable'] as const).map(reason => ({ ready: false, reason }))
 const SAMPLE_INVITE = `${'A'.repeat(43)}.room01`
-const SAMPLE_PARTY_URL = `https://youtube.fkn.app/party#${SAMPLE_INVITE}`
+const SAMPLE_PARTY_URL = `https://ftube.fkn.app/party#${SAMPLE_INVITE}`
 
 /**
  * `@banou/social` as a bound player reaches it: each set that reaches Social in order, an activity or nothing as null,
@@ -177,7 +177,7 @@ const setup = (
     getSettings: settings.get,
     subscribeSettings: settings.subscribe,
     party: party.store,
-    partyBaseUrl: () => config?.partyBaseUrl ?? 'https://youtube.fkn.app',
+    partyBaseUrl: () => config?.partyBaseUrl ?? 'https://ftube.fkn.app',
     now: () => now,
   })
   return {
@@ -198,7 +198,7 @@ afterEach(() => {
 })
 
 describe('buildWatchLiveActivity', () => {
-  it('builds a video with its links on youtube.fkn.app, the channel and its picture, the thumbnail, and playback in seconds', () => {
+  it('builds a video with its links on ftube.fkn.app, the channel and its picture, the thumbnail, and playback in seconds', () => {
     expect(buildWatchLiveActivity({
       ...META,
       title: '  Song Title  ',
@@ -209,17 +209,17 @@ describe('buildWatchLiveActivity', () => {
     })).toEqual({
       kind: 'watching',
       title: 'Song Title',
-      titleLink: 'https://youtube.fkn.app/watch?v=dQw4w9WgXcQ',
+      titleLink: 'https://ftube.fkn.app/watch?v=dQw4w9WgXcQ',
       detail: 'Channel One',
-      detailLink: 'https://youtube.fkn.app/channel/UC1',
+      detailLink: 'https://ftube.fkn.app/channel/UC1',
       image: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
       imageText: 'Song Title',
-      imageLink: 'https://youtube.fkn.app/watch?v=dQw4w9WgXcQ',
+      imageLink: 'https://ftube.fkn.app/watch?v=dQw4w9WgXcQ',
       icon: 'https://yt3.ggpht.com/avatar=s88',
       iconText: 'Channel One',
-      iconLink: 'https://youtube.fkn.app/channel/UC1',
-      link: 'https://youtube.fkn.app/watch?v=dQw4w9WgXcQ',
-      buttons: [{ label: 'Watch on FTube', url: 'https://youtube.fkn.app/watch?v=dQw4w9WgXcQ' }],
+      iconLink: 'https://ftube.fkn.app/channel/UC1',
+      link: 'https://ftube.fkn.app/watch?v=dQw4w9WgXcQ',
+      buttons: [{ label: 'Watch on FTube', url: 'https://ftube.fkn.app/watch?v=dQw4w9WgXcQ' }],
       playback: { position: 30, duration: 212, rate: 1.5 },
       discord: { applicationId: FTUBE_DISCORD_APPLICATION_ID, name: 'FTube', show: 'title' },
     })
@@ -245,10 +245,10 @@ describe('buildWatchLiveActivity', () => {
 
     const short = buildWatchLiveActivity({ videoId: 'short999', title: 'Quick Tip', isShort: true, currentTime: 5, duration: 45 })
     expect(short).toMatchObject({
-      titleLink: 'https://youtube.fkn.app/shorts/short999',
+      titleLink: 'https://ftube.fkn.app/shorts/short999',
       imageText: 'FTube Short',
-      link: 'https://youtube.fkn.app/shorts/short999',
-      buttons: [{ label: 'Watch on FTube', url: 'https://youtube.fkn.app/shorts/short999' }],
+      link: 'https://ftube.fkn.app/shorts/short999',
+      buttons: [{ label: 'Watch on FTube', url: 'https://ftube.fkn.app/shorts/short999' }],
     })
 
     expect(buildWatchLiveActivity({ videoId: 'abc', title: '   ' })).toBeUndefined()
@@ -261,7 +261,7 @@ describe('buildWatchLiveActivity', () => {
   })
 
   it('takes a poster that is not https as the thumbnail it falls back to', () => {
-    expect(buildWatchLiveActivity({ ...META, poster: 'blob:https://youtube.fkn.app/1' })?.image).toBe('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg')
+    expect(buildWatchLiveActivity({ ...META, poster: 'blob:https://ftube.fkn.app/1' })?.image).toBe('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg')
     expect(buildWatchLiveActivity({ ...META, channelAvatar: 'http://yt3.ggpht.com/a' })?.icon).toBeUndefined()
   })
 
@@ -330,7 +330,7 @@ describe('buildWatchLiveActivity', () => {
     expect(withParty?.iconLink).toBeUndefined()
 
     const withChannelAndParty = buildWatchLiveActivity({ ...META, partyUrl: SAMPLE_PARTY_URL }, 0, options({ showButtons: true }))
-    expect(withChannelAndParty?.detailLink).toBe('https://youtube.fkn.app/channel/UC1')
+    expect(withChannelAndParty?.detailLink).toBe('https://ftube.fkn.app/channel/UC1')
 
     const withInvalidParty = buildWatchLiveActivity({ ...META, partyUrl: 'http://localhost:4173/party#bad' }, 0, options({ showButtons: false }))
     expect(withInvalidParty?.titleLink).toBeUndefined()
@@ -564,7 +564,7 @@ describe('watch live activity controller', () => {
     expect(social.sets.at(-1)).toBeNull()
     player.paused = false
     handle.sync()
-    expect(social.sets.at(-1)).toMatchObject({ title: 'Next Video', titleLink: 'https://youtube.fkn.app/watch?v=next0000001' })
+    expect(social.sets.at(-1)).toMatchObject({ title: 'Next Video', titleLink: 'https://ftube.fkn.app/watch?v=next0000001' })
 
     // a video changed while it plays shows at once
     handle.update({ ...META, videoId: 'third000001', title: 'Third Video' })
@@ -603,7 +603,7 @@ describe('watch live activity controller', () => {
     first.unbind()
     expect(social.ended).toBe(1)
     second.sync()
-    expect(social.sets.at(-1)?.titleLink).toBe('https://youtube.fkn.app/shorts/short000001')
+    expect(social.sets.at(-1)?.titleLink).toBe('https://ftube.fkn.app/shorts/short000001')
     second.unbind()
   })
 
@@ -674,7 +674,7 @@ describe('watch live activity controller', () => {
     await flushMicrotasks()
     expect(off.party.creates).toBe(0)
     expect(off.party.subscribers()).toBe(0)
-    expect(off.social.sets.at(-1)?.link).toBe(`https://youtube.fkn.app/watch?v=${META.videoId}`)
+    expect(off.social.sets.at(-1)?.link).toBe(`https://ftube.fkn.app/watch?v=${META.videoId}`)
     offHandle.unbind()
 
     for (const blocked of [NOT_ALLOWED, ...AWAY]) {
@@ -702,7 +702,7 @@ describe('watch live activity controller', () => {
       )
       const handle = controller.bind(playerOf(), META)
       await flushMicrotasks()
-      expect(social.sets.at(-1)?.link).toBe(autoWatchTogether ? SAMPLE_PARTY_URL : `https://youtube.fkn.app/watch?v=${META.videoId}`)
+      expect(social.sets.at(-1)?.link).toBe(autoWatchTogether ? SAMPLE_PARTY_URL : `https://ftube.fkn.app/watch?v=${META.videoId}`)
       expect(party.creates).toBe(0)
       handle.unbind()
     }
@@ -719,7 +719,7 @@ describe('watch live activity controller', () => {
     expect(party.creates).toBe(1)
 
     party.emit({ status: 'failed', code: 'unknown' })
-    expect(social.sets.at(-1)?.link).toBe(`https://youtube.fkn.app/watch?v=${META.videoId}`)
+    expect(social.sets.at(-1)?.link).toBe(`https://ftube.fkn.app/watch?v=${META.videoId}`)
     handle.sync()
     expect(party.creates).toBe(1)
 
@@ -740,7 +740,7 @@ describe('watch live activity controller', () => {
     advance(PAUSED_FOR_MS / 2)
     await vi.advanceTimersByTimeAsync(PAUSED_FOR_MS / 2)
     party.emit({ status: 'ended', reason: 'left' })
-    expect(social.sets.at(-1)?.link).toBe(`https://youtube.fkn.app/watch?v=${META.videoId}`)
+    expect(social.sets.at(-1)?.link).toBe(`https://ftube.fkn.app/watch?v=${META.videoId}`)
     expect(handle.getState()).toEqual({ active: true, paused: true, watchTogether: false })
     handle.sync()
     expect(party.creates).toBe(2)
@@ -763,7 +763,7 @@ describe('watch live activity controller', () => {
     party.emit(partyOf('host', ['host'], SAMPLE_INVITE))
     settings.set({ liveActivity: options({ autoWatchTogether: false, showWhilePaused: true }) })
     expect(party.leaves).toBe(0)
-    expect(social.sets.at(-1)?.link).toBe('https://youtube.fkn.app/watch?v=video000002')
+    expect(social.sets.at(-1)?.link).toBe('https://ftube.fkn.app/watch?v=video000002')
     handle.unbind()
   })
 

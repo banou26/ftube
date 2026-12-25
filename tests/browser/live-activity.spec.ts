@@ -257,7 +257,7 @@ test('a finished video is posted once, and a jump to its end is no finish (APP-8
       kind: 'watched',
       title: 'First Search Video',
       detail: 'Channel One',
-      link: 'https://youtube.fkn.app/watch?v=dockvid0001',
+      link: 'https://ftube.fkn.app/watch?v=dockvid0001',
       image: 'https://i.ytimg.com/vi/dockvid0001/hqdefault.jpg',
       subject: 'dockvid0001',
     },
@@ -281,13 +281,13 @@ test('a yes on Social is enough: it shows on play, again on seek, and nothing on
   expect(first).toMatchObject({
     kind: 'watching',
     title: 'First Search Video',
-    titleLink: 'https://youtube.fkn.app/watch?v=dockvid0001',
+    titleLink: 'https://ftube.fkn.app/watch?v=dockvid0001',
     detail: 'Channel One',
-    detailLink: 'https://youtube.fkn.app/channel/UCdockvid0001',
+    detailLink: 'https://ftube.fkn.app/channel/UCdockvid0001',
     image: 'https://i.ytimg.com/vi/dockvid0001/hqdefault.jpg',
-    imageLink: 'https://youtube.fkn.app/watch?v=dockvid0001',
-    link: 'https://youtube.fkn.app/watch?v=dockvid0001',
-    buttons: [{ label: 'Watch on FTube', url: 'https://youtube.fkn.app/watch?v=dockvid0001' }],
+    imageLink: 'https://ftube.fkn.app/watch?v=dockvid0001',
+    link: 'https://ftube.fkn.app/watch?v=dockvid0001',
+    buttons: [{ label: 'Watch on FTube', url: 'https://ftube.fkn.app/watch?v=dockvid0001' }],
     discord: { applicationId: '1580328900880367688', name: 'FTube', show: 'title' },
     playback: { duration: 180, rate: 1 },
   })
@@ -352,7 +352,7 @@ test('auto-start Watch together shares the join link in Rich Presence and marks 
   })
   await watch(page)
 
-  const expectedPartyUrl = `https://youtube.fkn.app/party#${MOCK_PARTY_INVITE}`
+  const expectedPartyUrl = `https://ftube.fkn.app/party#${MOCK_PARTY_INVITE}`
   await expect.poll(() => readPartyRoomCreates(page), { timeout: 15_000 }).toBe(1)
   await expect(page.getByRole('button', { name: /Hosting/ })).toBeVisible({ timeout: 15_000 })
   await expect.poll(async () => (await readSets(page)).at(-1)?.link, { timeout: 15_000 }).toBe(expectedPartyUrl)

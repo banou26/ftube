@@ -1,8 +1,8 @@
-import { onUrlHandlersChange, type UrlHandlerState } from '@fkn/lib/extension'
+import { onUrlHandlersChange } from '@fkn/lib/extension'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { promptExtensionInstall } from '../engine/platform'
-import { FTUBE_PRIMARY_ORIGIN } from '../origins'
+import { FTUBE_ORIGIN } from '../origins'
 import {
   describeYoutubeLinkActionOutcome,
   detectYoutubeLinkSupport,
@@ -16,15 +16,17 @@ import {
   YOUTUBE_LINK_HOSTS_EVER,
   type YoutubeLinkFeedback,
   type YoutubeLinkHost,
+  type YoutubeLinkRow,
   type YoutubeLinkSummary,
 } from '../url-handlers'
 import { EXTENSION_URL } from './extension-notice'
 import { Disclosure } from './settings-fields'
 
-const OPEN_WEB_SETTINGS_URL = `${FTUBE_PRIMARY_ORIGIN}/settings?section=account&setting=open-youtube-links`
+const OPEN_WEB_SETTINGS_URL = `${FTUBE_ORIGIN}/settings?section=account&setting=open-youtube-links`
 
-const STATE_LABELS: Record<UrlHandlerState['state'], string> = {
+const STATE_LABELS: Record<YoutubeLinkRow['state'], string> = {
   enabled: 'Enabled',
+  old: 'Opens youtube.fkn.app',
   off: 'Off',
   denied: 'Declined',
   revoked: 'Revoked',
@@ -35,13 +37,14 @@ const statusNote = (supported: boolean, loading: boolean, summary: YoutubeLinkSu
   if (!supported) return 'Off. Browser-only; not synced with FKN.'
   if (loading) return 'Checking link handling...'
   if (summary.anyUnavailable) return 'Could not read current link status from the extension.'
-  if (summary.allEnabled) return 'Enabled (youtube.fkn.app). Browser-only.'
-  if (summary.someEnabled) return `Enabled for ${summary.enabledCount} of ${YOUTUBE_LINK_HOSTS.length} sites (youtube.fkn.app). Browser-only.`
+  if (summary.oldHosts.length > 0) return 'YouTube links open youtube.fkn.app, the old address.'
+  if (summary.allEnabled) return 'Enabled. Browser-only.'
+  if (summary.someEnabled) return `Enabled for ${summary.enabledCount} of ${YOUTUBE_LINK_HOSTS.length} sites. Browser-only.`
   return 'Off. Browser-only; not synced with FKN.'
 }
 
 /**
- * Off-by-default browser-local setting for opening approved YouTube hosts at `https://youtube.fkn.app`
+ * Off-by-default browser-local setting for opening approved YouTube hosts in FTube
  * via `@fkn/lib/extension` (`urlHandlers` on extension ABI 9). Never writes grants to localStorage or
  * FKN cloud settings sync.
  */
@@ -122,8 +125,10 @@ export const YoutubeLinksSettings = () => {
     })
   }
 
+  const old = summary.oldHosts.length > 0
   const summaryValue = !supported || loading
     ? undefined
+    : old ? 'Old address'
     : summary.allEnabled ? 'All enabled'
     : summary.someEnabled ? `${summary.enabledCount} of ${YOUTUBE_LINK_HOSTS.length}`
     : 'Off'
@@ -140,6 +145,7 @@ export const YoutubeLinksSettings = () => {
               !supported ? 'off'
                 : loading ? 'checking'
                 : summary.anyUnavailable ? 'unavailable'
+                : old ? 'old'
                 : summary.allEnabled ? 'enabled'
                 : summary.someEnabled ? 'partial'
                 : 'off'
@@ -155,12 +161,12 @@ export const YoutubeLinksSettings = () => {
               className='choice'
               data-setting-target='open-youtube-links'
               disabled={busy}
-              onClick={() => runAction('enable', summary.someEnabled ? summary.missingHosts : YOUTUBE_LINK_HOSTS)}
+              onClick={() => runAction('enable', old ? summary.oldHosts : summary.missingHosts)}
             >
-              {summary.someEnabled ? 'Enable all' : 'Enable'}
+              {old ? 'Update' : summary.someEnabled ? 'Enable all' : 'Enable'}
             </button>
           )}
-          {summary.someEnabled && (
+          {(summary.someEnabled || old) && (
             <button
               type='button'
               className='choice'
@@ -194,7 +200,7 @@ export const YoutubeLinksSettings = () => {
         title='Websites'
         value={summaryValue}
         id='youtube-link-hosts'
-        open={summary.someEnabled}
+        open={summary.someEnabled || old}
       >
         {summary.rows.map(row => (
           <div
@@ -221,11 +227,11 @@ export const YoutubeLinksSettings = () => {
               <button
                 type='button'
                 className='choice'
-                aria-label={`Enable ${row.host}`}
+                aria-label={`${row.state === 'old' ? 'Update' : 'Enable'} ${row.host}`}
                 disabled={busy}
                 onClick={() => runAction('enable', [row.host], row.host)}
               >
-                Enable
+                {row.state === 'old' ? 'Update' : 'Enable'}
               </button>
             )}
           </div>

@@ -1,4 +1,4 @@
-import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { FTUBE_ORIGIN } from '../origins'
 import { loadLiveActivitySocial } from './live-activity-bridge'
 
 /** Posts a video its viewer finished to their Social page, if they allowed that on Social, which hears of no video otherwise. */
@@ -11,7 +11,7 @@ export const postFinished = async ({ videoId, title, channelName }: { videoId: s
     kind: 'watched',
     title,
     detail: channelName,
-    link: `${FTUBE_SHARE_ORIGIN}/watch?v=${videoId}`,
+    link: `${FTUBE_ORIGIN}/watch?v=${videoId}`,
     image: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
     subject: videoId,
   })

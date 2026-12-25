@@ -28,6 +28,7 @@ vi.mock('../../../src/engine/agent-source', () => ({ agentSource: () => 'the age
 vi.mock('../../../src/frame/index', () => ({ createDirectFrameApi: () => ({}), closeEngineSessions: () => {} }))
 vi.mock('../../../src/frame/innertube', () => ({ initInnertube: () => {}, resetInnertubeState: () => {} }))
 vi.mock('../../../src/frame/watch-page', () => ({ resetWatchPageState: () => {} }))
+vi.mock('../../../src/frame/ask-frame', () => ({ openAskFrame: async () => {} }))
 vi.mock('../../../src/frame/botguard', () => ({ resetPoTokenSession: async () => {} }))
 
 // MessagePort deliveries are macrotasks the fake timers do not move

@@ -21,6 +21,9 @@ vi.mock('@fkn/lib', () => ({
   setMissingExtensionHandler: () => {},
 }))
 
+// the early request leaves through a frame, which only a browser has
+vi.mock('../../../src/frame/ask-frame', () => ({ askThroughFrame: (url: string, init: RequestInit) => fetch(url, init) }))
+
 // the broker iframe loads as soon as it is appended, and the egress worker is inert
 const installWindow = () => {
   vi.stubGlobal('Worker', class {

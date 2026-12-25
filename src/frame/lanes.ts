@@ -44,8 +44,8 @@ export type LaneRequest = { method: string, headers: Record<string, string>, bod
 export type Lane = (url: string, request: LaneRequest, signal?: AbortSignal) => Promise<Response>
 
 /**
- * - `direct`: the browser's own fetch, as a CORS simple request with no credentials, on ftube.fkn.app through a page that
- *   InnerTube answers (ask-frame.ts).
+ * - `direct`: the browser's own fetch, as a CORS simple request with no credentials. What is posted leaves from a frame
+ *   that InnerTube answers (ask-frame.ts).
  * - `catalog`: the extension's fetch when it is exposed, else the FKN relay.
  * - `session`: the FKN page's own fetch, on its jar, which holds the YouTube session.
  * - `media`: the extension's fetch, else libcurl over WebVPN.

@@ -37,8 +37,8 @@ vi.mock('../../../src/frame/botguard', () => ({
 }))
 
 const askFrame = vi.hoisted(() => ({
-  askThroughFrame: async () => new Response('page of youtube.fkn.app'),
-  openAskPage: vi.fn(async () => {}),
+  askThroughFrame: async () => new Response('frame'),
+  openAskFrame: vi.fn(async () => {}),
 }))
 vi.mock('../../../src/frame/ask-frame', () => askFrame)
 
@@ -90,7 +90,7 @@ describe('starting the in-process local engine', () => {
   beforeEach(() => {
     vi.resetModules()
     vi.stubGlobal('location', { hostname: 'ftube.fkn.app' })
-    askFrame.openAskPage.mockClear()
+    askFrame.openAskFrame.mockClear()
     frameModule.created = 0
     frameModule.closed = 0
     innertubeState.resets = 0
@@ -117,8 +117,7 @@ describe('starting the in-process local engine', () => {
   })
 
   it.each([
-    ['https://ftube.fkn.app', 'page of youtube.fkn.app'],
-    ['https://youtube.fkn.app', 'own fetch'],
+    ['https://ftube.fkn.app', 'frame'],
     ['https://06jdlc3z1v7m2dldzfx50mth7p.sdbx.app', 'extension'],
   ])('signed out on %s, asks YouTube for lists by its own way: %s (APP-2310, APP-2332)', async (origin, way) => {
     installHost()
@@ -140,8 +139,8 @@ describe('starting the in-process local engine', () => {
     ['https://ftube.fkn.app', false, true, 1],
     ['https://ftube.fkn.app', false, false, 0],
     ['https://ftube.fkn.app', true, true, 0],
-    ['https://youtube.fkn.app', false, true, 0],
-  ])('opens the page that lists go through ahead of them: on %s, signed in %s, direct %s, %s times', async (origin, signedIn, direct, times) => {
+    ['https://06jdlc3z1v7m2dldzfx50mth7p.sdbx.app', false, true, 0],
+  ])('opens the frame that lists go through ahead of them: on %s, signed in %s, direct %s, %s times', async (origin, signedIn, direct, times) => {
     installHost(signedIn ? { [SIGNED_IN_KEY]: '1' } : {})
     vi.stubGlobal('location', { origin, hostname: new URL(origin).hostname })
     const { host, answerCookie } = fakeAgentHost(signedIn)
@@ -149,7 +148,7 @@ describe('starting the in-process local engine', () => {
     const { startLocalEngine } = await import('../../../__yt_engine__/local')
     const handle = await startLocalEngine({ platform: fakePlatform(), agentHost: host, direct })
     expect(handle.signedIn).toBe(signedIn)
-    expect(askFrame.openAskPage).toHaveBeenCalledTimes(times)
+    expect(askFrame.openAskFrame).toHaveBeenCalledTimes(times)
     handle.close()
   })
 

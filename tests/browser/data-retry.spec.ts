@@ -1,6 +1,6 @@
 import type { BrowserContext, Locator, Page, Route } from '@playwright/test'
 
-import { expect, laneOrigin, test } from './test'
+import { expect, test } from './test'
 
 const OFFLINE_LINE = 'You\'re offline. Check your connection.'
 
@@ -8,7 +8,7 @@ type Endpoint = 'search' | 'browse' | 'next'
 
 const endpointUrl = (endpoint: Endpoint) => new RegExp(`^https://www\\.youtube\\.com/youtubei/v1/${endpoint}\\?`)
 
-/* Signed out on laneOrigin, InnerTube is asked from the page itself, so these routes are the page's data requests.
+/* Signed out, InnerTube is asked from the browser itself, so these routes are the page's data requests.
    An answer is final whatever its status; a request that gets no answer at all is sent again through the catalog
    lane (the extension or FKN's relay), which a route here cannot reach, so the failures below are answers. */
 const fail = (page: Page, endpoint: Endpoint, answer: (route: Route) => Promise<void>) => page.route(endpointUrl(endpoint), answer)
@@ -50,14 +50,14 @@ const backOnline = async (page: Page, context: BrowserContext) => {
 
 const noFailure = (page: Page) => expect(page.locator('main').getByRole('alert')).toHaveCount(0)
 
-test('a search whose answer was cut short, and again right as the browser comes back online, loads once the connection settles', async ({ page, context, baseURL }) => {
+test('a search whose answer was cut short, and again right as the browser comes back online, loads once the connection settles', async ({ page, context }) => {
   test.setTimeout(240_000)
   let answered = 0
   await fail(page, 'search', (route) => {
     answered += 1
     return cutShort(route)
   })
-  await page.goto(`${laneOrigin(baseURL)}/results?search_query=rick+astley`)
+  await page.goto('/results?search_query=rick+astley')
   await failureShown(page)
   const before = answered
 
@@ -69,10 +69,10 @@ test('a search whose answer was cut short, and again right as the browser comes 
   await noFailure(page)
 })
 
-test('a channel whose data failed loads by itself once the browser is back online', async ({ page, context, baseURL }) => {
+test('a channel whose data failed loads by itself once the browser is back online', async ({ page, context }) => {
   test.setTimeout(240_000)
   await fail(page, 'browse', serverError)
-  await page.goto(`${laneOrigin(baseURL)}/channel/UCuAXFkgsw1L7xaCfnd5JJOw`)
+  await page.goto('/channel/UCuAXFkgsw1L7xaCfnd5JJOw')
   await failureShown(page)
 
   await restore(page, 'browse')
@@ -81,10 +81,10 @@ test('a channel whose data failed loads by itself once the browser is back onlin
   await noFailure(page)
 })
 
-test('a playlist whose data failed loads on Try again', async ({ page, baseURL }) => {
+test('a playlist whose data failed loads on Try again', async ({ page }) => {
   test.setTimeout(240_000)
   await fail(page, 'browse', serverError)
-  await page.goto(`${laneOrigin(baseURL)}/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI`)
+  await page.goto('/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI')
   const alert = await failureShown(page)
 
   await restore(page, 'browse')
@@ -93,10 +93,10 @@ test('a playlist whose data failed loads on Try again', async ({ page, baseURL }
   await noFailure(page)
 })
 
-test('Home whose data failed loads by itself once the browser is back online', async ({ page, context, baseURL }) => {
+test('Home whose data failed loads by itself once the browser is back online', async ({ page, context }) => {
   test.setTimeout(240_000)
   await fail(page, 'browse', serverError)
-  await page.goto(`${laneOrigin(baseURL)}/`)
+  await page.goto('/')
   await failureShown(page)
 
   await restore(page, 'browse')
@@ -105,10 +105,10 @@ test('Home whose data failed loads by itself once the browser is back online', a
   await noFailure(page)
 })
 
-test('a watch page whose data failed loads its details and comments once the browser is back online', async ({ page, context, baseURL }) => {
+test('a watch page whose data failed loads its details and comments once the browser is back online', async ({ page, context }) => {
   test.setTimeout(240_000)
   await fail(page, 'next', serverError)
-  await page.goto(`${laneOrigin(baseURL)}/watch?v=dQw4w9WgXcQ`)
+  await page.goto('/watch?v=dQw4w9WgXcQ')
   await failureShown(page)
   // one line for the page: the comments read the same endpoint, so they wait for the details rather than fail beside them
   const main = page.locator('main')
@@ -128,9 +128,9 @@ test('a playlist that does not exist shows youtube.com\'s own line, with nothing
   await noFailure(page)
 })
 
-test('a channel\'s later page that failed says so at the bottom of the list, under the header it keeps', async ({ page, baseURL }) => {
+test('a channel\'s later page that failed says so at the bottom of the list, under the header it keeps', async ({ page }) => {
   test.setTimeout(240_000)
-  await page.goto(`${laneOrigin(baseURL)}/channel/UCuAXFkgsw1L7xaCfnd5JJOw/videos`)
+  await page.goto('/channel/UCuAXFkgsw1L7xaCfnd5JJOw/videos')
   const videos = page.locator('main .videos a[href^="/watch"]')
   await expect(videos.first()).toBeVisible({ timeout: 120_000 })
   const before = await videos.count()
@@ -150,11 +150,11 @@ test('a channel\'s later page that failed says so at the bottom of the list, und
   await noFailure(page)
 })
 
-test('a channel\'s Posts that failed say so in one line rather than that there are none, and load on Try again', async ({ page, baseURL }) => {
+test('a channel\'s Posts that failed say so in one line rather than that there are none, and load on Try again', async ({ page }) => {
   test.setTimeout(240_000)
   // The initial channel response now supplies the first page of posts. There is no second read to fail.
   await failWhen(page, 'browse', isPostsTab, serverError)
-  await page.goto(`${laneOrigin(baseURL)}/@mkbhd/posts`)
+  await page.goto('/@mkbhd/posts')
   const alert = await failureShown(page)
   await expect(page.locator('main')).not.toContainText('This channel has no posts.')
 
@@ -165,9 +165,9 @@ test('a channel\'s Posts that failed say so in one line rather than that there a
   await noFailure(page)
 })
 
-test('a comment\'s replies and a watch page\'s later comments that failed say so in one line each and load on Try again', async ({ page, baseURL }) => {
+test('a comment\'s replies and a watch page\'s later comments that failed say so in one line each and load on Try again', async ({ page }) => {
   test.setTimeout(240_000)
-  await page.goto(`${laneOrigin(baseURL)}/watch?v=dQw4w9WgXcQ`)
+  await page.goto('/watch?v=dQw4w9WgXcQ')
   const thread = page.locator('main .comment').filter({ has: page.locator('button.replies') }).first()
   await expect(thread).toBeVisible({ timeout: 120_000 })
 

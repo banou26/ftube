@@ -11,7 +11,7 @@ import { Check, Share } from '../components/symbols'
 import { useQuickShare } from '../components/use-quick-share'
 import { formatClockSeconds } from '../downloads/trim'
 import { captionControlCopy } from '../frame/captions'
-import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { FTUBE_ORIGIN } from '../origins'
 import { useSetting } from '../settings'
 import { shortsLink } from './links'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
@@ -460,7 +460,7 @@ let shareCode: Promise<ShareModule> | undefined
 const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, revealed: boolean }) => {
   const details = useFrame()?.details
   const { rate, rating, presses, burst } = useRateVideo(details?.videoId ?? '', details?.likeStatus)
-  const quickShare = useQuickShare(details ? shortsLink(FTUBE_SHARE_ORIGIN, details.videoId) : '')
+  const quickShare = useQuickShare(details ? shortsLink(FTUBE_ORIGIN, details.videoId) : '')
   const [sheet, setSheet] = useState<{ Sheet: ShareModule['ShareDialog'], body: HTMLElement }>()
   // set at the button's own pointerdown, which runs before the dock's handler reveals the controls for that touch
   const touchPress = useRef({ hidden: false, at: 0 })

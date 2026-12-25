@@ -14,7 +14,7 @@ import { Check, Downloads, More, Playlists, Share as Share2, WatchLater } from '
 import { highlight as emphasize } from './highlight'
 import { gql } from '../generated'
 import { AddToPlaylistDocument } from '../generated/graphql'
-import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { FTUBE_ORIGIN } from '../origins'
 import { openDownloadDialog } from '../downloads/store'
 import { normalizeDescriptionText, useVideoDescription } from '../feeds/descriptions'
 import { watchedPercent } from '../history/watched'
@@ -174,7 +174,7 @@ const CardMenuPanel = (
 
   const onShare = () => {
     // deliberately without the playlist context: a shared link opens the video, not a queue
-    const url = short ? shortsLink(FTUBE_SHARE_ORIGIN, videoId) : `${FTUBE_SHARE_ORIGIN}${watchHrefFor(videoId)}`
+    const url = short ? shortsLink(FTUBE_ORIGIN, videoId) : `${FTUBE_ORIGIN}${watchHrefFor(videoId)}`
     const clipboard = navigator.clipboard
     if (!clipboard) {
       showToast('Could not copy the link')

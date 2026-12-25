@@ -31,7 +31,7 @@ import { matchesLibraryKind } from '../feeds/library'
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { DeleteCreatedPlaylistDocument } from '../generated/graphql'
-import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { FTUBE_ORIGIN } from '../origins'
 import { playlistAuthScope, playlistViewer } from '../player/playlist-data'
 import { useOwnPlaylist } from '../playlists/page'
 import { isOwnPlaylist, playlistStore } from '../playlists/store'
@@ -999,7 +999,7 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
       showToast('Could not copy the link')
       return
     }
-    void clipboard.writeText(`${FTUBE_SHARE_ORIGIN}${playlistHrefFor(listId)}`).then(
+    void clipboard.writeText(`${FTUBE_ORIGIN}${playlistHrefFor(listId)}`).then(
       () => showToast('Link copied to clipboard'),
       () => showToast('Could not copy the link'),
     )

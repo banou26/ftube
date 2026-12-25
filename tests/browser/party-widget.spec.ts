@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 
 import type { PartyWidgetHarnessApi } from './fixtures/party-widget-harness'
 
-import { expect, laneOrigin, test } from './test'
+import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/party-widget-harness.tsx'
 const VALID_INVITE = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/room-1'
@@ -205,14 +205,14 @@ test('lists what the others would like to watch, for the host to decide', async 
   await expect(header).toBeFocused()
 })
 
-// Mutation: build the invite on the share origin youtube.fkn.app, and a guest opens it on another of FTube's websites,
-// where the room is not FTube's own and Social proves nobody in it.
+// Mutation: build the invite on https://ftube.fkn.app always, and a guest opens it on another of FTube's websites, where
+// the room is not FTube's own and Social proves nobody in it.
 test('builds the invite link on the origin that opened the room, its scope then left out', async ({ page, baseURL }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
   // a host name that is not loopback, as ftube.fkn.app is not
-  const origin = laneOrigin(baseURL)
+  const origin = baseURL!.replace('localhost', 'ftube.localhost')
   await page.goto(`${origin}/privacy`)
   const host = await mount(page)
 

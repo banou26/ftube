@@ -162,11 +162,11 @@ test("the copy rows write public share links and embed this application, with th
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
 
   await select(page, 'Copy video URL')
-  await expect.poll(clipboard).toBe(`https://youtube.fkn.app/watch?v=${VIDEO_ID}`)
+  await expect.poll(clipboard).toBe(`https://ftube.fkn.app/watch?v=${VIDEO_ID}`)
   await expect(page.locator('[data-bezel="link"]')).toBeAttached()
 
   await select(page, 'Copy video URL at current time')
-  await expect.poll(clipboard).toBe(`https://youtube.fkn.app/watch?v=${VIDEO_ID}&t=7`)
+  await expect.poll(clipboard).toBe(`https://ftube.fkn.app/watch?v=${VIDEO_ID}&t=7`)
 
   await select(page, 'Copy embed code')
   const { width, height } = (await player(page).boundingBox())!

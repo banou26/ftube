@@ -32,9 +32,9 @@ const makeApi = (overrides: Partial<UrlHandlerApi> = {}): UrlHandlerApi => ({
 })
 
 describe('YouTube URL handler constants and privacy boundary', () => {
-  it('targets exact YouTube hosts and verified youtube.fkn.app destination with a valid reason', () => {
+  it('targets exact YouTube hosts and FTube\'s address with a valid reason', () => {
     expect(YOUTUBE_LINK_HOSTS).toEqual(['www.youtube.com', 'm.youtube.com'])
-    expect(YOUTUBE_LINK_DESTINATION).toBe('https://youtube.fkn.app')
+    expect(YOUTUBE_LINK_DESTINATION).toBe('https://ftube.fkn.app')
     expect(YOUTUBE_LINK_REASON.length).toBeGreaterThan(0)
     expect(YOUTUBE_LINK_REASON.length).toBeLessThanOrEqual(100)
     expect(/[\p{Cc}\p{Bidi_Control}]/u.test(YOUTUBE_LINK_REASON)).toBe(false)
@@ -127,6 +127,18 @@ describe('summarizeYoutubeLinkState', () => {
     expect(all.missingHosts).toEqual([])
   })
 
+  it('tells a choice that still opens the old address from one that is on', () => {
+    const summary = summarizeYoutubeLinkState({
+      status: 'ok',
+      hosts: [
+        { host: 'www.youtube.com', state: 'enabled', destination: 'https://youtube.fkn.app' },
+        { host: 'm.youtube.com', state: 'enabled', destination: YOUTUBE_LINK_DESTINATION },
+      ],
+    })
+    expect(summary.rows.map(row => row.state)).toEqual(['old', 'enabled'])
+    expect(summary).toMatchObject({ oldHosts: ['www.youtube.com'], enabledHosts: ['m.youtube.com'], allEnabled: false })
+  })
+
   it('never guesses enabled from failed or unsupported reads', () => {
     const unavailable = summarizeYoutubeLinkState({ status: 'unavailable', hosts: [] })
     expect(unavailable.anyUnavailable).toBe(true)
@@ -149,7 +161,7 @@ describe('action helpers and outcome messages', () => {
     await requestYoutubeLinkHandlers(['www.youtube.com'], api)
     expect(api.registerUrlHandler).toHaveBeenCalledWith({
       hosts: ['www.youtube.com'],
-      destination: 'https://youtube.fkn.app',
+      destination: 'https://ftube.fkn.app',
       reason: 'Open YouTube links in FTube',
     })
 
