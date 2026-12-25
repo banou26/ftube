@@ -1,5 +1,6 @@
 import type { PlaylistViewQuery } from '../generated/graphql'
 
+import { makersOf } from '../components/format'
 import { pathOfLink } from '../player/links'
 import { playlistCount } from '../player/playlist-data'
 
@@ -56,7 +57,7 @@ export const searchPlaylist = (rows: readonly PlaylistRow[], query: string, orde
   const ranked = rows.flatMap(row => {
     if (!phrase) return [{ row, rank: 0 }]
     const title = searchable(row.video.title)
-    const makers = searchable(row.video.byline?.map(part => part.text).join(' ') || row.video.channel?.name || '')
+    const makers = searchable(makersOf(row.video) ?? '')
     if (!words.every(word => title.includes(word) || makers.includes(word))) return []
     const rank = title === phrase ? 0 : title.startsWith(phrase) ? 1 : title.includes(phrase) ? 2
       : words.every(word => title.includes(word)) ? 3 : 4

@@ -312,7 +312,9 @@ type PlaylistPanelVideoNode = {
   title?: Text
   thumbnail?: Thumbnail[]
   duration?: { text?: string, seconds?: number }
-  author?: string
+  // the class in ./index adds these two
+  channel?: Author
+  thumbnail_overlays?: { style?: string }[]
   selected?: boolean
   set_video_id?: string
   primary?: PlaylistPanelVideoNode
@@ -2071,8 +2073,9 @@ export const normalizePlaylistPanelVideo = (input: unknown): SourceVideo | undef
     thumbnail: thumbnail(row?.thumbnail, STILL_WIDTH),
     thumbnailSrcset: srcset(row?.thumbnail),
     durationSeconds: Number.isFinite(row?.duration?.seconds) ? row?.duration?.seconds : undefined,
+    isLive: row?.thumbnail_overlays?.some((overlay) => overlay.style === 'LIVE') ? true : undefined,
     badges: [],
-    // no channel: this node carries no channel id on any field, so one built here would link nowhere
+    ...authorByline(row?.channel),
   }
 }
 

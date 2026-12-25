@@ -62,6 +62,10 @@ export const rowByline = (video: { byline?: readonly unknown[] | null, channel?:
   return video.channel && !uploads ? 'channel' : undefined
 }
 
+/** Everyone who made a video in one line, as plain text ('Justice and The Weeknd'). */
+export const makersOf = (video: { byline?: readonly { text: string }[] | null, channel?: { name: string } | null }) =>
+  video.byline?.map(part => part.text).join(' ') || video.channel?.name
+
 export const formatMeta = (viewCount?: string | null, publishedText?: string | null) => {
   const parts = [formatViews(viewCount, publishedText), publishedText ?? undefined].filter(part => part !== undefined)
   return parts.length > 0 ? parts.join(' • ') : undefined

@@ -1,4 +1,4 @@
-import type { Video } from '../generated/graphql'
+import type { BylinePart, Channel, Video } from '../generated/graphql'
 
 import { css } from '@emotion/react'
 import { Play, Repeat, Shuffle, SkipBack, SkipForward } from 'lucide-react'
@@ -8,7 +8,7 @@ import { Link, useLocation } from 'wouter'
 import { useDeArrow } from '../player/dearrow'
 import { usePrefetchOnIntent } from '../player/prefetch'
 import { hasNextInQueue, nextQueueIndex, previousQueueIndex, queueMode } from '../player/up-next'
-import { formatDuration } from './format'
+import { formatDuration, makersOf } from './format'
 import { Thumbnail } from './thumbnail'
 import { watchHrefFor } from './video-card'
 
@@ -20,7 +20,10 @@ export type PlaylistPanelData = {
   /** 0-based, and upstream's answer rather than the requested one. */
   currentIndex?: number | null
   isInfinite?: boolean | null
-  items: (Pick<Video, 'id' | 'title'> & Partial<Pick<Video, 'thumbnail' | 'durationSeconds'>>)[]
+  items: (Pick<Video, 'id' | 'title'> & Partial<Pick<Video, 'thumbnail' | 'durationSeconds' | 'isLive'>> & {
+    channel?: Pick<Channel, 'name'> | null
+    byline?: Pick<BylinePart, 'text'>[] | null
+  })[]
 }
 
 // `position` is the 0-based offset into `items`, while the `&index=` it writes is 1-based, as youtube.com's own
@@ -224,9 +227,16 @@ const style = css`
     line-height: 1.6rem;
   }
 
-  .row-title {
+  .badge.live {
+    background: var(--live);
+  }
+
+  .info {
     flex: 1;
     min-width: 0;
+  }
+
+  .row-title {
     font-size: 1.4rem;
     font-weight: 400;
     line-height: 2rem;
@@ -235,6 +245,17 @@ const style = css`
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+
+  /* with two lines of title as high as the picture */
+  .row-makers {
+    display: block;
+    font-size: 1.2rem;
+    line-height: 1.6rem;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .empty {
@@ -263,6 +284,7 @@ const QueueRow = (
     containerRef: rowRef,
   })
   const duration = formatDuration(video.durationSeconds)
+  const makers = makersOf(video)
 
   return (
     <li ref={rowRef} className='row' data-current={current ? 'true' : undefined} {...prefetch}>
@@ -283,9 +305,16 @@ const QueueRow = (
               />
             )
             : undefined}
-          {duration ? <span className='badge'>{duration}</span> : undefined}
+          {video.isLive
+            ? <span className='badge live'>LIVE</span>
+            : duration
+            ? <span className='badge'>{duration}</span>
+            : undefined}
         </span>
-        <span className='row-title'>{deArrow.title}</span>
+        <span className='info'>
+          <span className='row-title'>{deArrow.title}</span>
+          {makers ? <span className='row-makers'>{makers}</span> : undefined}
+        </span>
       </Link>
     </li>
   )

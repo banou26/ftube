@@ -102,6 +102,9 @@ export const WATCH_META_QUERY = gql(`
           thumbnail
           thumbnailSrcset
           durationSeconds
+          isLive
+          channel { id name }
+          byline { text }
         }
       }
     }

@@ -3,7 +3,7 @@ import type { ParsedCommunityPost, PostActionTokens } from './community'
 import type { AccountSettingAction, EntityMutation } from './normalize'
 import type { NotificationIdentity } from './notification-target'
 
-import { Innertube, Parser, Utils, YT, YTNodes } from 'youtubei.js/web'
+import { Innertube, Misc, Parser, Utils, YT, YTNodes } from 'youtubei.js/web'
 
 import { isMostRelevantShelfTitle, isNewsShelfTitle } from '../../feeds/filter'
 import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE, isEngineFailure, PLAYLIST_UNAVAILABLE } from '../types'
@@ -1181,6 +1181,21 @@ export const installPostMembersOnlyParsers = () => {
 installPostMembersOnlyParsers()
 // the header of the News topic where YouTube does not have it, as in South Korea, which youtubei.js takes for no channel's
 Parser.addRuntimeParser('FeedTabbedHeader', YTNodes.InteractiveTabbedHeader as never)
+
+// a row of the list beside the player, with what youtubei.js leaves out of it: the still's overlays, one of which marks
+// a live stream, and the dialog that its names open where several channels made the video
+class PanelVideo extends YTNodes.PlaylistPanelVideo {
+  static override type = 'PlaylistPanelVideo'
+  channel: Misc.Author
+  thumbnail_overlays: unknown
+
+  constructor(data: ConstructorParameters<typeof YTNodes.PlaylistPanelVideo>[0]) {
+    super(data)
+    this.channel = new Misc.Author(data.longBylineText)
+    this.thumbnail_overlays = Parser.parseArray(data.thumbnailOverlays)
+  }
+}
+Parser.addRuntimeParser('PlaylistPanelVideo', PanelVideo as never)
 
 export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, onShortsSeed }: YoutubeSourceOptions): Source => {
   installPostMembersOnlyParsers()
