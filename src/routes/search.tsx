@@ -410,6 +410,11 @@ const style = css`
     overflow-wrap: anywhere;
   }
 
+  .result .title:dir(rtl) {
+    flex: 0 1 auto;
+    margin-right: auto;
+  }
+
   .result [data-inline-actions] { margin-top: -0.7rem; }
 
   .result .more {

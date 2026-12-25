@@ -325,7 +325,7 @@ export const ChannelPreviewCard = (
                         {video.thumbnail ? <Thumbnail src={video.thumbnail} /> : undefined}
                         {duration ? <span className='duration'>{duration}</span> : undefined}
                       </div>
-                      <span className='video-title'>{video.title}</span>
+                      <span className='video-title' dir='auto'>{video.title}</span>
                       {video.publishedText ? <span className='video-age'>{video.publishedText}</span> : undefined}
                     </Link>
                   )

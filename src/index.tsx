@@ -233,6 +233,12 @@ const globalStyles = css`
   /* Match the weight of the rounded glyphs without changing filled or emphasis marks. */
   :where(svg.lucide[stroke-width^='1.']) { stroke-width: 2; }
 
+  /* A title that is read from the right stands where the others do, beside its picture, rather than at the far end of a wide row. */
+  :where([dir='auto']:dir(rtl)) {
+    width: fit-content;
+    max-width: 100%;
+  }
+
   button,
   input {
     font: inherit;

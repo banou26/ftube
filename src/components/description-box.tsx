@@ -139,6 +139,7 @@ const style = css`
 
   .snippet {
     position: relative;
+    width: auto;
     min-height: 2rem;
   }
 

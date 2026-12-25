@@ -534,7 +534,7 @@ export const DownloadsPage = () => {
                   <article key={item.id} className='row'>
                     {item.thumbnail ? <img className='thumb' src={item.thumbnail} alt='' /> : undefined}
                     <div className='info'>
-                      <Link href={watchHrefFor(item.videoId)} className='title'>{item.title}</Link>
+                      <Link href={watchHrefFor(item.videoId)} className='title' dir='auto'>{item.title}</Link>
                       <div className='details'>
                         <span>{item.qualityLabel}</span>
                         {item.clipLabel ? <span>{item.clipLabel}</span> : undefined}
@@ -585,7 +585,7 @@ export const DownloadsPage = () => {
                 <article key={item.id} className='row'>
                   {item.thumbnail ? <img className='thumb' src={item.thumbnail} alt='' /> : undefined}
                   <div className='info'>
-                    <Link href={watchHrefFor(item.videoId)} className='title'>{item.title}</Link>
+                    <Link href={watchHrefFor(item.videoId)} className='title' dir='auto'>{item.title}</Link>
                     <div className='details'>
                       <span>{item.qualityLabel}</span>
                       {item.clipLabel ? <span>{item.clipLabel}</span> : undefined}

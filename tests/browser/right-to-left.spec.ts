@@ -42,16 +42,23 @@ const expectFromTheRight = async (text: Locator, words: string[]) => {
   expect(at).toEqual([...at].sort((a, b) => b - a))
 }
 
-test('a title in Arabic is read from the right on cards and on the video\'s page', async ({ page }) => {
+const expectToEndAt = async (text: Locator, x: number) => {
+  const [end] = await places(text, ['؟'])
+  expect(end).toBeCloseTo(x, 0)
+}
+
+test('a title in Arabic is read from the right, and stands where one in English does', async ({ page }) => {
   await open(page, '/results?search_query=test')
   const card = (id: string) => page.locator(`[data-kb-card-key="video:${id}"] .title`)
   await expect(card('prevvid0002')).toHaveText(TITLE)
   await expectFromTheRight(card('prevvid0002'), ['هل', 'MrBeast', 'محترف'])
   await expect(card('dockvid0001')).toHaveCSS('direction', 'ltr')
+  await expectToEndAt(card('prevvid0002'), (await card('dockvid0001').boundingBox())!.x)
 
   await card('dockvid0001').getByRole('link').click()
   await expect(page.locator('h1.title')).toHaveText(TITLE)
   await expectFromTheRight(page.locator('h1.title'), ['هل', 'MrBeast', 'محترف'])
+  await expectToEndAt(page.locator('h1.title'), (await page.locator('.title-row').boundingBox())!.x)
 })
 
 test('a description in Arabic is read from the right, and is cut at its left', async ({ page }) => {

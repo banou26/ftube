@@ -443,7 +443,7 @@ export const DownloadsMenu = () => {
                   return (
                     <article key={item.id} className='item'>
                       <div className='item-top'>
-                        <Link href={watchHrefFor(item.videoId)} className='item-title' onClick={close}>
+                        <Link href={watchHrefFor(item.videoId)} className='item-title' dir='auto' onClick={close}>
                           {item.title}
                         </Link>
                         <div className='item-controls'>

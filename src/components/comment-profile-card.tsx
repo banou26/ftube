@@ -568,7 +568,7 @@ export const CommentProfileCard = (
                       {video.thumbnail ? <Thumbnail src={video.thumbnail} /> : undefined}
                       {duration ? <span className='duration'>{duration}</span> : undefined}
                     </div>
-                    <span className='video-title'>{video.title}</span>
+                    <span className='video-title' dir='auto'>{video.title}</span>
                   </Link>
                 )
               })}
