@@ -14,7 +14,7 @@ afterEach(() => {
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
-/** A `<video>` that plays on this clock, and loads for `loads` ms after each jump. */
+/** A `<video>` that plays on this clock, and loads for `loads` ms after each jump, unless it has that already: `ahead` s from where it is. */
 class FakeVideo extends EventTarget {
   readonly HAVE_NOTHING = 0
   readonly HAVE_METADATA = 1
@@ -28,29 +28,36 @@ class FakeVideo extends EventTarget {
   playbackRate = 1
   defaultPlaybackRate = 1
   jumps = 0
+  ahead = 0
   #time = 0
+  #loaded = 0
 
   constructor(public loads: number, public duration = 600) {
     super()
     setInterval(() => {
       if (this.paused || this.seeking) return
       this.#time = Math.min(this.#time + 0.05 * this.playbackRate, this.duration)
+      this.#loaded = this.#time + this.ahead
       if (this.#time < this.duration) return
       this.paused = this.ended = true
       this.#tell('ended')
     }, 50)
   }
 
+  get buffered() { return { length: this.seeking ? 0 : 1, start: () => this.#time, end: () => this.#loaded } }
+
   get currentTime() { return this.#time }
   set currentTime(time) {
+    const has = this.#time <= time && time < this.#loaded
     this.#time = time
     this.jumps++
     this.seeking = true
     setTimeout(() => {
+      this.#loaded = time + this.ahead
       this.seeking = false
       this.#tell('seeked')
       if (!this.paused) this.#tell('playing')
-    }, this.loads)
+    }, has ? 20 : this.loads)
   }
 
   play = async () => {
@@ -87,6 +94,10 @@ const guest = (video: FakeVideo, time: number) => {
       leader = { paused: true, time: at, rate: 1, at: Date.now() }
       for (const listener of listeners) listener(false)
     },
+    leaderJumps: (time: number) => {
+      leader = { paused: false, time, rate: 1, at: Date.now() }
+      for (const listener of listeners) listener(true)
+    },
   }
 }
 
@@ -100,6 +111,28 @@ it('puts a video that had to load for two seconds where the leader is, with one 
   await pass(60_000)
   expect(Math.abs(behind())).toBeLessThan(0.5)
   expect(video.jumps).toBe(2)
+})
+
+it('is with the leader as soon as it plays, whatever it had to load for, and after each jump of the leader', async () => {
+  const video = new FakeVideo(1_100)
+  video.ahead = 5
+  const { behind, leaderJumps } = guest(video, 100)
+  await pass(1_050)
+  expect(behind()).toBeGreaterThan(1)
+  await pass(1_000)
+  expect(Math.abs(behind())).toBeLessThan(0.1)
+  expect(video.jumps).toBe(2)
+  await pass(30_000)
+  // there only a moment is loaded at first
+  video.ahead = 0.5
+  leaderJumps(400)
+  await pass(1_200)
+  expect(behind()).toBeGreaterThan(1)
+  video.ahead = 5
+  await pass(1_100)
+  expect(Math.abs(behind())).toBeLessThan(0.1)
+  await pass(60_000)
+  expect(video).toMatchObject({ jumps: 4, playbackRate: 1 })
 })
 
 it('puts a video that stopped to load for two seconds where the leader is', async () => {

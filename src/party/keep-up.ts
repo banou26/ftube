@@ -13,6 +13,9 @@ const OWN_MOVES_MS = 1_000
 /** A gap past this is jumped, since a video that had to load for 2 s would need most of a minute to close it by speed. */
 const JUMP_PAST_S = 1.5
 
+const isLoaded = ({ buffered }: HTMLVideoElement, time: number) =>
+  Array.from({ length: buffered.length }, (_, index) => buffered.start(index) <= time && time < buffered.end(index)).includes(true)
+
 /** Tells the others where the leader's `<video>` is, and brings it to where they are when they went on without it. */
 export const lead = (video: HTMLVideoElement, videoId: string, follow: Pick<PartyStore['follow'], 'onPlace' | 'setPlayer'>) => {
   const link = linkMedia(video)
@@ -42,6 +45,7 @@ export const lead = (video: HTMLVideoElement, videoId: string, follow: Pick<Part
 export const keepUp = (video: HTMLVideoElement, videoId: string, follow: Pick<PartyStore['follow'], 'player' | 'onPlayer' | 'setPlayer'>, paused: () => void) => {
   const link = linkMedia(video, { tuning: { catchUpLimitS: JUMP_PAST_S } })
   let led = false
+  let landing = true
   const letGo = () => {
     if (led) video.playbackRate = video.defaultPlaybackRate
     led = false
@@ -56,7 +60,11 @@ export const keepUp = (video: HTMLVideoElement, videoId: string, follow: Pick<Pa
       video.currentTime = video.duration
       return
     }
-    if (link.follow(there, exact).pause) paused()
+    // a start or a jump is behind by the time that it took to load, which one more jump closes at no cost where that is loaded
+    const lands = landing && !video.seeking && isLoaded(video, there.time)
+    const { pause, seek } = link.follow(there, exact || lands)
+    landing = !lands && (landing || seek !== undefined)
+    if (pause) paused()
   }
   // a clip or a repeat of the viewer's own moves the video again after each correction
   const own = paced(() => go(), OWN_MOVES_MS)
@@ -65,9 +73,11 @@ export const keepUp = (video: HTMLVideoElement, videoId: string, follow: Pick<Pa
     follow.setPlayer(videoId, state)
     own()
   })
+  video.addEventListener('playing', own)
   return () => {
     off()
     own.stop()
+    video.removeEventListener('playing', own)
     link.dispose()
     follow.setPlayer(videoId)
     letGo()
