@@ -627,7 +627,7 @@ test.describe('before the press', () => {
     await expect(page.locator('[data-embed-play]')).toHaveCount(0)
     await page.addInitScript(() => { delete (window as unknown as Refused).refusal })
     await page.reload()
-    await expect(page.locator('[data-embed-facade]')).toHaveText('', { timeout: 20_000 })
+    await expect(page.locator('[data-embed-facade]')).toHaveText('FTube', { timeout: 20_000 })
     await expect(page.locator('[data-embed-play]')).toBeVisible()
   })
 
@@ -638,6 +638,23 @@ test.describe('before the press', () => {
     await expect(page.locator('.refusal-title')).toHaveText('Free with ads', { timeout: 20_000 })
     await expect(page.getByRole('link', { name: 'Watch on YouTube' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=embedvid1')
     await expect(page.locator('[data-embed-play]')).toHaveCount(0)
+  })
+
+  test('an embed leads to FTube, unless the site asks for no name on it', async ({ page, context }) => {
+    await installOfflineEmbedEnv(page)
+    await context.route('**/watch?v=embedvid1', route => route.fulfill({ contentType: 'text/html', body: 'The watch page' }))
+    await page.goto('/embed/embedvid1')
+    const link = page.locator('[data-embed-facade]').getByRole('link', { name: 'Watch on FTube' })
+    await expect(link).toHaveText('FTube')
+    const opened = context.waitForEvent('page')
+    await link.click()
+    await expect((await opened).locator('body')).toHaveText('The watch page')
+    await expect(page.locator('[data-embed-play]')).toBeVisible()
+    for (const without of ['modestbranding=1', 'controls=0']) {
+      await page.goto(`/embed/embedvid1?${without}`)
+      await expect(page.locator('[data-embed-play]')).toBeVisible()
+      await expect(link).toHaveCount(0)
+    }
   })
 })
 
