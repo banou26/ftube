@@ -148,6 +148,9 @@ test.describe('watching together', () => {
     await expect(page(second)).toContainText('Second Preview Video')
     expect((await second.seen()).pages.join()).not.toContain('Nobody is here')
     await expect(page(first)).not.toContainText('Nobody is here')
+    // an empty name box says what the others see
+    await expect(page(first).getByRole('textbox', { name: 'Display name' })).toHaveAttribute('placeholder', defaultName('first'))
+    await expect(page(second).locator('.member', { hasText: 'Host' })).toContainText(defaultName('first'))
 
     await watchNow(first).click()
     for (const { page } of [first, second]) await expect(page).toHaveURL(/\/watch\?v=prevvid0002$/)

@@ -393,7 +393,7 @@ const PartyPage = () => {
                 <input
                   value={name}
                   maxLength={NAME_MAX_CHARS}
-                  placeholder='Name shown in party'
+                  placeholder={party.personOf(state.self)?.displayName ?? defaultName(state.self)}
                   aria-label='Display name'
                   onInput={(event: TargetedEvent<HTMLInputElement>) => setName(event.currentTarget.value)}
                 />
