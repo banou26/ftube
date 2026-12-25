@@ -4,8 +4,11 @@ import type {
   SourcePostPoll,
   SourcePostPollChoice,
   SourceTextRun,
-  SourceVideo,
 } from '../types'
+
+import { Parser } from 'youtubei.js/web'
+
+import { normalizeFeedVideo } from './normalize'
 
 export type PostActionTokens = {
   like?: string
@@ -159,15 +162,6 @@ const bestThumbnail = (thumbnails: readonly RawThumbnail[] | undefined, maxWidth
   return sorted[sorted.length - 1]?.url
 }
 
-const parseDurationText = (label: string | undefined): number | undefined => {
-  if (!label) return undefined
-  const parts = label.trim().split(':').map(part => Number.parseInt(part, 10))
-  if (parts.some(n => !Number.isFinite(n) || n < 0)) return undefined
-  if (parts.length === 2) return parts[0]! * 60 + parts[1]!
-  if (parts.length === 3) return parts[0]! * 3600 + parts[1]! * 60 + parts[2]!
-  return undefined
-}
-
 const badgeFlags = (badges: unknown): { isVerified?: boolean, isVerifiedArtist?: boolean } => {
   const list = Array.isArray(badges) ? badges as { metadataBadgeRenderer?: { style?: string, icon?: { iconType?: string } } }[] : []
   let isVerified: boolean | undefined
@@ -252,41 +246,6 @@ export const extractParsedPostActions = (parsedPost: unknown): PostActionTokens 
     ...(dislike ? { dislike } : {}),
     ...(undislike ? { undislike } : {}),
   })
-}
-
-const rawAttachedVideo = (video: unknown): SourceVideo | undefined => {
-  const v = video as {
-    videoId?: string
-    title?: RawText
-    thumbnail?: { thumbnails?: RawThumbnail[] }
-    descriptionSnippet?: RawText
-    lengthText?: RawText
-    shortViewCountText?: RawText
-    viewCountText?: RawText
-    publishedTimeText?: RawText
-    ownerText?: RawText
-    shortBylineText?: RawText
-    ownerBadges?: unknown
-  } | undefined
-  if (!v?.videoId) return undefined
-  const title = rawText(v.title)
-  if (!title) return undefined
-  const byline = (v.ownerText ?? v.shortBylineText) as RawText | undefined
-  const channelName = rawText(byline)
-  const channelId = byline?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId ?? ''
-  const descriptionSnippet = rawText(v.descriptionSnippet)
-  const channelBadges = badgeFlags(v.ownerBadges)
-  return {
-    id: v.videoId,
-    title,
-    thumbnail: bestThumbnail(v.thumbnail?.thumbnails),
-    ...(descriptionSnippet ? { descriptionSnippet } : {}),
-    durationSeconds: parseDurationText(rawText(v.lengthText)),
-    viewCount: rawText(v.shortViewCountText) ?? rawText(v.viewCountText),
-    publishedText: rawText(v.publishedTimeText),
-    badges: [],
-    channel: channelName ? { id: channelId, name: channelName, ...channelBadges } : undefined,
-  }
 }
 
 const rawPoll = (poll: unknown): SourcePostPoll | undefined => {
@@ -431,8 +390,9 @@ export const normalizeRawCommunityPost = (
     backstageAttachment?: {
       backstageImageRenderer?: { image?: { thumbnails?: RawThumbnail[] } }
       postMultiImageRenderer?: { images?: { backstageImageRenderer?: { image?: { thumbnails?: RawThumbnail[] } } }[] }
-      videoRenderer?: unknown
+      videoRenderer?: { title?: RawText }
       pollRenderer?: unknown
+      quizRenderer?: unknown
     }
   }
   if (!node?.postId) return undefined
@@ -464,8 +424,11 @@ export const normalizeRawCommunityPost = (
   const multiImages = (attachment?.postMultiImageRenderer?.images ?? [])
     .map(entry => bestThumbnail(entry.backstageImageRenderer?.image?.thumbnails))
     .filter((url): url is string => Boolean(url))
-  const attachedVideo = attachment?.videoRenderer ? rawAttachedVideo(attachment.videoRenderer) : undefined
-  const poll = attachment?.pollRenderer ? rawPoll(attachment.pollRenderer) : undefined
+  const videoRenderer = attachment?.videoRenderer
+  const video = videoRenderer && Parser.parseItem({ videoRenderer } as never)
+  const attachedVideo = video ? normalizeFeedVideo(video) : undefined
+  const unavailableVideoText = attachedVideo ? undefined : rawText(videoRenderer?.title)
+  const poll = rawPoll(attachment?.pollRenderer ?? attachment?.quizRenderer)
 
   const isCreator = Boolean(node.showPostAuthorBackgroundHighlight)
     || (Boolean(hostChannelId) && explicitAuthorId === hostChannelId)
@@ -490,6 +453,7 @@ export const normalizeRawCommunityPost = (
     ...(commentCountText ? { commentCountText } : {}),
     ...(commentCountLabel ? { commentCountLabel } : {}),
     ...(attachedVideo ? { attachedVideo } : {}),
+    ...(unavailableVideoText ? { unavailableVideoText } : {}),
     ...(attachedImage ? { attachedImage } : {}),
     ...(multiImages.length > 0 ? { attachedImages: multiImages } : {}),
     ...(poll ? { poll } : {}),

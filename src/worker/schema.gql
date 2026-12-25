@@ -501,6 +501,10 @@ type Post {
   attachedVideo: Video
   attachedImage: String
   attachedImages: [String!]
+  # What stands in place of a video that is not public any more ("This video isn't
+  # publicly available").
+  unavailableVideoText: String
+  # A quiz too, whose choices have no percentages.
   poll: PostPoll
 }
 

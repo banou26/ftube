@@ -1155,6 +1155,7 @@ export const normalizeCommunityPost = (input: unknown): SourcePost | undefined =
   if (!id) return undefined
   const attachment = node?.attachment as {
     type?: string
+    title?: Text
     image?: Thumbnail[]
     thumbnails?: Thumbnail[]
     images?: { image?: Thumbnail[], thumbnails?: Thumbnail[] }[]
@@ -1181,7 +1182,7 @@ export const normalizeCommunityPost = (input: unknown): SourcePost | undefined =
   const multiImages = (attachment?.images ?? [])
     .map((entry) => thumbnail(entry.image ?? entry.thumbnails))
     .filter((url): url is string => Boolean(url))
-  const poll = attachment?.type === 'Poll' && attachment.choices?.length
+  const poll = attachment?.choices?.length
     ? {
         totalVotesText: presentText(attachment.total_votes),
         choices: attachment.choices.map((choice) => ({
@@ -1193,8 +1194,10 @@ export const normalizeCommunityPost = (input: unknown): SourcePost | undefined =
     : undefined
   const isMembersOnly = node?.is_members_only === true
   const membersOnlyLabel = node?.members_only_label?.trim() || undefined
-  const attachedVideo = node?.attachment === undefined ? undefined : normalizeFeedVideo(node.attachment)
-  const attachedImage = attachedVideo || attachment?.type === 'Poll' || multiImages.length > 0
+  const attachedVideo = node?.attachment ? normalizeFeedVideo(node.attachment) : undefined
+  // a video that is not public any more comes with a title that says so and no id (measured 2026-12-25)
+  const unavailableVideoText = attachment?.type === 'Video' && !attachedVideo ? presentText(attachment.title) : undefined
+  const attachedImage = attachedVideo || unavailableVideoText || attachment?.type === 'Poll' || multiImages.length > 0
     ? undefined
     : thumbnail(attachment?.image ?? attachment?.thumbnails)
   return {
@@ -1210,6 +1213,7 @@ export const normalizeCommunityPost = (input: unknown): SourcePost | undefined =
     ...(commentCountLabel ? { commentCountLabel } : {}),
     // guarded because normalizeFeedVideo takes a node rather than a maybe-node and throws on undefined
     attachedVideo,
+    unavailableVideoText,
     attachedImage,
     ...(multiImages.length > 0 ? { attachedImages: multiImages } : {}),
     ...(poll ? { poll } : {}),

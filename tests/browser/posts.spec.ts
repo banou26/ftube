@@ -82,6 +82,44 @@ test('opens a post from the Posts tab by its comment count, on the post and then
   await expect(comments.locator('.comment').first()).toContainText('The one written last')
 })
 
+test('shows a quiz\'s choices, everyone who made a post\'s video, and YouTube\'s line for a private one', async ({ page }) => {
+  await hideFknNotice(page)
+  await closeYouTube(page)
+  await installEngineHook(page, () => {
+    const author = { id: 'UCjournal', name: 'The Journal' }
+    const posts = [
+      { id: 'quiz', text: 'Which one never freezes?', author, poll: { totalVotesText: '107K answered', choices: [{ text: 'Hydrogen' }, { text: 'Helium' }] } },
+      { id: 'video', text: 'We made this', author, attachedVideo: {
+        id: 'dockvid0001', title: 'A film of two', badges: [], channel: { id: 'UCblue', name: 'Blue' }, byline: [{ text: 'Blue' }, { text: 'and Green' }],
+      } },
+      { id: 'gone', text: 'Watch this', author, unavailableVideoText: 'This video isn\'t publicly available' },
+    ]
+    return {
+      call: ({ method, args, next }) => {
+        switch (method) {
+          case 'session': return { signedIn: false, accounts: [] }
+          case 'channelTags': return []
+          case 'channel': return {
+            channel: author, videos: { items: [], playlists: [] }, tab: 'COMMUNITY', availableTabs: ['HOME', 'COMMUNITY'],
+            sortOptions: [], filterOptions: [], sortMenu: false, posts: { items: posts },
+          }
+          case 'post': return posts.find(({ id }) => id === args[0]) ?? null
+          case 'postComments': return { items: [] }
+          default: return next(...args)
+        }
+      },
+    }
+  })
+  const post = (text: string) => page.getByRole('main').locator('article.post').filter({ hasText: text })
+  await page.goto('/@journal/posts')
+  await expect(post('Which one never freezes?').locator('.poll-choice')).toHaveText(['Hydrogen', 'Helium'], { timeout: 30_000 })
+  await expect(post('Which one never freezes?').locator('.poll-total')).toHaveText('107K answered')
+  await expect(post('We made this').getByRole('link', { name: 'Blue and Green', exact: true })).toBeVisible()
+  await expect(post('Watch this').getByText('This video isn\'t publicly available')).toBeVisible()
+  await page.goto('/post/video')
+  await expect(post('We made this').getByRole('link', { name: 'Blue and Green', exact: true })).toBeVisible({ timeout: 30_000 })
+})
+
 test('finds the posts of a real channel, and a post\'s own page with its comments', { tag: '@youtube' }, async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/@mkbhd/posts')

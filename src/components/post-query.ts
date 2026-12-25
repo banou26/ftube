@@ -16,6 +16,7 @@ gql(`
     membersOnlyLabel
     attachedImage
     attachedImages
+    unavailableVideoText
     author { id name avatar isVerified isVerifiedArtist }
     attachedVideo {
       id
@@ -28,6 +29,7 @@ gql(`
       viewCount
       publishedText
       channel { id name isVerified isVerifiedArtist }
+      byline { text isVerified isVerifiedArtist }
     }
     poll {
       totalVotesText

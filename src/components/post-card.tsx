@@ -61,6 +61,7 @@ export type PostCardData = {
     isVerifiedArtist?: boolean | null
   } | null
   attachedVideo?: VideoCardData | null
+  unavailableVideoText?: string | null
   poll?: PostCardPoll | null
 }
 
@@ -342,6 +343,12 @@ const style = css`
 
   .post-comments:hover {
     background: var(--bg-hover);
+  }
+
+  .post-unavailable {
+    margin-top: 1.2rem;
+    font-size: 1.4rem;
+    color: var(--text-secondary);
   }
 
   &.post-shelf-card {
@@ -983,6 +990,7 @@ export const PostCard = (
                   </div>
                 )
                 : undefined}
+              {post.unavailableVideoText ? <p className='post-unavailable'>{post.unavailableVideoText}</p> : undefined}
               {post.poll && post.poll.choices.length > 0
                 ? (
                   <div className='post-poll'>

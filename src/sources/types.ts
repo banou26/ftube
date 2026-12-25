@@ -367,6 +367,9 @@ export type SourcePost = {
   attachedVideo?: SourceVideo
   attachedImage?: string
   attachedImages?: string[]
+  // what stands in place of a video that is not public any more ("This video isn't publicly available")
+  unavailableVideoText?: string
+  // a quiz too, whose choices have no percentages
   poll?: SourcePostPoll
 }
 
