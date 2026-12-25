@@ -4,7 +4,7 @@ const HARNESS = '/tests/browser/fixtures/download-preferences-harness.tsx'
 
 const openHarness = async (
   page: import('@playwright/test').Page,
-  opts: { playingHeight?: number, seedPersistedExpired?: boolean, resetStorage?: boolean } = {},
+  opts: { playingHeight?: number, seedPersistedExpired?: boolean, resetStorage?: boolean, title?: string } = {},
 ) => {
   await hideFknNotice(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
@@ -47,6 +47,17 @@ const openHarness = async (
   }).toPass({ timeout: 30_000 })
   return host
 }
+
+test('the window fits a phone, however long the title of the video is', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  const host = await openHarness(page, { title: 'We tried every street food in Osaka in one night and this is what happened (with subtitles)' })
+  await host.getByRole('button', { name: 'Open download dialog', exact: true }).click()
+  const buttons = page.getByRole('dialog', { name: /Download/ }).getByRole('button')
+  await expect(buttons.filter({ hasText: /^Download/ })).toBeVisible()
+  const outside = await buttons.evaluateAll(all => all.map(button => ({ name: button.getAttribute('aria-label') ?? button.textContent, box: button.getBoundingClientRect() }))
+    .filter(({ box }) => box.left < 0 || box.right > innerWidth).map(({ name }) => name))
+  expect(outside).toEqual([])
+})
 
 test('DownloadDialog defaults to compatible H.264 matching playback height, remembers choices, and clarifies save state across menu and page (APP-1053)', async ({ page }) => {
   const host = await openHarness(page, { playingHeight: 720, seedPersistedExpired: true })

@@ -119,7 +119,7 @@ const themeStyles = css`
   }
 `
 
-const HarnessRoot = ({ onOpen }: { onOpen?: () => void }) => {
+const HarnessRoot = ({ title, onOpen }: { title: string, onOpen?: () => void }) => {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [nonce, setNonce] = useState(0)
 
@@ -139,7 +139,7 @@ const HarnessRoot = ({ onOpen }: { onOpen?: () => void }) => {
           <DownloadDialog
             key={nonce}
             videoId='vid-prefs'
-            title='Sample Format Video'
+            title={title}
             onClose={() => setDialogOpen(false)}
             loadFormats={async () => SAMPLE_FORMATS}
             startDownload={async (input: Parameters<typeof startVideoDownload>[0]) => {
@@ -176,10 +176,12 @@ export const mountDownloadPreferencesHarness = async ({
   seedPersistedExpired = false,
   playingHeight,
   resetStorage = true,
+  title = 'Sample Format Video',
 }: {
   seedPersistedExpired?: boolean
   playingHeight?: number
   resetStorage?: boolean
+  title?: string
 } = {}) => {
   if (resetStorage) {
     localStorage.removeItem(DOWNLOAD_PREFS_STORAGE_KEY)
@@ -227,7 +229,7 @@ export const mountDownloadPreferencesHarness = async ({
   render(
     <Router hook={hook} searchHook={searchHook}>
       <Global styles={themeStyles} />
-      <HarnessRoot />
+      <HarnessRoot title={title} />
     </Router>,
     host,
   )

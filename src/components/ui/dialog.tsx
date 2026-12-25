@@ -12,6 +12,7 @@ const style = css`
   inset: var(--fkn-inset-top, 0px) 0 0;
   z-index: var(--z-dialog);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 2.4rem;
 
@@ -47,7 +48,6 @@ const style = css`
   }
 
   &.bottom-sheet {
-    grid-template-columns: minmax(0, 1fr);
     align-items: end;
     padding: 0;
   }
