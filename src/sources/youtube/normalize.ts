@@ -144,6 +144,7 @@ type LockupSubscribeButton = {
 
 type MetadataPartNode = {
   text?: Text
+  label?: string
   avatar_stack?: LockupAvatarStack | null
   icon_name?: string
   leading_icon_name?: string
@@ -151,7 +152,7 @@ type MetadataPartNode = {
 
 type MetadataParts = {
   metadata_rows?: {
-    // icon_name and leading_icon_name are this repo's patch of youtubei.js (patches/), which otherwise drops a part's icons
+    // label, icon_name and leading_icon_name are this repo's patch of youtubei.js (patches/), which otherwise drops them
     metadata_parts?: MetadataPartNode[]
     content_type?: string
     is_spacer?: boolean
@@ -479,12 +480,19 @@ const notificationLevel = (value: unknown): SourceNotificationLevel | undefined 
   return NOTIFICATION_LEVELS.find((level) => upper.endsWith(level))
 }
 
+const SHORT_NUMBERS: Record<string, string> = { thousand: 'K', million: 'M', billion: 'B' }
+
+/* A channel's page can show its counts with icons in place of their words, all in one text: "1.26M1.5K". Only the label has
+   the words then: "1.26 million subscribers, 1.5K videos" (measured 2026-12-25). */
+const partTexts = (part: MetadataPartNode) => {
+  const value = text(part.text)
+  if (!value) return []
+  if (!part.label || /[^\d.,KMB]/.test(value)) return [value]
+  return part.label.replace(/ (thousand|million|billion)/g, (_, word: string) => SHORT_NUMBERS[word]!).split(', ')
+}
+
 const metadataTexts = (metadata: MetadataParts | undefined) =>
-  metadata?.metadata_rows
-    ?.flatMap((row) => row.metadata_parts ?? [])
-    .map((part) => text(part.text))
-    .filter((value): value is string => Boolean(value))
-    ?? []
+  metadata?.metadata_rows?.flatMap((row) => row.metadata_parts ?? []).flatMap(partTexts) ?? []
 
 // a lockup or a page header names its badge by icon rather than by an author badge style
 const VERIFIED_ICONS = new Set(['CHECK_CIRCLE_FILLED', 'CHECK_CIRCLE_THICK'])
