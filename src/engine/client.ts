@@ -19,8 +19,8 @@ let engineReject: ((error: Error) => void) | undefined
 let engineGeneration = 0
 
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000]
-// Background badge polling should fail softly instead of tearing down playback or the entire engine generation.
-const NON_FATAL_TIMEOUT_METHODS = new Set<FrameMethod>(['unseenNotificationCount'])
+// Background questions should fail softly instead of tearing down playback or the entire engine generation.
+const NON_FATAL_TIMEOUT_METHODS = new Set<FrameMethod>(['unseenNotificationCount', 'askRefusal'])
 
 const isTransientLoadError = (message: string) =>
   /failed to fetch|dynamically imported module|importing a module script failed|networkerror|load failed/i.test(message)
@@ -33,7 +33,7 @@ type PendingCall = {
 }
 
 /**
- * Wraps the engine `FrameApi` with inactivity timeouts and soft-failure isolation for background badge polls.
+ * Wraps the engine `FrameApi` with inactivity timeouts and soft-failure isolation for background questions.
  */
 export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => void): EngineConnection => {
   let requestId = 0

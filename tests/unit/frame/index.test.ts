@@ -17,6 +17,7 @@ import endScreens from '../fixtures/end-screens.json'
 vi.mock('../../../src/frame/innertube', () => ({
   GVS_ORIGIN_KEY: 'gvs-origin',
   anonymousCueTracks: vi.fn(),
+  askRefusal: vi.fn(),
   catalogInnertube: vi.fn(),
   getSabrSource: vi.fn(),
   hasSessionCookie: () => false,
