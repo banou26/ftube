@@ -31,6 +31,7 @@ export const WATCH_META_QUERY = gql(`
       likeCount
       likeCountText
       commentCountText
+      publisherNote { text url }
       description
       descriptionRuns { text url videoId startSeconds browseId }
       likeStatus

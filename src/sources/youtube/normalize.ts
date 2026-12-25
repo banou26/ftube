@@ -2778,6 +2778,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     description?: Text
     metadata?: { rows?: MetadataRowNode[] }
   } | undefined
+  const infoPanel = first('InfoPanelContent') as { paragraphs?: Text[], inline_source?: Text } | undefined
   const likeView = first('SegmentedLikeDislikeButtonView') as {
     like_count?: number
     short_like_count?: string
@@ -2884,6 +2885,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     likeCount: exactLikeCount,
     likeCountText: likeCount,
     commentCountText: text(commentsHeader?.comment_count) ?? text(commentsPanel?.header?.contextual_info),
+    publisherNote: infoPanel?.inline_source ? linkedRuns([...(infoPanel.paragraphs ?? []), infoPanel.inline_source], ' ') : undefined,
     description: presentText(secondary?.description),
     descriptionRuns: normalizeRuns(secondary?.description),
     likeStatus: status,

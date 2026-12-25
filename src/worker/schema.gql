@@ -741,6 +741,9 @@ type WatchMeta {
   likeCount: Int
   likeCountText: String
   commentCountText: String
+  # YouTube's line on who a broadcaster is, with the link to its source. Null for
+  # everybody else's video.
+  publisherNote: [TextRun!]
   description: String
   # The description as runs, so its links and chapter timestamps work. `text`
   # above stays for the collapsed clamp.

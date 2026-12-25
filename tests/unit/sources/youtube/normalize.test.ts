@@ -1235,6 +1235,25 @@ describe('youtube normalization', () => {
       ])
     })
 
+    it('reads the line on a broadcaster with the link to its source', () => {
+      const url = 'https://en.wikipedia.org/wiki/PBS?wprov=yicw1'
+      const primary = { videoPrimaryInfoRenderer: { title: { runs: [{ text: 'A video' }] } } }
+      const note = {
+        itemSectionRenderer: {
+          contents: [{
+            infoPanelContentRenderer: {
+              paragraphs: [{ runs: [{ text: 'PBS is an American public broadcast service.' }] }],
+              inlineSource: { runs: [{ text: 'Wikipedia', navigationEndpoint: { commandMetadata: { webCommandMetadata: { url } }, urlEndpoint: { url } } }] },
+            },
+          }],
+        },
+      }
+      expect(normalizeWatchMeta(watchNext(primary, note), 'a')?.publisherNote).toEqual([
+        { text: 'PBS is an American public broadcast service.' }, { text: ' ' }, { text: 'Wikipedia', url },
+      ])
+      expect(normalizeWatchMeta(watchNext(primary), 'b')?.publisherNote).toBeUndefined()
+    })
+
     it('takes a place in a chart, a podcast and a place on the map beside the counts for what they are, not for hashtags', () => {
       const beside = (...runs: { text: string, url?: string, browseId?: string }[]) => normalizeWatchMeta(watchNext({
         videoPrimaryInfoRenderer: {

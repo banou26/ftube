@@ -49,6 +49,7 @@ export type WatchHarnessOptions = {
   videoId?: string
   title?: string
   badges?: string[]
+  publisherNote?: Array<{ text: string, url?: string }>
   comments?: string
   shortViewCountText?: string | null
   relativeDateText?: string | null
@@ -219,6 +220,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       id,
       title: options.title ?? `Harness Video ${id}`,
       badges: options.badges ?? [],
+      publisherNote: options.publisherNote,
       isLive: options.isLive ?? false,
       hasChatReplay: options.hasChatReplay ?? false,
       isChatOff: options.isChatOff ?? false,

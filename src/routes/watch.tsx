@@ -40,6 +40,7 @@ import { openDownloadDialog } from '../downloads/store'
 import PlaylistPanel from '../components/playlist-panel'
 import { QueuePanel } from '../components/queue-panel'
 import { Rail } from '../components/rail'
+import { RichText } from '../components/rich-text'
 import { MembersOnly } from '../components/row-marks'
 import SaveMenu, { SaveDialog } from '../components/save-menu'
 import ShareDialog from '../components/share-dialog'
@@ -446,6 +447,13 @@ const style = css`
   .primary > .live-chat-teaser,
   .primary > .live-chat-slot {
     margin-top: 1.2rem;
+  }
+
+  .publisher-note {
+    margin-top: 1.2rem;
+    color: var(--text-primary);
+    font-size: 1.4rem;
+    line-height: 2rem;
   }
 
   .about {
@@ -1958,6 +1966,7 @@ const WatchPage = () => {
               </div>
             )
             : undefined}
+          {watch?.publisherNote ? <div className='publisher-note'><RichText runs={watch.publisherNote} /></div> : undefined}
           <div className='about'>
             {watch && (watch.description || watch.viewCountText || watch.publishedDateText || watch.summary || watch.howThisWasMade || effectiveHype?.pointsText || effectiveHype?.rankText)
               ? (

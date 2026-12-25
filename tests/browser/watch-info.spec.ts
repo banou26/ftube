@@ -49,6 +49,16 @@ test('the labels of a video stand under its title, and nothing when it has none'
   await expect((await watch(page, {})).locator('.labels')).toHaveCount(0)
 })
 
+test('the line on a broadcaster stands above the description, with its source in a tab of its own', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const host = await watch(page, {
+    publisherNote: [{ text: 'PBS is an American public broadcast service.' }, { text: ' ' }, { text: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/PBS' }],
+  })
+  const line = host.getByText('PBS is an American public broadcast service. Wikipedia')
+  await expect(line.getByRole('link', { name: 'Wikipedia' })).toHaveAttribute('target', '_blank')
+  expect((await line.boundingBox())!.y).toBeLessThan((await host.locator('.about').boundingBox())!.y)
+})
+
 test('views and date use white text and icons on dark Watch and dark ink in light mode', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   const host = await watch(page, { publishedDateText: 'Sep 22, 2026' })

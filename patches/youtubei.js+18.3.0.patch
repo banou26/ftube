@@ -211,6 +211,27 @@ index 0000000..9d30210
 +        this.items = Parser.parseArray(data.items);
 +    }
 +}
+diff --git a/node_modules/youtubei.js/dist/src/parser/classes/InfoPanelContent.js b/node_modules/youtubei.js/dist/src/parser/classes/InfoPanelContent.js
+index 0b35708..e54b323 100644
+--- a/node_modules/youtubei.js/dist/src/parser/classes/InfoPanelContent.js
++++ b/node_modules/youtubei.js/dist/src/parser/classes/InfoPanelContent.js
+@@ -6,6 +6,7 @@ export default class InfoPanelContent extends YTNode {
+     static type = 'InfoPanelContent';
+     title;
+     source;
++    inline_source;
+     paragraphs;
+     attributed_paragraphs;
+     thumbnail;
+@@ -17,6 +18,8 @@ export default class InfoPanelContent extends YTNode {
+         super();
+         this.title = new Text(data.title);
+         this.source = new Text(data.source);
++        if (Reflect.has(data, 'inlineSource'))
++            this.inline_source = new Text(data.inlineSource);
+         if (Reflect.has(data, 'paragraphs'))
+             this.paragraphs = data.paragraphs.map((p) => new Text(p));
+         if (Reflect.has(data, 'attributedParagraphs'))
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/ListItemView.js b/node_modules/youtubei.js/dist/src/parser/classes/ListItemView.js
 index d91e32f..6c1815d 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/ListItemView.js

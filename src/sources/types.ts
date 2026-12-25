@@ -564,6 +564,8 @@ export type SourceWatchMeta = {
   likeCount?: number
   likeCountText?: string
   commentCountText?: string
+  /** YouTube's line on who a broadcaster is, with the link to its source. */
+  publisherNote?: SourceTextRun[]
   description?: string
   descriptionRuns: SourceTextRun[]
   likeStatus?: SourceLikeStatus
