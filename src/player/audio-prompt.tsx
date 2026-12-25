@@ -30,6 +30,12 @@ const style = css`
     max-height: calc(100% - 2.4rem);
   }
 
+  /* below the title, which stands there in full screen. Lead with * so Emotion keeps :fullscreen on the ancestor. */
+  *:fullscreen &.video {
+    top: 6rem;
+    max-height: calc(100% - 7.2rem);
+  }
+
   &.shorts {
     top: 7.2rem;
     left: 1.2rem;

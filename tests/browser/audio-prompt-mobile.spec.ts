@@ -354,6 +354,19 @@ test('mobile Watch (390x844, 390x220 player) keeps prompt compact, clears subjec
   }
 })
 
+test('the audio permission prompt leaves the title in sight in full screen', async ({ page }) => {
+  await installOfflineWatch(page)
+  await page.goto('/watch?v=dockvid0001')
+  const player = page.locator('[data-player-root]')
+  await expect(player.getByRole('region', { name: 'Audio permission' })).toBeVisible({ timeout: 30_000 })
+  await page.locator('main h1').click()
+  await page.keyboard.press('f')
+  const title = player.locator('.fs-heading')
+  await expect(title).toBeVisible()
+  const { y, height } = (await title.boundingBox())!
+  expect((await player.locator('[data-audio-prompt]').boundingBox())!.y).toBeGreaterThan(y + height)
+})
+
 test('pressing m unmutes and takes the audio permission prompt away', async ({ page }) => {
   await installOfflineWatch(page)
   await page.goto('/watch?v=dockvid0001')
