@@ -13,8 +13,19 @@ vi.mock('../../../src/frame/innertube', () => ({ GVS_ORIGIN_KEY: 'gvs-origin' })
 // recorded on rFZHOHl-L8A, 2026-11-06: a 12 h DVR window, 5 s segments, segment n starting at n * 5000 - 18400
 const HEAD = 1_357_505
 const WINDOW = 8_636
+// 1000 segments behind the head the stream may have had short ones, and nothing at all for a while
+const BREAK = HEAD - 1_000
+let shortOnes = 0
+let nothingMs = 0
+const durationMsOf = (sequence: number) => sequence < BREAK && sequence >= BREAK - shortOnes ? 1_000 : 5_000
 const startMsOf = (sequence: number) => sequence * 5_000 - 18_400
-const sequenceAt = (playerTimeMs: number) => Math.floor((playerTimeMs + 18_400) / 5_000)
+  + (sequence < BREAK ? Math.min(shortOnes, BREAK - sequence) * 4_000 - nothingMs : 0)
+// a time at which the stream has nothing is answered with what comes after it
+const sequenceAt = (playerTimeMs: number) => {
+  let sequence = Math.floor((playerTimeMs + 18_400) / 5_000) - shortOnes
+  while (startMsOf(sequence) + durationMsOf(sequence) <= playerTimeMs) sequence += 1
+  return sequence
+}
 // where the session asks for a segment
 const middleOf = (sequence: number) => startMsOf(sequence) + 2_500
 
@@ -159,7 +170,7 @@ const serve = () => vi.mocked(egressFetch).mockImplementation(async (_url, optio
     const tracks = (request.clientAbrState?.enabledTrackTypesBitfield === 1 ? [140] : [entry.video ?? 134, 140]).filter((itag) => !held(itag))
     tracks.forEach((itag, headerId) => {
       const data = mediaBytes(itag, sequence)
-      answer.push(...part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({ headerId, itag, formatId: { itag, lastModified: '1' }, sequenceNumber: sequence, startMs: String(startMsOf(sequence)), durationMs: '5000', contentLength: String(data.length) }).finish()))
+      answer.push(...part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({ headerId, itag, formatId: { itag, lastModified: '1' }, sequenceNumber: sequence, startMs: String(startMsOf(sequence)), durationMs: '0', contentLength: String(data.length) }).finish()))
       answer.push(...part(UMPPartId.MEDIA, [headerId, ...data]))
       answer.push(...part(UMPPartId.MEDIA_END, [headerId]))
     })
@@ -185,6 +196,8 @@ describe('a live SABR session on a stream with a DVR window', () => {
     cuepointSeconds = 60
     answerBehind = false
     startsBehind = false
+    shortOnes = 0
+    nothingMs = 0
     asked.length = 0
     recoverMint.mockClear()
     vi.stubGlobal('MediaSource', { isTypeSupported: () => true })
@@ -442,6 +455,41 @@ describe('a live SABR session on a stream with a DVR window', () => {
     session.close()
   })
 
+  describe('hours behind the head, where the manifest counts back in even steps', () => {
+    const answers = async (session: ReturnType<typeof createSabrSession>, listedAs: number, track: 'audio' | 'video' = 'video') => {
+      const startTimeMs = listedAs * 5_000 - 18_400
+      const answer = session.requestSegment({ ...media(track === 'video' ? '134:' : '140:', listedAs, track), startTimeMs })
+        .then(segment => ({ ...sequenceOf(segment.data!), starts: segment.startMs! - startTimeMs }), (error: Error) => error.message)
+      await vi.advanceTimersByTimeAsync(500)
+      return answer
+    }
+
+    it('answers a segment from before short ones by its time', async () => {
+      shortOnes = 13
+      const session = await open()
+      const listed = BREAK - 200
+      // 13 of 1 s are 52 s that the even steps count and the stream has not
+      for (const [step, sequence] of [listed - 10, listed - 9, listed - 8].entries()) {
+        expect(await answers(session, listed + step)).toEqual({ itag: 134, sequence, starts: 2_000 })
+        expect(await answers(session, listed + step, 'audio')).toEqual({ itag: 140, sequence, starts: 2_000 })
+      }
+      // a number that a segment at another time has, which is at hand by now
+      expect(await answers(session, listed - 10)).toEqual({ itag: 134, sequence: listed - 20, starts: 2_000 })
+      session.close()
+    })
+
+    it('answers a time that the stream has nothing for with what comes after it', async () => {
+      nothingMs = 40_000
+      const session = await open()
+      for (const [listed, starts] of [[BREAK - 7, 35_000], [BREAK - 6, 30_000], [BREAK - 1, 5_000], [BREAK, 0]] as const) {
+        expect(await answers(session, listed)).toEqual({ itag: 134, sequence: BREAK, starts })
+        expect(await answers(session, listed, 'audio')).toEqual({ itag: 140, sequence: BREAK, starts })
+      }
+      expect(await answers(session, BREAK - 9)).toEqual({ itag: 134, sequence: BREAK - 1, starts: 0 })
+      session.close()
+    })
+  })
+
   it('names a cuepoint whose length is not a whole number of seconds', async () => {
     cuepointSeconds = 59.9995
     cuepoints.set(HEAD + 1, 'cue-1')
@@ -485,7 +533,7 @@ describe('a live SABR session on a stream with a DVR window', () => {
       const metadata = { headSequenceNumber: String(HEAD), headTimeMs: String(startMsOf(HEAD)), minSeekableTimeTicks: String(startMsOf(HEAD - WINDOW) * 1_000), minSeekableTimescale: 1_000_000 }
       const answer = [
         ...part(UMPPartId.LIVE_METADATA, LiveMetadata.encode(metadata).finish()),
-        ...part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({ headerId: 0, itag: 134, formatId: { itag: 134, lastModified: '1' }, sequenceNumber: HEAD - 2, startMs: String(startMsOf(HEAD - 2)), durationMs: '5000', contentLength: String(mediaPayload.length) }).finish()),
+        ...part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({ headerId: 0, itag: 134, formatId: { itag: 134, lastModified: '1' }, sequenceNumber: HEAD - 2, startMs: String(startMsOf(HEAD - 2)), durationMs: '0', contentLength: String(mediaPayload.length) }).finish()),
         ...part(UMPPartId.MEDIA, [0, ...mediaPayload]),
         ...part(UMPPartId.MEDIA_END, [0]),
         ...part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({ headerId: 1, itag: 140, formatId: { itag: 140, lastModified: '1' }, isInitSeg: true, contentLength: String(initBytes.length) }).finish()),

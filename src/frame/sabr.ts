@@ -710,11 +710,19 @@ export const createSabrSession = (
     if (source.isLive && cached.sequenceNumber !== undefined) callbacks?.onLiveMedia?.()
   }
 
-  const findCachedSequence = (track: 'audio' | 'video', formatKey: string, sequenceNumber: number) => {
+  /* A live segment that the manifest lists under `sequenceNumber` at `startMs`. Before the first delivered one it numbers
+     them as if each were as long as the next, so there only the time is right: 53SxFKpbKDE had 13 short ones in 12 h, of
+     0.3 to 1.2 s (2026-12-26), and the numbers were 13 too high behind them. */
+  const findCachedLive = (track: 'audio' | 'video', formatKey: string, sequenceNumber: number, startMs: number) => {
+    const insideMs = insideLiveSegment(startMs)
+    let there: CachedMedia | undefined
     for (const segment of mediaCache.values()) {
       if (segment.track !== track || segment.formatKey !== formatKey) continue
-      if (segment.sequenceNumber === sequenceNumber) return segment
+      if (segment.sequenceNumber === sequenceNumber && Math.abs(segment.startMs - startMs) < targetDurationMs / 2) return segment
+      // a live segment's header gives no length
+      if (segment.startMs <= insideMs && insideMs < segment.startMs + targetDurationMs && segment.startMs >= (there?.startMs ?? 0)) there = segment
     }
+    return there
   }
 
   const cachedSequenceRange = (track: 'audio' | 'video', formatKey: string) => {
@@ -1436,7 +1444,7 @@ export const createSabrSession = (
         if (request.kind === 'media') {
           const cached = request.sequenceNumber === undefined
             ? findCachedMedia(request.track, format.key, request.startTimeMs)
-            : findCachedSequence(request.track, format.key, request.sequenceNumber)
+            : findCachedLive(request.track, format.key, request.sequenceNumber, request.startTimeMs)
           if (!cached) return
           const elapsedMs = cached.harvestElapsedMs ?? 0
           cached.harvestElapsedMs = undefined
@@ -1476,6 +1484,26 @@ export const createSabrSession = (
         }
         return getCachedSegment()
       }
+      /** What the server delivered, where that is a whole segment. */
+      const segmentOf = ({ data, elapsedMs, incomplete, metadata }: ExecutedResponse): SegmentEnvelope | undefined => {
+        const raw = bytes(data)
+        const whole = raw && request.kind === 'init' && !requestedRange ? initSegmentPrefix(raw) : raw
+        if (!whole?.byteLength || incomplete) return
+        const media = metadata.streamInfo?.mediaHeader
+        return {
+          generation: request.generation,
+          track: request.track,
+          kind: request.kind,
+          formatKey: format.key,
+          mimeType: format.mimeType,
+          elapsedMs,
+          end: false,
+          sequenceNumber: media?.sequenceNumber,
+          startMs: media?.startMs !== undefined ? Number(media.startMs) : undefined,
+          durationMs: media?.durationMs !== undefined ? Number(media.durationMs) : undefined,
+          data: Uint8Array.from(whole).buffer as ArrayBuffer,
+        }
+      }
       const fetchSegment = async (attempt = 0): Promise<SegmentEnvelope> => {
         const harvested = await getHarvestedSegment()
         if (harvested) return harvested
@@ -1500,29 +1528,18 @@ export const createSabrSession = (
           signal,
           wantDualMedia,
         )
-        const common = {
-          generation: request.generation,
-          track: request.track,
-          kind: request.kind,
-          formatKey: format.key,
-          mimeType: format.mimeType,
-          elapsedMs: response.elapsedMs,
-        }
-        const raw = bytes(response.data)
-        const data = raw && request.kind === 'init' && !requestedRange ? initSegmentPrefix(raw) : raw
-        const media = response.metadata.streamInfo?.mediaHeader
-        if (data?.byteLength && !response.incomplete) {
+        const segment = segmentOf(response)
+        if (segment) return segment
+        if (request.kind === 'media' && response.endOfTrack && !response.data?.byteLength) {
           return {
-            ...common,
-            end: false,
-            sequenceNumber: media?.sequenceNumber,
-            startMs: media?.startMs !== undefined ? Number(media.startMs) : undefined,
-            durationMs: media?.durationMs !== undefined ? Number(media.durationMs) : undefined,
-            data: Uint8Array.from(data).buffer as ArrayBuffer,
+            generation: request.generation,
+            track: request.track,
+            kind: request.kind,
+            formatKey: format.key,
+            mimeType: format.mimeType,
+            elapsedMs: response.elapsedMs,
+            end: true,
           }
-        }
-        if (request.kind === 'media' && response.endOfTrack && !data?.byteLength) {
-          return { ...common, end: true }
         }
         const streamStatus = response.metadata.streamInfo?.streamProtectionStatus?.status
         const reason = response.incomplete
@@ -1557,8 +1574,7 @@ export const createSabrSession = (
           /* behind what the pump has reached, so the pump will never bring it in this format: listed because another
              format or the other track delivered it (Shaka opening on its own pick, a quality switch), or older than a
              refreshed session's start. The server answers it by its address. */
-          const addressMs = liveTimeline.get(sequenceNumber)?.startMs
-            ?? (request.startTimeMs < liveEndMs() ? request.startTimeMs : undefined)
+          const addressMs = request.startTimeMs < liveEndMs() ? request.startTimeMs : undefined
           if (addressMs !== undefined && fetches < allowed) {
             fetches += 1
             // Clear stale buffered-range metadata so SabrStreamingAdapter does not advertise a newer segment when backfilling an older one.
@@ -1577,6 +1593,9 @@ export const createSabrSession = (
               await recoverFor(response.metadata.streamInfo?.streamProtectionStatus?.status)
               allowed = 2
             }
+            const segment = segmentOf(response)
+            // the stream has nothing at that time, and the server answers with what comes after it
+            if (segment?.startMs !== undefined && segment.startMs > insideLiveSegment(addressMs)) return segment
             continue
           }
           // Plain errors, NEVER refreshError: a refresh starts with an empty live timeline and the manifest is generated from it
