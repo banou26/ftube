@@ -540,6 +540,10 @@ test.describe('before the press', () => {
     await expect(embed.locator('.embed-poster')).toBeVisible()
     await expect(embed.locator('[data-embed-title-bar]')).toContainText('Embed Title: embedvid1')
     await expect(embed.locator('[data-embed-play], .spinner')).toHaveCount(0)
+    const link = embed.getByRole('link', { name: 'Watch on FTube' })
+    await expect(link).toBeVisible()
+    await page.locator('#player').evaluate(frame => frame.setAttribute('width', '250'))
+    await expect(link).toBeHidden()
 
     await inEmbed(page, () => { delete (window as unknown as Refused).refusal })
     await page.clock.fastForward(16_000)

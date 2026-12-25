@@ -150,7 +150,7 @@ const style = css`
 
   /* the dock of a phone has room for the picture alone */
   @container player (max-width: 160px) {
-    &.slate {
+    & > :not(.refusal-backdrop) {
       display: none;
     }
   }
