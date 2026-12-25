@@ -88,7 +88,7 @@ describe('the rows of a search', () => {
     expect(await search('mix')).toEqual([{
       kind: 'playlist',
       id: 'RDfJ9rUzIMcZQ',
-      title: 'Mix - Queen – Bohemian Rhapsody (Official Video Remastered)',
+      title: 'Mix - Queen - Bohemian Rhapsody (Official Video Remastered)',
       thumbnail: expect.stringContaining('/fJ9rUzIMcZQ/'),
       videoCountText: 'Mix',
       mixVideoId: 'fJ9rUzIMcZQ',
