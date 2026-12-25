@@ -116,12 +116,14 @@ const ask = async (path: string, userAgent: string, page = () => new Response(WA
     new Request(`https://ftube.fkn.app${path}`, { headers: { 'user-agent': userAgent } }),
     async () => new Response('the app'),
     async (input) => {
-      asked.push(String(input))
+      asked.push(new Request(input).url)
       return page()
     },
   )
   return { status: response.status, text: await response.text(), asked }
 }
+
+const tagOf = (text: string, tag: string) => new RegExp(`property="${tag}" content="([^"]*)"`).exec(text)?.[1]
 
 describe('who gets a card', () => {
   it('is every program that makes one, with the title, the picture and its size, at the start of the page', async () => {
@@ -157,6 +159,21 @@ describe('who gets a card', () => {
   })
 })
 
+describe('what a card says', () => {
+  it('is never nothing, nor what YouTube says where it has nothing to say', async () => {
+    for (const [title, description, shown] of [
+      ['MyMix', '', 'MyMix'],
+      ['MyMix', '<meta property="og:description" content="">', 'MyMix'],
+      ['MyMix', '<meta property="og:description" content="Enjoy the videos and music you love, upload original content, and share it all">', 'MyMix'],
+      // a list that nobody else may see
+      ['undefined', '<meta property="og:description" content="undefined">', 'Playlist'],
+    ]) {
+      const { text } = await ask('/playlist?list=PL1', READERS.Telegram, () => new Response(`<meta property="og:title" content="${title}">${description}`))
+      expect([tagOf(text, 'og:title'), tagOf(text, 'og:description')], description).toEqual([shown, 'Watch on FTube.'])
+    }
+  })
+})
+
 describe('public/_routes.json', () => {
   it('hands on every page that has a card, and no other', () => {
     const reached = (path: string) => routes.include.some(rule => rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule)
@@ -169,15 +186,12 @@ describe('public/_routes.json', () => {
 })
 
 describe("the card of a party's link", () => {
-  const titleOf = (text: string) => /property="og:title" content="([^"]*)"/.exec(text)?.[1]
-  const imageOf = (text: string) => /property="og:image" content="([^"]*)"/.exec(text)?.[1]
-
   it('is an invitation with the title and the picture of the video it names', async () => {
     const { status, text, asked } = await ask('/party?v=q4zQN5r-TZg', READERS['WhatsApp on Android'])
     expect(status).toBe(200)
-    expect(titleOf(text)).toBe('Watch together: Rockstar actually &amp; truly thought of this &#39;now&#39;..')
-    expect(imageOf(text)).toBe('https://i.ytimg.com/vi/q4zQN5r-TZg/maxresdefault.jpg')
-    expect(text).toContain('property="og:description" content="Join the party on FTube."')
+    expect(tagOf(text, 'og:title')).toBe('Watch together: Rockstar actually &amp; truly thought of this &#39;now&#39;..')
+    expect(tagOf(text, 'og:image')).toBe('https://i.ytimg.com/vi/q4zQN5r-TZg/maxresdefault.jpg')
+    expect(tagOf(text, 'og:description')).toBe('Join the party on FTube.')
     expect(asked).toEqual(['https://www.youtube.com/watch?v=q4zQN5r-TZg'])
   })
 
@@ -185,9 +199,9 @@ describe("the card of a party's link", () => {
     for (const [path, requests] of [['/party', 0], ['/party?v=q4zQN5r-TZg', 2]] as const) {
       const { status, text, asked } = await ask(path, READERS.Discord, () => new Response('', { status: 429 }))
       expect(status, path).toBe(200)
-      expect(titleOf(text), path).toBe('Watch together')
-      expect(imageOf(text), path).toBe('https://ftube.fkn.app/icons/icon-512.png')
-      expect(text, path).toContain('property="og:image:width" content="512"')
+      expect(tagOf(text, 'og:title'), path).toBe('Watch together')
+      expect(tagOf(text, 'og:image'), path).toBe('https://ftube.fkn.app/icons/icon-512.png')
+      expect(tagOf(text, 'og:image:width'), path).toBe('512')
       expect(asked, path).toHaveLength(requests)
     }
     expect(manifest).toContain('/icons/icon-512.png')

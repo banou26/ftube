@@ -245,8 +245,12 @@ export const extractYoutubeMeta = (html: string, siteOrigin: string): EmbedMeta 
   const titleTag = rawTitleTag ? decodeHtml(rawTitleTag).replace(/\s*-\s*YouTube$/i, '').trim() : ''
   const title = (properties.get('og:title') ?? titleTag).trim()
   if (!title || title === 'YouTube' || /^before you continue to youtube/i.test(title)) return undefined
+  // what YouTube calls a list that nobody else may see, such as Watch later
+  if (title === 'undefined') return { title: 'Playlist', ogType: 'website', twitterCard: 'summary' }
 
-  const description = (properties.get('og:description') ?? names.get('description')) || undefined
+  // where nobody wrote one, YouTube has nothing there, or its slogan
+  const written = properties.get('og:description')
+  const description = written?.startsWith('Enjoy the videos and music you love') ? undefined : written
   const image = properties.get('og:image') || undefined
   const imageWidth = properties.get('og:image:width') || undefined
   const imageHeight = properties.get('og:image:height') || undefined
@@ -303,6 +307,8 @@ export const renderEmbedHtml = (meta: EmbedMeta, requestUrl: URL, oembed: boolea
     oembedUrl.searchParams.set('title', meta.title.slice(0, 300))
   }
 
+  // WhatsApp asks for one that is not empty
+  const description = escapeHtml(meta.description ?? 'Watch on FTube.')
   const tags = [
     '<meta charset="utf-8">',
     `<title>${escapeHtml(`${meta.title} - ${SITE_NAME}`)}</title>`,
@@ -314,14 +320,14 @@ export const renderEmbedHtml = (meta: EmbedMeta, requestUrl: URL, oembed: boolea
     `<meta property="og:type" content="${escapeHtml(meta.ogType)}">`,
     `<meta property="og:url" content="${escapeHtml(canonicalUrl)}">`,
     `<meta property="og:title" content="${escapeHtml(meta.title)}">`,
-    meta.description ? `<meta property="og:description" content="${escapeHtml(meta.description)}">` : '',
+    `<meta property="og:description" content="${description}">`,
     meta.image ? `<meta property="og:image" content="${escapeHtml(meta.image)}">` : '',
     meta.image && meta.imageWidth ? `<meta property="og:image:width" content="${escapeHtml(meta.imageWidth)}">` : '',
     meta.image && meta.imageHeight ? `<meta property="og:image:height" content="${escapeHtml(meta.imageHeight)}">` : '',
     `<meta name="twitter:card" content="${escapeHtml(meta.twitterCard)}">`,
     `<meta name="twitter:url" content="${escapeHtml(canonicalUrl)}">`,
     `<meta name="twitter:title" content="${escapeHtml(meta.title)}">`,
-    meta.description ? `<meta name="twitter:description" content="${escapeHtml(meta.description)}">` : '',
+    `<meta name="twitter:description" content="${description}">`,
     meta.image ? `<meta name="twitter:image" content="${escapeHtml(meta.image)}">` : '',
     meta.datePublished ? `<meta itemprop="datePublished" content="${escapeHtml(meta.datePublished)}">` : '',
   ].filter(Boolean).join('')
