@@ -402,7 +402,9 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
   const willHoverPreview = canPreview && hoverPreview
   const preview = usePreviewActivation({ canPreview, hovered, hoverEnabled: hoverPreview })
   const state = cardState(playerParams)
-  const descriptionRuns = featured.description ? linkifyRuns(featured.description, featured.descriptionRuns) : []
+  // its runs and not its `description`: a row below that has the same video asks for that, gets none, and the cache keeps one
+  // copy of a video
+  const descriptionRuns = linkifyRuns('', featured.descriptionRuns)
   return (
     <section className='featured' aria-label='Featured video'>
       <div

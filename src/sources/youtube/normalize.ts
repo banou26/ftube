@@ -1694,7 +1694,6 @@ export const normalizeFeaturedVideo = (input: unknown): SourceVideo | undefined 
   return {
     id,
     title,
-    description: presentText(node?.description),
     descriptionRuns: runs.length > 0 ? runs : undefined,
     thumbnail: `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`,
     durationSeconds: length,

@@ -60,7 +60,6 @@ export const mountPreviewA11yHarness = () => {
       __typename: 'Video',
       id: 'a11yfeat001',
       title: 'Accessible Featured Video',
-      description: 'Featured video summary',
       descriptionRuns: [{ __typename: 'TextRun', text: 'Featured video summary', url: null, videoId: null, startSeconds: null, browseId: null }],
       thumbnail: THUMB,
       thumbnailSrcset: null,

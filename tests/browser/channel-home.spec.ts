@@ -17,10 +17,12 @@ test('a channel\'s featured video has description links, READ MORE, its length a
     { text: '\nShop: ' }, { text: 'http://shop.example', url: 'http://shop.example/' },
     { text: '\nThird line\nFourth line\nFifth line\n\nSeventh line\nEighth line' },
   ]
-  await installMockChannel(page, { tabs: { HOME: { home: { shelves: [], featured: {
-    id: 'featvid0001', title: 'Featured demo', thumbnail: still(640, 360), durationSeconds: 754, inlinePlayerParams: 'demo-params',
-    viewCount: '3.7M', publishedText: '4d ago', badges: [], descriptionRuns, description: descriptionRuns.map(run => run.text).join(''),
-  } } } } })
+  const demo = { id: 'featvid0001', title: 'Featured demo', thumbnail: still(640, 360), durationSeconds: 754, viewCount: '3.7M', publishedText: '4d ago', badges: [] }
+  // the same video in a row, which comes without a description
+  await installMockChannel(page, { tabs: { HOME: { home: {
+    shelves: [shelf('Videos', { uploads: true, videos: [demo] })],
+    featured: { ...demo, inlinePlayerParams: 'demo-params', descriptionRuns, description: descriptionRuns.map(run => run.text).join('') },
+  } } } })
   await page.goto('/@demo')
 
   const featured = page.getByRole('region', { name: 'Featured video' })

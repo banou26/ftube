@@ -135,7 +135,6 @@ const CHANNEL_VIEW_QUERY = gql(`
         featured {
           id
           title
-          description
           descriptionRuns { text url videoId startSeconds browseId }
           thumbnail
           thumbnailSrcset
