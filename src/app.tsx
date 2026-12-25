@@ -11,7 +11,7 @@ import Header from './components/header'
 import { lazyRoute } from './components/lazy-route'
 import { PageBackdrop } from './components/page-backdrop'
 import { PHONE_VIEWPORT, PhoneNavigation, useExploreSwipe } from './components/phone-navigation'
-import { PARTY_SESSION_KEY } from './party/store'
+import { RESUMED_INVITE } from './party/store'
 import { useParty } from './party/use-party'
 import { useTruncatedTooltips } from './components/truncated-title'
 import ErrorBoundary from './components/ui/error-boundary'
@@ -271,14 +271,7 @@ const MainApp = () => {
   const [location, navigate] = useLocation()
   const search = useSearch()
   const partyState = useParty()
-  const [hasStoredParty] = useState(() => {
-    try {
-      return sessionStorage.getItem(PARTY_SESSION_KEY) !== null
-    } catch {
-      return false
-    }
-  })
-  const mountPartySync = hasStoredParty || partyState.status !== 'idle' || location === '/party'
+  const mountPartySync = Boolean(RESUMED_INVITE) || partyState.status !== 'idle' || location === '/party'
   const mountPartyChat = partyState.status === 'active' || partyState.status === 'joining'
   const route = routeKeyOf(location, search)
   // Keep the search controls mounted across filter changes. History still saves the scroll offset for each URL.

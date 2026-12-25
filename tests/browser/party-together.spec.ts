@@ -2,6 +2,8 @@ import type { Browser, Page } from '@playwright/test'
 
 import type { MockAccess } from './mock-social'
 
+import { defaultName } from '@banou/social/names'
+
 import { installEngineHook } from './mock-engine'
 import { installMockSocial, NOTHING, readSocialCalls, setMockAccess, tellMockAccess } from './mock-social'
 import { createRelayRoom, RELAY_INVITE } from './relay-room'
@@ -167,6 +169,36 @@ test.describe('watching together', () => {
       await guest.context.close()
     }
     await host.context.close()
+  })
+
+  test('somebody who came by a link reads once whom they watch with', async ({ browser }) => {
+    const { room, host, guest, close } = await meet(browser)
+    const read = async (viewer: typeof host) => (await viewer.seen()).toasts.filter(text => text.startsWith('Watching with'))
+    // the host has no name of its own
+    await expect.poll(() => read(guest)).toEqual([`Watching with ${defaultName('host')}`])
+    await nextVideo(host.page)
+    await expect(guest.page).toHaveURL(/v=prevvid0002$/)
+
+    await host.page.evaluate(async () => {
+      const path = '/src/party/index.ts'
+      const { party } = await import(path) as typeof import('../../src/party')
+      party.setName('DJ Host')
+    })
+    const third = await openViewer(browser, room, 'third')
+    await third.page.goto(`/party#${RELAY_INVITE}`)
+    await expect.poll(() => read(third), { timeout: 60_000 }).toEqual(['Watching with DJ Host'])
+    await guest.page.reload()
+    await expect(guest.page.getByRole('button', { name: /Following/ })).toBeVisible({ timeout: 60_000 })
+    await host.page.getByRole('button', { name: /Hosting/ }).click()
+    await host.page.getByRole('button', { name: `Make host: ${defaultName('guest')}`, exact: true }).click()
+    await expect(guest.page.getByRole('button', { name: /Hosting/ })).toBeVisible()
+    await guest.page.locator('main aside').getByRole('link', { name: 'Third Preview Video' }).first().click()
+    for (const { page } of [guest, host, third]) await expect(page).toHaveURL(/v=prevvid0003$/)
+    // longer than a name may take
+    await host.page.waitForTimeout(3_000)
+    expect(await Promise.all([host, guest, third].map(read))).toEqual([[], [], ['Watching with DJ Host']])
+    await third.context.close()
+    await close()
   })
 
   test('a guest waits while the host’s video loads, and goes on with it', async ({ browser }) => {

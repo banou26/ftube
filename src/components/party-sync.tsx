@@ -4,11 +4,35 @@ import { useLocation, useSearch } from 'wouter'
 import { party } from '../party'
 import { partySenderLabel } from '../party/over-screen'
 import { normalizePartyPath, videoIdOfPath } from '../party/path'
+import { RESUMED_INVITE } from '../party/store'
 import { useSuggestions } from '../party/use-party'
 import { replaceQueue, useQueue } from '../player/queue'
 import { getPlayerSession } from '../player/session'
 import { queueRuns, settle } from './party-suggestions'
 import { showToast } from './ui/toast'
+
+/** How long the name of a host may take. It comes with the first words of its tab, unless it has none. */
+const NAME_COMES_MS = 2_000
+
+/** The party whose host this tab was with, also before it was loaded anew. */
+let met = RESUMED_INVITE
+
+/** Says whom somebody who came by a link is with, the first time that they are taken along. */
+const greet = async () => {
+  const state = party.getState()
+  // whoever opened the room and gave the lead away did not come by a link
+  if (state.status !== 'active' || state.isLeader || state.isOwner || state.invite === met) return
+  met = state.invite
+  const { leader } = state
+  const { promise: named, resolve } = Promise.withResolvers<void>()
+  const off = party.onPresence(() => { if (party.nameOf(leader)) resolve() })
+  if (party.nameOf(leader)) resolve()
+  const timer = setTimeout(resolve, NAME_COMES_MS)
+  await named
+  clearTimeout(timer)
+  off()
+  if (party.leaderId() === leader) showToast(`Watching with ${partySenderLabel({ from: leader, self: false, resolvedName: party.nameOf(leader) })}`)
+}
 
 /** Takes this tab where the party's leader goes, and its queue along. Mounted once above the router, so it works from every page. */
 export const PartySync = () => {
@@ -17,7 +41,10 @@ export const PartySync = () => {
   const current = useRef(path)
   current.current = path
 
-  useEffect(() => party.follow.onPage((next) => { if (next !== current.current) navigate(next) }), [navigate])
+  useEffect(() => party.follow.onPage((next) => {
+    if (next !== current.current) navigate(next)
+    void greet()
+  }), [navigate])
   useEffect(() => party.follow.setPage(path), [path])
   useEffect(() => party.onLeaderChange(({ previousLeaderId, leaderId, reason }) => {
     if (leaderId !== party.selfId() || leaderId === previousLeaderId || reason === 'reclaim' || party.roster().length < 2) return

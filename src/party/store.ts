@@ -10,6 +10,18 @@ import { suggestFeature } from './suggest'
 export const PARTY_SESSION_KEY = 'yt-client:party-invite'
 export const PARTY_NAME_KEY = 'yt-client:party-name'
 
+/** The invite of the party that this tab is in, or goes back to once it is loaded anew. */
+export const storedInvite = () => {
+  try {
+    return sessionStorage.getItem(PARTY_SESSION_KEY) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The party that this tab was in already as its page was loaded. */
+export const RESUMED_INVITE = storedInvite()
+
 /**
  * FTube's watch together: the shared library's party, its chat, following whoever leads from page to page, its queue, and the
  * videos the others suggest. A tab is in one party and comes back to it after a reload. When whoever leads leaves, the party
