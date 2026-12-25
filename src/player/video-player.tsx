@@ -529,7 +529,7 @@ const classifyEmbedError = (error: unknown, refused: PlaybackRefusal | undefined
 
 const VideoPlayer = (
   {
-    videoId, playerParams, list, title, poster, channelName, channelId, channelAvatar, isLiveHint = false, startAt, clip, clipSuspended = false, onExitClip,
+    videoId, playerParams, list, title, poster, channelName, channelId, channelAvatar, isLiveHint = false, offer, startAt, clip, clipSuspended = false, onExitClip,
     defaultLoop = false, docked = false, claimed = true, compactDock,
     isShort = false, onStepShort, canDocumentPip = false, inDocumentPip = false, onToggleDocumentPip,
     theater = 'default', onTheater, onMiniplayer, upNext, embed,
@@ -544,6 +544,7 @@ const VideoPlayer = (
     channelId?: string
     channelAvatar?: string
     isLiveHint?: boolean
+    offer?: string | null
     startAt?: number
     clip?: ClipRange
     clipSuspended?: boolean
@@ -2458,7 +2459,7 @@ const VideoPlayer = (
           </div>
         )
         : undefined}
-      {!isChromeless && refusal ? <RefusalScreen refusal={refusal} /> : undefined}
+      {!isChromeless && refusal ? <RefusalScreen refusal={refusal} videoId={videoId} offer={offer} /> : undefined}
       {!isChromeless && (!embed || embed.showControls) && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} />
         : undefined}

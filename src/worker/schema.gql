@@ -714,6 +714,9 @@ type WatchMeta {
   # Upstream's own line for a video that no longer exists ("This video isn't
   # available anymore"), which the page shows in place of the player and the rest.
   unavailableText: String
+  # What it takes to watch a film, as youtube.com's label under its title says it:
+  # "Buy or rent", "Free with ads".
+  offerText: String
   # The page as it was stored with a video kept in FTube, while YouTube gives none.
   isStored: Boolean
   # The watch page branches on this instead of mounting a player: live playback

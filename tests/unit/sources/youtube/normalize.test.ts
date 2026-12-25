@@ -1247,6 +1247,22 @@ describe('youtube normalization', () => {
       })
     })
 
+    // trimmed from /next on 2026-12-25
+    it('reads what it takes to watch a film, not its rating', () => {
+      const film = (label: string) => ({
+        videoPrimaryInfoRenderer: {
+          title: { runs: [{ text: 'A film' }] },
+          badges: [
+            { metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_MEDIA', label: 'PG-13' } },
+            { metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_YPC', label } },
+          ],
+        },
+      })
+      expect(normalizeWatchMeta(watchNext(film('Buy or rent')), 'YF0lpFHGO-M')?.offerText).toBe('Buy or rent')
+      expect(normalizeWatchMeta(watchNext(film('Free with ads')), 'NfKTserUv1Y')?.offerText).toBe('Free with ads')
+      expect(normalizeWatchMeta(watchNext(membersOnly), 'CNbsMah32Ss')?.offerText).toBeUndefined()
+    })
+
     it('reads a video with no description as having none, not the text N/A', () => {
       const bare = {
         videoPrimaryInfoRenderer: { title: { runs: [{ text: 'The Witcher 3: Wild Hunt - The Sword Of Destiny Trailer' }] } },
