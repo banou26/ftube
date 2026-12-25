@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { partyPath } from '../../../src/party/path'
-import { embedCode, pageOfLink, pathOfLink, pathOfShare, playerHref, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
+import { embedCode, pageOfLink, pathOfLink, pathOfShare, playerHref, watchIn, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
 
 const ORIGIN = 'https://youtube.fkn.app'
 
@@ -70,6 +70,8 @@ describe('playerHref', () => {
     expect(playerHref({ videoId: 'dQw4w9WgXcQ', kind: 'video', ...session })).toBe(page)
     // a party writes it the same way, or the others would go to the page that they are on when the host leaves it
     expect(partyPath(page)).toBe(page)
+    // and its friends take the same video out of it
+    expect(watchIn(page.split('?')[1] ?? '')).toEqual(session.kind === 'short' ? undefined : { videoId: 'dQw4w9WgXcQ', ...session })
   })
 
   it('names none while nothing plays', () => {

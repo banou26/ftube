@@ -651,6 +651,37 @@ test.describe('watching together', () => {
     await close()
   })
 
+  test('a friend in full screen stays there from video to video, and finds the page of the last one behind it (APP-2447)', async ({ browser }) => {
+    const { host, guest, apart, close } = await meet(browser)
+    const full = () => guest.page.evaluate(() => document.fullscreenElement !== null)
+    const plays = () => guest.page.evaluate(async () => {
+      const path = '/src/player/session.ts'
+      const { getPlayerSession } = await import(path) as typeof import('../../src/player/session')
+      return getPlayerSession().videoId
+    })
+    await guest.page.locator('[data-player-root]').hover()
+    await guest.page.keyboard.press('f')
+    await expect.poll(full).toBe(true)
+    for (const [go, video] of [
+      [() => nextVideo(host.page), 'prevvid0002'],
+      [() => host.page.goBack(), 'dockvid0001'],
+      [() => host.page.goForward(), 'prevvid0002'],
+    ] as const) {
+      await go()
+      await expect(host.page).toHaveURL(new RegExp(`v=${video}$`))
+      await expect.poll(plays).toBe(video)
+      await expect.poll(async () => (await guest.now()).time, { timeout: 30_000 }).toBeGreaterThan(0.5)
+      await expect.poll(apart).toBeLessThan(1)
+      expect(await full()).toBe(true)
+    }
+    await expect(guest.page).toHaveURL(/v=dockvid0001$/)
+    const { time } = await guest.now()
+    await guest.page.keyboard.press('f')
+    await expect(guest.page).toHaveURL(/v=prevvid0002$/)
+    expect((await guest.now()).time).toBeGreaterThanOrEqual(time)
+    await close()
+  })
+
   test('a room opened beside the miniplayer is at its video, goes on with it, and lets everybody go as it closes', async ({ browser }) => {
     const room = createRelayRoom()
     const [host, guest] = [await openViewer(browser, room, 'host'), await openViewer(browser, room, 'guest')]

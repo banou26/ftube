@@ -6,7 +6,8 @@ import { partySenderLabel } from '../party/over-screen'
 import { partyPath, videoIdOfPath } from '../party/path'
 import { RESUMED_INVITE } from '../party/store'
 import { useSuggestions } from '../party/use-party'
-import { playerHref } from '../player/links'
+import { playerHref, watchIn } from '../player/links'
+import { playOverPage } from '../player/over-page'
 import { replaceQueue, useQueue } from '../player/queue'
 import { getPlayerSession, usePlayerSession } from '../player/session'
 import { queueRuns, settle } from './party-suggestions'
@@ -45,7 +46,8 @@ export const PartySync = () => {
   const path = playerHref(usePlayerSession()) ?? page
 
   useEffect(() => party.follow.onPage((next) => {
-    if (next !== partyPath(current.current)) navigate(next)
+    const video = watchIn(next.split('?')[1] ?? '')
+    if (!(video && playOverPage(video)) && next !== partyPath(current.current)) navigate(next)
     void greet()
   }), [navigate])
   useEffect(() => party.follow.setPage(path), [path])

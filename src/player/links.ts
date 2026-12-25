@@ -67,6 +67,16 @@ export const playerHref = ({ videoId, kind, list, index, clip }: Pick<PlayerSess
   return kind === 'short' ? shortsHrefFor(videoId) : watchHrefFor(videoId, { list, index: index === undefined ? undefined : index + 1, clip })
 }
 
+/** The video that the address of a watch page names, for the player. */
+export const watchIn = (search: string) => {
+  const params = new URLSearchParams(search)
+  const videoId = params.get('v')
+  const index = Number(params.get('index'))
+  return videoId
+    ? { videoId, list: params.get('list') ?? undefined, index: Number.isInteger(index) && index > 0 ? index - 1 : undefined, clip: parseClipParams(params) }
+    : undefined
+}
+
 /** This app's link to a Short, in the /shorts form youtube.com's Share copies for one, so it opens in the Shorts player. */
 export const shortsLink = (origin: string, videoId: string) => `${origin}${shortsHrefFor(videoId)}`
 

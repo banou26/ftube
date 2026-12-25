@@ -27,7 +27,6 @@ import { safeDecode } from './components/format'
 import { isSandboxHostname } from './origins'
 import { cardParamsIn } from './player/card-params'
 import { startIn } from './player/places'
-import { parseClipParams } from './player/clips'
 import {
   activateMountedEmbedStandby,
   getMountedEmbedState,
@@ -36,7 +35,7 @@ import {
   startEmbedPackageHost,
 } from './player/embed-package'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
-import { pathOfShare } from './player/links'
+import { pathOfShare, watchIn } from './player/links'
 import { prefetchPlayback, warmShaka } from './player/prefetch'
 import { getPlayerSession, openPlayer } from './player/session'
 import { applyTheme, getSettings, subscribeSettings, watchDeviceTheme } from './settings'
@@ -469,19 +468,8 @@ if (!bootEmbedSurface && !isPlayerBootRoute) {
 }
 
 if (bootPath === '/watch') {
-  const params = new URLSearchParams(location.search)
-  const v = params.get('v') ?? ''
-  if (v !== '') {
-    const indexParam = Number(params.get('index'))
-    openPlayer({
-      videoId: v,
-      startAt: startIn(params),
-      clip: parseClipParams(location.search),
-      list: params.get('list') ?? undefined,
-      index: Number.isInteger(indexParam) && indexParam > 0 ? indexParam - 1 : undefined,
-      playerParams: cardParamsIn(history.state),
-    })
-  }
+  const video = watchIn(location.search)
+  if (video) openPlayer({ ...video, startAt: startIn(new URLSearchParams(location.search)), playerParams: cardParamsIn(history.state) })
 }
 
 render(

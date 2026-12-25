@@ -47,6 +47,7 @@ import { upNextHref } from './end-screen'
 import { AmbientGlow } from './ambient-glow'
 import { getFullscreenElement, subscribeFullscreen } from './fullscreen'
 import { playerHref } from './links'
+import { pageAfterFullscreen, playOverPage } from './over-page'
 import { startPipOnLeave } from './pip-on-leave'
 import { PlayerFrame } from './player-frame'
 import { SHORTS_FEED_QUERY } from './shorts-feed-query'
@@ -1042,34 +1043,19 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
   )
   const pick = localPick ?? autoplayPick
 
-  // the page a full screen player left behind, since a navigation would move the player out of full screen
-  const behind = useRef<string | undefined>(undefined)
-
   // the watch page navigates; the miniplayer, and the watch page in full screen, play in place and leave the page alone
   const open = (target: UpNext) => {
-    if (getPlayerSession().claimed) {
-      if (!getFullscreenElement()) {
-        navigate(upNextHref(target))
-        return
-      }
-      behind.current ??= `${window.location.pathname}${window.location.search}`
-    }
-    openPlayer({ videoId: target.id, startAt: target.startAt, title: target.title ?? undefined, list: target.list, index: target.index })
+    const video = { videoId: target.id, startAt: target.startAt, title: target.title ?? undefined, list: target.list, index: target.index }
+    if (playOverPage(video)) return
+    if (getPlayerSession().claimed) navigate(upNextHref(target))
+    else openPlayer(video)
   }
 
-  // once full screen ends, the watch page catches up with the video played in it, unless the page moved on meanwhile
-  useEffect(() => {
-    const follow = () => {
-      if (getFullscreenElement()) return
-      const left = behind.current
-      behind.current = undefined
-      const current = getPlayerSession()
-      if (left !== `${window.location.pathname}${window.location.search}` || !current.videoId || !current.claimed) return
-      if (new URLSearchParams(window.location.search).get('v') === current.videoId) return
-      navigate(upNextHref({ id: current.videoId, list: current.list, index: current.index }))
-    }
-    return subscribeFullscreen(follow)
-  }, [navigate])
+  // once full screen ends, the watch page catches up with the video played in it
+  useEffect(() => subscribeFullscreen(() => {
+    const next = getFullscreenElement() ? undefined : pageAfterFullscreen()
+    if (next) navigate(next)
+  }), [navigate])
 
   const queueEntry = (index: number | undefined) => {
     const item = index === undefined ? undefined : playlist?.items[index]
