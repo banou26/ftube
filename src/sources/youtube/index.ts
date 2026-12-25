@@ -428,6 +428,7 @@ type ContinuationResponse = {
 type ReelEntry = {
   payload?: {
     videoId?: string
+    adClientParams?: { isAd?: boolean }
     thumbnail?: { thumbnails?: { url?: string, width?: number, height?: number }[] }
     unserializedPrefetchData?: {
       playerResponse?: { videoDetails?: { title?: string } }
@@ -444,7 +445,7 @@ type ShortsSequence = {
 
 const normalizeReelEntry = (entry: ReelEntry): SourceShort | undefined => {
   const id = entry?.payload?.videoId
-  if (!id) return undefined
+  if (!id || entry.payload?.adClientParams?.isAd) return undefined
   const poster = [...(entry.payload?.thumbnail?.thumbnails ?? [])]
     .sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url
   return {

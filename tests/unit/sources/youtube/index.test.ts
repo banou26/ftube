@@ -221,10 +221,11 @@ const createFakeClient = (accountAnswer = accountsListAnswer(twoChannels('own'))
           ...(title ? { unserializedPrefetchData: { playerResponse: { videoDetails: { title } } } } : {}),
         },
       })
+      const advertisement = { payload: { ...entry('ad').payload, adClientParams: { isAd: true } } }
       let page = 0
       const sequence = {
         basic_info: { id, title: `Seed ${id}`, thumbnail: [{ url: 'seed-sd.jpg', width: 320 }, { url: 'seed.jpg', width: 1080 }] },
-        watch_next_feed: [entry('reel-1', 'Prefetched title'), entry('reel-2')],
+        watch_next_feed: [entry('reel-1', 'Prefetched title'), advertisement, entry('reel-2')],
         wn_has_continuation: true,
         getWatchNextContinuation: async () => {
           page += 1
