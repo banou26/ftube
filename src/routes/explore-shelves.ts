@@ -56,7 +56,10 @@ export const categoryCards = (shelves: Shelf[]) => unique(shelves.flatMap(shelf 
 
 /** Only expose New and Top Charts when YouTube returns those sections. */
 export const musicTabs = (shelves: Shelf[]): ExploreTab[] => {
-  const releases = shelves.filter(shelf => /^new (this week|releases|music|& trending songs)$/i.test(shelf.title.trim()))
+  const named = shelves.filter(shelf => /^new (this week|releases|music|& trending songs)$/i.test(shelf.title.trim()))
+  // most countries have their new videos in a row with a title in their own language, the first one there with videos
+  const releases = named.some(shelf => shelf.videos.length > 0) ? named
+    : [...shelves.filter(shelf => shelf.videos.length > 0).slice(0, 1), ...named]
   const charts = shelves.filter(shelf => /^top charts$/i.test(shelf.title.trim()))
   return [
     { label: 'New', items: unique([...releases.flatMap(videos), ...releases.flatMap(playlists)]) },

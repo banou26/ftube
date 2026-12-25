@@ -83,6 +83,16 @@ describe('Explore topic shelves', () => {
     ])
   })
 
+  it('takes the first row with videos for the new music of a country whose rows have titles in its own language', () => {
+    const list = { id: 'PLmusic', title: 'Neu' }
+    const [releases] = musicTabs([
+      row('New & Trending Songs', [], { playlists: [list] }),
+      row('Die Neuesten Musikvideos', ['neu']),
+      row('Livestreams', ['konzert']),
+    ])
+    expect(releases).toEqual({ label: 'New', items: [{ video: video('neu') }, { playlist: list }] })
+  })
+
   it('keeps post-only News rows readable and limits each category preview', () => {
     const post = { id: 'post', text: 'Headline' }
     const news = row('Latest news posts', [], { posts: [post] })
