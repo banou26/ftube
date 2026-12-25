@@ -442,14 +442,18 @@ test('a Short\'s pills come after the rest of it, on one line, and what is attac
 
   for (const [width, height] of [[320, 568], [390, 844], [1280, 900]] as const) {
     await page.setViewportSize({ width, height })
-    const stage = (await slide.locator('.stage').boundingBox())!
-    const like = (await slide.getByRole('button', { name: 'Like', exact: true }).boundingBox())!
-    const boxes = await Promise.all([0, 1, 2].map(async index => (await pills.nth(index).boundingBox())!))
-    expect(boxes.map(box => [Math.round(box.y), Math.round(box.height)]), `more than one line at ${width}`).toEqual(boxes.map(() => [Math.round(boxes[0]!.y), 24]))
-    expect(boxes[2]!.x + boxes[2]!.width, `the last pill is cut off at ${width}`).toBeLessThanOrEqual(Math.min(stage.x + stage.width, like.x))
-    const names = (await slide.locator('.byline').boundingBox())!
-    const lift = await slide.locator('video').evaluate(video => Number.parseFloat(getComputedStyle(video).getPropertyValue('--caption-lift')) * 10)
-    expect(lift, `captions run into the channel at ${width}`).toBeGreaterThanOrEqual(stage.y + stage.height - names.y)
+    // all of it at one moment: the page still moves for a while at its new width
+    const wrong = await slide.evaluate(node => {
+      const box = (selector: string) => node.querySelector(selector)!.getBoundingClientRect()
+      const row = [...node.querySelectorAll('.pill')].map(pill => pill.getBoundingClientRect())
+      const lift = Number.parseFloat(getComputedStyle(node.querySelector('video')!).getPropertyValue('--caption-lift')) * 10
+      return {
+        'not on one line': row.some(pill => pill.top !== row[0]!.top || Math.round(pill.height) !== 24),
+        'the last pill is cut off': row.at(-1)!.right > Math.min(box('.stage').right, box('.rail').left),
+        'captions run into the channel': lift < box('.stage').bottom - box('.byline').top,
+      }
+    })
+    expect(wrong, `at ${width}`).toEqual({ 'not on one line': false, 'the last pill is cut off': false, 'captions run into the channel': false })
   }
 
   const attached = slide.locator('.pills').getByRole('link')
