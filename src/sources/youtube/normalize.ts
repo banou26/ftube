@@ -181,7 +181,7 @@ type ChannelHeader = {
       avatar?: { image?: Thumbnail[] }
       a11y_label?: string
       renderer_context?: {
-        command_context?: { on_tap?: { payload?: { videoId?: string } } }
+        command_context?: { on_tap?: { payload?: { videoId?: string }, metadata?: { url?: string } } }
         accessibility_context?: { label?: string }
       }
     }
@@ -200,7 +200,7 @@ type HeaderMemoEntry = {
   state_entity_store_key?: string
   on_tap?: { payload?: { url?: string }, metadata?: { url?: string } }
   renderer_context?: {
-    command_context?: { on_tap?: { payload?: { videoId?: string } } }
+    command_context?: { on_tap?: { payload?: { videoId?: string }, metadata?: { url?: string } } }
     accessibility_context?: { label?: string }
   }
   a11y_label?: string
@@ -822,13 +822,12 @@ const hasLiveBadge = (badges: { style?: string, badge_style?: string, is_live?: 
   badges?.some((badge) => badge.is_live === true || badge.style?.includes('LIVE') || badge.badge_style?.includes('LIVE')) === true
 
 const channelLiveInfo = (channel: ChannelDetails): Pick<SourceChannel, 'isLive' | 'liveVideoId'> => {
-  const viewVideoId = presentText(channel.header?.content?.image?.renderer_context?.command_context?.on_tap?.payload?.videoId)
-  if (viewVideoId) return { isLive: true, liveVideoId: viewVideoId }
-  const memoAvatars = channel.page?.header_memo?.get('DecoratedAvatarView') ?? []
-  for (const avatar of memoAvatars) {
-    const memoVideoId = presentText(avatar.renderer_context?.command_context?.on_tap?.payload?.videoId)
-    if (memoVideoId) return { isLive: true, liveVideoId: memoVideoId }
-  }
+  const taps = [channel.header?.content?.image, ...(channel.page?.header_memo?.get('DecoratedAvatarView') ?? [])]
+    .map((avatar) => avatar?.renderer_context?.command_context?.on_tap)
+  const liveVideoId = taps.map((tap) => presentText(tap?.payload?.videoId)).find(Boolean)
+  if (liveVideoId) return { isLive: true, liveVideoId }
+  // with several streams at once it leads to the Live tab (measured 2026-12-25)
+  if (taps.some((tap) => tap?.metadata?.url?.endsWith('/streams'))) return { isLive: true }
   const badgeNodes = [
     ...(channel.page?.header_memo?.get('MetadataBadge') ?? []),
     ...(channel.page?.header_memo?.get('BadgeView') ?? []),

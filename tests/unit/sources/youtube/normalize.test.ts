@@ -594,6 +594,16 @@ describe('youtube normalization', () => {
       liveVideoId: 'live-stream-42',
     })
 
+    // @BBCNews with several streams at once, whose avatar opens its Live tab
+    const several = normalizeChannel({
+      metadata: { external_id: 'UC16niRr50-MSBwiO3YDb3RA', title: 'BBC News' },
+      header: { content: { image: { renderer_context: { command_context: { on_tap: {
+        payload: { browseId: 'UC16niRr50-MSBwiO3YDb3RA' }, metadata: { url: '/channel/UC16niRr50-MSBwiO3YDb3RA/streams' },
+      } } } } } },
+    })
+    expect(several.isLive).toBe(true)
+    expect(several.liveVideoId).toBeUndefined()
+
     const offline = normalizeChannel({
       metadata: { external_id: 'UCoff', title: 'Offline Creator' },
       header: {
