@@ -146,9 +146,13 @@ for (const required of [true, false]) {
 test('a browser that keeps FKN\'s page away reads at once that no video can start, and plays on Retry once it lets it through', async ({ page }) => {
   await installMockPlayback(page, { waitsForEngine: true })
   const letThrough = await keepFknAway(page)
+  let asked = 0
+  page.on('request', (request) => { if (request.method() === 'HEAD' && request.url() === 'https://fkn.app/api') asked += 1 })
   await page.goto('/watch?v=dockvid0001')
   const player = page.locator('[data-player-root]')
   await expect(player.locator('.playback-status')).toHaveText('This video can\'t start in this browserRetry')
+  // the two of one try
+  expect(asked).toBe(2)
   await letThrough()
   await player.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect.poll(() => player.locator('video').evaluate(video => (video as HTMLVideoElement).paused)).toBe(false)
