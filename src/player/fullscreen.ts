@@ -37,6 +37,13 @@ const canElementFullscreen = (element: Element | null | undefined, doc: Document
   return typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function'
 }
 
+/** Turns a phone that is held upright to a wide video, as YouTube does, also where its rotation is locked. A computer refuses. */
+const turnTo = (video: HTMLVideoElement | null | undefined, doc: Document) => {
+  if (!video || video.videoWidth <= video.videoHeight) return
+  const orientation = doc.defaultView?.screen.orientation as ScreenOrientation & { lock?: (to: 'landscape') => Promise<void> } | undefined
+  orientation?.lock?.('landscape').catch(() => {})
+}
+
 /**
  * Prefer the whole player, then try its video if the container request fails.
  * On video-only devices the native call must run in the original tap, before any await.
@@ -50,7 +57,7 @@ export const togglePlayerFullscreen = (
   if (!canElementFullscreen(container, doc)) {
     return video && fullscreenEnabled(doc, video) ? requestFullscreen(video) : Promise.resolve()
   }
-  return requestFullscreen(container).catch(error => {
+  return requestFullscreen(container).then(() => turnTo(video, doc), error => {
     if (!video || video === container || video.isConnected === false || video.ownerDocument !== doc) throw error
     if (!isPlayerFullscreen(video, doc)) return requestFullscreen(video)
   })

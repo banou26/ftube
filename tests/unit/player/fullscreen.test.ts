@@ -60,6 +60,26 @@ describe('player fullscreen helpers', () => {
     expect(exit).toHaveBeenCalledTimes(1)
   })
 
+  it('turns a phone to a wide video once it fills the screen, and not to a tall one', async () => {
+    const steps: string[] = []
+    const doc = {
+      fullscreenEnabled: true,
+      fullscreenElement: null as Element | null,
+      // as on a computer, which cannot turn
+      defaultView: { screen: { orientation: { lock: (to: string) => { steps.push(to); return Promise.reject(new Error('not on this device')) } } } },
+      querySelectorAll: () => [],
+      ...makeTarget(),
+    }
+    const container = { ownerDocument: doc, requestFullscreen: async () => { steps.push('full screen') } } as unknown as Element
+    const open = (videoWidth: number, videoHeight: number) =>
+      togglePlayerFullscreen(container, { ownerDocument: doc, videoWidth, videoHeight } as unknown as HTMLVideoElement, doc as unknown as Document)
+
+    await open(1080, 1920)
+    expect(steps.splice(0)).toEqual(['full screen'])
+    await open(1920, 1080)
+    expect(steps).toEqual(['full screen', 'landscape'])
+  })
+
   it('falls back synchronously to WebKit video fullscreen on iPhone Safari when element fullscreen is disabled', async () => {
     let mode: 'inline' | 'fullscreen' | 'picture-in-picture' = 'inline'
     const doc = {
