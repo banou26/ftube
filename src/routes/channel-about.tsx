@@ -183,7 +183,7 @@ export const ChannelAbout = ({ channel, about, pending }: { channel: Channel, ab
         {(details.length > 0 || canonical) && (
           <ul className='about-details'>
             {details.map(({ key, icon: Icon, value }) => (
-              <li key={key} className={key}><Icon size={22} /><span>{value}</span></li>
+              <li key={key} className={key === 'views' ? key : undefined}><Icon size={22} /><span>{value}</span></li>
             ))}
             {canonical && (
               <li>

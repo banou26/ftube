@@ -59,6 +59,8 @@ test('keeps the channel ID About route and shares a link without inferring priva
     '1.234.567 Aufrufe', 'Seit März 2021', 'Deutschland', '311 Abonnenten', '54 Videos', 'https://www.youtube.com/@demo',
   ])
   await expect(panel.locator('.about-details a')).toHaveAttribute('href', 'https://www.youtube.com/@demo')
+  const tops = await panel.locator('.about-details li').evaluateAll(lines => lines.map(line => line.getBoundingClientRect().top))
+  expect(new Set(tops.slice(1).map((top, index) => Math.round(top - tops[index]!))).size).toBe(1)
   await expect(panel.getByRole('button', { name: /contact|email/i })).toHaveCount(0)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const description = await panel.getByRole('heading', { name: 'Description' }).boundingBox()
