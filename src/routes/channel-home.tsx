@@ -7,6 +7,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
+import { useMediaQuery } from '../app'
 import { formatDuration, formatMeta } from '../components/format'
 import { linkifyRuns } from '../components/linkify'
 import { MissedShelf, useMissedShelf } from '../components/missed-shelf'
@@ -390,14 +391,20 @@ const RichShelfRow = ({ shelf, name, interactive = false }: RowProps) => {
   )
 }
 
+const LeadRow = ({ shelf }: { shelf: Shelf }) => {
+  // m.youtube.com has the picture as wide as the phone, with the text under it
+  const compact = useMediaQuery('(max-width: 600px)')
+  return (
+    <section className='lead' aria-label={shelf.title}>
+      {shelf.videos.map(video => (
+        <VideoCard key={video.id} video={video} variant='shelf' layout={compact ? 'grid' : 'list'} showDescription />
+      ))}
+    </section>
+  )
+}
+
 const ShelfRow = ({ shelf, name, interactive = false }: RowProps) => {
-  if (shelf.lead) {
-    return (
-      <section className='lead' aria-label={shelf.title}>
-        {shelf.videos.map(video => <VideoCard key={video.id} video={video} variant='shelf' layout='list' showDescription />)}
-      </section>
-    )
-  }
+  if (shelf.lead) return <LeadRow shelf={shelf} />
   if (shelf.shorts.length > 0 && shelf.videos.length + shelf.playlists.length + shelf.channels.length + shelf.games.length + shelf.posts.length === 0) {
     return <ShortsShelf shorts={shelf.shorts} />
   }

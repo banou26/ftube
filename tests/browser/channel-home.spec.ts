@@ -115,7 +115,15 @@ test('a news channel\'s Home starts with its live programme, its channel, viewer
   const picture = (await programme.locator('.thumb-wrap').boundingBox())!
   expect(Math.round(picture.width)).toBe(246)
   expect((await programme.locator('h3').boundingBox())!.x).toBeGreaterThan(picture.x + picture.width)
-  expect((await page.getByRole('region', { name: 'Nightly news' }).boundingBox())!.y).toBeGreaterThan(picture.y + picture.height)
+  const next = page.getByRole('region', { name: 'Nightly news' })
+  expect((await next.boundingBox())!.y).toBeGreaterThan(picture.y + picture.height)
+
+  // on a phone the picture is as wide as the page, with the texts under it
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect.poll(async () => Math.round((await programme.locator('.thumb-wrap').boundingBox())!.width)).toBe(288)
+  const [wide, heading] = [(await programme.locator('.thumb-wrap').boundingBox())!, (await programme.locator('h3').boundingBox())!]
+  expect(heading.y).toBeGreaterThanOrEqual(wide.y + wide.height)
+  await expect(programme.getByText('News in real time.')).toBeVisible()
 })
 
 test('a playlist in a row says whose it is where it is another channel\'s', async ({ page }) => {
