@@ -299,6 +299,10 @@ test('Shorts fills full viewport height and renders play, volume bar, fullscreen
   // 1080 - 56 header - 24 vertical padding = 1000px (previously capped at 817px)
   expect(stage.height).toBeGreaterThanOrEqual(960)
   expect(stage.width / stage.height).toBeCloseTo(9 / 16, 2)
+  // the picture reaches over its box, whose black would show as a line beside it
+  const picture = (await slide.locator('video').boundingBox())!
+  expect(picture.x).toBeLessThan(stage.x - 1)
+  expect(picture.x + picture.width).toBeGreaterThan(stage.x + stage.width + 1)
 
   // Top-left play/pause + volume bar and top-right fullscreen
   await expect(slide.getByRole('button', { name: /^(Play|Pause)$/ })).toBeVisible()

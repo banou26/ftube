@@ -91,6 +91,8 @@ const playerStyle = css`
        1:1 or 16:9, and covering would crop their edges away rather than
        letting them letterbox. */
     object-fit: contain;
+    /* The box is seldom a whole number of pixels wide, and its black showed as a line beside the picture on a light page. */
+    scale: 1.01;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
