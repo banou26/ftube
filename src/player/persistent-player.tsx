@@ -59,7 +59,7 @@ import { hasNextInQueue, markPlayed, nextQueueIndex, pickAutoplay, previousQueue
 import { NO_QUEUE, nextInQueueIndex, previousInQueueIndex, syncQueueVideo, useQueue } from './queue'
 import VideoPlayer from './video-player'
 import { toggleVideoMute } from './volume'
-import { descriptionOf, WATCH_META_QUERY } from './watch-query'
+import { conversationOf, descriptionOf, WATCH_META_QUERY } from './watch-query'
 
 const style = css`
   /* The dock is always mounted so the player's DOM home has somewhere to live
@@ -1667,7 +1667,7 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
                   likeStatus: watch?.likeStatus,
                   likeCountText: watch?.likeCountText,
                   channelId: watch?.channel?.id,
-                  conversation: watch?.isLive ? 'live' : watch?.hasChatReplay ? 'replay' : undefined,
+                  conversation: conversationOf(watch),
                   commentsHidden: watch?.commentsHidden === true,
                   commentCountText: watch?.commentCountText,
                   videos: suggestions,

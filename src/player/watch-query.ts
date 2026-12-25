@@ -16,6 +16,7 @@ export const WATCH_META_QUERY = gql(`
       isStored
       isLive
       hasChatReplay
+      isChatOff
       concurrentViewers
       title
       isMembersOnly
@@ -108,6 +109,12 @@ export const WATCH_META_QUERY = gql(`
 `)
 
 type Watch = NonNullable<WatchMetaQuery['watch']>
+
+/** What stands beside a video: the chat of a live stream, the replay of a finished one's, or neither. */
+export const conversationOf = (watch: Pick<Watch, 'isLive' | 'isChatOff' | 'hasChatReplay'> | null | undefined) => {
+  if (watch?.isLive) return watch.isChatOff ? undefined : 'live'
+  return watch?.hasChatReplay ? 'replay' : undefined
+}
 
 /** What a description box shows of a video, as the watch page and the full screen description panel both draw it. */
 export const descriptionOf = (watch: Watch) => ({

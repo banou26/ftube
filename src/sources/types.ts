@@ -492,6 +492,8 @@ export type SourceWatchMeta = {
   commentsHidden?: boolean
   /** A finished stream or premiere whose chat can be replayed with `liveChatReplay`. */
   hasChatReplay?: boolean
+  /** A live stream or a coming one whose chat is turned off. */
+  isChatOff?: boolean
   concurrentViewers?: number
   title?: string
   viewCountText?: string

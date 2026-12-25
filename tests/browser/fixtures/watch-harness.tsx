@@ -64,6 +64,7 @@ export type WatchHarnessOptions = {
   publishedDateText?: string | null
   isLive?: boolean
   hasChatReplay?: boolean
+  isChatOff?: boolean
   initialLiveChatMessages?: WatchHarnessLiveChatPage['items']
   initialChatReplayMessages?: Array<WatchHarnessLiveChatPage['items'][number] & { offsetMs?: number }>
   theater?: TheaterMode | boolean
@@ -218,6 +219,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       title: options.title ?? `Harness Video ${id}`,
       isLive: options.isLive ?? false,
       hasChatReplay: options.hasChatReplay ?? false,
+      isChatOff: options.isChatOff ?? false,
       transcriptPanel: options.transcript ? { panelId: 'transcript', params: 'text' } : undefined,
       commentsHidden: options.comments === undefined,
       commentCountText: options.comments,

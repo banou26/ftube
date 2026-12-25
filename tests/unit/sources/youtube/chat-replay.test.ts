@@ -91,6 +91,13 @@ describe('chat replay', () => {
     await expect(source.liveChatReplay(VIDEO, 0)).resolves.toEqual({ items: [], disabled: true })
   })
 
+  it('says when the chat of a stream is off', async () => {
+    const message = { messageRenderer: { text: { runs: [{ text: 'Chat is disabled for this live stream.' }] } } }
+    const off = { contents: { twoColumnWatchNextResults: { conversationBar: { conversationBarRenderer: { availabilityMessage: message } } } } }
+    expect((await sourceFor({ next: off }).source.watch(VIDEO))?.isChatOff).toBe(true)
+    expect((await sourceFor({ next: liveNext }).source.watch(VIDEO))?.isChatOff).toBeUndefined()
+  })
+
   it('has no replay on a stream that is still live, whose chat is the live one', async () => {
     const { source, asked } = sourceFor({ next: liveNext })
     expect((await source.watch(VIDEO))?.hasChatReplay).toBe(false)

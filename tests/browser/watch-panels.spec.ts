@@ -66,6 +66,16 @@ test('switches the desktop column between related filters, transcript and replay
   expect(await replayReads()).toBe(initial)
 })
 
+test('a live stream whose chat is off has its suggestions beside it, and no chat', async ({ page }) => {
+  const host = await mount(page, { isLive: true, isChatOff: true })
+  const aside = host.locator('aside.secondary')
+  await expect(aside.locator('article').first()).toBeVisible()
+  await expect(aside.getByRole('tab')).toHaveCount(0)
+  await expect(host.getByRole('region', { name: 'Live chat' })).toHaveCount(0)
+  await expect(host.getByRole('button', { name: 'Show chat' })).toHaveCount(0)
+  expect(await page.evaluate(() => window.__watchHarness?.liveChatInitialCalls ?? 0)).toBe(0)
+})
+
 test('the tab row and transcript fit the player together and an explicit close releases the panel', async ({ page }) => {
   const host = await mount(page, { transcript: true })
   const aside = host.locator('aside.secondary')

@@ -68,7 +68,7 @@ import {
 import { isTheaterActive } from '../player/theater'
 import { onStartupMilestone, startupTiming } from '../perf'
 import { useEffectiveChapters } from '../player/use-effective-chapters'
-import { descriptionOf, WATCH_META_QUERY } from '../player/watch-query'
+import { conversationOf, descriptionOf, WATCH_META_QUERY } from '../player/watch-query'
 import { Menu, MenuItem } from '../components/ui/menu'
 import { useSetting } from '../settings'
 import { useFollows } from '../subscriptions/follows'
@@ -1611,9 +1611,10 @@ const WatchPage = () => {
   const overScreen = useOverScreenSettings()
   const chatHidden = chatHiddenFor === videoId
   const keepChatMounted = !chatHidden || overScreen.enabled || !!fullChat
-  const theaterChatDocked = inTheater && !oneColumn && ((watch?.isLive === true && !chatHidden) || replayOpen)
+  const conversation = conversationOf(watch)
+  const theaterChatDocked = inTheater && !oneColumn && ((conversation === 'live' && !chatHidden) || replayOpen)
   const bindChatSlot = useCallback((el: HTMLDivElement | null) => setChatSlot(keepConnectedSlot(el)), [])
-  const liveChatSlot = watch?.isLive
+  const liveChatSlot = conversation === 'live'
     ? keepChatMounted
       ? <div className='live-chat-slot' ref={bindChatSlot} />
       : <LiveChatTeaser onShow={() => selectSide('chat')} />
@@ -1625,7 +1626,6 @@ const WatchPage = () => {
     transcriptPanel: transcript,
     disabled: watch?.isLive === true,
   })
-  const conversation = watch?.isLive ? 'live' : watch?.hasChatReplay ? 'replay' : undefined
   const useTabs = !oneColumn && !inTheater && Boolean(conversation || transcript)
   const playingHere = playerSession.videoId === videoId
   const chapter = playingHere ? playerSession.chapter : -1
@@ -1639,7 +1639,7 @@ const WatchPage = () => {
     if (openList) retainTranscript(undefined)
   }, [openList, videoId])
   const currentTab: WatchTab = openList ? 'transcript'
-    : (watch?.isLive && !chatHidden || replayOpen) && sideChoice !== 'suggestions' ? 'chat'
+    : (conversation === 'live' && !chatHidden || replayOpen) && sideChoice !== 'suggestions' ? 'chat'
       : 'suggestions'
 
   const selectSide = (tab: WatchTab) => {
@@ -1648,7 +1648,7 @@ const WatchPage = () => {
     if (tab === 'transcript') return
     setSideChoice(tab)
     if (tab === 'chat') {
-      if (watch?.isLive) setChatHiddenFor(undefined)
+      if (conversation === 'live') setChatHiddenFor(undefined)
       else setReplayFor(videoId)
     }
   }
@@ -1971,7 +1971,7 @@ const WatchPage = () => {
             {watch?.hasChatReplay ? <ChatReplayTeaser open={replayOpen} onOpen={() => selectSide('chat')} /> : undefined}
           </div>
         </div>
-        {useTabs || watchFetching || playlist || queue.items.length > 0 || (watch?.isLive && !oneColumn && !theaterChatDocked) || (replayOpen && !theaterChatDocked) || (related && related.length > 0) || relatedChips.length > 0 || chipLoading || Boolean(chipError) || (!oneColumn && videoPanel)
+        {useTabs || watchFetching || playlist || queue.items.length > 0 || (conversation === 'live' && !oneColumn && !theaterChatDocked) || (replayOpen && !theaterChatDocked) || (related && related.length > 0) || relatedChips.length > 0 || chipLoading || Boolean(chipError) || (!oneColumn && videoPanel)
           ? (
             <aside className='secondary' ref={secondaryRef}>
               {useTabs && (
@@ -2155,7 +2155,7 @@ const WatchPage = () => {
           />
         )
         : undefined}
-      {watch?.isLive && keepChatMounted
+      {conversation === 'live' && keepChatMounted
         ? (
           <LiveChat
             key={`chat:${videoId}`}

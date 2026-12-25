@@ -643,6 +643,8 @@ type WatchMeta {
   isLive: Boolean
   # A finished stream or premiere whose chat `liveChatReplay` replays.
   hasChatReplay: Boolean
+  # A live stream or a coming one whose chat is turned off.
+  isChatOff: Boolean
   # Viewers watching now, which upstream carries in place of a total view count
   # while a stream is live.
   concurrentViewers: Int

@@ -236,6 +236,7 @@ const answers: Record<string, unknown> = {
       isStored: null,
       isLive: false,
       hasChatReplay: false,
+      isChatOff: null,
       concurrentViewers: null,
       title: 'Main Watch Video',
       isMembersOnly: false,

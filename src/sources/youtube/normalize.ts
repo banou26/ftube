@@ -2163,12 +2163,16 @@ const normalizeHeatmap = (input: unknown): SourceHeatMarker[] => {
   return []
 }
 
+const conversationBar = (input: unknown) => {
+  const results = (input as WatchNextResponse | undefined)?.contents_memo?.get('TwoColumnWatchNextResults')?.[0] as {
+    conversation_bar?: { type?: string, is_replay?: boolean, continuation?: string } | null
+  } | undefined
+  return results?.conversation_bar
+}
+
 /** The token that opens a finished stream's or premiere's chat replay, off /next's conversation bar. */
 export const chatReplayToken = (input: unknown) => {
-  const results = (input as WatchNextResponse | undefined)?.contents_memo?.get('TwoColumnWatchNextResults')?.[0] as {
-    conversation_bar?: { is_replay?: boolean, continuation?: string } | null
-  } | undefined
-  const bar = results?.conversation_bar
+  const bar = conversationBar(input)
   return bar?.is_replay === true && bar.continuation ? bar.continuation : undefined
 }
 
@@ -2639,6 +2643,8 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     isMembersOnly: hasBadgeStyle(primary?.badges, 'MEMBERS_ONLY') ? true : undefined,
     commentsHidden: hasComments ? undefined : true,
     hasChatReplay: chatReplayToken(input) !== undefined,
+    // a bar with nothing but a sentence ('Chat is disabled for this live stream.')
+    isChatOff: conversationBar(input)?.type === 'ConversationBar' ? true : undefined,
     concurrentViewers: primary?.view_count?.original_view_count,
     viewCountText: presentText(views?.view_count) ?? presentText(views?.short_view_count),
     publishedDateText: text(primary?.published) ?? text(primary?.relative_date),
