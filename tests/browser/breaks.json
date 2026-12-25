@@ -1,0 +1,10 @@
+[
+ {
+  "file": "embed.spec.ts",
+  "line": 533,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "    padding-right: 8.4rem;\n",
+  "breakNew": "",
+  "coveredBy": ""
+ }
+]
