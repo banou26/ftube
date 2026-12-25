@@ -14,10 +14,12 @@ describe('waiting for FKN\'s page', () => {
   const asked = vi.fn((url: string) => { void url })
   let line: { broker: Line, own: Line }
   let watchBroker: typeof import('../../../src/engine/broker-watch').watchBroker
+  let lineAnswers: typeof import('../../../src/engine/line').lineAnswers
 
   beforeEach(async () => {
     vi.resetModules()
     ;({ watchBroker } = await import('../../../src/engine/broker-watch'))
+    ;({ lineAnswers } = await import('../../../src/engine/line'))
     vi.useFakeTimers()
     start.slow = false
     line = { broker: 'answers', own: 'answers' }
@@ -78,11 +80,28 @@ describe('waiting for FKN\'s page', () => {
     expect(await ending(watch().comes())).toBe(`${CANNOT_START} after 3 s`)
   })
 
-  it('does not take a line that is gone for a browser that refuses it', async () => {
-    line = { broker: 'refused', own: 'refused' }
-    expect(await ending(watch().comes())).toBe('goes on after 30 s')
-    line = { broker: 'silent', own: 'silent' }
-    expect(await ending(watch().comes())).toBe('goes on after 31 s')
+  it('knows nothing while the line is gone, and loads the page anew as soon as that is back', async () => {
+    reload.mockImplementation(() => setTimeout(speak, 2_000))
+    // a request that was lost in a silent line is over after 10 s
+    for (const [gone, end] of [['refused', 48], ['silent', 54]] as const) {
+      reload.mockClear()
+      line = { broker: gone, own: gone }
+      const { comes, load } = watch()
+      // Chromium loads its own page of an error, and @fkn/lib FKN's again
+      for (const at of [0, 5_100, 10_200, 15_300]) setTimeout(load, at)
+      setTimeout(() => { line = { broker: 'answers', own: 'answers' } }, 45_500)
+      expect(await ending(comes())).toBe(`goes on after ${end} s`)
+      expect(reload).toHaveBeenCalledExactlyOnceWith(BROKER_URL)
+    }
+  })
+
+  it('counts anew after a line that was gone for a while', async () => {
+    reload.mockImplementation(() => setTimeout(speak, 2_000))
+    setTimeout(() => { line = { broker: 'refused', own: 'refused' } }, 10_000)
+    // as the player asks while it waits
+    setTimeout(() => void lineAnswers(), 12_000)
+    setTimeout(() => { line = { broker: 'answers', own: 'answers' } }, 27_000)
+    expect(await ending(watch().comes())).toBe('goes on after 32 s')
   })
 
   it('fails after 30 s without a word, unless the page began over a slow line', async () => {

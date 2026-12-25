@@ -1,5 +1,5 @@
 import { CANNOT_START } from '../frame/protocol'
-import { lineAnswers } from './line'
+import { lineAnswers, lineWasGone } from './line'
 import { startedSlowly } from './slow-start'
 
 // over a normal line it speaks 1 to 3 s after the page began
@@ -19,12 +19,13 @@ const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolv
  * - It loaded twice and said nothing, as where the browser lets it read no IndexedDB.
  * - Nothing of it in 30 s, over a line that answers and is none of the slow ones, where it can take that long.
  *
- * Asked again after it failed, it loads the page anew, since FKN may be let through by then.
+ * While the line is gone nothing is known. Once it is back the page is loaded anew at once: @fkn/lib does that too, but ever
+ * more rarely. Asked again after it failed, it loads the page anew as well, since FKN may be let through by then.
  */
 export const watchBroker = (frame: HTMLIFrameElement) => {
   const { src } = frame
   const { origin } = new URL(src)
-  const since = Date.now()
+  let since = Date.now()
   let heard = false
   let failed = false
   let silentLoads = 0
@@ -42,7 +43,9 @@ export const watchBroker = (frame: HTMLIFrameElement) => {
   window.addEventListener('message', listen)
   frame.addEventListener('load', () => {
     clearTimeout(silence)
-    silence = setTimeout(() => {
+    silence = setTimeout(async () => {
+      // Chromium fires `load` for a page that failed over a dead line too
+      if (heard || !await lineAnswers()) return
       silentLoads += 1
       if (silentLoads > 1) settle(true)
     }, SILENT_LOAD_MS)
@@ -51,23 +54,36 @@ export const watchBroker = (frame: HTMLIFrameElement) => {
   const isRefused = () => fetch(src, { method: 'HEAD', mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(ASK_MS) })
     .then(() => false, (error: Error) => error.name === 'TypeError')
 
-  const neverComes = async () => {
+  const loadAnew = (silent: number) => {
+    clearTimeout(silence)
+    silentLoads = silent
+    frame.contentWindow?.location.replace(src)
+  }
+
+  const neverComes = async (): Promise<boolean> => {
     await pause(since + SILENT_MS - Date.now())
     if (heard) return false
     const late = pause(GIVE_UP_MS - SILENT_MS)
-    // twice, since a line that has just come back can refuse one
-    if (await isRefused() && await lineAnswers() && await isRefused()) return true
-    await late
-    return !heard && !startedSlowly() && lineAnswers(1_000)
+    if (await isRefused()) {
+      // twice, since a line that has just come back can refuse one
+      if (await lineAnswers() && await isRefused()) return true
+    } else {
+      await late
+      if (heard || startedSlowly()) return false
+      if (!lineWasGone() && await lineAnswers(1_000)) return true
+    }
+    while (!heard && !await lineAnswers()) await pause(1_000)
+    if (heard) return false
+    since = Date.now()
+    loadAnew(0)
+    return neverComes()
   }
 
   return async () => {
     if (heard) return
     if (failed) {
       failed = false
-      clearTimeout(silence)
-      silentLoads = 1
-      frame.contentWindow?.location.replace(src)
+      loadAnew(1)
     }
     waiting ??= new Promise<boolean>((resolve) => {
       settle = resolve

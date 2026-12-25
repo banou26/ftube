@@ -34,7 +34,7 @@ import { useHistoryState } from 'wouter/use-browser-location'
 
 import { resetEngine, startEngine } from '../engine/client'
 import { lineIsToBlame } from '../engine/line'
-import { freeLine, lineIsBusy } from '../engine/slow-start'
+import { freeLine, lineIsBusy, startedSlowly } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
 import { followRefusal } from './coming'
@@ -1260,7 +1260,7 @@ const VideoPlayer = (
           if (engineFailure) resetEngine()
           setAttempt((value) => value + 1)
         }
-      }, restarts.used === 1 && !engineFailure ? 100 : 1_000)
+      }, restarts.used === 1 && !engineFailure && !lineGone ? 100 : 1_000)
     }
     const played = () => restarts.progress(video.currentTime)
     video.addEventListener('timeupdate', played)
@@ -2103,7 +2103,7 @@ const VideoPlayer = (
 
   const video = videoElement
   const showSpinner = !status && !refusal && (loading || (Boolean(player) && (state.buffering || state.seeking)))
-  const lineGone = useLineGone(showSpinner && (loading || !state.paused))
+  const lineGone = useLineGone(showSpinner && (loading ? !startedSlowly() : !state.paused))
   const hasPicture = hasFrame && !soundOnly
   const posterUrl = !hasPicture && !status && (!refusal || coming) && (keptThumbnail || posterTier !== 'none')
     ? keptThumbnail ?? poster ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`

@@ -20,12 +20,13 @@ export const lineIsGone = () => lineWasGone() && heardAt < goneAt
  * Whether something comes over the line: FTube's own address answers within `patienceMs`, with whatever. A line can go silent
  * without failing anything, and then no request ever ends.
  */
-export const lineAnswers = async (patienceMs = 4_000) => {
+export const lineAnswers = async (patienceMs = 10_000) => {
   const askedAt = Date.now()
   if (askedAt - heardAt < 1_000) return true
   const answered = navigator.onLine !== false
-    // the service worker answers no HEAD
-    && await fetch('/', { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(patienceMs) }).then(() => true, () => false)
+    // The service worker answers no HEAD. Without credentials it has a connection of its own in Chromium, which nothing else that
+    // loads holds up: the longest answer over 400 kbit/s took 8 s there, and 58 s with them (measured 2026-12-25).
+    && await fetch('/', { method: 'HEAD', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(patienceMs) }).then(() => true, () => false)
   if (answered) noteLine()
   // over a slow line the answer waits behind what comes for a video
   if (heardAt >= askedAt) return true

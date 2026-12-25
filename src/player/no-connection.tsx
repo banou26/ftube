@@ -2,13 +2,15 @@ import { css } from '@emotion/react'
 import { useEffect, useState } from 'preact/hooks'
 
 import { lineAnswers, lineIsGone } from '../engine/line'
-import { lineIsBusy } from '../engine/slow-start'
 
 const ASK_EVERY_MS = 3_000
 // a jump to a place that is loaded takes less
 const JUMP_MS = 500
 
-/** Whether the line is gone, for a player that is `waiting` for its video. It is asked only then. */
+/**
+ * Whether the line is gone, for a player that is `waiting` for its video. It is asked only then. A start over a slow line is no
+ * such wait: it fills the line, and over 400 kbit/s the answer then took up to 27 s in Firefox (measured 2026-12-25).
+ */
 export const useLineGone = (waiting: boolean) => {
   const [gone, setGone] = useState(false)
   useEffect(() => {
@@ -16,8 +18,7 @@ export const useLineGone = (waiting: boolean) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const look = async (known: boolean) => {
       const own = timer
-      // a first visit over a slow line keeps it so full that no answer comes in time
-      const answers = !known && (lineIsBusy() || await lineAnswers())
+      const answers = !known && await lineAnswers()
       if (timer !== own) return
       setGone(!answers)
       timer = setTimeout(look, ASK_EVERY_MS, false)

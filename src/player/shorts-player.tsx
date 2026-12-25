@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { showToast } from '../components/ui/toast'
 import { startEngine } from '../engine/client'
 import { lineIsToBlame } from '../engine/line'
+import { startedSlowly } from '../engine/slow-start'
 import { captionControlCopy, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { CANNOT_START, cannotStart, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
@@ -1195,7 +1196,7 @@ const ShortsPlayer = (
 
   const effectiveVolume = muted ? 0 : volume
   const visibleStatus = active ? status : ''
-  const lineGone = useLineGone(active && !visibleStatus && (!hasFrame || starved))
+  const lineGone = useLineGone(active && !visibleStatus && (hasFrame ? starved : !startedSlowly()))
   const captionCopy = captionControlCopy(Boolean(caption))
 
   const longPress = useLongPressSpeed({
