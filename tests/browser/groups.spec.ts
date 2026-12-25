@@ -48,6 +48,28 @@ test('creates, renames and deletes a group from the manager, and keeps it across
   await expect(main.getByText('No groups yet')).toBeVisible({ timeout: 30_000 })
 })
 
+test('says that the browser has no room for a new group, which stays until the page is closed', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/feed/groups')
+  const main = page.locator('main')
+  await expect(main.getByText('No groups yet')).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(() => {
+    for (let size = 2 ** 22; size >= 1; size /= 2) {
+      try {
+        localStorage.setItem(`filler ${size}`, 'x'.repeat(size))
+      } catch {
+        // half as much may still go in
+      }
+    }
+  })
+  await main.getByRole('button', { name: 'New group' }).click()
+  const created = page.getByRole('dialog', { name: 'New group' })
+  await created.getByLabel('Name').fill('Songs')
+  await created.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('status').getByText('Your browser’s storage is full')).toBeVisible()
+  await expect(main.getByRole('link', { name: /Songs/ })).toBeVisible()
+})
+
 test('group edit selects all filtered channels, previews a channel on hover and navigates on click', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/privacy')

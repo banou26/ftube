@@ -23,6 +23,11 @@ export const coerceLink = (value: unknown): AccountLink => {
   return { ...(isName(file) ? { file } : {}), ...(isName(account) ? { account } : {}), deleted: kept }
 }
 
+const full = Promise.withResolvers<void>()
+
+/** Settles once the browser has no room for a value: what a person does from then on is gone at the next visit. */
+export const storageFull = full.promise
+
 /** The time of an edit: later than the copy it replaces whatever this clock says, or a slow clock's edit would lose to the one before it. */
 export const stamp = (after = 0) => Math.max(Date.now(), after + 1)
 
@@ -69,8 +74,9 @@ export const createKept = <Value extends object>({ keys, read, write, onSave }: 
     try {
       write(next).forEach((part, index) => storage?.setItem(keys[index]!, JSON.stringify(part)))
     } catch {
-      // storage unavailable (private mode, quota): the value in memory still stands
+      // the value in memory still stands, until the page is closed
       persists = false
+      full.resolve()
     }
     onSave?.(before, next)
     publish()

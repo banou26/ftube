@@ -6,6 +6,7 @@ import { lazy, Suspense } from 'preact/compat'
 import { Provider } from 'urql'
 
 import App from './app'
+import { storageFull } from './account/kept'
 import Toasts, { showToast } from './components/ui/toast'
 import { getDownloads, isDownloadActive, useDownloadDialogTarget } from './downloads/store'
 import { client } from './graphql'
@@ -312,6 +313,8 @@ setSessionRecoveryHandler(() => {
 if (!bootEmbedSurface && endSharedSignIn()) {
   showToast('Sign in to YouTube again.', { label: 'Sign in', onAction: signIn }, { durationMs: 60_000 })
 }
+
+void storageFull.then(() => showToast('Your browser’s storage is full'))
 
 let shellUpdatePending = false
 setShellUpdateTakenHandler(() => {

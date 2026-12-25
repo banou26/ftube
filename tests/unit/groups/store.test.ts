@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 
+import { storageFull } from '../../../src/account/kept'
 import {
   createGroupStore,
   DEFAULT_EMOJI,
@@ -179,15 +180,17 @@ describe('group store', () => {
     expect(seen).toEqual([['From the other tab'], []])
   })
 
-  it('keeps working in memory when storage refuses a write, and says it no longer persists', () => {
+  it('keeps working in memory when storage refuses a write, and says it no longer persists', async () => {
     const { storage } = memoryStorage()
     storage.setItem = () => {
       throw new Error('QuotaExceededError')
     }
     const store = createGroupStore(storage)
     expect(store.persists()).toBe(true)
+    expect(await Promise.race([storageFull.then(() => 'full'), 'room'])).toBe('room')
     store.createGroup({ name: 'Unsaved' })
     expect(store.getGroups().map(group => group.name)).toEqual(['Unsaved'])
+    await storageFull
     expect(store.persists()).toBe(false)
     expect(createGroupStore().persists()).toBe(false)
   })
