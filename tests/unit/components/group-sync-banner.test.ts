@@ -95,7 +95,7 @@ describe('GroupSyncBanner', () => {
     }
 
     const tree = GroupSyncBanner({})
-    expect(textOf(tree)).toContain('Sign in to FKN to sync across devices.')
+    expect(textOf(tree)).toContain('Only in this browser. Sign in to FKN to keep it.')
     const buttons = findButtons(tree)
     const onClick = buttons[0]!.props.onClick as () => void
     onClick()

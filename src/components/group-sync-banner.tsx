@@ -81,7 +81,7 @@ export const GroupSyncBanner = ({ showWhenSynced = true }: { showWhenSynced?: bo
     if (!lib) return null
     return (
       <div css={style} role='status' data-group-sync={sync.state}>
-        <span className='message'>Sign in to FKN to sync across devices.</span>
+        <span className='message'>Only in this browser. Sign in to FKN to keep it.</span>
         <button
           type='button'
           className='action primary'
