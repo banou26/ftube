@@ -4,8 +4,8 @@ import { onStartupMilestone } from '../perf'
 const SLOW_MS = 2_500
 
 const LINE_SPEED_KEY = 'yt-client:line-speed'
-// what a video in 720p needs at the least. While one plays, the player measures 0.2 to 1.2 Mbit/s on a line of 2, and 2.4 or more
-// on one of 5. On one of 3 it is 0.4 to 1.8, and 12 of 48 videos stayed in 720p there (measured 2026-12-25)
+// what a video in 720p needs at the least. A video tells of 0.5 to 1.1 Mbit/s on a line of 2, of 0.7 to 4.3 on one of 3, of 3.3
+// or more on one of 5, and of 2.4 or more on a normal one (measured 2026-12-25)
 const SLOW_LINE_BPS = 1_500_000
 
 /** How long the rest of the app waits for a page that never gets what it was opened for. */

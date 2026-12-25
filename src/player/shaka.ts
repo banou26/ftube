@@ -925,7 +925,9 @@ export const startShakaPlayback = async ({
     if (!session.isLive && !preview) {
       bridge.onVideoMediaSample = (bytes, elapsedMs) => {
         pinnedGuard.recordSample(bytes, elapsedMs)
-        noteLineSpeed(activePlayer.getStats().estimatedBandwidth)
+        // The player's own estimate stays low for long after one segment that got stuck, the guard's while segments are small,
+        // which measure the delay more than the line. So a line is as fast as the better of the two says.
+        noteLineSpeed(Math.max(activePlayer.getStats().estimatedBandwidth, pinnedGuard.measuredBps ?? 0))
       }
       bridge.onVideoMediaDelivered = (formatKey) => {
         if (destroyed || !pendingAbrUnlock || pendingAbrUnlock.key !== formatKey) return

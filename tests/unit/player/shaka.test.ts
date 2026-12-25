@@ -1199,6 +1199,7 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
       .mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'media', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 0, end: false, data: new Uint8Array(1024).buffer })
       .mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'media', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 120, end: false, data: new Uint8Array(2048).buffer })
       .mockResolvedValueOnce({ generation: 0, track: 'audio', kind: 'media', formatKey: '251:', mimeType: 'audio/webm', elapsedMs: 400, end: false, data: new Uint8Array(4096).buffer })
+      .mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'media', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 240, end: false, data: new Uint8Array(300_000).buffer })
     ;(api as unknown as { requestSegment: typeof requestSegment }).requestSegment = requestSegment
 
     const scheme = fake.getScheme()!
@@ -1231,8 +1232,12 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     const audioMedia = await run(true, 'audio', '251%3A')
     expect(audioMedia.res.fromCache).toBe(true)
     expect(audioMedia.progress).not.toHaveBeenCalled()
-    // the player's own estimate, for the opening of the next video
+    // for the opening of the next video, the player's own estimate, since that small segment came at 137 kbit/s
     expect(setItem).toHaveBeenCalledExactlyOnceWith('yt-client:line-speed', '10000000')
+    // or how the segments themselves came, after one that got stuck
+    player.getStats = () => ({ estimatedBandwidth: 424_000 })
+    await run(true)
+    expect(setItem).toHaveBeenLastCalledWith('yt-client:line-speed', '4081920')
     await controller.destroy()
   })
 
