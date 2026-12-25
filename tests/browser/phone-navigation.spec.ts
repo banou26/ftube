@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { installMockPartyRooms } from './mock-party-rooms'
+import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
 const phone = (page: Page) => page.getByRole('navigation', { name: 'Phone navigation' })
@@ -113,6 +114,32 @@ test('in a party the chat has a place of its own in the bar, and opens above it'
   expect(box.y + box.height).toBeLessThan((await bar.boundingBox())!.y)
   await bar.getByRole('link', { name: 'Home' }).tap()
   await expect(page).toHaveURL('/')
+})
+
+test('in a party the chat begins where the video ends', async ({ page }) => {
+  await installMockPartyRooms(page)
+  await installMockPlayback(page)
+  await page.goto('/watch?v=dockvid0001')
+  const video = page.locator('[data-player-root]')
+  await expect(video).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(async (path) => {
+    const { party } = await import(path) as typeof import('../../src/party')
+    await party.create()
+  }, '/src/party/index.ts')
+  await page.getByRole('button', { name: 'Party chat', exact: true }).tap()
+  const sheet = page.getByRole('region', { name: 'Party chat' })
+  // the second as an iPhone with the bars of Safari
+  for (const viewport of [{ width: 412, height: 839 }, { width: 390, height: 664 }, { width: 320, height: 568 }, { width: 600, height: 960 }]) {
+    await page.setViewportSize(viewport)
+    await expect(async () => {
+      const [above, chat, below] = await Promise.all([video, sheet, phone(page)].map(async part => (await part.boundingBox())!))
+      expect(chat!.y).toBeCloseTo(above!.y + above!.height, 0)
+      expect(chat!.y + chat!.height).toBeLessThan(below!.y)
+    }).toPass({ timeout: 10_000 })
+  }
+  // too short for both, where the message box counts
+  await page.setViewportSize({ width: 320, height: 450 })
+  await expect(async () => expect((await sheet.boundingBox())!.height).toBeCloseTo(180, 0)).toPass({ timeout: 10_000 })
 })
 
 test('the bottom inset follows native fullscreen and leaves short landscape Watch clear', async ({ page }) => {

@@ -114,6 +114,11 @@ const style = css`
     overflow: hidden;
   }
 
+  /* from where the video ends down to the bar, with the video as high as routes/watch.tsx makes it in one column */
+  html:has([data-phone-bar]):has([data-watch-player-stage]) & .panel {
+    height: max(18rem, calc(100dvh - var(--header-bottom) - max(240px, 56.25vw) - var(--phone-bar-height) - 1rem));
+  }
+
   .head {
     display: flex;
     align-items: center;
