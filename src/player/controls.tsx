@@ -1655,6 +1655,21 @@ type ControlsProps = {
   liveActivity?: LiveActivityBroadcastState
 }
 
+/** Leads from a player on another site to the video's own page. */
+export const WatchOnFTube = ({ href }: { href: string }) => (
+  <a
+    className='control embed-brand'
+    data-control-id='embed-brand'
+    href={href}
+    target='_blank'
+    rel='noopener noreferrer'
+    aria-label='Watch on FTube'
+    title='Watch on FTube'
+  >
+    FTube
+  </a>
+)
+
 export const PlayerControls = (
   {
     video, state, heights, qualityOptions, playingHdr, storyboards, lengthSeconds, quality, onQuality, soundOnly = false, onSoundOnly, kept, onKept, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
@@ -3562,20 +3577,7 @@ export const PlayerControls = (
   const rawRightItems = barLayout.right.map(id => renderBarControl(id, 'right')).filter((node): node is ComponentChildren => node !== undefined)
   const rightWithBrand = watchHref
     ? (() => {
-        const brandLink = (
-          <a
-            key='embed-brand'
-            className='control embed-brand'
-            data-control-id='embed-brand'
-            href={watchHref}
-            target='_blank'
-            rel='noopener noreferrer'
-            aria-label='Watch on FTube'
-            title='Watch on FTube'
-          >
-            FTube
-          </a>
-        )
+        const brandLink = <WatchOnFTube key='embed-brand' href={watchHref} />
         const fsIdx = rawRightItems.findIndex(item => typeof item === 'object' && item !== null && 'key' in item && item.key === 'fullscreen')
         if (fsIdx >= 0) {
           return [...rawRightItems.slice(0, fsIdx), brandLink, ...rawRightItems.slice(fsIdx)]

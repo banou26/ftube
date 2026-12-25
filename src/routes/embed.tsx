@@ -14,6 +14,7 @@ import { useLocation, useSearch } from 'wouter'
 
 import { PlaylistViewDocument } from '../generated/graphql'
 import { followRefusal } from '../player/coming'
+import { WatchOnFTube } from '../player/controls'
 import { upNextHref } from '../player/end-screen'
 import { RefusalScreen } from '../player/refusal-screen'
 import { useSponsorSegments } from '../player/sponsorblock'
@@ -127,6 +128,32 @@ const embedStyle = css`
     place-items: center;
     background: inherit;
     cursor: pointer;
+  }
+
+  .embed-facade .embed-brand {
+    position: absolute;
+    right: 1.2rem;
+    bottom: 1.2rem;
+    display: flex;
+    align-items: center;
+    height: 4rem;
+    padding: 0 1.2rem;
+    border-radius: 2.8rem;
+    background: rgba(0, 0, 0, 0.6);
+    color: #ffffff;
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+  }
+
+  .embed-facade .embed-brand:hover {
+    background: rgba(0, 0, 0, 0.8);
+  }
+
+  .embed-facade .embed-brand:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
   }
 
   .embed-poster {
@@ -989,6 +1016,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
                       <Play size={26} fill='currentColor' strokeWidth={0} aria-hidden='true' />
                     </button>
                   )}
+                {config.controls && !config.modestBranding && !refused && watchHref ? <WatchOnFTube href={watchHref} /> : undefined}
               </div>
             )
             : config.chromeless && refused
