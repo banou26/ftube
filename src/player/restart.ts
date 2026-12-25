@@ -1,15 +1,16 @@
-import { isWatchPageNotFound, isWatchPageRefused, STREAM_REFUSED } from '../frame/protocol'
+import { isWatchPageNotFound, isWatchPageRefused, playbackRefusal, STREAM_REFUSED } from '../frame/protocol'
 
 /** Error message raised when visible, unpaused VOD playback freezes with no clock movement. */
 export const VOD_STALLED = 'youtube: playback stalled'
 
 /**
  * Whether a playback failure also replaces the engine. A live session's own errors do not: the frame's live session
- * recovers them, and an engine reset also drops the live chat polling beside the player.
+ * recovers them. Nor does a stream that has not begun. A reset drops the live chat polling beside the player, and
+ * the page's own questions that are still on their way.
  */
 export const resetsEngine = (error: unknown) =>
   error instanceof Error && error.message.startsWith('youtube:') && !error.message.startsWith('youtube: live ')
-  && !isWatchPageNotFound(error)
+  && !isWatchPageNotFound(error) && playbackRefusal(error)?.status !== 'LIVE_STREAM_OFFLINE'
 
 /** Whether YouTube refused the playback: the frame already tried what it can at once, so only a later try can help. */
 export const isStreamRefusal = (error: unknown) =>

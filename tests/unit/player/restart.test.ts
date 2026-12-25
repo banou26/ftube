@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { STREAM_REFUSED } from '../../../src/frame/protocol'
+import { PLAYBACK_REFUSED, STREAM_REFUSED } from '../../../src/frame/protocol'
 import { createRestartBudget, createStallWatch, isStreamRefusal, isTerminalSessionError, resetsEngine, VOD_STALLED } from '../../../src/player/restart'
 
 describe('resetsEngine', () => {
@@ -13,6 +13,12 @@ describe('resetsEngine', () => {
     expect(resetsEngine(new Error('youtube: live segment 1348870 was not delivered'))).toBe(false)
     expect(resetsEngine(new Error('youtube: live segment 1348872 is older than the session window'))).toBe(false)
     expect(resetsEngine(new Error('youtube: live session playback:2 has no delivered segments'))).toBe(false)
+  })
+
+  it('keeps it for a stream that has not begun, and no other refusal', () => {
+    const refusal = (status: string) => new Error(`${PLAYBACK_REFUSED}${JSON.stringify({ status, title: 'Not now', final: false })}`)
+    expect(resetsEngine(refusal('LIVE_STREAM_OFFLINE'))).toBe(false)
+    expect(resetsEngine(refusal('LOGIN_REQUIRED'))).toBe(true)
   })
 
   it('still replaces it for other source errors, and not for its own faults, which replace it already', () => {
