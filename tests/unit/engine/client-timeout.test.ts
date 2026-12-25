@@ -57,16 +57,16 @@ describe('wrapDirectFrameApi timeouts across background suspension', () => {
     vi.unstubAllGlobals()
   })
 
-  it('rejects a timed-out unseenNotificationCount without calling onFatal or invalidating sibling calls', async () => {
+  it.each(['unseenNotificationCount', 'askRefusal'] as const)('rejects a timed-out %s without calling onFatal or invalidating sibling calls', async (method) => {
     const onFatal = vi.fn()
     let resolveHome!: (value: unknown) => void
     const rawApi = {
-      unseenNotificationCount: () => new Promise<number>(() => {}),
+      [method]: () => new Promise<number>(() => {}),
       home: () => new Promise((resolve) => { resolveHome = resolve }),
     } as unknown as FrameApi
 
     const connection = wrapDirectFrameApi(rawApi, onFatal)
-    const countError = connection.api.unseenNotificationCount().then(
+    const countError = connection.api[method]('dQw4w9WgXcQ').then(
       () => undefined,
       (error: unknown) => error,
     )

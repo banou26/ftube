@@ -227,6 +227,16 @@ test('every control keeps its label, and the bar fits a 1920, 1280, 640 and 400 
   await expect(page.getByRole('button', { name: 'Picture in picture', exact: true })).toBeHidden()
 })
 
+test('shows YouTube\'s own length of a video, and the stream\'s beside a clip', async ({ page }) => {
+  await installMockPlayback(page, { lengthSeconds: 181 })
+  await page.goto('/watch?v=dockvid0001')
+  const clock = page.locator('[data-player-root] [data-control-id="time"]')
+  await expect(clock).toHaveText(/ \/ 3:01$/, { timeout: 30_000 })
+  await page.goto('/clip/UgkxClip')
+  await expect(page.locator('[data-clip-bar]')).toBeVisible({ timeout: 30_000 })
+  await expect(clock).toHaveText(/ \/ 3:00$/)
+})
+
 test('names the chapter the playhead is in, beside the clock', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)

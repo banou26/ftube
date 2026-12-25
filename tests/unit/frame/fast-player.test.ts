@@ -591,6 +591,65 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(state.fetchCalls).toEqual([])
   })
 
+  it('says when a stream that has not begun does from /player alone, signed in too', async () => {
+    writeLastPlayer(PLAYER_ID, 20788, true)
+    state.extExposed = false
+    const coming = {
+      playabilityStatus: {
+        status: 'LIVE_STREAM_OFFLINE',
+        reason: 'This live event will begin in 2 days.',
+        liveStreamability: { liveStreamabilityRenderer: { offlineSlate: { liveStreamOfflineSlateRenderer: { mainText: { runs: [{ text: 'Live in ' }, { text: '2 days' }] } } } } },
+      },
+    }
+    state.egressResponder = () => Response.json(coming)
+    state.actionsResponder = async () => ({ data: coming })
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    const { realm } = await import('../../../src/frame/realm')
+    for (const cookie of [undefined, 'SAPISID=signed-in']) {
+      realm.cookie = cookie
+      const failure = await getSabrSource(VIDEO).catch((error: unknown) => error)
+      expect(playbackRefusal(failure)).toMatchObject({ status: 'LIVE_STREAM_OFFLINE', title: 'Live in 2 days' })
+    }
+    expect(state.egressCalls.filter(({ url }) => url === PLAYER_ENDPOINT)).toHaveLength(1)
+    expect(state.actionsCalls).toHaveLength(1)
+    expect(state.fetchCalls.filter(({ url }) => url.includes('/watch'))).toEqual([])
+  })
+
+  it('asks for the reason alone where a video is not opened, the way the video would come', async () => {
+    writeLastPlayer(PLAYER_ID, 20788, true)
+    state.extExposed = false
+    const answers = [
+      { playabilityStatus: { status: 'UNPLAYABLE', reason: 'This live stream recording is not available.' } },
+      { playabilityStatus: { status: 'OK' } },
+      { error: { code: 429 } },
+    ]
+    state.egressResponder = () => Response.json(answers.shift())
+    const { askRefusal } = await import('../../../src/frame/innertube')
+    expect(await askRefusal(VIDEO)).toMatchObject({ title: 'This live stream recording is not available.', final: true })
+    expect(await askRefusal(VIDEO)).toBeUndefined()
+    // neither that it plays nor that it does not
+    await expect(askRefusal(VIDEO)).rejects.toThrow('missing its playback status')
+    expect(state.egressCalls.map(({ url }) => url)).toEqual(Array(3).fill(`${PLAYER_ENDPOINT}&$fields=playabilityStatus`))
+    expect(state.fetchCalls).toEqual([])
+
+    const { realm } = await import('../../../src/frame/realm')
+    realm.cookie = 'SAPISID=signed-in'
+    state.actionsResponder = async () => ({ data: { playabilityStatus: { status: 'ERROR', reason: 'This video is unavailable' } } })
+    expect(await askRefusal(VIDEO)).toMatchObject({ title: 'This video is unavailable', final: true })
+    expect(state.actionsCalls).toMatchObject([['/player', { videoId: VIDEO, playbackContext: { contentPlaybackContext: { signatureTimestamp: 20788 } } }]])
+    expect(state.egressCalls).toHaveLength(3)
+  })
+
+  it('reads YouTube\'s own length of a video beside the one of its stream', async () => {
+    writeLastPlayer(PLAYER_ID, 20788, true)
+    const microformat = { playerMicroformatRenderer: { lengthSeconds: '121' } }
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    state.fetchResponder = () => Response.json({ ...okPlayerPayload(VIDEO), microformat })
+    expect(await getSabrSource(VIDEO)).toMatchObject({ durationMs: 120_000, lengthSeconds: 121 })
+    state.fetchResponder = () => Response.json(okPlayerPayload(SECOND_VIDEO))
+    expect((await getSabrSource(SECOND_VIDEO)).lengthSeconds).toBeUndefined()
+  })
+
   it.each([[302, true], [404, false]])('keeps the watch page\'s own error (%i) when /player gives nothing that plays either (APP-2260)', async (status, asks) => {
     state.extExposed = false
     state.fetchResponder = (url) => new Response(null, { status: url.includes('/watch') ? status : 200 })
