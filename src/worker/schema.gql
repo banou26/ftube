@@ -678,6 +678,8 @@ type WatchMeta {
   # members-only or private video, so the page shows none rather than "Comments
   # are turned off".
   commentsHidden: Boolean
+  # True where youtube.com says "Comments are turned off".
+  commentsOff: Boolean
   # The exact count and date, which the expanded description shows.
   viewCountText: String
   publishedDateText: String

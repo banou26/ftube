@@ -2633,7 +2633,8 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   const extraShort = presentText(views?.extra_short_view_count)
   // a section that holds "Comments are turned off" is named comment-item-section, one that loads comments comments-section
   const commentSections = (memo.get('ItemSection') ?? []) as { target_id?: string }[]
-  const hasComments = commentSections.some((section) => section.target_id === 'comments-section' || section.target_id === 'comment-item-section')
+  const commentsLoad = commentSections.some((section) => section.target_id === 'comments-section')
+  const commentsOff = !commentsLoad && commentSections.some((section) => section.target_id === 'comment-item-section')
   const promo = primary ? undefined : first('BackgroundPromo') as { title?: Text } | undefined
   const resolvedChannel = collaboration.byline ? collaboration.channel : author?.id && author.name
     ? {
@@ -2663,7 +2664,8 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     title: text(primary?.title),
     isLive: primary?.view_count?.is_live === true,
     isMembersOnly: hasBadgeStyle(primary?.badges, 'MEMBERS_ONLY') ? true : undefined,
-    commentsHidden: hasComments ? undefined : true,
+    commentsHidden: commentsLoad || commentsOff ? undefined : true,
+    commentsOff: commentsOff || undefined,
     hasChatReplay: chatReplayToken(input) !== undefined,
     // a bar with nothing but a sentence ('Chat is disabled for this live stream.')
     isChatOff: conversationBar(input)?.type === 'ConversationBar' ? true : undefined,

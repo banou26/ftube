@@ -533,6 +533,28 @@ test('a Short that several channels made names them all, and keeps still while o
   await expect.poll(() => shownShort(page)).toBe('shortvid002')
 })
 
+test('hidden likes are N/A in the description, no comments are 0, and comments turned off have no button', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => {
+      if (method !== 'watch') return next(...args)
+      const watch = { ...await next(...args) as object, commentCountText: undefined }
+      return args[0] === 'shortvid002' ? { ...watch, commentsOff: true } : { ...watch, likeCountText: 'Like' }
+    },
+  }))
+  await page.goto('/shorts/shortvid001')
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  await expect(slide.getByRole('button', { name: 'Comments', exact: true })).toHaveText('0', { timeout: 30_000 })
+  await expect(slide.getByRole('button', { name: 'Like', exact: true })).toHaveText('Like')
+  await expect(await openDescription(slide)).toContainText(/N\/A\s*Likes/)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(() => shownShort(page)).toBe('shortvid002')
+  const off = page.locator('[data-short-id="shortvid002"]')
+  await expect(off.getByRole('button', { name: 'Like', exact: true })).toHaveText('4.2K')
+  await expect(off.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(0)
+})
+
 // Rick Astley's own Short of the piano version, with its music video attached
 test('YouTube still sends what a Short has attached, and its song', { tag: '@youtube' }, async ({ page }) => {
   await page.goto('/shorts/TIRgIY2nwOk')

@@ -230,7 +230,6 @@ const installShortsAndHomeMock = (page: Page, thumbUrl: string) => installEngine
           relatedChips: [],
           chapters: [],
           cardTeasers: [],
-          commentsHidden: true,
         }
       }
       if (method === 'shortOverlay') return { pills: [] }

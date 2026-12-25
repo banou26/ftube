@@ -56,6 +56,8 @@ const SHORT_META_QUERY = gql(`
       relativeDateText
       hashtags
       likeCountText
+      commentsHidden
+      commentsOff
       commentCountText
       description
       descriptionRuns { text url videoId startSeconds browseId }
@@ -982,10 +984,14 @@ const Slide = (
           </span>
           {dislikes !== undefined ? formatCompact(dislikes) : 'Dislike'}
         </button>
-        <button type='button' className='rail-button' aria-label='Comments' tabIndex={inactiveTabIndex} onClick={onComments}>
-          <span className='glyph'><MessageCircle size={24} /></span>
-          {meta?.commentCountText ?? 'Comments'}
-        </button>
+        {meta?.commentsHidden || meta?.commentsOff
+          ? undefined
+          : (
+            <button type='button' className='rail-button' aria-label='Comments' tabIndex={inactiveTabIndex} onClick={onComments}>
+              <span className='glyph'><MessageCircle size={24} /></span>
+              {meta ? meta.commentCountText ?? '0' : 'Comments'}
+            </button>
+          )}
         <button
           type='button'
           className='rail-button'

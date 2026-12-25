@@ -747,7 +747,8 @@ export const ShortsDescriptionPanel = ({
     }
   }, [])
 
-  const likeValue = formatShortStatValue(likeCountText)
+  // the like button says "Like" where the count is hidden, and youtube.com's description "N/A"
+  const likeValue = likeCountText && !/\d/.test(likeCountText) ? 'N/A' : formatShortStatValue(likeCountText)
   const viewValue = formatShortStatValue(shortViewCountText ?? viewCountText)
   const date = splitShortPublishDate(publishedDateText, relativeDateText)
   const hasStats = Boolean(likeValue || viewValue || date)

@@ -1178,13 +1178,17 @@ describe('youtube normalization', () => {
       expect(normalizeWatchMeta(watchNext(bare, owner), 'HtVdAasjOgU')).toMatchObject({ description: undefined, descriptionRuns: [] })
     })
 
-    it('keeps the comments section for a video whose comments are on or turned off', () => {
+    it('tells comments that are on from comments turned off and from none at all', () => {
       const primary = { videoPrimaryInfoRenderer: { title: { runs: [{ text: 'A video' }] } } }
       const loading = { itemSectionRenderer: { contents: [{ continuationItemRenderer: { trigger: 'CONTINUATION_TRIGGER_ON_ITEM_SHOWN' } }], sectionIdentifier: 'comment-item-section', targetId: 'comments-section' } }
       const off = { itemSectionRenderer: { contents: [{ messageRenderer: { text: { runs: [{ text: 'Comments are turned off' }] } } }], sectionIdentifier: 'comment-item-section' } }
-      expect(normalizeWatchMeta(watchNext(primary, loading), 'on')?.commentsHidden).toBeUndefined()
-      expect(normalizeWatchMeta(watchNext(primary, off), 'off')?.commentsHidden).toBeUndefined()
-      expect(normalizeWatchMeta(watchNext(primary), 'none')?.commentsHidden).toBe(true)
+      const comments = (...sections: unknown[]) => {
+        const meta = normalizeWatchMeta(watchNext(primary, ...sections), 'a')
+        return { hidden: meta?.commentsHidden, off: meta?.commentsOff }
+      }
+      expect(comments(loading)).toEqual({ hidden: undefined, off: undefined })
+      expect(comments(off)).toEqual({ hidden: undefined, off: true })
+      expect(comments()).toEqual({ hidden: true, off: undefined })
     })
 
     it('reads upstream\'s own line for a video that no longer exists', () => {

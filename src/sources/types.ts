@@ -509,6 +509,8 @@ export type SourceWatchMeta = {
   isMembersOnly?: boolean
   /** True when youtube.com's watch page has no comments section at all, as on a members-only or private video. */
   commentsHidden?: boolean
+  /** True where youtube.com says "Comments are turned off". */
+  commentsOff?: boolean
   /** A finished stream or premiere whose chat can be replayed with `liveChatReplay`. */
   hasChatReplay?: boolean
   /** A live stream or a coming one whose chat is turned off. */
