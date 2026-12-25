@@ -105,3 +105,10 @@ describe('Pages builds on a node the toolchain accepts', () => {
     expect(refused).toEqual([])
   })
 })
+
+// vite.config.ts has the dev server read each of them as it starts, and Playwright brings a Mac a binary that stops it there
+it('keeps Playwright out of the pages for the browser tests', () => {
+  const pages = import.meta.glob('../browser/fixtures/*.ts*', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+  expect(Object.keys(pages).length).toBeGreaterThan(50)
+  expect(Object.keys(pages).filter(path => /^import (?!type).* from '(?:\.\.\/test|@playwright\/test)'/m.test(pages[path]!))).toEqual([])
+})

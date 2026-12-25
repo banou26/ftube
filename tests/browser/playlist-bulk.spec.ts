@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { PlaylistFixture } from './fixtures/playlist-engine'
 
-import { calls, openFixture } from './fixtures/playlist-page'
+import { calls, openFixture } from './playlist-page'
 import { RELAY_INVITE } from './relay-room'
 import { expect, test } from './test'
 

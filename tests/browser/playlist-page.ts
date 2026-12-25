@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
-import type { PlaylistCalls, PlaylistScenario } from './playlist-engine'
+import type { PlaylistCalls, PlaylistScenario } from './fixtures/playlist-engine'
 
-import { hideFknNotice } from '../test'
+import { hideFknNotice } from './test'
 
 export const openFixture = async (page: Page, target = '/playlist?list=PL-demo', options: PlaylistScenario = {}) => {
   await hideFknNotice(page)

@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test'
 
-import { calls, openFixture } from './fixtures/playlist-page'
+import { calls, openFixture } from './playlist-page'
 import { expect, test } from './test'
 
 const positions = (main: Locator) => main.locator('.rows .row [data-kb-card-primary]').evaluateAll(anchors =>

@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { onAccount, signInToFkn } from './fixtures/fkn-account'
-import { calls, openFixture } from './fixtures/playlist-page'
+import { calls, openFixture } from './playlist-page'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback, rejectFramePlayback } from './mock-playback'
 import { installYouTubeSession } from './mock-youtube-session'
