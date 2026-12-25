@@ -537,7 +537,12 @@ export type SourceWatchPlaylist = {
   title?: string
   author?: string
   items: SourceVideo[]
+  /** The place in `items` of the one that plays. */
   currentIndex?: number
+  /** How many videos of the playlist stand before the first of `items`: YouTube sends 200 on each side of the one that plays. */
+  offset?: number
+  /** How many videos the whole playlist has. */
+  total?: number
   isInfinite?: boolean
 }
 

@@ -40,3 +40,24 @@ for (const width of [320, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   })
 }
+
+test('deep in a long playlist, whose nearest rows alone come, numbers and links count from its first video', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => {
+      if (method !== 'watch') return next(...args)
+      const items = ['dockvid0001', 'dockvid0002', 'dockvid0003', 'dockvid0004', 'dockvid0005'].map(id => ({ id, title: id, badges: [] }))
+      const currentIndex = items.findIndex(({ id }) => id === args[0])
+      return { ...await next(...args) as object, playlist: { id: 'PLlong', title: 'Songs', offset: 249, total: 3483, currentIndex, items } }
+    },
+  }))
+  await page.goto('/watch?v=dockvid0002&list=PLlong&index=251')
+  const list = page.getByRole('region', { name: 'Playlist queue' })
+  await expect(list.getByText('251 / 3483', { exact: true })).toBeVisible({ timeout: 60_000 })
+  await expect(list.getByRole('listitem').getByText(/^\d+$/)).toHaveText(['250', '252', '253', '254'])
+  await expect(list.getByRole('listitem').nth(2).getByRole('link')).toHaveAttribute('href', '/watch?v=dockvid0003&list=PLlong&index=252')
+  await list.getByRole('button', { name: 'Next video' }).click()
+  await expect(page).toHaveURL(/\?v=dockvid0003&list=PLlong&index=252$/)
+  await expect(list.getByText('252 / 3483', { exact: true })).toBeVisible()
+})

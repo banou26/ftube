@@ -17,8 +17,12 @@ export type PlaylistPanelData = {
   id: string
   title?: string | null
   author?: string | null
-  /** 0-based, and upstream's answer rather than the requested one. */
+  /** 0-based in `items`, and upstream's answer rather than the requested one. */
   currentIndex?: number | null
+  /** How many videos of the playlist stand before the first of `items`. */
+  offset?: number | null
+  /** How many videos the whole playlist has. */
+  total?: number | null
   isInfinite?: boolean | null
   items: (Pick<Video, 'id' | 'title'> & Partial<Pick<Video, 'thumbnail' | 'durationSeconds' | 'isLive'>> & {
     channel?: Pick<Channel, 'name'> | null
@@ -26,7 +30,6 @@ export type PlaylistPanelData = {
   })[]
 }
 
-// `position` is the 0-based offset into `items`, while the `&index=` it writes is 1-based, as youtube.com's own
 /**
  * Every row carries the queue with it, through the same builder the cards use.
  * Dropping `list` on navigation would strand the panel after a single click,
@@ -34,7 +37,7 @@ export type PlaylistPanelData = {
  * video id, which picks the first occurrence in a playlist that holds the same
  * video twice.
  *
- * `position` is the 0-based offset into `items`, while WatchContext.index is
+ * `position` is the 0-based place in the playlist, while WatchContext.index is
  * 1-based because that is what youtube.com's own `&index=` means and this route
  * serves pasted links; watch.tsx converts it back to the 0-based
  * `playlistIndex` the schema takes.
@@ -334,6 +337,7 @@ export const PlaylistPanel = ({ playlist }: { playlist: PlaylistPanelData }) => 
 
   const items = playlist.items
   const count = items.length
+  const offset = playlist.offset ?? 0
   const current = Math.min(Math.max(playlist.currentIndex ?? 0, 0), Math.max(count - 1, 0))
 
   // scrollTop rather than scrollIntoView, which walks up and scrolls every scrollable ancestor
@@ -361,7 +365,7 @@ export const PlaylistPanel = ({ playlist }: { playlist: PlaylistPanelData }) => 
     if (index === undefined) return
     const video = items[index]
     if (!video) return
-    navigate(queueHrefFor(video.id, playlist.id, index))
+    navigate(queueHrefFor(video.id, playlist.id, offset + index))
   }
 
   const meta = [playlist.author ?? undefined, playlist.isInfinite ? 'Mix' : undefined]
@@ -377,7 +381,7 @@ export const PlaylistPanel = ({ playlist }: { playlist: PlaylistPanelData }) => 
             {meta ? <div className='playlist-meta'>{meta}</div> : undefined}
           </div>
           {/* suppressed rather than showing "1 / 0" on a queue that came back with no entries */}
-          {count > 0 ? <div className='count'>{current + 1} / {count}</div> : undefined}
+          {count > 0 ? <div className='count'>{offset + current + 1} / {playlist.total ?? count}</div> : undefined}
         </div>
         <div className='controls'>
           <button
@@ -421,13 +425,13 @@ export const PlaylistPanel = ({ playlist }: { playlist: PlaylistPanelData }) => 
       {count > 0
         ? (
           <ol className='items' ref={listRef}>
-            {items.map((video, position) => Math.abs(position - current) <= SHOWN_ROWS && (
-              // position is part of the key because a playlist may hold the same video twice
+            {items.map((video, index) => Math.abs(index - current) <= SHOWN_ROWS && (
+              // the place is part of the key because a playlist may hold the same video twice
               <QueueRow
-                key={`${position}:${video.id}`}
+                key={`${offset + index}:${video.id}`}
                 video={video}
-                position={position}
-                current={position === current}
+                position={offset + index}
+                current={index === current}
                 playlistId={playlist.id}
               />
             ))}

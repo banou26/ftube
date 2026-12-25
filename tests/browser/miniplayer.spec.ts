@@ -310,11 +310,11 @@ test('in a playlist it names the playlist and the place in it, Shift+P plays the
       const items = [{ id: 'dockvid0001', title: 'First Search Video', badges: [] }, { id: 'prevvid0002', title: 'Second Preview Video', badges: [] }]
       return {
         ...answer as object,
-        playlist: { id: 'PLTEST1', title: 'Mock Playlist', author: 'Channel One', currentIndex: items.findIndex(({ id }) => id === args[0]), isInfinite: false, items },
+        playlist: { id: 'PLTEST1', title: 'Mock Playlist', author: 'Channel One', currentIndex: items.findIndex(({ id }) => id === args[0]), offset: 250, total: 852, isInfinite: false, items },
       }
     },
   }))
-  await page.goto('/watch?v=prevvid0002&list=PLTEST1&index=2')
+  await page.goto('/watch?v=prevvid0002&list=PLTEST1&index=252')
   await expect(page.locator('section[aria-label="Playlist queue"] li[data-current="true"] a')).toHaveAttribute('href', /v=prevvid0002&/, { timeout: 60_000 })
   await startPlayback(page)
   await leaveForSettings(page)
@@ -322,12 +322,12 @@ test('in a playlist it names the playlist and the place in it, Shift+P plays the
   const mini = dock(page)
   const place = mini.locator('.dock-byline')
   await expect(place.locator('.dock-name')).toHaveText('Mock Playlist')
-  await expect(place.locator('.dock-index')).toHaveText('2 / 2')
+  await expect(place.locator('.dock-index')).toHaveText('252 / 852')
   expect(await place.locator('.dock-index').evaluate(element => getComputedStyle(element, '::before').content)).toBe('"•"')
 
   await page.keyboard.press('Shift+P')
-  await expect(place.locator('.dock-index')).toHaveText('1 / 2')
-  expect(videoIdOf((await mini.locator('.dock-title').getAttribute('href'))!)).toBe('dockvid0001')
+  await expect(place.locator('.dock-index')).toHaveText('251 / 852')
+  await expect(mini.locator('.dock-title')).toHaveAttribute('href', /v=dockvid0001&list=PLTEST1&index=251$/)
   expect(new URL(page.url()).pathname).toBe('/settings')
   await startPlayback(page)
 

@@ -102,6 +102,8 @@ export const WATCH_META_QUERY = gql(`
         title
         author
         currentIndex
+        offset
+        total
         isInfinite
         items {
           id

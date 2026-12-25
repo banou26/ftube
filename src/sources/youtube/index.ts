@@ -1214,6 +1214,17 @@ class PanelVideo extends YTNodes.PlaylistPanelVideo {
 }
 Parser.addRuntimeParser('PlaylistPanelVideo', PanelVideo as never)
 
+// the watch page, with how many videos its playlist has, which youtubei.js leaves out
+class WatchResults extends YTNodes.TwoColumnWatchNextResults {
+  static override type = 'TwoColumnWatchNextResults'
+
+  constructor(data: ConstructorParameters<typeof YTNodes.TwoColumnWatchNextResults>[0]) {
+    super(data)
+    if (this.playlist) Object.assign(this.playlist, { total_videos: data.playlist.playlist.totalVideos })
+  }
+}
+Parser.addRuntimeParser('TwoColumnWatchNextResults', WatchResults as never)
+
 export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession, homeSeen, onShortsSeed }: YoutubeSourceOptions): Source => {
   installPostMembersOnlyParsers()
   const client = createClient?.() ?? Innertube.create({ fetch, lang: INTERFACE_LANGUAGE, retrieve_player: false }) as unknown as Promise<YoutubeClient>

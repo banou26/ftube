@@ -1437,7 +1437,7 @@ describe('youtube normalization', () => {
             id: 'PL1',
             title: 'My queue',
             author: { id: 'UC1', name: 'Owner' },
-            contents: [{ video_id: 'q1', title: { text: 'First' } }],
+            contents: [{ video_id: 'q1', title: { text: 'First' }, selected: true }],
             current_index: 0,
             is_infinite: false,
           },
@@ -1449,6 +1449,7 @@ describe('youtube normalization', () => {
       author: 'Owner',
       items: [{ id: 'q1', title: 'First', thumbnail: undefined, durationSeconds: undefined, badges: [] }],
       currentIndex: 0,
+      offset: 0,
       isInfinite: false,
     })
   })

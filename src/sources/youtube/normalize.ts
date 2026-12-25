@@ -331,6 +331,8 @@ type WatchNextPlaylistPanel = {
   author?: Author | Text
   contents?: unknown[]
   current_index?: number
+  // the class in ./index adds this one
+  total_videos?: number
   is_infinite?: boolean
 }
 
@@ -2159,16 +2161,24 @@ export const normalizeWatchPlaylist = (input: unknown): SourceWatchPlaylist | un
   const panel = input as WatchNextPlaylistPanel | undefined
   const id = panel?.id
   if (!id) return undefined
+  const rows = (panel.contents ?? []).flatMap((input) => {
+    const node = input as PlaylistPanelVideoNode
+    const video = normalizePlaylistPanelVideo(node)
+    return video ? [{ video, plays: (node.primary ?? node).selected }] : []
+  })
+  // counted from the playlist's first video, of which YouTube sends 200 on each side of this one (measured 2026-12-26)
+  const place = panel.current_index
+  const row = rows.findIndex(({ plays }) => plays)
+  const currentIndex = row === -1 ? place : row
   return {
     id,
-    title: presentText(panel?.title),
-    author: bylineText(panel?.author),
-    items: (panel?.contents ?? [])
-      .map(normalizePlaylistPanelVideo)
-      .filter((video) => video !== undefined),
-    // 0-based, so 0 is a real position and must survive the guard
-    currentIndex: Number.isInteger(panel?.current_index) ? panel?.current_index : undefined,
-    isInfinite: panel?.is_infinite,
+    title: presentText(panel.title),
+    author: bylineText(panel.author),
+    items: rows.map(({ video }) => video),
+    currentIndex,
+    offset: place === undefined || currentIndex === undefined ? undefined : place - currentIndex,
+    total: panel.total_videos,
+    isInfinite: panel.is_infinite,
   }
 }
 

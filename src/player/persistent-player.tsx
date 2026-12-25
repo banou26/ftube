@@ -1075,7 +1075,9 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
 
   const queueEntry = (index: number | undefined) => {
     const item = index === undefined ? undefined : playlist?.items[index]
-    return item && playlist ? { id: item.id, title: item.title, thumbnail: item.thumbnail, list: playlist.id, index } : undefined
+    return item && playlist && index !== undefined
+      ? { id: item.id, title: item.title, thumbnail: item.thumbnail, list: playlist.id, index: (playlist.offset ?? 0) + index }
+      : undefined
   }
 
   const expandHrefFor = (current = session): string => {
@@ -1507,7 +1509,7 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
                               : watch?.channel?.name ?? session.channelName}
                         </span>
                         {playlist && count > 0
-                          ? <span className='dock-index'>{current + 1} / {count}</span>
+                          ? <span className='dock-index'>{(playlist.offset ?? 0) + current + 1} / {playlist.total ?? count}</span>
                           : !playlist && localQueue.currentIndex >= 0
                             ? <span className='dock-index'>{localQueue.currentIndex + 1} / {localQueue.items.length}</span>
                             : undefined}

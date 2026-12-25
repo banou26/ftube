@@ -19,7 +19,7 @@ const SWIFT = { runs: [{ text: 'Taylor Swift', navigationEndpoint: { browseEndpo
 const TWO_CHANNELS = search.contents.twoColumnSearchResultsRenderer.primaryContents.sectionListRenderer.contents[0]!.itemSectionRenderer.contents
   .find(({ videoRenderer }) => videoRenderer.videoId === 'e3fz3dqhN44')!.videoRenderer.ownerText
 
-const answer = {
+const answer = (more: object = {}) => ({
   contents: {
     twoColumnWatchNextResults: {
       results: { results: { contents: [] } },
@@ -34,19 +34,21 @@ const answer = {
             row('e3fz3dqhN44', 'Quantum Computers', TWO_CHANNELS, { lengthText: { simpleText: '17:36' }, ...status('DEFAULT', '17:36') }),
             row('c0Y4PqvDvqc', 'The Encore STATION', SWIFT, status('LIVE', 'STATION')),
           ],
+          ...more,
         },
       },
     },
   },
-}
+})
 
-const items = async () => {
+const listOf = async (more?: object) => {
   const source = createYoutubeSource({
     fetch: globalThis.fetch,
-    createClient: async () => ({ actions: { execute: async () => Parser.parseResponse(answer as never) } }) as never,
+    createClient: async () => ({ actions: { execute: async () => Parser.parseResponse(answer(more) as never) } }) as never,
   })
-  return (await source.watch('j8pR1tyoRFc', 'PLFpGk3uRTlkc'))?.playlist?.items
+  return (await source.watch('j8pR1tyoRFc', 'PLFpGk3uRTlkc'))?.playlist
 }
+const items = async () => (await listOf())?.items
 
 describe('the list beside the player', () => {
   it('has the channel of each video, and every one of several', async () => {
@@ -63,5 +65,19 @@ describe('the list beside the player', () => {
       { isLive: undefined, durationSeconds: 1056 },
       { isLive: true, durationSeconds: undefined },
     ])
+  })
+
+  // ?v=cdiD-9MMpb0&list=PLrAXtmErZgOdP_8GztsuKi9nrraNbKKp4 at its 251st video on 2026-12-26: rows 51 to 450, cut to three
+  it('knows where in a long playlist its rows start', async () => {
+    expect(await listOf({
+      currentIndex: 250,
+      localCurrentIndex: 1,
+      totalVideos: 452,
+      contents: [
+        row('rowvid00250', 'The one before', SWIFT, { selected: false }),
+        row('rowvid00251', 'The one that plays', SWIFT, { selected: true }),
+        row('rowvid00252', 'The one after', SWIFT, { selected: false }),
+      ],
+    })).toMatchObject({ currentIndex: 1, offset: 249, total: 452, items: [{ id: 'rowvid00250' }, { id: 'rowvid00251' }, { id: 'rowvid00252' }] })
   })
 })

@@ -696,9 +696,15 @@ type WatchPlaylist {
   # channel behind it, so this is display text rather than a Channel.
   author: String
   items: [Video!]!
-  # 0-based, and it is the SERVER's answer rather than the requested one: an
-  # out-of-range playlistIndex comes back corrected here.
+  # The place in `items` of the one that plays, 0-based, and it is the SERVER's
+  # answer rather than the requested one: an out-of-range playlistIndex comes
+  # back corrected here.
   currentIndex: Int
+  # How many videos of the playlist stand before the first of `items`: of a long
+  # one YouTube sends 200 on each side of the one that plays.
+  offset: Int
+  # How many videos the whole playlist has.
+  total: Int
   # A mix or radio: the queue is generated as you watch, so `items` is a window
   # onto it rather than the whole playlist.
   isInfinite: Boolean
