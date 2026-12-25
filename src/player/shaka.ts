@@ -34,6 +34,8 @@ type Bridge = {
   onVideoMediaDelivered?: (formatKey: string) => void
   onDevice?: () => boolean
   player: shaka.Player
+  /** Asks for the list of a live stream's pieces at once. */
+  refresh?: () => void
   requestNumber: number
   session: PlaybackSession
   video: HTMLVideoElement
@@ -260,10 +262,19 @@ const supersededInit = (uri: string) => {
   return error
 }
 
+class Parser extends shaka.dash.DashParser {
+  override start (uri: string, playerInterface: unknown) {
+    const bridge = bridges.get(new URL(uri).searchParams.get('session') ?? '')
+    if (bridge) bridge.refresh = () => void this.update()
+    return super.start(uri, playerInterface)
+  }
+}
+
 const installScheme = () => {
   if (schemeInstalled) return
   schemeInstalled = true
   shaka.polyfill.installAll()
+  shaka.media.ManifestParser.registerParserByMime('application/dash+xml', () => new Parser())
   shaka.net.NetworkingEngine.registerScheme('sabr', (
     uri,
     request,
@@ -811,6 +822,8 @@ export const startShakaPlayback = async ({
         streaming: {
           bufferingGoal: 10,
           rebufferingGoal: 0.5,
+          // how soon it sees that the list has a piece now that was missing
+          updateIntervalSeconds: 0.25,
           bufferBehind: 30,
           inaccurateManifestTolerance: 2,
           gapDetectionThreshold: 0.3,
@@ -874,6 +887,8 @@ export const startShakaPlayback = async ({
         const range = activePlayer.seekRange()
         if (!destroyed && !atLiveEdge(range, video.currentTime)) video.currentTime = range.end
       }, { once: true, signal })
+      // the list comes every 2.5 s, which is long to wait for somebody who goes on to live after a pause
+      video.addEventListener('seeking', () => bridge.refresh?.(), { signal })
       const waitForBuffered = () => new Promise<void>((resolve) => {
         if (destroyed || signal.aborted || video.buffered.length > 0) return resolve()
         const events = ['progress', 'loadeddata', 'canplay', 'loadedmetadata'] as const

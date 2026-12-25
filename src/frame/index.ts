@@ -284,7 +284,7 @@ const buildApi = (): FrameApi => {
         const manifest = liveManifestFor(entry)
         const late = Date.now() > deadline
         // a player that went on to live asks for nothing there until the manifest lists it
-        const short = playerMs > entry.player.liveEndMs + entry.player.targetDurationMs
+        const short = playerMs > entry.player.liveEndMs
         if (manifest && (late || !short)) {
           entry.lastLiveManifest = manifest
           return manifest

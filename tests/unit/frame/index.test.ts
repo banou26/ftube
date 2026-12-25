@@ -245,11 +245,12 @@ it('names what a player that went on to live is at, as soon as it has come', asy
   // a paused player is told what there is at once
   expect((await call('liveManifest', id, 999 * 5_000)).result).toContain('<S t="5000000" d="5000"/>')
   live.startLivePump.mockImplementation(() => setTimeout(() => {
-    live.liveSegments.push(delivered(1_200))
-    live.liveEndMs = 1_201 * 5_000
+    live.liveSegments.push(delivered(1_001))
+    live.liveEndMs = 1_002 * 5_000
   }, 300))
-  expect((await call('liveManifest', id, 1_199 * 5_000)).result).toContain('<S t="6000000" d="5000"/>')
-  expect(live.startLivePump).toHaveBeenLastCalledWith(1_199 * 5_000)
+  const justPastTheEnd = 1_001 * 5_000 + 2_000
+  expect((await call('liveManifest', id, justPastTheEnd)).result).toContain('<S t="5005000" d="5000"/>')
+  expect(live.startLivePump).toHaveBeenLastCalledWith(justPastTheEnd)
 })
 
 it('asks for titles in the browser\'s language as nobody, whoever is signed in', async () => {

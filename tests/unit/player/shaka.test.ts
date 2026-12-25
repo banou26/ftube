@@ -20,6 +20,7 @@ const fake = vi.hoisted(() => {
   }
   const players: Player[] = []
   let scheme: ((...args: unknown[]) => unknown) | undefined
+  let makeParser: (() => { start: (uri: string, player: unknown) => unknown, update: () => void }) | undefined
   type NetworkingRequest = (
     type: number,
     request: { uris: string[], headers: Record<string, string> },
@@ -114,8 +115,15 @@ const fake = vi.hoisted(() => {
         PluginPriority: { PREFERRED: 3 },
       },
     },
+    media: { ManifestParser: { registerParserByMime: (_mime: string, make: typeof makeParser) => { makeParser = make } } },
+    dash: {
+      DashParser: class {
+        update = vi.fn()
+        start() {}
+      },
+    },
   }
-  return { shaka, players, ShakaError, getScheme: () => scheme }
+  return { shaka, players, ShakaError, getScheme: () => scheme, newParser: () => makeParser!() }
 })
 
 vi.mock('shaka-player/dist/shaka-player.dash-es2021', () => ({ default: fake.shaka }))
@@ -1782,6 +1790,18 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
       generation: 0,
       startTimeMs: 1_800_000,
     }))
+    await controller.destroy()
+  })
+
+  it('asks for the list of a live stream at once when the viewer goes on to live', async () => {
+    const load = vi.spyOn(fake.shaka.Player.prototype, 'load') as unknown as ReturnType<typeof vi.fn>
+    const { video, controller } = await start({ isLive: true })
+    const parser = fake.newParser()
+    parser.start(load.mock.lastCall![0] as string, {})
+    load.mockRestore()
+    expect(parser.update).not.toHaveBeenCalled()
+    video.dispatchEvent(new Event('seeking'))
+    expect(parser.update).toHaveBeenCalledOnce()
     await controller.destroy()
   })
 
