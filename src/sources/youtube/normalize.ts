@@ -3027,14 +3027,16 @@ export const normalizeCommentView = (input: unknown): SourceComment | undefined 
   const comment = input as CommentViewNode | undefined
   if (!comment?.comment_id) return undefined
   const memberBadge = httpsUrl(comment.member_badge?.url)
+  // YouTube leaves a few commenters without a name, 1 of 840 on 2026-12-26 (in aqz-KE-bpKQ), and their channel's address has one
+  const name = presentText(comment.author?.name) ?? comment.author?.url?.match(/\/(?:user|c)\/([^/?#]+)/)?.[1]
   return {
     id: comment.comment_id,
-    author: comment.author?.id && comment.author.name
+    author: comment.author?.id && name
       ? {
           id: comment.author.id,
-          name: comment.author.name,
+          name,
           avatar: thumbnail(comment.author.thumbnails, AVATAR_WIDTH),
-          handle: handleFromUrl(comment.author.url) ?? (comment.author.name.startsWith('@') ? comment.author.name : undefined),
+          handle: handleFromUrl(comment.author.url) ?? (name.startsWith('@') ? name : undefined),
           ...authorBadges(comment.author),
         }
       : undefined,

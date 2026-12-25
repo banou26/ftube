@@ -1598,6 +1598,16 @@ describe('youtube normalization', () => {
       author: { displayName: '@fan', channelId: 'UCfan', sponsorBadgeUrl: 'https://yt3.ggpht.com/badge=s32-k-nd', sponsorBadgeA11y: 'Member (6 months)' },
     } as never)
     expect(normalizeCommentView(view)?.memberBadge).toEqual({ url: 'https://yt3.ggpht.com/badge=s32-k-nd', label: 'Member (6 months)' })
+    view.applyMutations({
+      properties: { content: { content: 'Hello' } },
+      toolbar: {},
+      author: {
+        displayName: '',
+        channelId: 'UCold',
+        channelCommand: { innertubeCommand: { commandMetadata: { webCommandMetadata: { url: '/user/OldName', webPageType: 'WEB_PAGE_TYPE_CHANNEL' } }, browseEndpoint: { browseId: 'UCold' } } },
+      },
+    } as never)
+    expect(normalizeCommentView(view)?.author).toMatchObject({ id: 'UCold', name: 'OldName', handle: undefined })
     expect(normalizeCommentView({
       comment_id: 'UgxNotPinned',
       content: { text: 'Hello' },
