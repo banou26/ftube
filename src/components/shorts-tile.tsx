@@ -208,7 +208,7 @@ export const ShortsTile = ({ short, browse = false }: { short: VideoCardData, br
       </div>
       <div className='details'>
         <CardCover href={href} state={state} />
-        <h3 className='title'>
+        <h3 className='title' dir='auto'>
           <Link id={titleId} href={href} state={state} data-kb-card-primary='true'>{short.title}</Link>
         </h3>
         {browse && short.channel?.id && short.channel.name && (

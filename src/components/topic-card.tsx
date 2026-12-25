@@ -257,7 +257,7 @@ const TopicRow = ({ video, list }: { video: TopicVideo, list?: string | null }) 
           </Link>
         )}
       <div>
-        <h3 className='topic-row-title'>
+        <h3 className='topic-row-title' dir='auto'>
           <Link href={href}>{video.title}</Link>
         </h3>
         {video.channel
@@ -323,7 +323,7 @@ export const TopicCard = ({ topic, subscribed, notificationLevel }: {
           <Link href={watchHrefFor(hero.id)} className='topic-hero'>
             {hero.thumbnail ? <Thumbnail src={hero.thumbnail} /> : undefined}
             <span className='topic-hero-text'>
-              <span className='topic-hero-title'>{hero.title}</span>
+              <span className='topic-hero-title' dir='auto'>{hero.title}</span>
               {hero.subtitle ? <span className='topic-hero-subtitle'>{hero.subtitle}</span> : undefined}
             </span>
           </Link>

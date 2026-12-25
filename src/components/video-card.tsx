@@ -962,7 +962,7 @@ export const VideoCard = (
           )
           : undefined}
         <div className='text'>
-          <h3 className='title'>
+          <h3 className='title' dir='auto'>
             <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true' onClick={interceptOpen(onOpen, video)}>{emphasize(deArrow.title, highlight)}</Link>
           </h3>
           {/* youtube.com opens the video from a collaboration's names, and the choice of its channels from the avatars */}
@@ -984,6 +984,7 @@ export const VideoCard = (
             ? (
               <p
                 className='description'
+                dir='auto'
                 style={{ '--feed-description-lines': String(descriptionLines) } as Record<string, string>}
               >
                 {descriptionText}

@@ -1,0 +1,71 @@
+import type { Locator, Page } from '@playwright/test'
+
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
+import { expect, test } from './test'
+
+const TITLE = 'هل أستطيع تحويل MrBeast إلى شيف محترف؟'
+const LINE = 'اشترك من أجل الحظ السعيد مع MrBeast في مقاطع الفيديو المستقبلية!'
+
+const open = async (page: Page, path: string) => {
+  await installMockPlayback(page)
+  await installEngineHook(page, ({ title, line }) => {
+    const arabic = <Video extends { id: string }>(video: Video) => video.id === 'prevvid0002' ? { ...video, title } : video
+    return {
+      call: async ({ method, args, next }) => {
+        const answer = await next(...args) as { results: { id: string }[], related: { id: string }[] }
+        if (method === 'search') return { ...answer, results: answer.results.map(arabic) }
+        if (method !== 'watch') return answer
+        const description = Array.from({ length: 9 }, () => line).join('\n')
+        return { ...answer, title, description, descriptionRuns: [{ text: description }], related: answer.related.map(arabic) }
+      },
+    }
+  }, { title: TITLE, line: LINE })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(path)
+}
+
+/** How far from the left of the page each of those words of a text stands. */
+const places = (text: Locator, words: string[]) => text.evaluate((node, words) => {
+  const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+  const letters = walk.nextNode() as Text
+  return words.map((word) => {
+    const range = document.createRange()
+    range.setStart(letters, letters.data.indexOf(word))
+    range.setEnd(letters, letters.data.indexOf(word) + word.length)
+    return range.getBoundingClientRect().x
+  })
+}, words)
+
+const expectFromTheRight = async (text: Locator, words: string[]) => {
+  const at = await places(text, words)
+  expect(at).toEqual([...at].sort((a, b) => b - a))
+}
+
+test('a title in Arabic is read from the right on cards and on the video\'s page', async ({ page }) => {
+  await open(page, '/results?search_query=test')
+  const card = (id: string) => page.locator(`[data-kb-card-key="video:${id}"] .title`)
+  await expect(card('prevvid0002')).toHaveText(TITLE)
+  await expectFromTheRight(card('prevvid0002'), ['هل', 'MrBeast', 'محترف'])
+  await expect(card('dockvid0001')).toHaveCSS('direction', 'ltr')
+
+  await card('dockvid0001').getByRole('link').click()
+  await expect(page.locator('h1.title')).toHaveText(TITLE)
+  await expectFromTheRight(page.locator('h1.title'), ['هل', 'MrBeast', 'محترف'])
+})
+
+test('a description in Arabic is read from the right, and is cut at its left', async ({ page }) => {
+  await open(page, '/watch?v=dockvid0001')
+  const text = page.locator('.snippet .text')
+  const more = page.locator('.snippet .more')
+  await expect(more).toBeVisible({ timeout: 60_000 })
+  await expectFromTheRight(text, ['اشترك', 'MrBeast', '!'])
+  const [end] = await places(text, ['!'])
+  const button = (await more.boundingBox())!
+  // right behind the last word that is seen
+  expect(end! - button.x - button.width).toBeGreaterThan(0)
+  expect(end! - button.x - button.width).toBeLessThan(12)
+  await more.click()
+  await expect(more).toHaveCount(0)
+  await expect(text).toContainText(LINE)
+})

@@ -225,7 +225,7 @@ export const VideoCardCompact = ({ video, context, recommendable }: {
       {thumbnail}
       {cover}
       <div className='text'>
-        <h3 className='title'>
+        <h3 className='title' dir='auto'>
           <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{deArrow.title}</Link>
         </h3>
         {rowByline(video) === 'names'

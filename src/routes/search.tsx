@@ -910,7 +910,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
       <div className='info'>
         <CardCover href={watchHref} state={state} />
         <div className='title-row'>
-          <h2 className='title'>
+          <h2 className='title' dir='auto'>
             <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{deArrow.title}</Link>
           </h2>
           <VideoCardMenu
@@ -955,7 +955,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
             </CreatorLink>
           )
           : undefined}
-        {snippet ? <p className='description'>{snippet}</p> : undefined}
+        {snippet ? <p className='description' dir='auto'>{snippet}</p> : undefined}
         {row.badges.length > 0
           ? (
             <div className='chips'>

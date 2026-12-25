@@ -932,7 +932,7 @@ const Slide = (
                 </>
               )}
           </div>
-          <p className='short-title'>{title ?? ''}</p>
+          <p className='short-title' dir='auto'>{title ?? ''}</p>
           {meta?.viewCountText ? <p className='views'>{meta.viewCountText}</p> : undefined}
           {overlay?.pills.length
             ? (

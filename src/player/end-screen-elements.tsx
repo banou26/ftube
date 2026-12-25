@@ -569,7 +569,7 @@ const ElementView = (
         onClick={onOpen ? openOnClick(target, onOpen) : undefined}
       >
         {image}
-        <span className='tile-title'>{element.title}</span>
+        <span className='tile-title' dir='auto'>{element.title}</span>
         {element.kind === 'video' && element.badge ? <span className='duration'>{element.badge}</span> : undefined}
         {element.kind === 'playlist' ? <span className='count'><ListVideo size='1.3em' strokeWidth={1.5} />{element.badge}</span> : undefined}
       </a>

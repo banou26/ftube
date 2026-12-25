@@ -122,7 +122,7 @@ export const FullscreenSuggestions = ({ details, onClose }: { details: FrameDeta
               <span className='duration'>{video.isLive ? 'LIVE' : formatDuration(video.durationSeconds)}</span>
             )}
           </span>
-          <span><strong>{video.title}</strong><small>{video.channel?.name}</small></span>
+          <span><strong dir='auto'>{video.title}</strong><small>{video.channel?.name}</small></span>
         </a>
       ))}
     </section>

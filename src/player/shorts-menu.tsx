@@ -776,7 +776,7 @@ export const ShortsDescriptionPanel = ({
         onClick={(event: MouseEvent) => event.stopPropagation()}
       >
         <div className='desc-head'>
-          <h2 className='desc-title'>{title || 'Description'}</h2>
+          <h2 className='desc-title' dir='auto'>{title || 'Description'}</h2>
           <button ref={closeBtnRef} type='button' className='desc-close' aria-label='Close description' title='Close description' onClick={onClose}>
             <X size={20} strokeWidth={1.75} aria-hidden='true' />
           </button>

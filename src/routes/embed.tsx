@@ -943,6 +943,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
         <div className='embed-title-meta'>
           <a
             className='embed-title-link'
+            dir='auto'
             href={watchHref}
             target='_blank'
             rel='noopener noreferrer'

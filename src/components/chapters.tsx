@@ -222,7 +222,7 @@ export const ChapterCards = (
             <span className='card-thumb'>{chapter.thumbnail ? <img loading='lazy' src={chapter.thumbnail} alt='' /> : undefined}</span>
             <span className='card-details'>
               <span className='card-time'>{formatClockSeconds(chapter.startSeconds)}</span>
-              <span className='card-title'>{chapter.title}</span>
+              <span className='card-title' dir='auto'>{chapter.title}</span>
             </span>
           </>
         )

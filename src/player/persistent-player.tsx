@@ -1460,6 +1460,7 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
                 <div className='dock-text'>
                   <Link
                     className='dock-title'
+                    dir='auto'
                     draggable={false}
                     href={playerHref(session) ?? '/'}
                     onClick={() => setMobileSearchOpen(false)}

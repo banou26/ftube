@@ -250,7 +250,7 @@ const QueuePanelRow = ({
           {duration ? <span className='badge'>{duration}</span> : undefined}
         </span>
         <span className='info'>
-          <span className='video-title'>{deArrow.title}</span>
+          <span className='video-title' dir='auto'>{deArrow.title}</span>
           {item.channel?.name ? <span className='channel'>{item.channel.name}</span> : undefined}
         </span>
       </Link>

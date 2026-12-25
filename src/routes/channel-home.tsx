@@ -514,7 +514,7 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
           : undefined}
       </div>
       <div className='featured-text'>
-        <h2 className='featured-title'>
+        <h2 className='featured-title' dir='auto'>
           <Link
             href={watchHref}
             state={state}

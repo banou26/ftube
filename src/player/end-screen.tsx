@@ -312,7 +312,7 @@ export const UpNextCountdown = (
       <a className='card' href={upNextHref(target)} onClick={openOnClick(target, onOpen)}>
         <span className='thumb'>{target.thumbnail ? <img src={target.thumbnail} alt='' /> : undefined}</span>
         <span className='card-text'>
-          <span className='card-title'>{target.title}</span>
+          <span className='card-title' dir='auto'>{target.title}</span>
           {target.channel ? <span className='card-channel'>{target.channel.name}</span> : undefined}
         </span>
       </a>

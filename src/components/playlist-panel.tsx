@@ -315,7 +315,7 @@ const QueueRow = (
             : undefined}
         </span>
         <span className='info'>
-          <span className='row-title'>{deArrow.title}</span>
+          <span className='row-title' dir='auto'>{deArrow.title}</span>
           {makers ? <span className='row-makers'>{makers}</span> : undefined}
         </span>
       </Link>

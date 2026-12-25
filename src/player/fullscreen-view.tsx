@@ -434,7 +434,7 @@ export const FullscreenView = ({ shown, settings }: { shown: boolean, settings: 
                               {video.thumbnail ? <Thumbnail src={video.thumbnail} srcSet={video.thumbnailSrcset} sizes='33vw' /> : undefined}
                               {duration ? <span className='fs-duration'>{duration}</span> : undefined}
                             </span>
-                            <span className='fs-title'>{video.title}</span>
+                            <span className='fs-title' dir='auto'>{video.title}</span>
                             {video.channel ? <span className='fs-byline'>{video.channel.name}</span> : undefined}
                             {meta ? <span className='fs-byline'>{meta}</span> : undefined}
                           </a>

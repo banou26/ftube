@@ -396,7 +396,7 @@ const KeptRow = ({ id, video: { title, quality, bytes, channelName }, picture, b
   <article className='row'>
     {picture}
     <div className='info'>
-      <Link href={watchHrefFor(id)} className='title'>{title}</Link>
+      <Link href={watchHrefFor(id)} className='title' dir='auto'>{title}</Link>
       <div className='details'>
         <span>{quality ?? 'Sound only'}</span>
         <span>{formatBytes(bytes)}</span>

@@ -157,12 +157,12 @@ const style = css`
     overflow: hidden;
     mask-image:
       linear-gradient(to top, transparent 2rem, #000 2rem),
-      linear-gradient(to right, #000 var(--fade-from, 0), transparent var(--more-left, 0));
+      linear-gradient(var(--fade-to, to right), #000 var(--fade-from, 0), transparent var(--more-start, 0));
   }
 
   .more {
     position: absolute;
-    left: var(--more-left, auto);
+    inset-inline-start: var(--more-start, auto);
     bottom: 0;
     padding: 0;
     border: none;
@@ -535,16 +535,18 @@ const placeMore = (snippet: HTMLElement, limit: number) => {
   const box = text.getBoundingClientRect()
   const lines = Math.max(1, Math.min(limit, total))
   const lineTop = box.top + (lines - 1) * lineHeight
+  const rightToLeft = getComputedStyle(text).direction === 'rtl'
   const range = document.createRange()
   range.selectNodeContents(text)
   const end = Math.max(0, ...[...range.getClientRects()]
     .filter(rect => rect.width > 0 && rect.top + rect.height / 2 >= lineTop && rect.top + rect.height / 2 < lineTop + lineHeight)
-    .map(rect => rect.right - box.left))
+    .map(rect => rightToLeft ? box.right - rect.left : rect.right - box.left))
   const last = box.width - more.offsetWidth
   const after = end && end + MORE_GAP
-  const left = Math.min(after, last)
-  snippet.style.setProperty('--more-left', `${left}px`)
-  snippet.style.setProperty('--fade-from', `${left < after ? left - FADE : left}px`)
+  const start = Math.min(after, last)
+  snippet.style.setProperty('--more-start', `${start}px`)
+  snippet.style.setProperty('--fade-from', `${start < after ? start - FADE : start}px`)
+  snippet.style.setProperty('--fade-to', rightToLeft ? 'to left' : 'to right')
   return total > limit
 }
 
@@ -716,7 +718,7 @@ export const DescriptionBox = (
         : undefined}
       {description || (onWatch && !expanded)
         ? (
-          <div className={clamped ? 'snippet clamped' : 'snippet'} ref={snippetRef} onClick={open && clamped ? expand : undefined}>
+          <div className={clamped ? 'snippet clamped' : 'snippet'} dir='auto' ref={snippetRef} onClick={open && clamped ? expand : undefined}>
             {runs && runs.length > 0
               ? <RichText className='text' runs={runs} videoId={videoId} />
               : <div className='text'>{description}</div>}
@@ -896,7 +898,7 @@ const InfoCardRow = ({ card }: { card: InfoCard }) => {
         {card.duration ? <span className='card-duration'>{card.duration}</span> : undefined}
       </span>
       <span className='card-text'>
-        <span className='card-title'>{card.title}</span>
+        <span className='card-title' dir='auto'>{card.title}</span>
         {card.subtitle
           ? <span className='card-subtitle'>{card.subtitle}{card.url ? <ArrowUpRight size={12} strokeWidth={2} aria-hidden='true' /> : undefined}</span>
           : undefined}
