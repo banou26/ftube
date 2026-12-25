@@ -496,6 +496,8 @@ export type SourceProduct = {
   thumbnail?: string
   // "Unavailable" in place of the price when upstream prints that
   price?: string
+  // the price of a reduced product before
+  oldPrice?: string
   priceNote?: string
   merchant?: string
 }

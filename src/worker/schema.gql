@@ -666,10 +666,11 @@ type Product {
   title: String!
   url: String!
   thumbnail: String
-  # Upstream's own lines: the price, or "Unavailable" in its place, then what
-  # the price leaves out ("(taxes included) + additional fees") and the store
-  # ("From MKBHD").
+  # Upstream's own lines: the price, or "Unavailable" in its place, the price of
+  # a reduced product before, then what the price leaves out ("(taxes included) +
+  # additional fees") and the store ("From MKBHD").
   price: String
+  oldPrice: String
   priceNote: String
   merchant: String
 }

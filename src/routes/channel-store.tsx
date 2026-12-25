@@ -77,7 +77,7 @@ const style = css`
     font-weight: 500;
   }
 
-  .product-note {
+  .product-price > * {
     font-weight: 400;
     color: var(--text-secondary);
   }
@@ -98,7 +98,13 @@ const ProductCard = ({ product }: { product: Product }) => (
     {product.thumbnail ? <img className='product-image' loading='lazy' src={product.thumbnail} alt='' /> : <span className='product-image' />}
     <span className='product-title'>{product.title}</span>
     {product.price
-      ? <span className='product-price'>{product.price}{product.priceNote ? <span className='product-note'> {product.priceNote}</span> : undefined}</span>
+      ? (
+        <span className='product-price'>
+          {product.price}
+          {product.oldPrice ? <> <s><span className='sr-only'>was </span>{product.oldPrice}</s></> : undefined}
+          {product.priceNote ? <span> {product.priceNote}</span> : undefined}
+        </span>
+      )
       : undefined}
     {product.merchant
       ? <span className='product-merchant'>{product.merchant}<ArrowUpRight size={14} strokeWidth={2} aria-hidden='true' /></span>

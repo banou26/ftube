@@ -1805,12 +1805,14 @@ export const normalizeChannelShelf = (
   return count === shorts.length ? { ...shelf, videos: [] } : shelf
 }
 
-// youtubei.js has no class for a store's product card and builds one from its keys, so these are upstream's in snake case
+// youtubei.js has no class for a store's product card and builds one from its keys, so these are upstream's in snake case,
+// but for those inside an object, which stay as they came
 type ProductCard = {
   title?: string
   thumbnail?: Thumbnail[]
   endpoint?: { payload?: { url?: string, commands?: { urlEndpoint?: { url?: string } }[] } }
   price?: string
+  deals_data?: { salesData?: { originalPrice?: string } }
   additional_fees_text?: string
   from_merchant_text?: string
   price_replacement_text?: string
@@ -1832,6 +1834,7 @@ export const normalizeStoreShelf = (input: unknown): SourceStoreShelf | undefine
       url,
       thumbnail: thumbnail(card.thumbnail),
       price: unavailable ?? presentText(card.price),
+      oldPrice: unavailable ? undefined : presentText(card.deals_data?.salesData?.originalPrice),
       priceNote: unavailable ? undefined : presentText(card.additional_fees_text),
       merchant: presentText(card.from_merchant_text),
     }]

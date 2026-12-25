@@ -48,6 +48,16 @@ describe('a channel\'s Store tab', () => {
     expect(page.store?.[0]?.products).toHaveLength(3)
   })
 
+  it('reads the old price of a reduced product where youtube.com prints it', async () => {
+    // `sales` alone came on 2026-12-25 with a product that youtube.com printed no old price for
+    const sale = JSON.stringify(fixture.mkbhd)
+      .replace('{"currentPrice":"¥1,265"}', '{"salesData":{"originalPrice":"¥1,581"},"currentPrice":"¥1,265","sales":{"originalPrice":"¥1,581"}}')
+      .replace('{"currentPrice":"¥4,583"}', '{"currentPrice":"¥4,583","sales":{"originalPrice":"¥5,980"}}')
+    const { store } = await sourceFor(JSON.parse(sale)).channel('UCBJycsmduvYEL83R_U4JriQ', 'STORE')
+    expect(store?.[0]?.products.map(({ price, oldPrice }) => [price, oldPrice]))
+      .toEqual([['Unavailable', undefined], ['¥1,265', '¥1,581'], ['¥4,583', undefined]])
+  })
+
   it('keeps a row that scrolls apart from a grid', async () => {
     const page = await sourceFor(fixture.ltt).channel('UCXuqSBlHAE6Xw-yeJA0Tunw', 'STORE')
     expect(page.store?.map(({ title, scrolls, products }) => ({ title, scrolls, count: products.length }))).toEqual([

@@ -219,7 +219,7 @@ const CHANNEL_VIEW_QUERY = gql(`
       store {
         title
         scrolls
-        products { title url thumbnail price priceNote merchant }
+        products { title url thumbnail price oldPrice priceNote merchant }
       }
       posts {
         items {
