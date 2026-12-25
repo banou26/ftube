@@ -81,6 +81,20 @@ const live = (lockupNode: ReturnType<typeof lockup>) => ({ lockupViewModel: { ..
   overlays: [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: 'LIVE', badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE' } }] } }],
 } } } })
 
+// @NFL's Live tab, whose coming games send a date and no count
+describe('a coming game among the live streams', () => {
+  it('says its date, and nothing in place of its viewers', () => {
+    const game = row([{ gridVideoRenderer: {
+      videoId: 'CzIdtxJyU5g',
+      title: { runs: [{ text: 'New England Patriots at New York Jets' }] },
+      publishedTimeText: { simpleText: 'Sun, Dec 27, 6:00 PM' },
+      thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { text: { simpleText: 'Upcoming' }, style: 'UPCOMING' } }],
+    } }])?.videos[0]
+    expect(game).toMatchObject({ id: 'CzIdtxJyU5g', publishedText: 'Sun, Dec 27, 6:00 PM' })
+    expect(game?.viewCount).toBeUndefined()
+  })
+})
+
 describe('the live programme that leads a news channel\'s Home', () => {
   const programme = live(lockup('VIDEO', '2u1tIBwoSN0', 'LIVE: NBC News NOW', [
     [channelPart(NBC, 'NBC News'), { text: { content: '1.4K watching' } }],

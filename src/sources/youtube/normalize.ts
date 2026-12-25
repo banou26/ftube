@@ -1423,7 +1423,7 @@ export const normalizeFeedVideo = (input: unknown): SourceVideo | undefined => {
     isMusic: video.thumbnail_overlays?.some((overlay) => overlay.type === 'ThumbnailOverlayTimeStatus' && overlay.icon_type === 'MUSIC')
       ? true
       : undefined,
-    viewCount: text(video.short_view_count ?? video.view_count),
+    viewCount: presentText(video.short_view_count) ?? presentText(video.view_count),
     // a live VideoCard's one line holds no date, which youtubei.js reads as 'N/A'
     publishedText: presentText(video.published) ?? startText(video),
     isLive: video.is_live === true ? true : undefined,
