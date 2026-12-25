@@ -108,7 +108,7 @@ const themeStyles = css`
     --accent: #065fd4;
     --accent-tint: rgba(6, 95, 212, 0.1);
     --accent-border: rgba(6, 95, 212, 0.35);
-    --brand-red: #ff0000;
+    --brand: #161616;
     --danger: #d93025;
   }
 

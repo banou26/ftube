@@ -32,7 +32,7 @@ const style = css`
   .search-more button, select { ${pillStyle} }
   select { max-width: 100%; }
   mark {
-    background: color-mix(in srgb, var(--brand-red) 20%, var(--bg-base));
+    background: color-mix(in srgb, var(--brand) 20%, var(--bg-base));
     color: var(--text-primary);
     border-radius: 0.2rem;
   }

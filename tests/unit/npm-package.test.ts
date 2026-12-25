@@ -76,6 +76,22 @@ describe('check-npm-package', () => {
     expect(problems.some((p) => p.includes('0 bytes'))).toBe(true)
   })
 
+  it('rejects a package without one of the icons that its web app manifest names', () => {
+    const pkg = { ...repoPkg, main: 'index-AbCd1234.js' }
+    const icons = [{ src: './icons/icon-192.png', purpose: 'any' }, { src: './icons/icon-maskable-512.png', purpose: 'maskable' }]
+    const problems = packageProblems(pkg, repoPkg, makeTree({
+      'package.json': JSON.stringify(pkg),
+      'index-AbCd1234.js': 'export {}',
+      'favicon.ico': 'ico',
+      'app.webmanifest': JSON.stringify({ icons }),
+      'icons/icon-192.png': 'png',
+      'store/background.webp': 'webp',
+      'store/cover.webp': 'webp',
+      'store/watch.webp': 'webp',
+    }))
+    expect(problems).toEqual(['app.webmanifest icon "./icons/icon-maskable-512.png" is missing in dist'])
+  })
+
   it('accounts for contents.files, contents.types, and package.json when gating fkn.json size', () => {
     const pkgOnly = estimateFknJsonBytes(['package.json'])
     const withFknJson = estimateFknJsonBytes(['package.json', 'fkn.json'])

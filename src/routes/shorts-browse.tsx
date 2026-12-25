@@ -55,7 +55,7 @@ const style = css`
     gap: 0.6rem;
   }
   .shorts-toolbar :is(button, a):focus-visible { outline-offset: -0.3rem; }
-  .shorts-toolbar .start { color: var(--brand-red); }
+  .shorts-toolbar .start { color: var(--brand); }
   .shorts-toolbar .settings { width: 3.6rem; padding: 0; }
   .feed-custom-chips { margin-bottom: 1.6rem; }
   .notice { padding: 3rem 0; text-align: center; color: var(--text-secondary); font-size: 1.5rem; }

@@ -77,8 +77,8 @@ const style = css`
     width: 3.6rem;
     height: 3.6rem;
     border-radius: 50%;
-    background: var(--brand-red);
-    color: var(--text-on-media);
+    background: var(--brand);
+    color: var(--brand-ink);
   }
 
   .topic-source {

@@ -108,7 +108,7 @@ const style = css`
   .tag .remove:hover, .suggestion .remove:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
   .tag button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
   .suggestion {
-    background: color-mix(in srgb, var(--brand-red) 10%, var(--bg-chip));
+    background: color-mix(in srgb, var(--brand) 10%, var(--bg-chip));
     color: var(--text-primary);
   }
 

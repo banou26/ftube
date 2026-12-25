@@ -1,7 +1,14 @@
+/// <reference types="vite/client" />
 import { describe, expect, it } from 'vite-plus/test'
 
+import page from '../../../index.html?raw'
+import faviconSvg from '../../../public/favicon.svg?raw'
 import { APP_ICONS, buildAppIconSvg, resolveAppIconColors } from '../../../src/theme/app-icon'
-import { blendOver, contrastRatio, generateThemePalette, normalizeHexColor, pickContrastingInk, THEME_PRESETS } from '../../../src/theme/palette'
+import {
+  blendOver, BRAND_BLACK, BRAND_YELLOW, contrastRatio, generateThemePalette, normalizeHexColor, pickContrastingInk, THEME_PRESETS,
+} from '../../../src/theme/palette'
+
+const sources = Object.values(import.meta.glob('../../../src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true })).join('\n')
 
 const EDGE_COLORS = ['#ffff00', '#000000', '#ffffff', '#000044', '#00ff00', '#ff00ff', '#808080', '#ff0033']
 
@@ -43,9 +50,8 @@ describe('theme palette generator', () => {
         expect(contrastRatio(p['--accent-focus'], p['--bg-base']), `${hex} ${mode} focus vs base`).toBeGreaterThanOrEqual(3.0)
         expect(contrastRatio(p['--accent-focus'], p['--bg-input']), `${hex} ${mode} focus vs input`).toBeGreaterThanOrEqual(3.0)
         expect(contrastRatio(p['--border-strong'], p['--bg-base']), `${hex} ${mode} border-strong`).toBeGreaterThanOrEqual(3.0)
-        expect(contrastRatio(p['--brand-red'], '#181818'), `${hex} ${mode} brand-red on media`).toBeGreaterThanOrEqual(3.0)
-        expect(contrastRatio(p['--brand-mark'], p['--bg-base']), `${hex} ${mode} brand-mark vs base`).toBeGreaterThanOrEqual(3.0)
-        expect(contrastRatio(p['--brand-mark-ink'], p['--brand-mark']), `${hex} ${mode} brand-mark-ink vs mark`).toBeGreaterThanOrEqual(3.0)
+        expect(contrastRatio(p['--theme-color'], '#181818'), `${hex} ${mode} theme-color on media`).toBeGreaterThanOrEqual(3.0)
+        expect(contrastRatio(p['--action-fill'], p['--bg-base']), `${hex} ${mode} action-fill vs base`).toBeGreaterThanOrEqual(3.0)
 
         // Distinct interactive states
         expect(p['--bg-base']).not.toBe(p['--bg-elevated'])
@@ -71,51 +77,55 @@ describe('theme palette generator', () => {
     expect(pickContrastingInk('#1d4ed8')).toBe('#ffffff')
   })
 
-  it('keeps Ocean #2563eb header mark fill and white ink aligned with the theme favicon', () => {
+  // People have chosen these, so the lines, marks and buttons that they see stay as they are
+  it.each([
+    ['#ff0033', '#ff2954', { dark: '#ff0033', light: '#ff0033' }, '#0f0f0f'],
+    ['#10b981', '#3aeeb2', { dark: '#10b981', light: '#0ea775' }, '#0f0f0f'],
+    ['#2563eb', '#3b73ed', { dark: '#2563eb', light: '#2563eb' }, '#ffffff'],
+  ] as const)('keeps the look of somebody who chose %s', (color, line, fill, ink) => {
     for (const mode of ['dark', 'light'] as const) {
-      const p = generateThemePalette('#2563eb', mode)
-      expect(p['--brand-mark']).toBe('#2563eb')
-      expect(p['--brand-mark-ink']).toBe('#ffffff')
-      expect(resolveAppIconColors('theme', '#2563eb', mode)).toEqual({
-        pillFill: '#2563eb',
-        markColor: '#ffffff',
+      expect(generateThemePalette(color, mode)).toMatchObject({
+        '--theme-color': line, '--theme-color-ink': '#ffffff', '--action-fill': fill[mode], '--action-ink': ink,
       })
-      expect(resolveAppIconColors('theme', undefined, mode)).toEqual({
-        pillFill: '#ff0000',
-        markColor: '#ffffff',
-      })
+      expect(resolveAppIconColors('theme', color, mode)).toEqual({ tile: fill[mode], sign: ink })
     }
+  })
 
-    for (const hex of [...THEME_PRESETS.map(preset => preset.color), ...EDGE_COLORS]) {
-      for (const mode of ['dark', 'light'] as const) {
-        const p = generateThemePalette(hex, mode)
-        const svg = buildAppIconSvg('theme', hex, mode)
-        const pillMatch = svg.match(/M30\.37 8\.78[^>]*fill="([^"]+)"/)
-        const markMatch = svg.match(/M11\.4 20\.35[^>]*fill="([^"]+)"/)
-        expect(pillMatch?.[1], `${hex} ${mode} pill`).toBe(p['--brand-mark'])
-        expect(markMatch?.[1], `${hex} ${mode} ink`).toBe(p['--brand-mark-ink'])
-      }
-    }
+  it('sets every brand color that a component asks for', () => {
+    const names = (pattern: RegExp) => new Set(sources.match(pattern))
+    const used = names(/(?<=var\()--(?:brand|action|live|theme-color)[\w-]*/g)
+    const set = names(/--(?:brand|action|live|theme-color)[\w-]*(?='?:)/g)
+    expect(used.size).toBeGreaterThan(4)
+    expect([...used].filter(name => !set.has(name))).toEqual([])
   })
 })
 
 describe('app icons', () => {
-  it('builds valid single-silhouette SVG data using the official FTube mark without nested squares', () => {
-    const fills = new Set<string>()
-    for (const option of APP_ICONS) {
-      const svg = buildAppIconSvg(option.id, '#10b981')
-      expect(svg).toContain('<svg')
-      expect(svg).toContain('viewBox="0 0 32 32"')
-      expect(svg).toContain('M11.4 20.35V11.65L18.9 16')
-      expect(svg, `${option.id} should not render a square box`).not.toContain('<rect')
-      expect(svg.match(/M30\.37 8\.78/g) ?? []).toHaveLength(1)
-      const pillMatch = svg.match(/M30\.37 8\.78[^>]*fill="([^"]+)"/)
-      const markMatch = svg.match(/M11\.4 20\.35[^>]*fill="([^"]+)"/)
-      expect(pillMatch?.[1]).toBeTruthy()
-      expect(markMatch?.[1]).toBeTruthy()
-      fills.add(`${pillMatch![1]}:${markMatch![1]}`)
-      expect(contrastRatio(markMatch![1]!, pillMatch![1]!), `${option.id} icon contrast`).toBeGreaterThanOrEqual(3.0)
+  it('follows the page by default, whatever the color, and is black in the browser\'s tab', () => {
+    const black = { tile: BRAND_BLACK, sign: BRAND_YELLOW }
+    const yellow = { tile: BRAND_YELLOW, sign: BRAND_BLACK }
+    for (const color of [undefined, '#2563eb']) {
+      expect(resolveAppIconColors('default', color, 'light')).toEqual(black)
+      expect(resolveAppIconColors('default', color, 'dark')).toEqual(yellow)
     }
-    expect(fills.size).toBe(APP_ICONS.length)
+    expect(resolveAppIconColors('theme', undefined, 'light')).toEqual(black)
+    expect(resolveAppIconColors('theme', undefined, 'dark')).toEqual(yellow)
+    expect(faviconSvg, 'npm run store-art -- --only icons').toBe(buildAppIconSvg('default'))
+  })
+
+  it('has a picture for an iPhone in the page itself, before any code runs', () => {
+    const files = Object.keys(import.meta.glob('../../../public/icons/*')).map(path => path.replace('../../../public', ''))
+    expect(files).toContain(/<link rel="apple-touch-icon" href="([^"]+)"/.exec(page)?.[1])
+  })
+
+  it('shows the sign clearly on each tile', () => {
+    for (const color of [undefined, ...THEME_PRESETS.map(preset => preset.color), ...EDGE_COLORS]) {
+      for (const mode of ['dark', 'light'] as const) {
+        for (const { id } of APP_ICONS) {
+          const { tile, sign } = resolveAppIconColors(id, color, mode)
+          expect(contrastRatio(sign, tile), `${id} with ${color} on a ${mode} page`).toBeGreaterThanOrEqual(3)
+        }
+      }
+    }
   })
 })

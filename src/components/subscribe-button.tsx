@@ -39,12 +39,12 @@ export const SET_NOTIFICATION_LEVEL = gql(`
 
 /** Sparks positioned along the button perimeter so particles radiate cleanly around the label. */
 const BURST_SPARKS = [
-  { sx: '12%', sy: '14%', tx: '-1.5rem', ty: '-1.6rem', delay: '0s', color: 'var(--brand-red, #ff0033)' },
+  { sx: '12%', sy: '14%', tx: '-1.5rem', ty: '-1.6rem', delay: '0s', color: 'var(--brand)' },
   { sx: '36%', sy: '0%', tx: '-0.5rem', ty: '-1.9rem', delay: '0.03s', color: '#ffd600' },
   { sx: '64%', sy: '0%', tx: '0.5rem', ty: '-1.9rem', delay: '0.05s', color: 'var(--accent, #3ea6ff)' },
-  { sx: '90%', sy: '18%', tx: '1.6rem', ty: '-1.5rem', delay: '0.02s', color: 'var(--brand-red, #ff0033)' },
+  { sx: '90%', sy: '18%', tx: '1.6rem', ty: '-1.5rem', delay: '0.02s', color: 'var(--brand)' },
   { sx: '92%', sy: '82%', tx: '1.6rem', ty: '1.5rem', delay: '0.04s', color: '#ffd600' },
-  { sx: '64%', sy: '100%', tx: '0.5rem', ty: '1.9rem', delay: '0.01s', color: 'var(--brand-red, #ff0033)' },
+  { sx: '64%', sy: '100%', tx: '0.5rem', ty: '1.9rem', delay: '0.01s', color: 'var(--brand)' },
   { sx: '34%', sy: '100%', tx: '-0.5rem', ty: '1.9rem', delay: '0.05s', color: 'var(--accent, #3ea6ff)' },
   { sx: '10%', sy: '82%', tx: '-1.5rem', ty: '1.5rem', delay: '0.03s', color: '#ffd600' },
 ] as const
@@ -102,7 +102,7 @@ export const subscribeStyle = css`
     position: absolute;
     inset: 0;
     border-radius: calc(var(--action-height, 3.6rem) / 2);
-    border: 2px solid var(--brand-red, #ff0033);
+    border: 2px solid var(--brand);
     opacity: 0;
     animation: subscribe-ring 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }

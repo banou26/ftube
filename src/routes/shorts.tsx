@@ -213,6 +213,7 @@ const style = css`
     pointer-events: none;
     background: linear-gradient(transparent, rgba(0, 0, 0, 0.38) 40%, rgba(0, 0, 0, 0.78));
     color: #fff;
+    color-scheme: dark;
   }
 
   .stage:has(.short-preview) .meta:not(:focus-within) { opacity: 0; }

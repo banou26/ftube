@@ -19,6 +19,9 @@ const contrastFromRgb = (fg: string, bg: string) => {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
 }
 
+const YELLOW = 'rgb(255, 194, 26)'
+const BLACK = 'rgb(22, 22, 22)'
+
 const openAppearanceTab = async (page: import('@playwright/test').Page) => {
   await page.goto('/settings')
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Appearance', exact: true }).click()
@@ -105,12 +108,14 @@ test('configures presets, WCAG-AA custom colors, emoji/icon seek handles, web ap
   if (browserName === 'chromium') {
     const cdp = await page.context().newCDPSession(page)
     try {
+      // the drawing comes first, and the pictures made from it a moment later
+      await expect.poll(async () => {
+        const { data } = await cdp.send('Page.getAppManifest')
+        return (JSON.parse(data!) as { icons: { purpose: string }[] }).icons.map(icon => icon.purpose)
+      }).toEqual(['any', 'any', 'maskable', 'any'])
       const manifest = await cdp.send('Page.getAppManifest')
       expect(manifest.errors).toEqual([])
       expect(manifest.url).toMatch(/^blob:/)
-      const parsed = manifest.data ? JSON.parse(manifest.data) as { icons?: { src?: string }[] } : undefined
-      expect(parsed?.icons?.length ?? 0).toBeGreaterThan(0)
-      expect(parsed?.icons?.some(icon => icon.src?.startsWith('data:image/'))).toBe(true)
 
       const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors')
       const manifestErrors = installabilityErrors.filter(entry => /manifest|icon|start-url/i.test(entry.errorId))
@@ -132,12 +137,12 @@ test('configures presets, WCAG-AA custom colors, emoji/icon seek handles, web ap
   expect(clearedAccent).toBe('')
   await expect(resetAppearance.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(resetAppearance.locator('[data-handle-summary]')).toHaveText('Default')
-  await expect(resetAppearance.locator('[data-icon-summary]')).toHaveText('Classic')
+  await expect(resetAppearance.locator('[data-icon-summary]')).toHaveText('Default')
   await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute('href', '/favicon.svg')
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/app.webmanifest')
 })
 
-test('tints video card and compact card resume progress bars with the custom accent color', async ({ page }) => {
+test('draws the watched line on a picture in the chosen color, and in yellow on a light and a dark page without one', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await openAppearanceTab(page)
   await page.locator('#custom-appearance').getByRole('button', { name: 'Emerald' }).click()
@@ -154,17 +159,8 @@ test('tints video card and compact card resume progress bars with the custom acc
   await expect(gridFill).toBeVisible()
   await expect(compactFill).toBeVisible()
 
-  const expectedBrandRed = await page.evaluate(() => {
-    const probe = document.createElement('div')
-    probe.style.backgroundColor = getComputedStyle(document.documentElement).getPropertyValue('--brand-red').trim()
-    document.body.append(probe)
-    const color = getComputedStyle(probe).backgroundColor
-    probe.remove()
-    return color
-  })
-  expect(expectedBrandRed).not.toBe('rgb(255, 0, 0)')
-  await expect(gridFill).toHaveCSS('background-color', expectedBrandRed)
-  await expect(compactFill).toHaveCSS('background-color', expectedBrandRed)
+  await expect(gridFill).toHaveCSS('background-color', 'rgb(58, 238, 178)')
+  await expect(compactFill).toHaveCSS('background-color', 'rgb(58, 238, 178)')
 
   await openAppearanceTab(page)
   await page.locator('#custom-appearance').getByRole('button', { name: 'Reset custom appearance' }).click()
@@ -173,54 +169,52 @@ test('tints video card and compact card resume progress bars with the custom acc
     const mod = await import(path) as { mountAppearanceCards: () => void }
     mod.mountAppearanceCards()
   }, harness)
-  await expect(gridFill).toHaveCSS('background-color', 'rgb(255, 0, 51)')
-  await expect(compactFill).toHaveCSS('background-color', 'rgb(255, 0, 51)')
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator('html')).toHaveCSS('color-scheme', colorScheme)
+    await expect(gridFill).toHaveCSS('background-color', YELLOW)
+    await expect(compactFill).toHaveCSS('background-color', YELLOW)
+  }
 })
 
-test('adapts inline SVG header logo colors to the selected custom accent with WCAG contrast', async ({ page }) => {
+test('draws the played line in yellow in every picture of a player in Settings on a light page', async ({ page }) => {
+  const played = (selector: string) => expect(page.locator(selector)).toHaveCSS('background-color', YELLOW)
+  await page.goto('/settings?section=player')
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+  await played('.player-preview .played')
+  await page.getByRole('button', { name: 'Edit player layout' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Customize player' })
+  await played('[role="dialog"] .player .played')
+  await dialog.getByRole('button', { name: 'Fullscreen actions' }).click()
+  expect(await dialog.locator('.sample').evaluate(sample => getComputedStyle(sample, '::after').backgroundImage)).toContain(YELLOW)
+  await page.goto('/settings?section=playback')
+  await played('[data-ambient-preview="true"] .mini-played')
+  await page.goto('/settings?section=appearance')
+  await page.locator('#custom-appearance').getByRole('tab', { name: 'Watch', exact: true }).click()
+  await played('[data-appearance-preview-page="watch"] .preview-played')
+})
+
+test('draws the header mark in black on a light page, in yellow on a dark one, and in the chosen color', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   const custom = await openAppearanceTab(page)
+  const expectMark = async (tile: string, sign: string) => {
+    await expect(page.locator('header svg.mark rect')).toHaveCSS('fill', tile)
+    await expect(page.locator('header svg.mark path').nth(0)).toHaveCSS('stroke', sign)
+    await expect(page.locator('header svg.mark path').nth(1)).toHaveCSS('fill', sign)
+  }
 
-  const pill = page.locator('header svg.mark path').nth(0)
-  const playTriangle = page.locator('header svg.mark path').nth(1)
-  const chevron = page.locator('header svg.mark path').nth(2)
-
-  await expect(pill).toHaveCSS('fill', 'rgb(255, 0, 0)')
-  await expect(playTriangle).toHaveCSS('fill', 'rgb(255, 255, 255)')
-  await expect(chevron).toHaveCSS('stroke', 'rgb(255, 255, 255)')
+  await expectMark(YELLOW, BLACK)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expectMark(BLACK, YELLOW)
 
   await custom.getByRole('button', { name: 'Emerald' }).click()
-  await expect(pill).not.toHaveCSS('fill', 'rgb(255, 0, 0)')
-  const emeraldMark = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand-mark').trim())
-  expect(emeraldMark).not.toBe('')
-
-  await custom.getByLabel('Custom primary color hex').fill('#ffdd00')
-  for (const mode of ['Dark', 'Light'] as const) {
+  for (const [mode, tile] of [['Dark', 'rgb(16, 185, 129)'], ['Light', 'rgb(14, 167, 117)']] as const) {
     await page.getByRole('button', { name: mode, exact: true }).click()
-    const [pillFill, triangleFill, chevronStroke, bgRgb] = await page.evaluate(() => {
-      const mark = document.querySelectorAll('header svg.mark path')
-      const probe = document.createElement('div')
-      probe.style.backgroundColor = getComputedStyle(document.documentElement).getPropertyValue('--bg-base').trim()
-      document.body.append(probe)
-      const bg = getComputedStyle(probe).backgroundColor
-      probe.remove()
-      return [
-        getComputedStyle(mark[0]!).fill,
-        getComputedStyle(mark[1]!).fill,
-        getComputedStyle(mark[2]!).stroke,
-        bg,
-      ]
-    })
-    expect(contrastFromRgb(pillFill, bgRgb), `logo mark contrast in ${mode}`).toBeGreaterThanOrEqual(3.0)
-    expect(contrastFromRgb(triangleFill, pillFill), `logo ink contrast in ${mode}`).toBeGreaterThanOrEqual(3.0)
-    expect(chevronStroke, `chevron stroke matches ink in ${mode}`).toBe(triangleFill)
-    if (mode === 'Dark') expect(triangleFill).toBe('rgb(15, 15, 15)')
+    await expectMark(tile, 'rgb(15, 15, 15)')
   }
 
   await custom.getByRole('button', { name: 'Reset custom appearance' }).click()
-  await expect(pill).toHaveCSS('fill', 'rgb(255, 0, 0)')
-  await expect(playTriangle).toHaveCSS('fill', 'rgb(255, 255, 255)')
-  await expect(chevron).toHaveCSS('stroke', 'rgb(255, 255, 255)')
+  await expectMark(BLACK, YELLOW)
 })
 
 test('adapts settings accent preview player to light, dark, and live device color schemes', async ({ page }) => {
@@ -280,101 +274,86 @@ test('refreshes the browser favicon immediately when picking a custom theme acce
   const svgIcon = page.locator('link[rel="icon"][type="image/svg+xml"]')
   const fallbackIcon = page.locator('link[rel="icon"]:not([type="image/svg+xml"])')
 
-  const readAlignedMarks = async () => page.evaluate(async () => {
-    const readPaths = (root: ParentNode) => {
-      const paths = [...root.querySelectorAll('path')]
-      const p0 = getComputedStyle(paths[0]!)
-      const p1 = getComputedStyle(paths[1]!)
-      const p2 = getComputedStyle(paths[2]!)
-      return {
-        pillFill: p0.fill,
-        pillStroke: p0.stroke,
-        playFill: p1.fill,
-        chevronStroke: p2.stroke,
-        chevronOpacity: p2.opacity,
-        d: paths.map(p => p.getAttribute('d')),
-      }
-    }
-    const header = readPaths(document.querySelector('header svg.mark')!)
-    const preview = readPaths(document.querySelector('#custom-appearance .preview-brand-mark')!)
-    const href = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]')?.getAttribute('href') ?? ''
-    const svgText = href.startsWith('data:image/svg+xml')
+  const readMarks = () => page.evaluate(async () => {
+    const readMark = (svg: Element) => [...svg.querySelectorAll('rect, path')].map((shape) => {
+      const { fill, stroke } = getComputedStyle(shape)
+      return { d: shape.getAttribute('d'), fill, stroke }
+    })
+    const href = document.querySelector('link[rel="icon"][type="image/svg+xml"]')!.getAttribute('href')!
+    const scratch = document.createElement('div')
+    scratch.innerHTML = href.startsWith('data:')
       ? decodeURIComponent(href.slice(href.indexOf(',') + 1))
       : await fetch(href).then(r => r.text())
-    const scratch = document.createElement('div')
-    scratch.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none'
-    scratch.innerHTML = svgText
     document.body.append(scratch)
-    const favicon = readPaths(scratch.querySelector('svg')!)
+    const tab = readMark(scratch)
     scratch.remove()
     const badge = getComputedStyle(document.querySelector('#custom-appearance .preview-badge')!)
-    const rootStyle = getComputedStyle(document.documentElement)
     return {
-      header,
-      preview,
-      favicon,
-      href,
+      header: readMark(document.querySelector('header svg.mark')!),
+      preview: readMark(document.querySelector('#custom-appearance .preview-brand-mark')!),
+      tab,
       badge: { color: badge.color, bg: badge.backgroundColor },
-      brandMark: rootStyle.getPropertyValue('--brand-mark').trim(),
-      brandMarkInk: rootStyle.getPropertyValue('--brand-mark-ink').trim(),
     }
   })
 
-  // With no custom color, all icon modes stay aligned with the favicon and leave --brand-mark* / .preview-badge readable.
+  // the icons that a phone cuts its own shape out of, with how solid their corner is, from 0 to 255
+  const readFullIcons = () => page.evaluate(async () => {
+    const link = (rel: string) => document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`)!.href
+    const { icons } = await fetch(link('manifest')).then(r => r.json()) as { icons: { src: string, purpose: string }[] }
+    const maskable = icons.filter(icon => icon.purpose === 'maskable').map(icon => new URL(icon.src, location.origin).href)
+    return Promise.all([link('apple-touch-icon'), ...maskable].map(async (src) => {
+      const image = new Image()
+      image.src = src
+      await image.decode()
+      const context = document.createElement('canvas').getContext('2d')!
+      context.drawImage(image, 0, 0)
+      return { size: image.naturalWidth, corner: context.getImageData(0, 0, 1, 1).data[3] }
+    }))
+  })
+  const FULL_ICONS = [{ size: 180, corner: 255 }, { size: 512, corner: 255 }]
+  const appleIcon = page.locator('link[rel="apple-touch-icon"]')
+  await expect.poll(readFullIcons).toEqual(FULL_ICONS)
+
+  // With no custom color, only the default icon differs between a dark page and the browser's tab.
   await openWebAppIcon(custom)
-  for (const iconLabel of ['Classic icon', 'Dark icon', 'Light icon', 'Theme icon'] as const) {
+  for (const iconLabel of ['Default icon', 'Dark icon', 'Light icon', 'Theme icon'] as const) {
     await custom.getByRole('button', { name: iconLabel, exact: true }).click()
-    const aligned = await readAlignedMarks()
-    expect(aligned.header, `default ${iconLabel} header vs favicon`).toEqual(aligned.favicon)
-    expect(aligned.preview, `default ${iconLabel} preview vs favicon`).toEqual(aligned.favicon)
-    expect(aligned.brandMark, `default ${iconLabel} --brand-mark untouched`).toBe('#ff0000')
-    expect(aligned.brandMarkInk, `default ${iconLabel} --brand-mark-ink untouched`).toBe('#ffffff')
-    expect(aligned.badge.color, `default ${iconLabel} badge ink`).toBe('rgb(255, 255, 255)')
-    expect(contrastFromRgb(aligned.badge.color, aligned.badge.bg), `default ${iconLabel} badge contrast`).toBeGreaterThanOrEqual(3.5)
-    if (iconLabel === 'Theme icon') {
-      expect(aligned.favicon.pillFill).toBe('rgb(255, 0, 0)')
-      expect(aligned.favicon.playFill).toBe('rgb(255, 255, 255)')
-    }
+    const marks = await readMarks()
+    expect(marks.preview, `${iconLabel} preview vs header`).toEqual(marks.header)
+    if (iconLabel === 'Default icon') expect([marks.header[0]!.fill, marks.tab[0]!.fill]).toEqual([YELLOW, BLACK])
+    else expect(marks.tab, `${iconLabel} tab vs header`).toEqual(marks.header)
+    expect(marks.badge, `${iconLabel} leaves the page's own colors`).toEqual({ color: BLACK, bg: YELLOW })
   }
+  await expect(appleIcon).toHaveAttribute('href', /^data:image\/png/)
+  await expect.poll(readFullIcons).toEqual(FULL_ICONS)
 
   await custom.getByRole('button', { name: 'Ocean', exact: true }).click()
   for (const mode of ['Dark', 'Light'] as const) {
     await page.getByRole('button', { name: mode, exact: true }).click()
-    const ocean = await readAlignedMarks()
-    expect(ocean.href).toMatch(/data:image\/svg\+xml/i)
-    expect(ocean.header).toEqual(ocean.favicon)
-    expect(ocean.preview).toEqual(ocean.favicon)
-    expect(ocean.favicon.pillFill).toBe('rgb(37, 99, 235)')
-    expect(ocean.favicon.playFill).toBe('rgb(255, 255, 255)')
-    expect(ocean.favicon.chevronStroke).toBe('rgb(255, 255, 255)')
+    const ocean = await readMarks()
+    expect(ocean.tab).toEqual(ocean.header)
+    expect(ocean.preview).toEqual(ocean.header)
+    expect([ocean.tab[0]!.fill, ocean.tab[1]!.stroke, ocean.tab[2]!.fill])
+      .toEqual(['rgb(37, 99, 235)', 'rgb(255, 255, 255)', 'rgb(255, 255, 255)'])
   }
 
   await page.getByRole('button', { name: 'Dark', exact: true }).click()
   await custom.getByRole('button', { name: 'Emerald', exact: true }).click()
   await expect(svgIcon).toHaveAttribute('href', /data:image\/svg\+xml.*%2310b981/i)
   await expect(fallbackIcon).not.toHaveAttribute('href', '/favicon.ico')
-  const emeraldDark = await readAlignedMarks()
-  expect(emeraldDark.header).toEqual(emeraldDark.favicon)
-  expect(emeraldDark.preview).toEqual(emeraldDark.favicon)
+  const emerald = await readMarks()
+  expect(emerald.tab).toEqual(emerald.header)
 
   const hexInput = custom.getByLabel('Custom primary color hex')
-  await hexInput.fill('#ffdd00')
-  const yellow = await readAlignedMarks()
-  expect(yellow.header).toEqual(yellow.favicon)
-  expect(yellow.preview).toEqual(yellow.favicon)
-
   await hexInput.fill('#2563eb')
   await expect(svgIcon).toHaveAttribute('href', /data:image\/svg\+xml.*%232563eb/i)
 
-  for (const iconLabel of ['Dark icon', 'Light icon', 'Classic icon'] as const) {
+  for (const iconLabel of ['Dark icon', 'Light icon', 'Default icon'] as const) {
     await custom.getByRole('button', { name: iconLabel, exact: true }).click()
-    const aligned = await readAlignedMarks()
-    expect(aligned.header, `${iconLabel} header vs favicon`).toEqual(aligned.favicon)
-    expect(aligned.preview, `${iconLabel} preview vs favicon`).toEqual(aligned.favicon)
-    expect(aligned.brandMark, `${iconLabel} keeps palette --brand-mark`).toBe('#2563eb')
-    expect(aligned.brandMarkInk, `${iconLabel} keeps palette --brand-mark-ink`).toBe('#ffffff')
-    expect(aligned.badge.color, `${iconLabel} badge ink`).toBe('rgb(255, 255, 255)')
-    expect(contrastFromRgb(aligned.badge.color, aligned.badge.bg), `${iconLabel} badge contrast`).toBeGreaterThanOrEqual(3.5)
+    const marks = await readMarks()
+    expect(marks.preview, `${iconLabel} preview vs header`).toEqual(marks.header)
+    if (iconLabel !== 'Default icon') expect(marks.tab, `${iconLabel} tab vs header`).toEqual(marks.header)
+    expect(marks.badge, `${iconLabel} leaves the chosen color`).toEqual({ color: 'rgb(255, 255, 255)', bg: 'rgb(59, 115, 237)' })
   }
   await expect(svgIcon).toHaveAttribute('href', '/favicon.svg')
   await expect(fallbackIcon).toHaveAttribute('href', '/favicon.ico')
@@ -383,9 +362,7 @@ test('refreshes the browser favicon immediately when picking a custom theme acce
   await expect(svgIcon).toHaveAttribute('href', '/favicon.svg')
   await expect(fallbackIcon).toHaveAttribute('href', '/favicon.ico')
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/app.webmanifest')
-  const reset = await readAlignedMarks()
-  expect(reset.header).toEqual(reset.favicon)
-  expect(reset.preview).toEqual(reset.favicon)
+  await expect(appleIcon).toHaveAttribute('href', '/icons/apple-touch-icon.png')
 })
 
 test('organizes Settings into side-menu sections and previews all accent-affected UI elements in Appearance', async ({ page }) => {
@@ -419,7 +396,7 @@ test('organizes Settings into side-menu sections and previews all accent-affecte
   await expect(nav.getByRole('link', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(main.locator('#custom-appearance')).toBeVisible()
 
-  const brandMark = custom.locator('.preview-brand-mark path').first()
+  const brandMark = custom.locator('.preview-brand-mark rect')
   const previewSearch = custom.locator('.preview-search')
   const previewBadge = custom.locator('.preview-badge')
   const previewNavActive = custom.locator('.preview-nav-active')
@@ -444,7 +421,7 @@ test('organizes Settings into side-menu sections and previews all accent-affecte
       }
     }
     return {
-      brandMarkFill: pick('#custom-appearance .preview-brand-mark path').fill,
+      brandMarkFill: pick('#custom-appearance .preview-brand-mark rect').fill,
       searchBorder: pick('#custom-appearance .preview-search').border,
       badgeBg: pick('#custom-appearance .preview-badge').bg,
       navBg: pick('#custom-appearance .preview-nav-active').bg,
@@ -527,7 +504,7 @@ test('unifies Theme controls, validates hex without breaking preview, keeps seco
   await expect(seekDetails).not.toHaveAttribute('open', '')
   await expect(iconDetails).not.toHaveAttribute('open', '')
   await expect(seekDetails.locator('[data-handle-summary]')).toHaveText('Default')
-  await expect(iconDetails.locator('[data-icon-summary]')).toHaveText('Classic')
+  await expect(iconDetails.locator('[data-icon-summary]')).toHaveText('Default')
 
   // Desktop 1440px: inline Live preview sits beside controls and uses sticky positioning
   const preview = custom.locator('.appearance-preview')
@@ -627,7 +604,7 @@ test('unifies Theme controls, validates hex without breaking preview, keeps seco
   await expect(modeField.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(paletteField.getByRole('button', { name: 'Default', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(seekDetails.locator('[data-handle-summary]')).toHaveText('Default')
-  await expect(iconDetails.locator('[data-icon-summary]')).toHaveText('Classic')
+  await expect(iconDetails.locator('[data-icon-summary]')).toHaveText('Default')
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(hexInput).toHaveValue('#9333EA')

@@ -415,7 +415,7 @@ const style = css`
   .compact-progress > span {
     display: block;
     height: 100%;
-    background: var(--brand-red);
+    background: var(--brand);
   }
 
   &.compact .dock-slot {

@@ -41,7 +41,7 @@ const style = css`
   }
 
   .topic-head button.positive {
-    background: color-mix(in srgb, var(--brand-red) 14%, var(--bg-chip));
+    background: color-mix(in srgb, var(--brand) 14%, var(--bg-chip));
   }
 
   .topic-video { width: min(26rem, calc(100vw - 9rem)); }

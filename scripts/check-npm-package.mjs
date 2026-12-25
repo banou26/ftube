@@ -151,7 +151,7 @@ export const packageProblems = (pkg, repo, tree) => {
       const icons = Array.isArray(manifest.icons) ? manifest.icons : []
       const anyIcons = icons.filter((icon) => String(icon.purpose ?? 'any').split(/\s+/).includes('any'))
       if (anyIcons.length === 0) problems.push('app.webmanifest declares no icon with purpose "any"')
-      for (const icon of anyIcons) {
+      for (const icon of icons) {
         const iconPath = String(icon.src ?? '').replace(/^\.?\//, '')
         if (!iconPath || !tree.exists(iconPath)) {
           problems.push(`app.webmanifest icon ${JSON.stringify(icon.src)} is missing in dist`)

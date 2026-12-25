@@ -24,7 +24,7 @@ const themeStyles = css`
     --border-strong: rgba(0, 0, 0, 0.18);
     --accent: #065fd4;
     --accent-tint: rgba(6, 95, 212, 0.1);
-    --brand-red: #ff0000;
+    --brand: #161616;
     --danger: #d93025;
   }
 

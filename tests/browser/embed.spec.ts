@@ -518,12 +518,12 @@ test('standard embed supports pre-play facade, YouTube styling/feature params, c
     const cs = getComputedStyle(el)
     return {
       bg: cs.backgroundColor,
-      brandRed: cs.getPropertyValue('--brand-red').trim().toLowerCase(),
+      played: getComputedStyle(el.querySelector('.scrubber .played')!).backgroundColor,
       colorScheme: el.ownerDocument.documentElement.style.colorScheme,
     }
   })
   expect(styles.bg).toBe('rgba(0, 0, 0, 0)')
-  expect(['#ffffff', '#fff']).toContain(styles.brandRed)
+  expect(styles.played).toBe('rgb(255, 255, 255)')
   expect(styles.colorScheme).toBe('normal')
 
   // The sound alone is a choice for a whole tab, not for a player inside another page.
@@ -552,6 +552,11 @@ test('standard embed supports pre-play facade, YouTube styling/feature params, c
       .map(m => m.info),
   )
   expect(stateSeq.at(-1)).toBe(0)
+
+  await page.goto('/embed/embedvid1')
+  await page.locator('[data-embed-play="true"]').hover()
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+  await expect(page.locator('[data-embed-play="true"]')).toHaveCSS('background-color', 'rgb(255, 194, 26)')
 
   // 2. start & end advances playlist automatically when loop=0, and playlist buttons + videoseries work.
   await page.goto('/embed/embedvid1?playlist=embedvid1,prevvid0002&autoplay=1&mute=1&start=2&end=2.5&enablejsapi=1')

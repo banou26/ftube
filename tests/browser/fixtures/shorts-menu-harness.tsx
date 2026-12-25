@@ -126,7 +126,7 @@ const harnessThemeStyles = css`
     --accent: #3ea6ff;
     --accent-focus: #1c62b9;
     --bg-scrim: rgba(0, 0, 0, 0.5);
-    --brand-red: #ff0033;
+    --brand: #ffc21a;
   }
 
   :root[data-theme='light'] {

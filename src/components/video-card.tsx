@@ -513,7 +513,7 @@ const style = css`
   }
 
   .badge.live {
-    background: var(--brand);
+    background: var(--live);
     text-transform: uppercase;
   }
 
@@ -525,12 +525,13 @@ const style = css`
     display: block;
     height: 0.4rem;
     background: var(--bg-scrim);
+    color-scheme: dark;
   }
 
   .progress span {
     display: block;
     height: 100%;
-    background: var(--brand-red);
+    background: var(--brand);
   }
 
   .details {

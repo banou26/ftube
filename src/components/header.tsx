@@ -139,7 +139,7 @@ const onLogoClick = (event: MouseEvent) => {
 export const Logo = ({ danceable = false }: { danceable?: boolean }) => (
   <Link href='/' css={logoStyle} aria-label='FTube home' onClick={onLogoClick}>
     <span className='logo-body' ref={danceable ? registerEasterEggHeaderLogo : undefined}>
-      <BrandMark className='mark' width={30} height={21} />
+      <BrandMark className='mark' size={28} />
       <span className='wordmark'>FTube</span>
       {danceable
         ? (
@@ -354,8 +354,8 @@ const style = css`
   }
 
   .search-box.ee-search-dancing {
-    border-color: var(--brand-red, #ff4e45);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-red, #ff4e45) 28%, transparent);
+    border-color: var(--brand);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 28%, transparent);
     will-change: transform;
   }
 

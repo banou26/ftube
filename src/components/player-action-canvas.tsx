@@ -73,6 +73,7 @@ const style = css`
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: -2px; }
   .sample {
     background: #303030;
+    color-scheme: dark;
     padding: 1rem 1.2rem;
     border-radius: 1.2rem;
     display: flex;
@@ -84,7 +85,7 @@ const style = css`
     width: 100%;
     margin-top: 1rem;
     height: 0.4rem;
-    background: linear-gradient(to right, var(--brand-red) 38%, #999 38%, #999 60%, #666 60%);
+    background: linear-gradient(to right, var(--brand) 38%, #999 38%, #999 60%, #666 60%);
     border-radius: 0.4rem;
   }
   .actions-list { margin-block: 0.8rem; }

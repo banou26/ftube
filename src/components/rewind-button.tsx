@@ -36,7 +36,7 @@ export const RewindButton = ({ source }: { source: RewindSource }) => {
         css={buttonStyle}
         onClick={() => setOpenedFor(client)}
       >
-        <Rewind size={18} fill='var(--brand-red)' strokeWidth={1.5} color='var(--brand-red)' aria-hidden='true' />
+        <Rewind size={18} fill='var(--brand)' strokeWidth={1.5} color='var(--brand)' aria-hidden='true' />
         Rewind
       </button>
       {open && createPortal(

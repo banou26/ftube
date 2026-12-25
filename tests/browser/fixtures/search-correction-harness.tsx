@@ -28,7 +28,7 @@ const themeStyles = css`
     --border-subtle: rgba(0, 0, 0, 0.08);
     --accent: #065fd4;
     --accent-tint: rgba(6, 95, 212, 0.1);
-    --brand-red: #ff0000;
+    --brand: #161616;
   }
 
   body {

@@ -43,7 +43,7 @@ const style = css`
   .fill {
     position: relative;
     height: 100%;
-    background: var(--brand-red);
+    background: var(--brand);
     transition: width 80ms linear;
   }
 

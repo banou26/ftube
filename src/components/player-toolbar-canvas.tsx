@@ -131,6 +131,7 @@ const style = css`
     border: 1px solid var(--border-subtle);
     border-radius: 1.2rem;
     color: #fff;
+    color-scheme: dark;
   }
 
   .player::before {
@@ -154,7 +155,7 @@ const style = css`
     position: relative;
     width: 38%;
     height: 100%;
-    background: var(--brand-red);
+    background: var(--brand);
     border-radius: inherit;
   }
 

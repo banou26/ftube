@@ -308,6 +308,9 @@ test('Shorts fills full viewport height and renders play, volume bar, fullscreen
   const volumeSlider = slide.getByRole('slider', { name: 'Volume' })
   await expect(volumeSlider).toBeVisible()
   await expect(slide.getByRole('button', { name: 'Full screen' })).toBeVisible()
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+  await expect(slide.locator('.scrubber .fill')).toHaveCSS('background-color', 'rgb(255, 194, 26)')
+  await expect(slide.getByRole('button', { name: /^(Subscribe|Follow)$/ })).toHaveCSS('background-color', 'rgb(255, 194, 26)')
 
   // Action rail shows numeric counts for likes and comments
   await expect(slide.getByRole('button', { name: 'Like', exact: true })).toContainText(/\d/)

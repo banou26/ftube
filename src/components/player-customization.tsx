@@ -28,6 +28,7 @@ const launcher = css`
   background: #171717;
   padding: 1.6rem 1.8rem;
   color: white;
+  color-scheme: dark;
   font: inherit;
   text-align: left;
   margin: 0 0 1.2rem;
@@ -46,7 +47,7 @@ const launcher = css`
   .timeline svg { position: absolute; bottom: 0; left: 0; width: 100%; height: 3.6rem; }
   .rail, .played, .mark { display: block; height: 0.4rem; }
   .rail { background: #555; position: relative; }
-  .played { background: #f03; width: 34%; }
+  .played { background: var(--brand); width: 34%; }
   .played::after {
     position: absolute;
     content: '';
@@ -54,7 +55,7 @@ const launcher = css`
     height: 1.2rem;
     bottom: -0.4rem;
     left: 34%;
-    background: #f03;
+    background: var(--brand);
     border-radius: 50%;
   }
   .mark { position: absolute; top: 0; }

@@ -56,8 +56,8 @@ const style = css`
   :is(a, button):focus-visible { outline: 2px solid var(--accent-focus); outline-offset: -2px; }
   [aria-current] { color: var(--text-primary); font-weight: 600; }
   [aria-current] .symbol {
-    background: color-mix(in srgb, var(--brand-red) 14%, var(--bg-base));
-    color: var(--brand-red);
+    background: color-mix(in srgb, var(--brand) 14%, var(--bg-base));
+    color: var(--brand);
   }
 
   @media (max-height: 500px) {

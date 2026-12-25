@@ -202,7 +202,7 @@ const overlayStyle = css`
   .ee-dock-fill {
     height: 100%;
     width: 0%;
-    background: var(--brand-red);
+    background: var(--brand);
   }
 
   .ee-dock-knob {

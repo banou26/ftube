@@ -406,7 +406,7 @@ const style = css`
     display: flex;
     align-items: center;
     width: min(30rem, 48%);
-    border-bottom: 2px solid var(--brand-red);
+    border-bottom: 2px solid var(--brand);
     gap: 0.4rem;
     color: var(--text-secondary);
   }

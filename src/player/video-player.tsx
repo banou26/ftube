@@ -112,6 +112,7 @@ export const playerStyle = css`
   position: absolute;
   inset: 0;
   background: #000;
+  color-scheme: dark;
   /* a double tap seeks (APP-1379), so the browser must not zoom on it or hold back the second tap */
   touch-action: manipulation;
   transition: background-color 0.2s ease;
@@ -127,9 +128,8 @@ export const playerStyle = css`
     background: transparent;
   }
 
-  &[data-embed-color='white'] {
-    --brand-red: #ffffff;
-    --brand-mark-ink: #0f0f0f;
+  &[data-embed-color='white'] .quality-badge {
+    color: #0f0f0f;
   }
 
   video {

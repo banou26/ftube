@@ -223,7 +223,7 @@ const style = css`
     width: 0.9rem;
     height: 0.9rem;
     border-radius: 50%;
-    background: var(--brand-red);
+    background: var(--brand);
   }
   .day-label {
     display: flex;

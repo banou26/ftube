@@ -354,7 +354,7 @@ const style = css`
   }
 
   .result .badge.live {
-    background: var(--brand-red);
+    background: var(--theme-color, var(--live));
   }
 
   .result .info {

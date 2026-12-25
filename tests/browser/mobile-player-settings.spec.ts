@@ -47,6 +47,11 @@ test('renders player settings as a bottom sheet on phone viewports and as a popu
   await page.keyboard.press('Tab')
   await expect.poll(() => page.evaluate(() => Boolean(document.querySelector('[data-player-settings-sheet="true"]')?.contains(document.activeElement)))).toBe(true)
 
+  await sheet.getByRole('menuitem', { name: 'More options' }).click()
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+  await expect(sheet.getByRole('menuitemcheckbox', { name: /^Ambient mode/ }).locator('.menu-switch')).toHaveCSS('background-color', 'rgb(255, 194, 26)')
+  await sheet.getByRole('button', { name: 'Back', exact: true }).click()
+
   // Navigate to Quality submenu, verify clean choices without duplicate ChevronLeft menuitem, and go back.
   await sheet.getByRole('menuitem', { name: /^Quality/ }).click()
   const qualitySheet = page.getByRole('menu', { name: 'Quality', exact: true })

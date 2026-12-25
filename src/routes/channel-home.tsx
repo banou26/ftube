@@ -91,7 +91,7 @@ const style = css`
   }
 
   .featured-thumb .badge.live {
-    background: var(--brand);
+    background: var(--live);
     text-transform: uppercase;
   }
 

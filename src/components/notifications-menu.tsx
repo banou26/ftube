@@ -99,8 +99,8 @@ const style = css`
     height: 1.6rem;
     padding: 0 0.4rem;
     border-radius: 0.8rem;
-    background: var(--brand-red);
-    color: #fff;
+    background: var(--brand);
+    color: var(--brand-ink);
     font-size: 1.1rem;
     line-height: 1.6rem;
     text-align: center;

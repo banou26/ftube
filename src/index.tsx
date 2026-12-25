@@ -41,6 +41,7 @@ import { getPlayerSession, openPlayer } from './player/session'
 import { applyTheme, getSettings, subscribeSettings, watchDeviceTheme } from './settings'
 import { signIn } from './sign-in'
 import { setSource } from './sources/runtime'
+import { BRAND_BLACK, BRAND_YELLOW } from './theme/palette'
 import { bindUndoShortcut } from './undo'
 import { lazyCodeList, reloadPage, warmLazyCode, watchCodeList } from './warm-code'
 
@@ -95,22 +96,16 @@ const globalStyles = css`
     --shadow-menu: 0 0.4rem 3.2rem rgba(0, 0, 0, 0.4);
 
     /* Theme-invariant on purpose, so the light block below must NOT override
-       them: the brand mark is red in both themes, and anything drawn over a
-       thumbnail or the video surface sits on media rather than on the page. */
-    --brand: #ff0000;
-    /* The progress red, which is NOT the logo red: upstream draws its playhead
-       and played track in #ff0033, measured off their inline preview, and the
-       mark itself in #ff0000.
-
-       This existed only as four var(--brand-red) references with nothing
-       defining it, so every one of them computed to an invalid background and
-       painted NOTHING: the preview's played fill and its playhead knob, the
-       search filter dot and the notifications badge were all invisible. */
-    --brand-red: #ff0033;
-    --action-fill: #bc1244;
-    --action-ink: #fff;
-    --brand-mark: #ff0000;
-    --brand-mark-ink: #ffffff;
+       them: anything drawn over a thumbnail or the video surface sits on media
+       rather than on the page. */
+    --live: #ff0000;
+    /* Black on a light ground and yellow on a dark one, since yellow has a contrast of 1.6 on white. A surface that is
+       dark in both themes, such as a video, says color-scheme: dark. A theme color that somebody chose (theme/palette.ts)
+       takes the place of all four. */
+    --brand: var(--theme-color, light-dark(${BRAND_BLACK}, ${BRAND_YELLOW}));
+    --brand-ink: var(--theme-color-ink, light-dark(${BRAND_YELLOW}, ${BRAND_BLACK}));
+    --action-fill: light-dark(${BRAND_BLACK}, ${BRAND_YELLOW});
+    --action-ink: light-dark(${BRAND_YELLOW}, ${BRAND_BLACK});
     --bg-scrim: rgba(0, 0, 0, 0.5);
     --bg-badge: rgba(0, 0, 0, 0.8);
     --text-on-media: #ffffff;

@@ -40,12 +40,12 @@ const style = css`
   .lens {
     fill: var(--bg-base);
     fill-opacity: 0.6;
-    stroke: var(--brand-mark, var(--brand));
+    stroke: var(--action-fill);
     stroke-width: 8;
   }
 
   .handle {
-    stroke: var(--brand-mark, var(--brand));
+    stroke: var(--action-fill);
     stroke-width: 12;
     stroke-linecap: round;
   }

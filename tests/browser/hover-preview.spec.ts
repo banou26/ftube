@@ -177,7 +177,7 @@ test('a playing preview counts down the time left, shows its knob only over the 
 
 test('a live row previews muted under a LIVE badge, and a click opens the stream at its edge', async ({ page }) => {
   const row = await openResults(page, { isLive: true, startTime: 100 })
-  await expect(row.locator('.badge.live')).toBeVisible()
+  await expect(row.locator('.badge.live')).toHaveCSS('background-color', 'rgb(255, 0, 0)')
   await row.locator('a.thumb').hover()
   const preview = row.locator('[data-painted]')
   await expect(preview).toBeVisible({ timeout: 20_000 })
@@ -187,7 +187,10 @@ test('a live row previews muted under a LIVE badge, and a click opens the stream
   await expect.poll(time).toBeGreaterThan(100)
   expect(await video.evaluate((element: HTMLVideoElement) => element.muted)).toBe(true)
   await expect(preview.locator('.time')).toHaveText('LIVE')
+  await expect(preview.locator('.time')).toHaveCSS('background-color', 'rgb(255, 0, 0)')
   await expect(preview.locator('.scrubber .fill')).toHaveAttribute('style', /width: 100%/)
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+  await expect(preview.locator('.scrubber .fill')).toHaveCSS('background-color', 'rgb(255, 194, 26)')
 
   await preview.click({ position: { x: 40, y: 40 } })
   await expect(page).toHaveURL(/\/watch\?v=dockvid0001$/)

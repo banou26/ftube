@@ -77,6 +77,7 @@ const menuPanelStyle = css`
   background: var(--bg-menu);
   backdrop-filter: blur(12px);
   color: var(--text-primary);
+  color-scheme: dark;
 
   [role^='menuitem'] { gap: 1rem; padding-inline: 1.4rem; }
   [role^='menuitem'] .label { overflow-wrap: anywhere; }

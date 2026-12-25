@@ -35,7 +35,7 @@ import {
   summarizePageBackground,
 } from '../theme/background'
 import { restoreBackgroundImageBlob, saveBackgroundImage, useBackgroundImage } from '../theme/background-storage'
-import { isHexEditableDraft, normalizeHexColor, THEME_PRESETS } from '../theme/palette'
+import { BRAND_BLACK, BRAND_YELLOW, isHexEditableDraft, normalizeHexColor, THEME_PRESETS } from '../theme/palette'
 import { filterSeekIcons, SEEK_ICON_CATEGORIES, SEEK_ICONS } from '../theme/seek-handle'
 import { SEEK_ICON_COMPONENTS } from '../theme/seek-icons'
 import { showUndoableToast } from '../undo'
@@ -292,8 +292,8 @@ const style = css`
     height: 1.4rem;
     padding: 0 0.3rem;
     border-radius: 0.7rem;
-    background: var(--brand-red);
-    color: var(--brand-mark-ink, #ffffff);
+    background: var(--brand);
+    color: var(--action-ink);
     font-size: 1rem;
     font-weight: 500;
     line-height: 1.4rem;
@@ -443,6 +443,7 @@ const style = css`
     border-radius: 0.7rem;
     border: 1px solid var(--border-subtle);
     background: #000000;
+    color-scheme: dark;
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -689,7 +690,7 @@ const style = css`
     position: absolute;
     inset: 0 auto 0 0;
     width: 45%;
-    background: var(--brand-red);
+    background: var(--brand);
     border-radius: 999px;
   }
 
@@ -1368,7 +1369,7 @@ type Props = {
   onUpdate: (patch: Partial<Settings>) => void
 }
 
-const formatDisplayHex = (color: string | undefined) => (color ?? '#ff0033').toUpperCase()
+const formatDisplayHex = (color: string | undefined) => (color ?? BRAND_YELLOW).toUpperCase()
 
 const ColorHexRow = ({
   id,
@@ -1617,7 +1618,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     onUpdate({ pageBackground: { ...bg, ...patch } })
 
   const activeColor = settings.customThemeColor
-  const colorPickerValue = activeColor ?? '#ff0033'
+  const colorPickerValue = activeColor ?? BRAND_YELLOW
   const resolvedMode = settings.theme === 'device' ? (deviceLight ? 'light' : 'dark') : settings.theme
   const activeModeLabel = THEMES.find(mode => mode.value === settings.theme)?.label ?? 'Device theme'
   const activePreset = THEME_PRESETS.find(preset => preset.color === activeColor)
@@ -1932,7 +1933,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
 
                 <div className='preview-top'>
                   <div className='preview-brand'>
-                    <BrandMark className='preview-brand-mark' width={24} height={17} />
+                    <BrandMark className='preview-brand-mark' size={22} />
                     <span>FTube</span>
                   </div>
                   <div className='preview-search'>
@@ -2000,7 +2001,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                   <img
                     className='preview-app-icon'
                     data-preview-app-icon={settings.appIcon}
-                    src={appIconUri}
+                    src={settings.appIcon === 'default' ? buildAppIconDataUri('default') : appIconUri}
                     alt=''
                     aria-hidden='true'
                   />
@@ -2048,7 +2049,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
 
                   <div className='preview-top watch-preview-header'>
                     <div className='preview-brand'>
-                      <BrandMark className='preview-brand-mark' width={24} height={17} />
+                      <BrandMark className='preview-brand-mark' size={22} />
                       <span>FTube</span>
                     </div>
                     <div className='preview-search'>
@@ -2198,7 +2199,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                 >
                   <span
                     className='swatch'
-                    style={{ background: 'linear-gradient(115deg, #ff0033 50%, #2563eb 50%)' }}
+                    style={{ background: `linear-gradient(115deg, ${BRAND_BLACK} 50%, ${BRAND_YELLOW} 50%)` }}
                     aria-hidden='true'
                   />
                   <span className='palette-name'>Default</span>
@@ -2249,7 +2250,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                     aria-label='Custom primary color hex'
                     aria-invalid={invalidHex ? 'true' : undefined}
                     aria-describedby={invalidHex ? 'appearance-color-error' : undefined}
-                    placeholder='#FF0033'
+                    placeholder={formatDisplayHex(undefined)}
                     maxLength={7}
                     autocomplete='off'
                     spellcheck={false}

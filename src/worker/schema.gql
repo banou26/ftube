@@ -92,7 +92,7 @@ type Video {
   # Lists that merge several channels sort on it.
   publishedAt: String
   isLive: Boolean
-  # 0-100 watch progress, for the red bar across the thumbnail. Only feeds that
+  # 0-100 watch progress, for the bar across the thumbnail. Only feeds that
   # carry a resume overlay (history, home) populate it.
   progressPercent: Int
   # A premiere or a scheduled stream: it has a page but nothing to play yet, so

@@ -63,6 +63,7 @@ const playerStyle = css`
   border-radius: 12px;
   overflow: hidden;
   background: #000;
+  color-scheme: dark;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;

@@ -36,7 +36,7 @@ const handleStyle = css`
     width: 1.2rem;
     height: 1.2rem;
     border-radius: 50%;
-    background: var(--brand-red);
+    background: var(--brand);
   }
 
   &[data-seek-handle='emoji'] {
@@ -46,7 +46,7 @@ const handleStyle = css`
   }
 
   &[data-seek-handle='icon'] {
-    color: var(--brand-red);
+    color: var(--brand);
     filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
   }
 `
@@ -58,7 +58,7 @@ type Props = {
   size?: number
 }
 
-/** Renders the configured seek scrubber handle (default red dot, custom emoji, or Lucide icon). */
+/** Renders the configured seek scrubber handle (default dot, custom emoji, or Lucide icon). */
 export const SeekKnob = ({ handle, className = 'knob', style, size = 16 }: Props) => {
   const [icons, setIcons] = useState<IconModule | undefined>(() => cachedModule)
 

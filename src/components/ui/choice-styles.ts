@@ -68,6 +68,6 @@ export const tabStyle = css`
   &[aria-current='page'],
   &.active {
     color: var(--text-primary);
-    border-bottom-color: var(--brand-red);
+    border-bottom-color: var(--brand);
   }
 `

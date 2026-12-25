@@ -124,8 +124,8 @@ const previewCss = css`
     height: 1.15rem;
     padding: 0 0.45rem;
     border-radius: 0.3rem;
-    background: var(--brand-mark, #ff0000);
-    color: var(--brand-mark-ink, #ffffff);
+    background: var(--action-fill);
+    color: var(--action-ink);
     font-size: 0.8rem;
     font-weight: 700;
     letter-spacing: -0.02em;
@@ -265,6 +265,7 @@ const previewCss = css`
     border-radius: 0.5rem;
     border: 1px solid var(--border-subtle);
     background: #000000;
+    color-scheme: dark;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
     transition: background 0.15s ease;
   }
@@ -397,7 +398,7 @@ const previewCss = css`
     inset: 0 auto 0 0;
     width: 44%;
     border-radius: 999px;
-    background: var(--brand-red, #ff0033);
+    background: var(--brand);
   }
 
   .mini-sponsor-segment {
@@ -467,7 +468,7 @@ const previewCss = css`
     bottom: 0.05rem;
     height: 2px;
     border-radius: 1px;
-    background: var(--brand-red, #ff0033);
+    background: var(--brand);
   }
 
   .mini-speed-pill {
@@ -517,8 +518,8 @@ const previewCss = css`
   .mini-badge-pill {
     padding: 0.1rem 0.3rem;
     border-radius: 0.2rem;
-    background: var(--brand-red, #ff0033);
-    color: #ffffff;
+    background: var(--brand);
+    color: var(--brand-ink);
     font-size: 0.75rem;
     font-weight: 700;
     line-height: 1.1;

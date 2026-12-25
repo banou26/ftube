@@ -34,6 +34,7 @@ const embedStyle = css`
   overflow: hidden;
   background: #000;
   color: #ffffff;
+  color-scheme: dark;
   font-family: Roboto, Arial, sans-serif;
 
   &[data-embed-bg='transparent'] {
@@ -41,8 +42,8 @@ const embedStyle = css`
   }
 
   &[data-embed-color='white'] {
-    --embed-accent: #ffffff;
-    --embed-accent-ink: #0f0f0f;
+    --brand: #ffffff;
+    --brand-ink: #0f0f0f;
   }
 
   .embed-frame {
@@ -154,8 +155,8 @@ const embedStyle = css`
 
   .embed-facade:hover .embed-play,
   .embed-play:focus-visible {
-    background: var(--embed-accent, var(--brand-red, #ff0033));
-    color: var(--embed-accent-ink, #ffffff);
+    background: var(--brand);
+    color: var(--brand-ink);
     transform: scale(1.04);
   }
 

@@ -77,7 +77,7 @@ Ambient rendering comes from the [`@banou/media-player/ambient` entry](https://g
 npm run build && npm run store-art
 ```
 
-Generates `public/icons/*`, `public/favicon.ico`, and the `store/*.webp` listing assets using headless Chromium and `ffmpeg`.
+Generates `public/favicon.svg`, `public/favicon.ico` and `public/icons/*.png` from the icon in `src/theme/app-icon.ts`, and the `store/*.webp` listing assets, using headless Chromium and `ffmpeg`. `--only icons` needs no build.
 
 ## Privacy
 

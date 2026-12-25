@@ -6,6 +6,10 @@ export type ThemePreset = {
   color: string
 }
 
+/** FTube's own two colors, for whoever has not chosen a theme color. */
+export const BRAND_YELLOW = '#ffc21a'
+export const BRAND_BLACK = '#161616'
+
 export const THEME_PRESETS: readonly ThemePreset[] = [
   { id: 'crimson', name: 'Crimson', color: '#ff0033' },
   { id: 'ocean', name: 'Ocean', color: '#2563eb' },
@@ -46,11 +50,10 @@ export const THEME_TOKEN_KEYS = [
   '--accent-tint',
   '--transcript-tint',
   '--transcript-tint-text',
-  '--brand-red',
+  '--theme-color',
+  '--theme-color-ink',
   '--action-fill',
   '--action-ink',
-  '--brand-mark',
-  '--brand-mark-ink',
 ] as const
 
 export type ThemeTokenKey = (typeof THEME_TOKEN_KEYS)[number]
@@ -208,7 +211,7 @@ const ensureContrast = (
   return direction === 'lighter' ? '#ffffff' : '#000000'
 }
 
-const pickBrandMark = (
+const pickActionFill = (
   normalized: string,
   h: number,
   s: number,
@@ -221,7 +224,7 @@ const pickBrandMark = (
   : ensureContrast(h, neutral ? 0 : Math.max(s, 0.72), l, [bgBase], 3.0, direction)
 
 export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePalette => {
-  const normalized = normalizeHexColor(inputHex) ?? '#ff0033'
+  const normalized = normalizeHexColor(inputHex) ?? BRAND_YELLOW
   const { h, s, l } = rgbToHsl(hexToRgb(normalized))
   const neutral = s < 0.06
   const bgSat = neutral ? 0 : mode === 'dark' ? clamp(s * 0.28, 0.06, 0.24) : clamp(s * 0.22, 0.04, 0.16)
@@ -252,9 +255,9 @@ export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePa
     const accentFocus = ensureContrast(h, accentSat, 0.62, [bgBase, bgInput], 3.0, 'lighter')
     const accentInverse = ensureContrast(h, neutral ? 0 : clamp(s, 0.65, 0.95), 0.42, [bgInverse], 4.5, 'darker')
     const borderStrong = ensureContrast(h, bgSat * 0.4, 0.46, [bgBase], 3.0, 'lighter')
-    const brandRed = ensureContrast(h, neutral ? 0 : Math.max(s, 0.72), 0.58, ['#181818'], 3.0, 'lighter')
-    const brandMark = pickBrandMark(normalized, h, s, l, neutral, bgBase, 'lighter')
-    const brandMarkInk = pickContrastingInk(brandMark)
+    const themeColor = ensureContrast(h, neutral ? 0 : Math.max(s, 0.72), 0.58, ['#181818'], 3.0, 'lighter')
+    const actionFill = pickActionFill(normalized, h, s, l, neutral, bgBase, 'lighter')
+    const actionInk = pickContrastingInk(actionFill)
 
     let tintAlpha = 0.2
     let accentTint = rgba(accent, tintAlpha)
@@ -292,11 +295,10 @@ export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePa
       '--accent-tint': accentTint,
       '--transcript-tint': rgba(accent, 0.14),
       '--transcript-tint-text': accentHover,
-      '--brand-red': brandRed,
-      '--action-fill': brandMark,
-      '--action-ink': brandMarkInk,
-      '--brand-mark': brandMark,
-      '--brand-mark-ink': brandMarkInk,
+      '--theme-color': themeColor,
+      '--theme-color-ink': '#ffffff',
+      '--action-fill': actionFill,
+      '--action-ink': actionInk,
     }
   }
 
@@ -324,9 +326,9 @@ export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePa
   const accentFocus = ensureContrast(h, accentSat, 0.52, [bgBase, bgInput], 3.0, 'darker')
   const accentInverse = ensureContrast(h, neutral ? 0 : clamp(s, 0.65, 0.95), 0.72, [bgInverse], 4.5, 'lighter')
   const borderStrong = ensureContrast(h, bgSat * 0.5, 0.52, [bgBase], 3.0, 'darker')
-  const brandRed = ensureContrast(h, neutral ? 0 : Math.max(s, 0.72), 0.58, ['#181818'], 3.0, 'lighter')
-  const brandMark = pickBrandMark(normalized, h, s, l, neutral, bgBase, 'darker')
-  const brandMarkInk = pickContrastingInk(brandMark)
+  const themeColor = ensureContrast(h, neutral ? 0 : Math.max(s, 0.72), 0.58, ['#181818'], 3.0, 'lighter')
+  const actionFill = pickActionFill(normalized, h, s, l, neutral, bgBase, 'darker')
+  const actionInk = pickContrastingInk(actionFill)
 
   let tintAlpha = 0.14
   let accentTint = rgba(accent, tintAlpha)
@@ -364,11 +366,10 @@ export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePa
     '--accent-tint': accentTint,
     '--transcript-tint': rgba(accent, 0.1),
     '--transcript-tint-text': accentHover,
-    '--brand-red': brandRed,
-    '--action-fill': brandMark,
-    '--action-ink': brandMarkInk,
-    '--brand-mark': brandMark,
-    '--brand-mark-ink': brandMarkInk,
+    '--theme-color': themeColor,
+    '--theme-color-ink': '#ffffff',
+    '--action-fill': actionFill,
+    '--action-ink': actionInk,
   }
 }
 

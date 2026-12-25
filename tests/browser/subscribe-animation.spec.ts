@@ -72,6 +72,15 @@ test('plays particle burst once on Subscribe -> Subscribed while keeping control
   const burst = root.locator('[data-subscribe-burst="true"]')
   const subscribeBtn = root.getByRole('button', { name: 'Subscribe', exact: true })
 
+  for (const [colorScheme, fill, ink] of [
+    ['dark', 'rgb(255, 194, 26)', 'rgb(22, 22, 22)'], ['light', 'rgb(22, 22, 22)', 'rgb(255, 194, 26)'],
+  ] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator('html')).toHaveCSS('color-scheme', colorScheme)
+    await expect(subscribeBtn).toHaveCSS('background-color', fill)
+    await expect(subscribeBtn).toHaveCSS('color', ink)
+  }
+
   // 1. Failed subscribe keeps Subscribe label, re-enables cleanly, and never starts burst or CSS animation
   setStatus(500)
   await subscribeBtn.click()

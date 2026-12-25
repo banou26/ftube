@@ -476,7 +476,7 @@ test('Reset background and Reset custom appearance stay independent with Undo re
   await panel.getByRole('group', { name: 'Web app icon variants' }).locator('button').nth(1).click()
   const customIconSummary = await panel.locator('[data-icon-summary]').textContent()
   expect(customIconSummary).toBeTruthy()
-  expect(customIconSummary).not.toBe('Classic')
+  expect(customIconSummary).not.toBe('Default')
 
   await bgRadioGroup.getByRole('radio', { name: 'Image', exact: true }).click()
   await fileInput.setInputFiles({
@@ -509,9 +509,9 @@ test('Reset background and Reset custom appearance stay independent with Undo re
 
   // Reset custom appearance resets accent/handle/icon while retaining custom background
   await panel.getByRole('button', { name: 'Reset custom appearance', exact: true }).click()
-  await expect(panel.getByLabel('Custom primary color hex')).toHaveValue(/^#ff0033$/i)
+  await expect(panel.getByLabel('Custom primary color hex')).toHaveValue(/^#ffc21a$/i)
   await expect(panel.locator('[data-handle-summary]')).toHaveText('Default')
-  await expect(panel.locator('[data-icon-summary]')).toHaveText('Classic')
+  await expect(panel.locator('[data-icon-summary]')).toHaveText('Default')
   await expect(previewBackdrop).toHaveAttribute('data-backdrop-kind', 'image')
   await expect(panel.locator('[data-background-image-name="true"]')).toHaveText('reset-undo.png')
 })
