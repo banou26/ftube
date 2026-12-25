@@ -99,6 +99,17 @@ describe('settings search', () => {
     expect(searchSettings('channel handle', { hasChannelHandle: true }).map(item => item.id)).toContain('channel-handle')
   })
 
+  it('finds the way out with what is kept here, and the button that deletes it', () => {
+    const found = (query: string, signedIn = false) => searchSettings(query, { signedIn }).map(item => item.id)
+    for (const query of ['export', 'import']) {
+      expect(found(query)[0], query).toBe('move-subscriptions')
+      expect(found(query, true), query).not.toContain('move-subscriptions')
+    }
+    expect(found('backup')).toEqual(expect.arrayContaining(['settings-sync', 'move-subscriptions']))
+    for (const query of ['delete', 'clear data']) expect(found(query, true)[0], query).toBe('delete-everything')
+    expect(found('reset')).toContain('delete-everything')
+  })
+
   it('finds Open YouTube links in FTube under Account & sync regardless of extension exposure', () => {
     for (const query of ['open youtube links', 'youtube redirect', 'youtube.com']) {
       for (const extensionExposed of [false, true]) {

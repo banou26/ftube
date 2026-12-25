@@ -2,7 +2,7 @@ import type { SettingsSectionId } from './settings-sections'
 
 import { SETTINGS_SECTIONS, settingsHref } from './settings-sections'
 
-export type SettingsSearchCondition = 'extension-not-exposed' | 'signed-in-handle'
+export type SettingsSearchCondition = 'extension-not-exposed' | 'signed-in-handle' | 'signed-out'
 
 /** Catalog entry linking a searchable setting name and its synonyms to its section URL and DOM focus target. */
 export type SettingsSearchItem = {
@@ -19,6 +19,7 @@ export type SettingsSearchItem = {
 export type SettingsSearchAvailability = {
   extensionExposed?: boolean
   hasChannelHandle?: boolean
+  signedIn?: boolean
 }
 
 const SECTION_LABELS: Readonly<Record<SettingsSectionId, string>> = Object.fromEntries(
@@ -275,7 +276,11 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ]),
   ...group('privacy', 'History & data', [
     ['watch-history', 'Watch history', 'history|watched|recent|clear history|privacy'],
+    ['move-subscriptions', 'Import or export subscriptions', 'backup|back up|csv|google takeout|followed channels|transfer', {
+      condition: 'signed-out',
+    }],
     ['privacy-policy', 'Privacy policy', 'privacy|data|storage|localstorage|requests|policy|what ftube keeps and where requests go'],
+    ['delete-everything', 'Delete everything in this browser', 'clear data|site data|browser data|reset|remove|erase|wipe|storage|cache'],
   ]),
   ...group('privacy', 'YouTube', [
     ['youtube-account-privacy', 'YouTube privacy preferences', 'privacy|subscriptions private|saved playlists private|playlists|youtube', {
@@ -292,6 +297,7 @@ const normalize = (value: string): string => value.trim().toLowerCase().replace(
 const isAvailable = (item: SettingsSearchItem, availability: SettingsSearchAvailability): boolean => {
   if (item.condition === 'extension-not-exposed' && availability.extensionExposed) return false
   if (item.condition === 'signed-in-handle' && !availability.hasChannelHandle) return false
+  if (item.condition === 'signed-out' && availability.signedIn) return false
   return true
 }
 

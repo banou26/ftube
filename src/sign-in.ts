@@ -77,8 +77,12 @@ const SIGNED_OUT = 'signed-out'
 const SWITCHED = 'switched'
 const SIGNING_OUT = 'signing-out'
 const FOLLOWED = 'followed'
+const FORGET = 'forget'
 
-type TabMessage = typeof SIGNED_IN | typeof SIGNED_OUT | typeof SWITCHED | typeof SIGNING_OUT | typeof FOLLOWED
+type TabMessage = typeof SIGNED_IN | typeof SIGNED_OUT | typeof SWITCHED | typeof SIGNING_OUT | typeof FOLLOWED | typeof FORGET
+
+/** Held by the tab that deletes what FTube keeps in this browser, for as long as that takes. */
+const FORGETTING = 'yt-client:forgetting'
 
 // FTube's own cookie jar at FKN, which can follow the person's FKN account. `@banou/fkn-3p-auth` hands the value on as it is,
 // and its types name it from 0.2.1 on
@@ -105,12 +109,29 @@ const landSignedIn = () => {
 // a sign-in window that is open meanwhile is on the same jar, and brings the page along when it is done
 const openFollowed = () => { if (!opening && !finishing) openRestoredSession() }
 
+/** From here on this page keeps nothing, whatever still runs in it until it goes: a video that plays, an answer on its way. */
+const keepNothing = () => { Storage.prototype.setItem = () => {} }
+
+const forgetTab = () => {
+  keepNothing()
+  resetEngine()
+  stopAgentHost()
+  // FKN keeps there what it opens FTube with in its own window
+  for (const key of Object.keys(sessionStorage)) if (!/^(fkn|sdbx)-/.test(key)) sessionStorage.removeItem(key)
+}
+
 const sessionSync = createSessionSync<TabMessage>({
   channelName: SIGNED_IN_CHANNEL,
   closeOnMessage: (message) => message === SIGNED_IN && !finishing,
   onMessage: (message) => {
+    if (message === FORGET) keepNothing()
     // a player that another app shows can share its origin, and so these messages, with the person's own FTube
     if (playsAsNobody()) return
+    if (message === FORGET) {
+      forgetTab()
+      void navigator.locks.request(FORGETTING, () => location.reload())
+      return
+    }
     if (message === SIGNING_OUT) {
       clearSeenSubscriptions()
       clearDismissedNotifications()
@@ -841,11 +862,12 @@ const clearJar = (cookies: typeof OWN_JAR) => clearThirdPartyCookies({
 /**
  * Signs out of YouTube on this device: in FTube's own jar at FKN and in the shared one, where every other fkn.app app is
  * signed out with it. A session of this browser stays in the browser. The engine is reset and the FKN page detached first,
- * in this tab and every other, so no request in flight sets a cookie again; then the cookies go, and every tab loads again.
- * Google is not told, and a sign-in saved on the person's FKN account stays there for their other devices. Rejects when the
- * cookies could not be cleared, with the page still signed in: its next engine attaches the FKN page on the session's jar again.
+ * in this tab and every other, so no request in flight sets a cookie again; then the cookies go. Every tab has to load again
+ * after it. Google is not told, and a sign-in saved on the person's FKN account stays there for their other devices. Rejects
+ * when the cookies could not be cleared, with the page still signed in: its next engine attaches the FKN page on the session's
+ * jar again.
  */
-export const signOut = async () => {
+export const endSignIn = async () => {
   const source = readAuthSource()
   if (source === 'cloud') await startPlatform()
   await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
@@ -881,7 +903,21 @@ export const signOut = async () => {
     stopAgentHost()
     throw error
   }
+}
+
+export const signOut = async () => {
+  await endSignIn()
   endPlaces()
   sessionSync.post(SIGNED_OUT)
+  location.assign('/')
+}
+
+/** Runs `forget` while no tab of FTube keeps anything. Then all of them load again, this one at the start page. */
+export const forgetInEveryTab = async (forget: () => Promise<void>) => {
+  await navigator.locks.request(FORGETTING, async () => {
+    sessionSync.post(FORGET)
+    forgetTab()
+    await forget()
+  })
   location.assign('/')
 }

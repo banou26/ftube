@@ -1,4 +1,5 @@
 import { css } from '@emotion/react'
+import { Link } from 'wouter'
 
 import { useDocumentTitle } from '../app'
 import { DEARROW_URL } from '../player/dearrow'
@@ -16,7 +17,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Uploaded background image',
-    what: 'If you pick a custom background image in Appearance settings, that image file is cached locally in this browser\'s IndexedDB storage. When signed in to FKN with unlocked storage, FTube also encrypts and syncs it to your FKN account so other devices show the same background. Kept until you replace it, reset your background, or clear site data.',
+    what: 'If you pick a custom background image in Appearance settings, that image file is cached locally in this browser\'s IndexedDB storage. When signed in to FKN with unlocked storage, FTube also encrypts and syncs it to your FKN account so other devices show the same background. Kept until you replace it, reset your background, or delete everything in this browser.',
   },
   {
     title: 'Remembered search filters',
@@ -40,7 +41,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Videos you keep in FTube',
-    what: 'For each video you choose to keep: its ID, its picture and sound, or its sound alone, with their quality, size and length, captions in your languages and its own, its page (title, description, chapters, hashtags, dates, counts, music, summary, how it was made, most replayed parts, channel and pictures), and when you kept it. A video stays until you remove it on the Downloads page or clear site data, and the browser may delete it when this device runs out of room or after weeks without a visit.',
+    what: 'For each video you choose to keep: its ID, its picture and sound, or its sound alone, with their quality, size and length, captions in your languages and its own, its page (title, description, chapters, hashtags, dates, counts, music, summary, how it was made, most replayed parts, channel and pictures), and when you kept it. A video stays until you remove it on the Downloads page or delete everything in this browser, and the browser may delete it when this device runs out of room or after weeks without a visit.',
   },
   {
     title: 'Videos you keep in FKN',
@@ -48,7 +49,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Channel groups',
-    what: 'Each group\'s name and emoji, when each group was last changed, and the name, ID and picture address of each channel in it, plus your customized group icon list (kept until you remove icons or clear site data). Groups are kept until you delete them on the Groups page or, for groups from your FKN account, until you sign out of FKN. The ID of each group you delete, with when, stays until you sign out of FKN, so that a copy of the group on your FKN account does not bring it back. The newest 60 videos of the groups you show on Home and of the channels you follow (ID, title, start of the description, thumbnail address, view count, upload time and length) stay in this browser as well, so Home starts with them, and go once their channel is in no group and you do not follow it.',
+    what: 'Each group\'s name and emoji, when each group was last changed, and the name, ID and picture address of each channel in it, plus your customized group icon list (kept until you remove icons or delete everything in this browser). Groups are kept until you delete them on the Groups page or, for groups from your FKN account, until you sign out of FKN. The ID of each group you delete, with when, stays until you sign out of FKN, so that a copy of the group on your FKN account does not bring it back. The newest 60 videos of the groups you show on Home and of the channels you follow (ID, title, start of the description, thumbnail address, view count, upload time and length) stay in this browser as well, so Home starts with them, and go once their channel is in no group and you do not follow it.',
   },
   {
     title: 'Followed channels',
@@ -237,9 +238,11 @@ export const PrivacyPage = () => {
           ))}
         </ul>
         <p>
-          Sign out of YouTube is in the account menu, and sign out of FKN in the More menu. Clearing this site's data in
-          your browser removes the local copies. Your FKN account keeps its settings, groups, followed channels, watch
-          history, playlists, videos and YouTube sign-in.
+          Sign out of YouTube is in the account menu, and sign out of FKN in the More menu.{' '}
+          <Link className='link' href='/settings?section=privacy&setting=delete-everything'>Delete everything in this browser</Link>{' '}
+          in Settings signs you out of both and removes all that is listed here. Clearing this site's data in your browser
+          removes it too. Your FKN account keeps its settings, groups, followed channels, watch history, playlists, videos
+          and YouTube sign-in.
         </p>
       </section>
 

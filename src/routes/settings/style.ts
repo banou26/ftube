@@ -239,6 +239,7 @@ export const settingsStyle = css`
   .choice:disabled, .text-action:disabled { cursor: default; opacity: 0.5; }
   .choice.active, .choice.active:hover { background: var(--bg-inverse); color: var(--text-inverse); }
   .settings-action { color: inherit; text-decoration: none; font-weight: 500; }
+  button.settings-action { width: 100%; padding-inline: 0; border: none; background: none; font-size: inherit; text-align: start; cursor: pointer; }
   .settings-action svg { color: var(--text-secondary); flex: none; }
   .settings-action:hover { color: var(--accent); }
   .row .choices { justify-content: flex-end; }

@@ -61,6 +61,13 @@ test('Settings links the privacy page, which lists every server the browser reac
   await expect(page).toHaveURL(/\/privacy#direct-servers$/)
 })
 
+test('the page leads to the button that deletes all of it', async ({ page }) => {
+  await page.goto('/privacy')
+  const main = page.locator('main')
+  await main.getByRole('link', { name: 'Delete everything in this browser', exact: true }).click()
+  await expect(main.getByRole('button', { name: 'Delete everything in this browser', exact: true })).toBeFocused()
+})
+
 test("the guide's footer links the privacy page", async ({ page }) => {
   await page.goto('/settings')
   await page.getByRole('button', { name: 'Guide', exact: true }).click()

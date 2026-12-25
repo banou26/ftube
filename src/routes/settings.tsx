@@ -10,6 +10,7 @@ import { useExtensionExposed } from '../components/extension-notice'
 import { PlayerCustomization } from '../components/player-customization'
 import { Back, Close, Search } from '../components/symbols'
 import { ErrorBoundary } from '../components/ui/error-boundary'
+import { usesAccount } from '../engine/signed-in'
 import { useSession } from '../session'
 import { updateSettings, useSettings } from '../settings'
 import { AccountSettings, NotificationSettings, PrivacySettings } from './settings/account'
@@ -94,6 +95,7 @@ export const SettingsPage = () => {
   const results = searching ? searchSettings(query, {
     extensionExposed: extension !== false,
     hasChannelHandle: Boolean(session.signedIn && session.handle),
+    signedIn: usesAccount(),
   }) : []
   const index = Math.min(highlight, results.length - 1)
   const selected = results[index]

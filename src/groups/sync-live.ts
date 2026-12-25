@@ -246,3 +246,11 @@ export const startGroupSync = () => started ??= (() => {
 
 /** Runs a sync step now, starting the sync first when it has not started. */
 export const checkGroups = () => startGroupSync().then(sync => sync.check())
+
+/** Signs FTube out of FKN. Rejects where FKN does not say afterwards that it is out. */
+export const signOutOfFkn = async (lib: FknLib) => {
+  // the account's lists leave this browser with it, so what is not on the account yet goes there first
+  await within(FKN_BOUND_MS, checkGroups, () => {})
+  await within(FKN_BOUND_MS, () => lib.account.logout())
+  if (await within(FKN_BOUND_MS, () => lib.fs.availability()) !== 'disconnected') throw new Error('FKN is still signed in')
+}

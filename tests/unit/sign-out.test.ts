@@ -223,3 +223,68 @@ describe('signing out', () => {
     expect(stored['yt-client:places']).toBeUndefined()
   })
 })
+
+describe('deleting what FTube keeps', () => {
+  /** A storage whose items are its own keys, as the browser's are. */
+  class Storage {
+    [key: string]: unknown
+    setItem(key: string, value: string) { this[key] = value }
+    getItem(key: string) { return this[key] ?? null }
+    removeItem(key: string) { delete this[key] }
+  }
+
+  beforeEach(() => {
+    vi.resetModules()
+    calls.length = 0
+    channels.clear()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** One tab per call, each of its own modules, with locks as a browser gives them. */
+  const tabs = () => {
+    const { assign, reload } = install()
+    vi.stubGlobal('Storage', Storage)
+    const [local, session] = [new Storage(), new Storage()]
+    vi.stubGlobal('localStorage', local)
+    vi.stubGlobal('sessionStorage', session)
+    let last = Promise.resolve()
+    vi.stubGlobal('navigator', { locks: { request: (_name: string, work: () => Promise<void>) => last = last.then(work) } })
+    const open = async (nobody = false) => {
+      vi.resetModules()
+      const { playAsNobody } = await import('../../src/engine/signed-in')
+      if (nobody) playAsNobody()
+      return import('../../src/sign-in')
+    }
+    return { local, session, assign, reload, open }
+  }
+
+  it('every tab stops and keeps nothing more, and loads again once all of it is gone', async () => {
+    const { local, session, assign, reload, open } = tabs()
+    const [tab] = [await open(), await open()]
+    local.setItem('yt-client:places', '[]')
+    session.setItem('yt-client:tab-playback', '{}')
+    session.setItem('fkn-src', 'npm:@banou/ftube')
+    await tab.forgetInEveryTab(async () => {
+      await vi.waitFor(() => expect(calls).toEqual(['reset engine', 'detach the page', 'reset engine', 'detach the page']))
+      local.removeItem('yt-client:places')
+      // the video that plays in the other tab
+      local.setItem('yt-client:places', '[]')
+    })
+    expect(assign).toHaveBeenCalledWith('/')
+    expect(Object.keys(local)).toEqual([])
+    // FKN opens FTube's page with it in its own window
+    expect(Object.keys(session)).toEqual(['fkn-src'])
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(calls.slice(4)).toEqual(['go to /', 'reload'])
+  })
+
+  // that it keeps nothing more: tests/browser/own-data.spec.ts, as here all tabs have one storage class
+  it('a player that another app shows plays on', async () => {
+    const { reload, open } = tabs()
+    const [tab] = [await open(), await open(true)]
+    calls.length = 0
+    await tab.forgetInEveryTab(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+    expect(calls).toEqual(['reset engine', 'detach the page', 'go to /'])
+    expect(reload).not.toHaveBeenCalled()
+  })
+})

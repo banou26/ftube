@@ -5,14 +5,19 @@ import type { LiveActivitySocial } from '../../social/live-activity-bridge'
 import type { LiveActivitySettings } from '../../social/live-activity-settings'
 
 import { ArrowUpRight, ChevronRight, Copy } from 'lucide-react'
+import { createPortal } from 'preact/compat'
 import { useId, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { EXTENSION_URL } from '../../components/extension-notice'
 import { CheckboxRow, Disclosure, SelectRow, SettingsGroup } from '../../components/settings-fields'
+import { ConfirmDialog } from '../../components/ui/confirm-dialog'
+import { openDialogFromButton } from '../../components/ui/dialog'
 import { showToast } from '../../components/ui/toast'
 import { YouTubeAccountSettings } from '../../components/youtube-account-settings'
 import { YoutubeLinksSettings } from '../../components/youtube-links-settings'
+import { usesAccount } from '../../engine/signed-in'
+import { deleteEverything, signedInAnywhere } from '../../forget'
 import { checkGroups, useGroupSyncStatus } from '../../groups/sync-live'
 import { atHandle } from '../../session'
 import { getSettings } from '../../settings'
@@ -243,6 +248,41 @@ const Activity = ({ settings, onUpdate }: PreferenceProps) => {
   )
 }
 
+const LOST = 'followed channels, groups, playlists, watch history, kept videos and settings will be deleted'
+
+const DeleteEverything = () => {
+  // as it was asked: signing out would change it
+  const [question, setQuestion] = useState<string>()
+  const [deleting, setDeleting] = useState(false)
+  const ask = () => setQuestion(signedInAnywhere() ? `You will be signed out, and your ${LOST}, except what is on your account.` : `Your ${LOST}.`)
+  const onDelete = async () => {
+    setDeleting(true)
+    const failed = await deleteEverything()
+    if (!failed) return
+    setDeleting(false)
+    showToast(`Could not sign out of ${failed}, so nothing was deleted. Try again.`)
+  }
+  return (
+    <>
+      <button type='button' className='settings-action' data-setting-target='delete-everything' onClick={openDialogFromButton(ask)}>
+        Delete everything in this browser
+      </button>
+      {question && createPortal(
+        <ConfirmDialog
+          title='Delete everything in this browser?'
+          action='Delete'
+          busy={deleting ? 'Deleting…' : undefined}
+          onClose={() => setQuestion(undefined)}
+          onConfirm={() => void onDelete()}
+        >
+          {question}
+        </ConfirmDialog>,
+        document.body,
+      )}
+    </>
+  )
+}
+
 /** History, sharing and YouTube privacy controls have independent consent and storage. */
 export const PrivacySettings = ({ settings, onUpdate, session }: PreferenceProps & SessionProps) => (
   <>
@@ -256,9 +296,15 @@ export const PrivacySettings = ({ settings, onUpdate, session }: PreferenceProps
       <Link className='settings-action' data-setting-target='watch-history' href='/feed/history'>
         Watch history <ChevronRight size={18} aria-hidden='true' />
       </Link>
+      {!usesAccount() && (
+        <Link className='settings-action' data-setting-target='move-subscriptions' href='/feed/channels'>
+          Import or export subscriptions <ChevronRight size={18} aria-hidden='true' />
+        </Link>
+      )}
       <Link className='settings-action' data-setting-target='privacy-policy' href='/privacy'>
         Privacy policy <ChevronRight size={18} aria-hidden='true' />
       </Link>
+      <DeleteEverything />
     </SettingsGroup>
     <YouTubeAccountSettings page='PRIVACY' signedIn={session.signedIn} />
   </>

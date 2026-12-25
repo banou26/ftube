@@ -68,6 +68,14 @@ export const removeKept = async (id: string) => {
   keptVideos.remove(id)
 }
 
+/** Removes the files of every video. What a tab still keeps one of goes once that has ended. */
+export const removeAllKept = async () => {
+  const kept = await folders()
+  for await (const id of kept.keys()) {
+    await navigator.locks.request(`ftube-kept:${id}`, { signal: AbortSignal.timeout(5_000) }, () => kept.removeEntry(id, { recursive: true })).catch(() => {})
+  }
+}
+
 export const BUSY = 'Still busy with this video, try again in a moment'
 
 /** Runs `keep` while no tab keeps the video `id` already, and answers undefined when one does. */

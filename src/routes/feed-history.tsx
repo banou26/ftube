@@ -21,7 +21,7 @@ import { GroupSyncBanner } from '../components/group-sync-banner'
 import { LibraryTypeFilter } from '../components/library-filters'
 import { RewindButton } from '../components/rewind-button'
 import { SignedOutPrompt } from '../components/signed-out-prompt'
-import { Dialog } from '../components/ui/dialog'
+import { ConfirmDialog } from '../components/ui/confirm-dialog'
 import { showToast } from '../components/ui/toast'
 import { FeedSentinel } from '../components/use-infinite-feed'
 import { VideoCard, VideoCardSkeleton } from '../components/video-card'
@@ -604,55 +604,6 @@ const style = css`
   }
 `
 
-const confirmStyle = css`
-  .confirm-note {
-    margin: 0 0 2rem;
-    font-size: 1.4rem;
-    line-height: 2rem;
-    color: var(--text-secondary);
-  }
-
-  .confirm-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.8rem;
-  }
-
-  .cancel,
-  .confirm {
-    height: 3.6rem;
-    padding: 0 1.6rem;
-    border: none;
-    border-radius: 1.8rem;
-    font-size: 1.4rem;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .cancel {
-    background: transparent;
-    color: var(--text-primary);
-  }
-
-  .cancel:hover {
-    background: var(--bg-hover);
-  }
-
-  .confirm {
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
-  }
-
-  .confirm:hover:not(:disabled) {
-    background: var(--bg-inverse-hover);
-  }
-
-  .confirm:disabled {
-    cursor: default;
-    opacity: 0.6;
-  }
-`
-
 const HistorySearchForm = (
   { draftQuery, onQueryInput, onSubmit, onClearSearch, showClear }: {
     draftQuery: string
@@ -894,17 +845,15 @@ const ClearDialog = ({ note, clearing = false, onClose, onClear }: {
   onClose: () => void
   onClear: () => void
 }) => (
-  <Dialog title='Clear watch history?' onClose={() => { if (!clearing) onClose() }}>
-    <div css={confirmStyle}>
-      <p className='confirm-note'>{note}</p>
-      <div className='confirm-actions'>
-        <button type='button' className='cancel' disabled={clearing} onClick={onClose}>Cancel</button>
-        <button type='button' className='confirm' disabled={clearing} onClick={onClear}>
-          {clearing ? 'Clearing…' : 'Clear watch history'}
-        </button>
-      </div>
-    </div>
-  </Dialog>
+  <ConfirmDialog
+    title='Clear watch history?'
+    action='Clear watch history'
+    busy={clearing ? 'Clearing…' : undefined}
+    onClose={onClose}
+    onConfirm={onClear}
+  >
+    {note}
+  </ConfirmDialog>
 )
 
 const HistoryFeedPage = () => {
