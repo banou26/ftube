@@ -47,6 +47,7 @@ describe('starting the in-process local engine', () => {
   let openedEgressPorts = 0
 
   const fakePlatform = (): Platform => ({
+    started: async () => {},
     extFetch: async () => null,
     relayFetch: async () => { throw new Error('nothing is relayed here') },
     openEgressPort: () => {

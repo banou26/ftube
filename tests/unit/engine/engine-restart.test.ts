@@ -8,7 +8,7 @@ const localState = vi.hoisted(() => ({
 }))
 
 vi.mock('../../../src/engine/platform', () => ({
-  startPlatform: async () => ({
+  openPlatform: async () => ({
     extFetch: async () => null,
     openEgressPort: () => new MessageChannel().port2,
   }),

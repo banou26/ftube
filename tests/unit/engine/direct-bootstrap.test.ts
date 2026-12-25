@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { FrameApi } from '../../../src/frame/protocol'
 
+import { SIGNED_IN_KEY } from '../../../src/engine/signed-in'
+
 const startedArgs: Array<{ direct: boolean, close: () => void }> = []
 const startLocalEngine = vi.fn(async ({ direct }: { direct: boolean }) => {
   const close = vi.fn()
@@ -9,11 +11,10 @@ const startLocalEngine = vi.fn(async ({ direct }: { direct: boolean }) => {
   return { api: {} as FrameApi, signedIn: false, close }
 })
 
+const fkn = vi.hoisted(() => ({ open: vi.fn(async () => ({})), start: vi.fn(async () => ({})) }))
 vi.mock('../../../src/engine/platform', () => ({
-  startPlatform: async () => ({
-    extFetch: async () => null,
-    openEgressPort: () => new MessageChannel().port2,
-  }),
+  openPlatform: fkn.open,
+  startPlatform: fkn.start,
   abortPlatformEgress: () => {},
 }))
 
@@ -59,6 +60,25 @@ describe('the engine bootstrap and the direct lane', () => {
     noteStart(600)
     await startEngine({ warmAgent: true })
     expect(startAgentHost).toHaveBeenLastCalledWith({ lazy: false })
+  })
+
+  it("starts without waiting for FKN's page, unless the person is signed in to YouTube", async () => {
+    const { promise: page, resolve: load } = Promise.withResolvers<object>()
+    fkn.start.mockReturnValue(page)
+    installDom({})
+    const { startEngine } = await import('../../../src/engine/client')
+    await startEngine()
+    expect(startedArgs).toHaveLength(1)
+
+    vi.resetModules()
+    installDom({ [SIGNED_IN_KEY]: '1' })
+    const { startEngine: startSignedIn } = await import('../../../src/engine/client')
+    const started = startSignedIn()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(startedArgs).toHaveLength(1)
+    load({})
+    await started
+    expect(startedArgs).toHaveLength(2)
   })
 
   it('tells the local engine to send nothing direct when the step is turned off', async () => {

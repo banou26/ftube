@@ -64,7 +64,7 @@ describe('starting the platform', () => {
     relayWorker.mockResolvedValue(undefined)
     const { startPlatform } = await import('../../../src/engine/platform')
     const platform = await startPlatform()
-    expect(Object.keys(platform).sort()).toEqual(['abortEgress', 'browserSession', 'extFetch', 'openEgressPort', 'promptInstall', 'relayFetch'])
+    expect(Object.keys(platform).sort()).toEqual(['abortEgress', 'browserSession', 'extFetch', 'openEgressPort', 'promptInstall', 'relayFetch', 'started'])
     expect(relayWorker).toHaveBeenCalledTimes(1)
   })
 
@@ -359,6 +359,36 @@ describe('starting the platform', () => {
     triggerBrokerLoad()
     await Promise.resolve()
     expect(relayWorker).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["FKN's page and its relay", false],
+    ['the extension, which Firefox shows late', true],
+  ])("can be opened before FKN's page is there, and a request through FKN waits for %s", async (_, exposed) => {
+    relayWorker.mockResolvedValue(undefined)
+    let load!: () => void
+    let show!: () => void
+    vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
+    vi.stubGlobal('document', {
+      documentElement: {},
+      addEventListener: (_type: string, listener: () => void) => { show = listener },
+      removeEventListener: () => {},
+      createElement: () => ({ addEventListener: (type: string, listener: () => void) => { if (type === 'load') load = listener } }),
+      body: { appendChild: () => {} },
+    })
+    const { openPlatform } = await import('../../../src/engine/platform')
+    const { extFetch } = await openPlatform()
+    let answer: unknown = 'none yet'
+    const request = extFetch('https://www.youtube.com/watch?v=01HtjRF8I7E', { method: 'GET' }).then((value) => { answer = value?.status })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(answer).toBe('none yet')
+    isExtensionExposed.mockReturnValue(exposed)
+    if (exposed) show()
+    else load()
+    await request
+    expect(answer).toBe(exposed ? 200 : undefined)
+    expect(extensionFetch).toHaveBeenCalledTimes(exposed ? 1 : 0)
+    expect(relayWorker).toHaveBeenCalledTimes(exposed ? 0 : 1)
   })
 
   it('needs no relay where the extension is there by the time the broker loads', async () => {

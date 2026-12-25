@@ -6,6 +6,7 @@ import { streamed, watchPage } from './watch-page-fakes'
 
 const state = vi.hoisted(() => ({
   extExposed: true,
+  exposedByStart: false,
   hasLiveSession: false,
   playerCreates: [] as string[],
   baseJsBody: undefined as string | undefined,
@@ -25,6 +26,7 @@ vi.mock('../../../src/engine/platform', async (importOriginal) => {
   return {
     ...actual,
     loadedLib: () => ({ isExtensionExposed: () => state.extExposed }) as never,
+    startPlatform: async () => { state.extExposed ||= state.exposedByStart },
   }
 })
 
@@ -191,6 +193,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     // a player is good for three weeks from its own day
     vi.setSystemTime(new Date('2026-12-05'))
     state.extExposed = true
+    state.exposedByStart = false
     state.hasLiveSession = false
     state.playerCreates = []
     state.baseJsBody = undefined
@@ -312,6 +315,20 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     await getSabrSource(SECOND_VIDEO)
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(state.fetchCalls.some((c) => c.url === 'https://www.youtube.com/?app=desktop')).toBe(false)
+  })
+
+  it('takes that early answer too where the extension shows only once the platform is up, as in Firefox', async () => {
+    state.extExposed = false
+    state.exposedByStart = true
+    writeLastPlayer(PLAYER_ID, 20788, true)
+    const { armEarlyPlayerPrefetch } = await import('../../../src/engine/platform')
+    armEarlyPlayerPrefetch(VIDEO, 20788)
+    await wireDirectRealmFetch()
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    state.hasLiveSession = true
+    expect((await getSabrSource(VIDEO)).streamingUrl).toContain(`player=${PLAYER_ID}`)
+    expect(state.fetchCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(1)
+    expect(state.egressCalls.some((c) => c.url === PLAYER_ENDPOINT)).toBe(false)
   })
 
   it('asks /player again through the extension when the early request got no answer, and reads no watch page', async () => {

@@ -9,7 +9,7 @@ import type { PlaybackFormat } from './protocol'
 
 import { INTERFACE_ACCEPT_LANGUAGE, INTERFACE_LANGUAGE } from '../engine/accept-language'
 import { clearLastPlayer, fastPlayerRequestBody, lastPlayerClearRevision, PLAYER_ENDPOINT, readLastPlayer, writeLastPlayer } from '../engine/last-player'
-import { loadedLib, takeEarlyPlayerPrefetch } from '../engine/platform'
+import { loadedLib, startPlatform, takeEarlyPlayerPrefetch } from '../engine/platform'
 import { freshHeaders } from '../engine/relay-nonce'
 import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { lineIsBusy } from '../engine/slow-start'
@@ -744,6 +744,8 @@ const fetchSignedOutPlayerJson = async (
   signatureTimestamp: number,
   early?: Promise<Response | undefined>,
 ): Promise<{ raw?: Record<string, unknown>, staleStatus?: boolean }> => {
+  // only the extension fetches what that answer names from this browser's address, and in Firefox it shows late
+  if (early) await startPlatform()
   const extExposed = Boolean(loadedLib()?.isExtensionExposed())
   if (early && !extExposed) {
     void early.then((response) => response?.body?.cancel().catch(() => {})).catch(() => {})

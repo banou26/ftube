@@ -2,6 +2,7 @@ import type { BrowserSession } from '../history/browser-history'
 import type { PageRequest, PageResponse } from './agent-protocol'
 import type { TransportRequest, TransportResponse } from './protocol'
 
+import { keepOnSuccess } from '../keep-on-success'
 import { fastPlayerRequestBody, PLAYER_ENDPOINT } from './last-player'
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from './protocol'
 import { createRelayFetch } from './relay-nonce'
@@ -163,7 +164,6 @@ export const releaseWhenOver = (response: TransportResponse | null, release: () 
 
 let fknLib: typeof import('@fkn/lib') | undefined
 let brokerMountedPromise: Promise<void> | undefined
-let fknLibPromise: Promise<typeof import('@fkn/lib')> | undefined
 let shellUpdateTakenHandler: (() => void) | undefined
 let unsubscribeShellUpdateTaken: (() => void) | undefined
 
@@ -178,16 +178,14 @@ const bindShellUpdateTaken = (module: typeof import('@fkn/lib') | undefined) => 
 
 const ensureBrokerMounted = () => (brokerMountedPromise ??= mountBroker())
 
-const ensureFknLib = () => (fknLibPromise ??= import('@fkn/lib').then((module) => {
+const ensureFknLib = keepOnSuccess(async () => {
+  const module = await import('@fkn/lib')
   fknLib = module
   // the automatic install prompt is the one way the extension surface can pull the broker in, and a missing extension is the ORDINARY case here
   module.setMissingExtensionHandler(null)
   bindShellUpdateTaken(module)
   return module
-}).catch((error: unknown) => {
-  fknLibPromise = undefined
-  throw error
-}))
+})
 
 const EXPOSURE_EVENT = 'FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY'
 const EARLY_PLAYER_TTL_MS = 15_000
@@ -294,7 +292,6 @@ export const loadedLib = () => fknLib
 const create = async () => {
   let worker: Worker | undefined
   let pendingEgressPort: MessagePort | undefined
-  let relayReady: Promise<void> | undefined
   const relayAbort = new AbortController()
   const onPageHide = (event: PageTransitionEvent) => {
     if (event.persisted) return
@@ -320,24 +317,18 @@ const create = async () => {
     return worker
   }
 
-  const ensureRelay = () => {
-    relayReady ??= brokerLoaded
-      .then(() => {
-        if (relayAbort.signal.aborted) return
-        // async since @fkn/lib 0.9.13, and awaited so a rejection fails non-extension start rather than going unhandled
-        // it rejects ONLY when this realm has no FKN transport (no document, or a broker iframe with no window), and the lib resolves that transport once per document, so a retry rejects the same way; a broker that loads but never answers resolves here, and the worker's calls then time out at the lib's API deadline
-        return lib.relayWorker(ensureWorker(), { unregisterSignal: relayAbort.signal })
-      })
-      .catch((error: unknown) => {
-        relayReady = undefined
-        throw error
-      })
-    return relayReady
-  }
+  const ensureRelay = keepOnSuccess(async () => {
+    await brokerLoaded
+    if (relayAbort.signal.aborted) return
+    // async since @fkn/lib 0.9.13, and awaited so a rejection fails non-extension start rather than going unhandled
+    // it rejects ONLY when this realm has no FKN transport (no document, or a broker iframe with no window), and the lib resolves that transport once per document, so a retry rejects the same way; a broker that loads but never answers resolves here, and the worker's calls then time out at the lib's API deadline
+    await lib.relayWorker(ensureWorker(), { unregisterSignal: relayAbort.signal })
+  })
 
   // With the FKN extension in this page, extension.fetch works at once, without the 2 MB egress worker or the broker's frame:
   // the worker comes only once a request falls back to the tunnel.
-  if (!lib.isExtensionExposed()) {
+  const started: () => Promise<void> = keepOnSuccess(async () => {
+    if (lib.isExtensionExposed()) return
     // Firefox runs its content script late, so whichever is there first goes on: the broker, or the extension
     const race = new AbortController()
     const endRace = () => race.abort()
@@ -350,7 +341,7 @@ const create = async () => {
     relayAbort.signal.removeEventListener('abort', endRace)
     // the broker, and no extension: the relay's worker is made now, so that the tunnel is ready
     if (!lib.isExtensionExposed()) await ensureRelay()
-  }
+  })
 
   // the one broker call this realm makes, and it is UI rather than egress
   const promptInstall = (reason?: string) => lib.promptInstall(reason)
@@ -393,6 +384,7 @@ const create = async () => {
   let lastEgressMode: boolean | undefined
   let warnedExtFetchFailure = false
   const extFetch = async (url: string, requestOptions: TransportRequest, signal?: AbortSignal): Promise<TransportResponse | null> => {
+    await started()
     if (signal?.aborted) throw signal.reason
     const exposed = lib.isExtensionExposed()
     if (exposed !== lastEgressMode) {
@@ -564,6 +556,7 @@ const create = async () => {
   }
 
   return {
+    started,
     extFetch,
     relayFetch,
     openEgressPort,
@@ -579,7 +572,7 @@ const create = async () => {
 let platform: ReturnType<typeof create> | undefined
 
 /**
- * Starts the FKN platform for this document, once.
+ * The FKN platform for this document, once, while FKN's page can still be on its way: what goes through FKN waits for it.
  *
  * Deliberately memoized rather than tied to the engine: surviving engine
  * resets is half the point of living up here. A FAILED start is not memoized,
@@ -587,10 +580,17 @@ let platform: ReturnType<typeof create> | undefined
  * caching the rejection would turn one transient failure into a dead client
  * until reload.
  */
-export const startPlatform = () => (platform ??= create().catch((error: unknown) => {
+export const openPlatform = () => (platform ??= create().catch((error: unknown) => {
   platform = undefined
   throw error
 }))
+
+/** The FKN platform once FKN's page, or the extension, is there. */
+export const startPlatform = async () => {
+  const opened = await openPlatform()
+  await opened.started()
+  return opened
+}
 
 /** Resolves `@fkn/lib` once the FKN broker frame is loaded, without waiting on extension exposure or relay worker setup. */
 export const waitForBroker = async () => {

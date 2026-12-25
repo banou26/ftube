@@ -2,8 +2,8 @@ import type { FrameApi, FrameMethod } from '../frame/protocol'
 
 import { FRAME_METHODS } from '../frame/protocol'
 import { startAgentHost } from './agent-host'
-import { abortPlatformEgress, startPlatform } from './platform'
-import { noteEngine } from './signed-in'
+import { abortPlatformEgress, openPlatform, startPlatform } from './platform'
+import { noteEngine, readSignedIn } from './signed-in'
 import { lineIsBusy } from './slow-start'
 import { stepEnabled } from './step-flag'
 
@@ -150,7 +150,8 @@ export const startEngine = (options?: { deferAgent?: boolean, warmAgent?: boolea
   const generation = ++engineGeneration
   engine = new Promise<FrameApi>((resolve, reject) => {
     engineReject = reject
-    const platformReady = startPlatform()
+    // signed out, YouTube answers the browser itself, so its lists do not wait for FKN's page
+    const platformReady = readSignedIn() ? startPlatform() : openPlatform()
     platformReady.catch(() => {})
     const agentHost = startAgentHost({ lazy: deferAgent })
     const direct = stepEnabled('direct')

@@ -48,7 +48,7 @@ const watchSite = async (page: Page, held: string) => {
   return { asked, arrive }
 }
 
-// without it nothing of YouTube's arrives
+// without it nothing of YouTube's arrives on this address, which InnerTube does not answer
 const FKN_PAGE = 'https://fkn.app/api**'
 
 // longer than any page took to fetch the rest of the app
@@ -99,6 +99,13 @@ for (const [what, held] of [['answer', () => FKN_PAGE], ['code', () => `${origin
     await expectAllAhead(page, asked)
   })
 }
+
+test("a search does not wait for FKN's page where YouTube answers the site itself", async ({ page }) => {
+  await watchSite(page, FKN_PAGE)
+  await page.goto(`${laneOrigin(origin)}/results?search_query=blender`, { waitUntil: 'commit' })
+  // FTube goes on without that page after 15 s
+  await expect(page.locator('article.result').first()).toBeVisible({ timeout: 12_000 })
+})
 
 // @fkn/lib loads FKN's page once more after 10 s by itself, and FTube goes on without it after 15
 test("a search has its answer, and the header its Sign in, also where FKN's page took longer than FTube waits for it", async ({ page }) => {
