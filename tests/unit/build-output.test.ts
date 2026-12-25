@@ -205,6 +205,14 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
     expect(pieces.filter(source => holds([...sources.keys()], source))).toEqual(pieces)
     expect(pieces.filter(source => holds(held, source))).toEqual(['components/groups-button.tsx'])
   })
+
+  it('a page with a comment box brings the button for emojis along, and the list of them once somebody opens it', () => {
+    const pieces = ['components/emoji-button.tsx', 'components/emoji-picker.tsx', 'components/emoji-catalog.ts']
+    for (const route of ['watch', 'shorts', 'post']) {
+      const [page] = [...sources.keys()].filter(name => new RegExp(`^assets/${route}-[\\w-]{8}\\.js$`).test(name))
+      expect([route, ...pieces.filter(source => holds(comesWith([`/${page}`]), source))]).toEqual([route, 'components/emoji-button.tsx'])
+    }
+  })
 })
 
 describe('the worker that every request to YouTube waits for', () => {

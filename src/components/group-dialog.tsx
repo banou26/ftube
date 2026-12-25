@@ -18,7 +18,7 @@ import { showUndoableToast } from '../undo'
 import { ChannelLetter } from './channel-letter'
 import { ChannelPreviewCard } from './channel-preview'
 import { DataFailure } from './data-failure'
-import { EmojiButton } from './emoji-picker'
+import { EmojiButton } from './emoji-button'
 import Dialog from './ui/dialog'
 
 // `all` pages the whole list, so it is asked only here and never by the guide, which keeps the first page

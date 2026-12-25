@@ -5,7 +5,7 @@ import { useState } from 'preact/hooks'
 import { Client, fetchExchange, Provider } from 'urql'
 
 import { CustomAppearance } from '../../../src/components/custom-appearance'
-import { type CustomEmoji, EmojiButton } from '../../../src/components/emoji-picker'
+import { type CustomEmoji, EmojiButton } from '../../../src/components/emoji-button'
 import { GroupDialog } from '../../../src/components/group-dialog'
 import { RichText } from '../../../src/components/rich-text'
 import { DEFAULT_SETTINGS, type Settings } from '../../../src/settings'

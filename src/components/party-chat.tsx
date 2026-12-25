@@ -17,7 +17,8 @@ import {
   usePartyChatSettings,
 } from '../party/over-screen'
 import { useParty, usePartyChat, usePartyPresence } from '../party/use-party'
-import { EmojiButton, insertAtCursor } from './emoji-picker'
+import { EmojiButton } from './emoji-button'
+import { insertAtCursor } from './insert-at-cursor'
 import { overScreenFormStyles, OverScreenSettingsForm } from './over-screen-settings-form'
 import { PartyAvatar } from './party-avatar'
 import { tokenizeCustomEmojis } from './youtube-emojis'

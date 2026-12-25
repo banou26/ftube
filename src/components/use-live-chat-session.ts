@@ -2,7 +2,7 @@ import type { StateUpdater } from 'preact/hooks'
 import type { TargetedEvent } from 'preact'
 
 import type { ChatReplayView, LiveChatQuery } from '../generated/graphql'
-import type { CustomEmoji } from './emoji-picker'
+import type { CustomEmoji } from './emoji-button'
 import { tokenizeCustomEmojis } from './youtube-emojis'
 import type { MentionCandidate } from './live-chat-helpers'
 
@@ -13,7 +13,7 @@ import { gql } from '../generated'
 import { useSession } from '../session'
 import { askToSignIn } from '../sign-in'
 import { lineFor } from './data-failure'
-import { insertAtCursor } from './emoji-picker'
+import { insertAtCursor } from './insert-at-cursor'
 import { activeMentionQuery, applyMention, filterMentionCandidates, mentionTagFor } from './live-chat-helpers'
 import { showToast } from './ui/toast'
 

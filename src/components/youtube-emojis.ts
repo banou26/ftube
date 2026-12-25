@@ -1,4 +1,4 @@
-import type { CustomEmoji } from './emoji-picker'
+import type { CustomEmoji } from './emoji-button'
 
 export type CustomEmojiTextSegment = {
   text: string

@@ -35,7 +35,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { lineFor } from './data-failure'
-import { EmojiButton, type CustomEmoji } from './emoji-picker'
+import { EmojiButton, type CustomEmoji } from './emoji-button'
 import { isSelfMention, splitMentionRuns } from './live-chat-helpers'
 import {
   resetOverScreenSettings,

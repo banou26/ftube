@@ -83,6 +83,24 @@ test('reworked YouTube emoji picker works with channel tabs, skin tones, setting
   await expect(groupDialog).toHaveCount(0)
 })
 
+test('opens at once, and takes the keyboard when its list of emojis is there', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  const { promise: held, resolve: arrive } = Promise.withResolvers<void>()
+  await page.route('**/src/components/emoji-catalog.ts*', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/feed/groups')
+  await page.getByRole('button', { name: 'New group', exact: true }).click({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'More emojis', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Emoji picker', exact: true })
+  await expect(picker).toBeVisible()
+  expect((await picker.boundingBox())!.height).toBeGreaterThan(200)
+  arrive()
+  await expect(picker.getByRole('searchbox', { name: 'Search emoji', exact: true })).toBeFocused()
+})
+
 test('separates YouTube global emojis from locked channel membership emojis and blocks locked picks', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
