@@ -298,11 +298,12 @@ export const PrivacyPage = () => {
         </p>
         <ul>
           <li>
-            Signed out, YouTube's pages and feeds go through the FKN relay, which makes each request for you, and so do its
-            API and captions when your browser cannot reach them. The relay keeps answers in a cache so it can serve the
-            same request again, for about an hour, less for an error. Each answer is sealed: it is encrypted with a key made
-            from the whole request and filed under a digest of that request, a short fingerprint of it, not under who sent
-            it. Only an identical request can find and open it.
+            Signed out, YouTube's pages and feeds go through the FKN relay, which makes each request for you. So it sees which
+            videos you open, what you type while suggestions show, and which channels you follow. YouTube's API and captions
+            go through it too when your browser cannot reach them. The relay keeps answers in a cache so it can serve the same
+            request again, for about an hour, less for an error. Each answer is sealed: it is encrypted with a key made from
+            the whole request and filed under a digest of that request, a short fingerprint of it, not under who sent it. Only
+            an identical request can find and open it.
           </li>
           <li>
             Signed in, every request to youtube.com except caption files goes from a page FKN runs for FTube, which
@@ -354,11 +355,11 @@ export const PrivacyPage = () => {
         </p>
         <p>
           Watch together: The others in your party see the name you typed and the videos you suggest. While you host it,
-          they also see each page you open, with the words of a search, where you are in a video, and your queue, and the
-          invite link holds the ID of the video you are on. You host the party you start, and can come to host another one
-          when its host hands it to you or leaves. When you are signed in to Social, they see your Social name, display name
-          and picture too, and you see theirs. Social tells FTube which of them are your friends only after you press Show
-          friends from Social and allow it there.
+          they also see each video and Short you open, where you are in a video, and your queue, and the invite link holds
+          the ID of the video you are on. You host the party you start, and can come to host another one when its host hands
+          it to you or leaves. When you are signed in to Social, they see your Social name, display name and picture too, and
+          you see theirs. Social tells FTube which of them are your friends only after you press Show friends from Social and
+          allow it there.
         </p>
         <p>
           Finished videos (off by default): Once you allow it on Social, from Settings or in Social itself, FTube posts
