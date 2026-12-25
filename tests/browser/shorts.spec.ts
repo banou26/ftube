@@ -495,6 +495,44 @@ test('a Short\'s description says how it was made in YouTube\'s words', async ({
   await expect(more, 'the panel is dark on a light page too').toHaveCSS('color', 'rgb(62, 166, 255)')
 })
 
+test('a Short that several channels made names them all, and keeps still while one is chosen', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => method === 'watch'
+      ? {
+          ...await next(...args) as object,
+          byline: [{ text: 'Linus Tech Tips', isVerified: true }, { text: 'and 4 more' }],
+          collaborators: [
+            { id: 'UCXuqSBlHAE6Xw-yeJA0Tunw', name: 'Linus Tech Tips', handle: '@LinusTechTips', isVerified: true },
+            { id: 'UCBJycsmduvYEL83R_U4JriQ', name: 'Marques Brownlee', handle: '@mkbhd', isVerified: true },
+          ],
+        }
+      : next(...args),
+  }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/shorts/shortvid001')
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  const names = slide.getByRole('button', { name: 'Linus Tech Tips Verified and 4 more', exact: true })
+  await expect(names).toBeVisible({ timeout: 30_000 })
+  await expect(names).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(slide.getByRole('button', { name: 'Collaboration channels', exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expect(names).toBeVisible()
+  expect(await names.locator('.name-text').evaluate(text => [text.scrollWidth - text.clientWidth, text.scrollHeight - text.clientHeight].filter(cut => cut > 1)), 'the names are cut off').toEqual([])
+
+  await slide.getByRole('button', { name: /^(Follow|Subscribe)$/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Collaborators' })
+  await expect(dialog.getByRole('link')).toHaveCount(2)
+  await expect(dialog.getByRole('button', { name: /^(Follow|Subscribe)$/ })).toHaveCount(2)
+  await page.keyboard.press('ArrowDown')
+  await page.waitForTimeout(500)
+  expect(shownShort(page)).toBe('shortvid001')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(() => shownShort(page)).toBe('shortvid002')
+})
+
 // Rick Astley's own Short of the piano version, with its music video attached
 test('YouTube still sends what a Short has attached, and its song', { tag: '@youtube' }, async ({ page }) => {
   await page.goto('/shorts/TIRgIY2nwOk')

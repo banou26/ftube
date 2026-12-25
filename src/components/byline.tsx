@@ -6,7 +6,7 @@ import { css } from '@emotion/react'
 import { ChevronRight } from 'lucide-react'
 import { Fragment } from 'preact'
 import { createPortal } from 'preact/compat'
-import { useCallback, useState } from 'preact/hooks'
+import { useCallback, useEffect, useState } from 'preact/hooks'
 
 import { CreatorLink } from './creator-link'
 import SubscribeButton from './subscribe-button'
@@ -168,19 +168,26 @@ const CollaboratorsDialog = (
  * on a watch page, whose choice has a Subscribe for each channel (`subscribe`).
  */
 export const CollaboratorsButton = (
-  { channels, className, label, subscribe = false, children }: {
+  { channels, className, label, subscribe = false, tabIndex, onOpenChange, children }: {
     channels: Collaborator[]
     className: string
     label?: string
     subscribe?: boolean
+    tabIndex?: number
+    onOpenChange?: (open: boolean) => void
     children: ComponentChildren
   },
 ) => {
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
+  useEffect(() => {
+    if (!open) return
+    onOpenChange?.(true)
+    return () => onOpenChange?.(false)
+  }, [open, onOpenChange])
   return (
     <>
-      <button type='button' css={buttonStyle} className={className} aria-label={label} aria-haspopup='dialog' onClick={() => setOpen(true)}>
+      <button type='button' css={buttonStyle} className={className} aria-label={label} aria-haspopup='dialog' tabIndex={tabIndex} onClick={() => setOpen(true)}>
         {children}
       </button>
       {/* portalled: a card's own `.avatar` and `.name` rules would reach into it */}

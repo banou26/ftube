@@ -8,6 +8,7 @@ import { Link, useRoute } from 'wouter'
 
 import { Check, Comments as MessageCircle, ExpandLess, ExpandMore, More, Music, Play, Share as Share2 } from '../components/symbols'
 import { useDocumentTitle, useMediaQuery } from '../app'
+import { AvatarStack, BylineNames, CollaboratorsButton } from '../components/byline'
 import { Comments } from '../components/comments'
 import { DataFailure } from '../components/data-failure'
 import { dismissChannel, dismissVideo, undismissChannel, undismissVideo, useDismissed } from '../components/dismissed-videos'
@@ -17,7 +18,7 @@ import { RateGlyph, useRateVideo } from '../components/rate-video'
 import { SaveDialog } from '../components/save-menu'
 import ShareDialog from '../components/share-dialog'
 import { shortsSequenceIn } from '../components/shorts-tile'
-import SubscribeButton from '../components/subscribe-button'
+import SubscribeButton, { subscribeStyle } from '../components/subscribe-button'
 import useInfiniteFeed from '../components/use-infinite-feed'
 import { useQuickShare } from '../components/use-quick-share'
 import { VerifiedBadge } from '../components/verified-badge'
@@ -41,6 +42,7 @@ import {
   registerShortsPipReturnHandler, requestDocumentPip, usePlayerSession,
 } from '../player/session'
 import { getSettings, useSetting } from '../settings'
+import { useFollows } from '../subscriptions/follows'
 import { showUndoableToast } from '../undo'
 
 const SHORT_META_QUERY = gql(`
@@ -59,6 +61,8 @@ const SHORT_META_QUERY = gql(`
       descriptionRuns { text url videoId startSeconds browseId }
       likeStatus
       channel { id name avatar handle isSubscribed notificationLevel isVerified isVerifiedArtist }
+      byline { text isVerified isVerifiedArtist }
+      collaborators { id name avatar handle subscriberCountText isSubscribed notificationLevel isVerified isVerifiedArtist }
     }
   }
 `)
@@ -270,6 +274,8 @@ const style = css`
   }
 
   .byline .name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .byline .avatars { --avatar-size: 3.2rem; flex: none; }
+  .byline .avatars + .name .name-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
   .byline .name svg, .byline > :last-child:not(.name) { flex: none; }
 
   .short-title {
@@ -622,6 +628,7 @@ const style = css`
   @container stage (max-width: 33rem) {
     .byline { gap: 0.5rem; }
     .byline .avatar-link { width: 3rem; height: 3rem; }
+    .byline .avatars { display: none; }
     .byline .subscribe { padding-inline: 1.1rem; font-size: 1.3rem; }
     .meta { gap: 0.5rem; }
   }
@@ -774,6 +781,7 @@ const Slide = (
   const channelName = meta?.channel?.name?.trim() || undefined
   useRecordWatched(ambientVideo, { id, title, channel: meta?.channel ?? undefined, isShort: true, isLive: false, wasLive: false, clip: false })
   const { rate, rating, presses, burst } = useRateVideo(id, meta?.likeStatus)
+  const follows = useFollows()
   const quickShare = useQuickShare(shortsLink(FTUBE_ORIGIN, id))
   const dislikes = useDislikes(active || preload ? id : '')
   const liked = meta?.likeStatus === 'LIKE'
@@ -783,6 +791,9 @@ const Slide = (
     ? rawHandle.startsWith('@') ? rawHandle : `@${rawHandle}`
     : undefined
   const inactiveTabIndex = active ? undefined : -1
+  const collaboration = meta?.collaborators?.length
+    ? { channels: meta.collaborators, subscribe: true, tabIndex: inactiveTabIndex, onOpenChange: onMenuOpenChange }
+    : undefined
 
   useLayoutEffect(() => {
     if (commentsPanelRef.current) commentsPanelRef.current.inert = !active
@@ -874,31 +885,49 @@ const Slide = (
           : undefined}
         <div className='meta'>
           <div className='byline'>
-            {meta?.channel?.avatar
+            {meta?.byline?.length && collaboration
               ? (
-                <Link className='avatar-link' href={`/channel/${meta.channel.id}`} aria-label={meta.channel.name} tabIndex={inactiveTabIndex}>
-                  <img loading='lazy' src={meta.channel.avatar} alt='' />
-                </Link>
+                <>
+                  <CollaboratorsButton {...collaboration} className='avatars' label='Collaboration channels'>
+                    <AvatarStack channels={collaboration.channels} />
+                  </CollaboratorsButton>
+                  <CollaboratorsButton {...collaboration} className='name'>
+                    <span className='name-text'><BylineNames parts={meta.byline} badgeSize={14} /></span>
+                  </CollaboratorsButton>
+                  <div css={subscribeStyle}>
+                    <CollaboratorsButton {...collaboration} className='subscribe'>{follows ? 'Follow' : 'Subscribe'}</CollaboratorsButton>
+                  </div>
+                </>
               )
-              : undefined}
-            {meta?.channel
-              ? (
-                <Link className='name' href={`/channel/${meta.channel.id}`} tabIndex={inactiveTabIndex}>
-                  <span className='name-text'>{meta.channel.name.trim() || handle}</span>
-                  <VerifiedBadge channel={meta.channel} size={14} />
-                  <LinkImageCover />
-                </Link>
-              )
-              : undefined}
-            <SubscribeButton
-              channel={meta?.channel}
-              subscribed={meta?.channel?.isSubscribed}
-              notificationLevel={meta?.channel?.notificationLevel}
-              compact
-              tabIndex={inactiveTabIndex}
-              active={active}
-              onOpenChange={onMenuOpenChange}
-            />
+              : (
+                <>
+                  {meta?.channel?.avatar
+                    ? (
+                      <Link className='avatar-link' href={`/channel/${meta.channel.id}`} aria-label={meta.channel.name} tabIndex={inactiveTabIndex}>
+                        <img loading='lazy' src={meta.channel.avatar} alt='' />
+                      </Link>
+                    )
+                    : undefined}
+                  {meta?.channel
+                    ? (
+                      <Link className='name' href={`/channel/${meta.channel.id}`} tabIndex={inactiveTabIndex}>
+                        <span className='name-text'>{meta.channel.name.trim() || handle}</span>
+                        <VerifiedBadge channel={meta.channel} size={14} />
+                        <LinkImageCover />
+                      </Link>
+                    )
+                    : undefined}
+                  <SubscribeButton
+                    channel={meta?.channel}
+                    subscribed={meta?.channel?.isSubscribed}
+                    notificationLevel={meta?.channel?.notificationLevel}
+                    compact
+                    tabIndex={inactiveTabIndex}
+                    active={active}
+                    onOpenChange={onMenuOpenChange}
+                  />
+                </>
+              )}
           </div>
           <p className='short-title'>{title ?? ''}</p>
           {meta?.viewCountText ? <p className='views'>{meta.viewCountText}</p> : undefined}
