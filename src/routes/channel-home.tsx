@@ -421,7 +421,7 @@ const ShelfRow = ({ shelf, name, interactive = false }: RowProps) => {
             const short = shorts.get(video.id)
             return (
               <div className={short ? 'shelf-card tall' : 'shelf-card'} key={video.id}>
-                {short ? <ShortsTile short={short} /> : <VideoCard video={video} variant={shelf.uploads ? 'channel' : 'shelf'} />}
+                {short ? <ShortsTile short={short} /> : <VideoCard video={video} variant={shelf.uploads ? 'channel' : 'shelf'} wideShorts />}
               </div>
             )
           })}

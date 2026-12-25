@@ -95,6 +95,19 @@ test('a row that mixes videos and Shorts has them in order, with pictures of one
   expect(tall![0]).toBeLessThan(tall![1]!)
 })
 
+test('a Short that YouTube sends as one of a row\'s videos has their wide picture', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const [first, second] = mockVideos(2)
+  const short = { id: 'shortvid001', title: 'Short 1', thumbnail: still(640, 360), durationSeconds: 42, isShort: true, badges: [] }
+  await installMockChannel(page, { tabs: { HOME: { home: { shelves: [shelf('Collaborations', { videos: [first!, short, second!] })] } } } })
+  await page.goto('/@demo')
+
+  const row = page.getByRole('region', { name: 'Collaborations' })
+  await expect(row.getByRole('heading', { level: 3 }).getByRole('link')).toHaveText(['Demo video 1', 'Short 1', 'Demo video 2'], { timeout: 60_000 })
+  const [video, alike] = await row.locator('.thumb-wrap').evaluateAll(nodes => nodes.map(node => [node.clientWidth, node.clientHeight]))
+  expect(alike).toEqual(video)
+})
+
 test('a news channel\'s Home starts with its live programme, its channel, viewers and description beside the picture', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await installMockChannel(page, { tabs: { HOME: { home: { shelves: [
