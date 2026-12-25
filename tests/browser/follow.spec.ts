@@ -264,7 +264,9 @@ test('an embed has no follows, as its storage is apart for each site', async ({ 
   }, channelId(0))
   for (const [path, count] of [['/privacy', 1], ['/embed?v=jNQXAC9IVRw', 0]] as const) {
     const guide = (await mountSignedOut(page, path)).getByRole('navigation', { name: 'Guide' })
-    await expect(guide.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    // the guide has Liked videos until the session has answered
+    await expect(guide.getByRole('link', { name: 'History', exact: true })).toBeVisible()
+    await expect(guide.getByRole('link', { name: 'Liked videos', exact: true })).toHaveCount(0)
     await expect(guide.locator('.channel-name')).toHaveCount(count)
   }
 })

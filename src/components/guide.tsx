@@ -17,7 +17,6 @@ import { playlistViewer } from '../player/playlist-data'
 import { atHandle, channelKey, useSession } from '../session'
 import { useSetting } from '../settings'
 import { openEasterEggOverlay, recordVersionClick } from '../easter-egg/header-bridge'
-import { signIn } from '../sign-in'
 import { sortGuideSubscriptions } from '../subscriptions/guide-order'
 import { useChannelPages } from '../subscriptions/channel-pages'
 import { byName, useFollows } from '../subscriptions/follows'
@@ -33,7 +32,7 @@ import { APP_COMMIT_HASH } from '../version'
 import { CreatorLink } from './creator-link'
 import { Logo } from './header'
 import {
-  Account, Channel, ChevronRight, Clips, Downloads, ExpandLess, ExpandMore, Explore, Groups,
+  Channel, ChevronRight, Clips, Downloads, ExpandLess, ExpandMore, Explore, Groups,
   History, Home, Library, Like, List, Live, Menu, Playlists, Shorts, Subscriptions, Unlock, Videos, WatchLater,
 } from './symbols'
 import { PAGE_BACKDROP_GUIDE_BG } from './page-backdrop'
@@ -662,37 +661,6 @@ const sectionsStyle = css`
     cursor: pointer;
   }
 
-  .sign-in-note {
-    margin: 0 1.2rem 1.2rem;
-    font-size: 1.4rem;
-    line-height: 2rem;
-    color: var(--text-primary);
-  }
-
-  .sign-in {
-    display: flex;
-    align-items: center;
-    gap: 0.8rem;
-    height: 3.6rem;
-    margin: 0 1.2rem;
-    padding: 0 1.5rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 1.8rem;
-    background: transparent;
-    color: var(--accent);
-    font-family: inherit;
-    font-size: 1.4rem;
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
-  }
-
-  .sign-in:hover {
-    background: var(--accent-hover);
-    border-color: transparent;
-  }
-
   .footer {
     border-top: 1px solid var(--border-subtle);
     margin-top: 1.2rem;
@@ -775,17 +743,6 @@ const GuideSections = ({ onActivateEasterEgg, onClose }: { onActivateEasterEgg?:
       {signedOut ? undefined : <YouSection handle={handle} viewer={viewer} />}
       <GroupsSection />
       {(!signedOut || following) && <SubscriptionRail follows={follows} />}
-      {signedOut
-        ? (
-          <div className='section'>
-            <p className='sign-in-note'>Sign in to like videos, comment, and subscribe.</p>
-            <button type='button' className='sign-in' onClick={signIn}>
-              <Account size={24} />
-              Sign in
-            </button>
-          </div>
-        )
-        : undefined}
       <div className='footer'>
         <div className='footer-links'>
           <Link href='/privacy'>Privacy</Link>

@@ -52,8 +52,9 @@ test('the More menu offers Sign in to FKN once FKN answered, and groups work sig
   await page.reload()
   await expect(main.getByRole('link', { name: /Songs/ })).toBeVisible({ timeout: 30_000 })
   const guide = page.getByRole('navigation', { name: 'Guide' })
-  // The pending guide moves Groups when the signed-out layout replaces it.
-  await expect(guide.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({ timeout: 30_000 })
+  // The pending guide, which has Liked videos, moves Groups when the signed-out layout replaces it.
+  await expect(guide.getByRole('link', { name: 'History', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(guide.getByRole('link', { name: 'Liked videos', exact: true })).toHaveCount(0, { timeout: 30_000 })
   const groups = guide.getByRole('button', { name: 'Groups', exact: true })
   await groups.click()
   await expect(groups).toHaveAttribute('aria-expanded', 'true')

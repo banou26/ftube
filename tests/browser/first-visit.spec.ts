@@ -14,7 +14,7 @@ const engineReady = async (page: Page) => {
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 90_000 })
 }
 
-test('signed out, the guide keeps You and History beside a Sign in button, and its footer has only links', async ({ page }) => {
+test('signed out, the guide keeps You and History and asks no one to sign in, and its footer has only links', async ({ page }) => {
   test.setTimeout(180_000)
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.goto('/feed/you')
@@ -26,7 +26,7 @@ test('signed out, the guide keeps You and History beside a Sign in button, and i
     await expect(guide.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href!)
   }
   await expect(guide.getByRole('link', { name: 'You', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(guide.getByRole('button', { name: 'Sign in' })).toBeVisible()
+  await expect(guide.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
   await expect(guide.getByRole('link', { name: 'Liked videos', exact: true })).toHaveCount(0)
 
   for (const label of ['About', 'Press', 'Contact', 'Terms', 'Developers']) {
@@ -75,7 +75,7 @@ for (const [device, size] of [
   })
 }
 
-test('signed in, the guide keeps its You section and asks no one to sign in, even before the session answers', async ({ page }) => {
+test('signed in, the guide keeps its You section, even before the session answers', async ({ page }) => {
   test.setTimeout(180_000)
   await page.setViewportSize({ width: 1600, height: 900 })
   await engineReady(page)
@@ -88,11 +88,9 @@ test('signed in, the guide keeps its You section and asks no one to sign in, eve
   await signedIn.getByRole('button', { name: 'Show more', exact: true }).click()
   await expect(signedIn.getByRole('link', { name: 'Your channel', exact: true })).toBeVisible()
   await expect(signedIn.getByRole('link', { name: 'Playlists', exact: true })).toBeVisible()
-  await expect(signedIn.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
 
   await mountHarness(page, '/tests/browser/fixtures/guide-harness.tsx', 'mountGuide', false)
   const signedOut = page.locator('[data-guide-harness="signed-out"]')
-  await expect(signedOut.getByRole('button', { name: 'Sign in' })).toBeVisible()
   await expect(signedOut.getByRole('link', { name: 'Watch later', exact: true })).toBeVisible()
   await expect(signedOut.getByRole('link', { name: 'Liked videos', exact: true })).toHaveCount(0)
 
@@ -101,7 +99,6 @@ test('signed in, the guide keeps its You section and asks no one to sign in, eve
   await expect(pending.getByRole('link', { name: 'Watch later', exact: true })).toBeVisible()
   await pending.getByRole('button', { name: 'Show more', exact: true }).click()
   await expect(pending.getByRole('link', { name: 'Liked videos', exact: true })).toBeVisible()
-  await expect(pending.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
 })
 
 test('an empty Home has no lone All chip, and a Home with filters keeps All first', async ({ page }) => {
