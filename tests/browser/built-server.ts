@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { waitsForPress } from '../../src/player/embed-params'
+
 export const BUILD = fileURLToPath(new URL('../../build/', import.meta.url))
 
 const TYPES: Record<string, string> = {
@@ -38,16 +40,18 @@ export const nextBuild = () => {
 
 /**
  * Serves `build/` on an ephemeral localhost port with Cloudflare Pages routing: exact files, clean `.html` URLs,
- * `assets/404.html` with 404 for missing `/assets/*` paths, and `index.html` fallback for app routes. `edit` changes
- * the files it matches on their way: no page route sees those a service worker asks for. A deploy is another `site.root`,
- * and with `site.hangs` no request is ever answered.
+ * `assets/404.html` with 404 for missing `/assets/*` paths, `index.html` fallback for app routes, and the lighter page for
+ * a framed embed, as functions/_middleware.ts has it. `edit` changes the files it matches on their way: no page route sees
+ * those a service worker asks for. A deploy is another `site.root`, and with `site.hangs` no request is ever answered.
  */
 export const startBuildServer = async (edit?: { files: RegExp, change: (source: string) => string }) => {
   const site = { root: BUILD, hangs: false }
   if (!existsSync(`${BUILD}index.html`)) throw new Error('no build to serve: run npm run build first')
   const server = createServer((request, response) => {
     if (site.hangs) return
-    const path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
+    const url = new URL(request.url ?? '/', 'http://localhost')
+    const idle = request.headers['sec-fetch-dest'] === 'iframe' && waitsForPress(url)
+    const path = idle ? '/embed-idle' : decodeURIComponent(url.pathname)
     const asset = path.startsWith('/assets/')
     const found = fileAt(site.root, path)
     const file = found ?? (asset ? `${site.root}assets/404.html` : `${site.root}index.html`)

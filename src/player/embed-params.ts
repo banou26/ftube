@@ -103,6 +103,13 @@ const YOUTUBE_QUALITY_LABELS: Record<string, number> = {
 /** Whether `pathname` targets the standalone embed player (`/embed` or `/embed/:id`). */
 export const isEmbedPath = (pathname: string): boolean => /^\/embed(?:\/[^/]+)?\/?$/.test(pathname)
 
+/** Whether the embed at an address plays nothing by itself, so that it can do without the player until somebody wants the video. */
+export const waitsForPress = ({ pathname, search }: Pick<URL, 'pathname' | 'search'>): boolean => {
+  if (!isEmbedPath(pathname)) return false
+  const { autoplay, chromeless } = parseEmbedRoute(pathname, search)
+  return !autoplay && !chromeless
+}
+
 /** Canonical embed host origin, escaping ephemeral FKN sandbox hostnames (`*.sdbx.app` / `*.sdbx.localhost`). */
 export const embedOrigin = (origin?: string): string => {
   const raw = origin ?? (typeof location !== 'undefined' ? location.origin : DEFAULT_EMBED_ORIGIN)

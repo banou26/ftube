@@ -140,6 +140,10 @@ describe('a deploy renames only the files whose code changed', () => {
   })
 })
 
+const entryOf = (page = '') => /<script type="module" crossorigin src="([^"]+)"/.exec(page)![1]!
+const preloadsOf = (page = '') =>
+  JSON.parse(/<script type="application\/json" id="route-preload">([^<]*)<\/script>/.exec(page)?.[1] ?? '{}') as Record<string, string[]>
+
 /** The files that the ones in `hrefs` bring along: what they import at once, and what that imports. */
 const comesWith = (hrefs: string[]) => {
   const importMap = importMapOf(files.get('index.html')) ?? {}
@@ -172,7 +176,7 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
     for (const deferred of ['comments', 'download-dialog', 'party-chat']) {
       expect(atStart.filter(href => new RegExp(`^/assets/${deferred}-[\\w-]{8}\\.js$`).test(href!))).toEqual([])
     }
-    const routePreload = JSON.parse(/<script type="application\/json" id="route-preload">([^<]*)<\/script>/.exec(page)?.[1] ?? '{}') as Record<string, string[]>
+    const routePreload = preloadsOf(page)
     for (const route of ['watch', 'shorts', 'embed']) {
       expect(Array.isArray(routePreload[route])).toBe(true)
       expect(routePreload[route]!.length).toBeGreaterThan(0)
@@ -187,18 +191,19 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
 
   it('a page starts without the player, Explore and the reader of YouTube\'s answers, and a video\'s page loads the player at once (APP-2011)', () => {
     const page = files.get('index.html') ?? ''
-    const start = comesWith([/<script type="module" crossorigin src="([^"]+)"/.exec(page)![1]!])
+    const start = comesWith([entryOf(page)])
     expect(holds(start, 'routes/home.tsx')).toBe(true)
     const late = ['player/persistent-player.tsx', 'player/video-player.tsx', 'player/controls.tsx', 'routes/explore.tsx', 'sources/youtube/normalize.ts']
     expect(late.filter(source => holds(start, source))).toEqual([])
 
-    const routePreload = JSON.parse(/<script type="application\/json" id="route-preload">([^<]*)<\/script>/.exec(page)?.[1] ?? '{}') as Record<string, string[]>
+    const routePreload = preloadsOf(page)
     const loadsPlayer = (route: string) => holds(routePreload[route]!.map(href => href.slice(1)), 'player/persistent-player.tsx')
     expect(['watch', 'shorts', 'embed'].filter(loadsPlayer)).toEqual(['watch', 'shorts'])
+    expect(holds(routePreload.embed!.map(href => href.slice(1)), 'player/embed-player.tsx')).toBe(true)
   })
 
   it('a page with cards on it brings no emoji picker along, which only the dialog of a new group shows (APP-2310)', () => {
-    const pages = [...sources.keys()].filter(name => /^assets\/(?:search|channel)-[\w-]{8}\.js$/.test(name))
+    const pages = [...sources.keys()].filter(name => ['routes/search.tsx', 'routes/channel.tsx'].some(source => holds([name], source)))
     expect(pages).toHaveLength(2)
     const held = comesWith(pages.map(name => `/${name}`))
     const pieces = ['components/groups-button.tsx', 'components/emoji-picker.tsx']
@@ -212,6 +217,38 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
       const [page] = [...sources.keys()].filter(name => new RegExp(`^assets/${route}-[\\w-]{8}\\.js$`).test(name))
       expect([route, ...pieces.filter(source => holds(comesWith([`/${page}`]), source))]).toEqual([route, 'components/emoji-button.tsx'])
     }
+  })
+})
+
+describe('the page of an embed that waits for a press', () => {
+  const page = () => files.get('embed-idle.html') ?? ''
+  // what plays a video, and what asks YouTube for all the rest
+  const late = [
+    'index.tsx', 'app.tsx', 'embed-start.tsx', 'graphql.ts', 'settings.ts',
+    'player/embed-player.tsx', 'player/video-player.tsx', 'player/controls.tsx', 'player/shaka.ts',
+    'engine/client.ts', 'engine/platform.ts', 'engine/agent-host.ts', 'frame/innertube.ts', 'sources/youtube/normalize.ts',
+  ]
+
+  it('starts with what it shows, and with nothing of the player, the engine or FKN (APP-2445)', () => {
+    const start = comesWith([entryOf(page())])
+    expect(['embed-idle.tsx', 'routes/embed.tsx', 'player/embed-words.ts'].filter(source => !holds(start, source))).toEqual([])
+    expect(late.filter(source => holds(start, source))).toEqual([])
+    // 11 files of 121 KB on 2026-12-26, where the app's page starts with 1.3 MB
+    expect(start.length).toBeLessThan(20)
+    expect(start.reduce((size, name) => size + files.get(name)!.length, 0)).toBeLessThan(200_000)
+    const atOnce = [...page().matchAll(/<link rel="modulepreload" crossorigin href="([^"]+)"/g)].map(([, href]) => href)
+    expect(atOnce.filter(href => !start.includes(href!.slice(1)))).toEqual([])
+    expect(page()).toContain('<link rel="preconnect" href="https://www.youtube.com" crossorigin')
+    expect(page()).not.toContain('https://fkn.app')
+  })
+
+  it('names every file that the video needs once somebody wants it, so that they come at once', () => {
+    const list = preloadsOf(page()).embed!
+    expect(late.slice(2).filter(source => !holds(list.map(href => href.slice(1)), source))).toEqual([])
+    expect(new Set(list).size).toBe(list.length)
+    expect(list.filter(href => !files.has(href.slice(1)))).toEqual([])
+    const start = comesWith([entryOf(page())])
+    expect(comesWith(list).filter(name => !start.includes(name) && !list.includes(`/${name}`))).toEqual([])
   })
 })
 
@@ -237,7 +274,7 @@ describe('repeat visits take the build\'s hashed files from the browser cache', 
 
   it('index.html, the app\'s routes and every other public file keep Pages\' revalidation', () => {
     const pages = [...files.keys()].filter(name => !name.startsWith('assets/')).map(name => `/${name}`)
-    expect(pages.sort()).toEqual(['/index.html'])
+    expect(pages.sort()).toEqual(['/embed-idle.html', '/index.html'])
     expect(files.has('importmap.json')).toBe(false)
     expect(publicFiles).toContain('/__yt_scramjet__/host.html')
     const others = publicFiles.filter(path => path !== '/_headers' && !path.startsWith('/assets/'))

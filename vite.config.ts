@@ -9,6 +9,7 @@ import preact from '@preact/preset-vite'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 
 import { lazyCode } from './src/lazy-code'
+import { waitsForPress } from './src/player/embed-params'
 import { rehashMutatedChunks, type MutableBundle } from './src/rehash-mutated-chunks'
 import { normalizeCommitHash } from './src/version'
 
@@ -70,6 +71,12 @@ const collectStaticImports = (bundle: InspectableBundle, roots: readonly string[
   return out
 }
 
+// The page of an embed that waits for a press (src/embed-idle.tsx) is the app's, less its connections to FKN
+const IDLE_PAGE = fromRoot('./embed-idle.html')
+const idlePage = () => readFileSync(fromRoot('./index.html'), 'utf8')
+  .replace(/ *<link rel="preconnect" href="https:\/\/(?:api\.)?fkn\.app" \/>\n/g, '')
+  .replace('/src/index.tsx', '/src/embed-idle.tsx')
+
 // Unique per build in the HTML so JS chunk bytes and hashes stay unchanged unless code changes.
 const buildTag = { tag: 'meta', attrs: { name: 'yt-build', content: randomUUID() } }
 
@@ -118,6 +125,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         app: fromRoot('./index.html'),
+        'embed-idle': IDLE_PAGE,
       },
     },
   },
@@ -128,6 +136,41 @@ export default defineConfig({
     let swBuildId = ''
     return [
       { name: 'yt-build', transformIndexHtml: () => [buildTag] },
+      {
+        name: 'yt-idle-embed',
+        resolveId: (id) => id === IDLE_PAGE ? id : undefined,
+        load: (id) => id === IDLE_PAGE ? idlePage() : undefined,
+        // as functions/_middleware.ts does on the site
+        configureServer: (server) => {
+          server.middlewares.use(async (request, response, next) => {
+            const url = new URL(request.url ?? '/', 'http://localhost')
+            if (request.headers['sec-fetch-dest'] !== 'iframe' || !waitsForPress(url)) return next()
+            response.setHeader('content-type', 'text/html')
+            response.end(await server.transformIndexHtml(url.pathname, idlePage()))
+          })
+        },
+        // what the page asks for all at once when somebody wants the video (src/warm-code.ts)
+        transformIndexHtml: {
+          order: 'post',
+          handler: (_html, { path, bundle, chunk }) => {
+            if (path !== '/embed-idle.html' || !bundle || !chunk) return undefined
+            const inspectable = bundle as unknown as InspectableBundle
+            const roots = chunkEntries(inspectable)
+              .filter(({ facadeModuleId }) => /\/src\/(?:embed-start\.tsx|player\/shaka\.ts)$/.test(facadeModuleId ?? ''))
+              .map(({ fileName }) => fileName)
+            const atStart = collectStaticImports(inspectable, [chunk.fileName])
+            const embed = [...collectStaticImports(inspectable, [...roots, ...findEngineRoots(inspectable)])]
+              .filter((file) => !atStart.has(file))
+              .map((file) => `/${file}`)
+            return [{
+              tag: 'script',
+              attrs: { type: 'application/json', id: 'route-preload' },
+              children: JSON.stringify({ embed }),
+              injectTo: 'head',
+            }]
+          },
+        },
+      },
       // Capture chunk code before Vite's normal generateBundle hooks rewrite preload markers so we can re-hash any
       // chunk whose bytes change after Rolldown computed filenames.
       {
@@ -207,7 +250,7 @@ export default defineConfig({
             const routeSpecs: Record<string, (string | undefined)[]> = {
               watch: [findChunk('/src/routes/watch.tsx'), playerChunk],
               shorts: [findChunk('/src/routes/shorts.tsx'), playerChunk],
-              embed: [findChunk('/src/routes/embed.tsx')],
+              embed: [findChunk('/src/routes/embed.tsx'), findChunk('/src/player/embed-player.tsx')],
             }
             const routePreloads: Record<string, string[]> = {}
             for (const [name, routeChunks] of Object.entries(routeSpecs)) {

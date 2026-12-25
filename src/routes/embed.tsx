@@ -1,25 +1,23 @@
-import type { TargetedEvent } from 'preact'
+import type { ComponentType } from 'preact'
 import type { PlaybackRefusal } from '../frame/protocol'
 import type { EmbedApiCommands, EmbedApiInfo, EmbedErrorCode, EmbedLiveControl, EmbedLoadPlaylistArg, EmbedLoadVideoArg, EmbedPlayerState } from '../player/embed-api'
 import type { EmbedConfig } from '../player/embed-params'
 import type { EmbedPackageBridge } from '../player/embed-package'
-import type { UpNext } from '../player/up-next'
+import type { EmbedPlayerProps } from '../player/embed-player'
+import type { EmbedWords } from '../player/embed-words'
 import type { EmbedControllerHandle } from '../player/video-player'
 
 import { css } from '@emotion/react'
 import { Play } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { useQuery } from 'urql'
-import { useLocation, useSearch } from 'wouter'
 
-import { PlaylistViewDocument } from '../generated/graphql'
+import { isComing } from '../frame/protocol'
 import { followRefusal } from '../player/coming'
-import { WatchOnFTube } from '../player/controls'
-import { upNextHref } from '../player/end-screen'
+import { EmbedPoster } from '../player/embed-poster'
+import { askEmbedRefusal, askEmbedWords } from '../player/embed-words'
 import { RefusalScreen } from '../player/refusal-screen'
-import { useSponsorSegments } from '../player/sponsorblock'
 import { nextQueueIndex, previousQueueIndex } from '../player/up-next'
-import { WATCH_META_QUERY } from '../player/watch-query'
+import { WatchOnFTube } from '../player/watch-on-ftube'
 import {
   createEmbedApiBridge,
   deriveEmbedPlayerState,
@@ -29,7 +27,6 @@ import {
   refusalErrorCode,
 } from '../player/embed-api'
 import { clampEmbedPlaybackRate, embedOrigin, parseEmbedRoute } from '../player/embed-params'
-import VideoPlayer from '../player/video-player'
 
 const embedStyle = css`
   position: fixed;
@@ -174,6 +171,27 @@ const embedStyle = css`
     object-fit: cover;
   }
 
+  /* as the player's own, which takes over from it */
+  .embed-spinner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4.8rem;
+    height: 4.8rem;
+    margin: -2.4rem 0 0 -2.4rem;
+    border: 0.4rem solid rgba(255, 255, 255, 0.25);
+    border-top-color: #ffffff;
+    border-radius: 50%;
+    animation: embed-spin 0.8s linear infinite;
+    pointer-events: none;
+  }
+
+  @keyframes embed-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
   .embed-play {
     position: relative;
     z-index: 2;
@@ -215,7 +233,7 @@ const embedStyle = css`
   }
 `
 
-type QueueState = {
+export type QueueState = {
   routeKey: string
   items: string[]
   index: number
@@ -275,18 +293,18 @@ const createInitialQueueState = (routeKey: string, config: EmbedConfig): QueueSt
 }
 
 export type EmbedPageProps = {
-  overridePathname?: string
-  overrideSearch?: string
+  pathname: string
+  search: string
   openId?: number
   packageBridge?: EmbedPackageBridge
+  /** What plays the video, and what brings FTube's engine and its 6 MB along. */
+  Player: ComponentType<EmbedPlayerProps>
+  /** Whether that stays away until somebody wants the video. */
+  waits?: boolean
 }
 
 /** Standalone YouTube-compatible embed player rendered for `/embed`, `/embed/:id`, and mounted packages. */
-const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge }: EmbedPageProps = {}) => {
-  const [locPathname] = useLocation()
-  const locSearch = useSearch()
-  const pathname = overridePathname ?? locPathname
-  const search = overrideSearch ?? locSearch
+export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player, waits = false }: EmbedPageProps) => {
   const routeKey = `${pathname}${search ? `?${search}` : ''}`
   const config = useMemo(() => parseEmbedRoute(pathname, search), [pathname, search])
   const hostOrigin = embedOrigin()
@@ -295,9 +313,13 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
   const [loop, setLoop] = useState(() => config.loop)
   const [shuffle, setShuffle] = useState(false)
   const [started, setStarted] = useState(() => config.autoplay || config.chromeless)
+  const [wanted, setWanted] = useState(!waits)
+  const want = useCallback(() => setWanted(true), [])
+  const loads = wanted || started
   const [failed, setFailed] = useState(false)
   const [asked, setAsked] = useState<{ videoId: string, refusal?: PlaybackRefusal } | undefined>(undefined)
-  const [posterTier, setPosterTier] = useState<'maxres' | 'hq' | 'none'>('maxres')
+  const [words, setWords] = useState<EmbedWords | undefined>(undefined)
+  const [answered, setAnswered] = useState<string | undefined>(undefined)
   const [playerPaused, setPlayerPaused] = useState(() => !config.autoplay)
   const [currentState, setCurrentState] = useState<EmbedPlayerState>(EMBED_PLAYER_STATE.UNSTARTED)
 
@@ -320,7 +342,6 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
     setShuffle(false)
     setStarted(config.autoplay || config.chromeless)
     setFailed(false)
-    setPosterTier('maxres')
     setPlayerPaused(!config.autoplay)
     bridgeRef.current?.clearError()
     packageBridgeRef.current?.clearError()
@@ -352,75 +373,55 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
     }
   }, [config.background])
 
-  const playlistQueryActive = Boolean(queueState.listId && queueState.items.length === 0)
-  const [{ data: playlistData, error: playlistError, fetching: playlistFetching }] = useQuery({
-    query: PlaylistViewDocument,
-    variables: { id: queueState.listId ?? '' },
-    pause: !playlistQueryActive,
-  })
-
-  useEffect(() => {
-    const items = playlistData?.playlist?.items?.map(item => item.video.id).filter(Boolean)
-    if (!items || items.length === 0) return
-    setQueueState((prev) => {
-      if (!prev.listId || prev.items.length > 0) return prev
-      const foundIndex = prev.videoId ? items.indexOf(prev.videoId) : -1
-      const targetIndex = foundIndex >= 0
-        ? foundIndex
-        : prev.pendingListIndex !== undefined
-          ? Math.min(items.length - 1, Math.max(0, prev.pendingListIndex))
-          : 0
-      return {
-        ...prev,
-        items,
-        index: targetIndex,
-        pendingListIndex: undefined,
-        videoId: prev.videoId ?? items[targetIndex],
-      }
-    })
-  }, [playlistData])
-
   const activeVideoId = queueState.videoId
-  const [{ data: watchData, fetching: watchFetching }] = useQuery({
-    query: WATCH_META_QUERY,
-    variables: {
-      id: activeVideoId ?? '',
-      ...(queueState.listId ? { playlistId: queueState.listId, playlistIndex: queueState.index } : {}),
-    },
-    pause: !activeVideoId,
-  })
-  const rawWatch = watchData?.watch
-  const watch = rawWatch?.id === activeVideoId ? rawWatch : undefined
+  const question = activeVideoId ?? queueState.listId
+  const asking = question !== undefined && answered !== question
+  const watch = words?.id === activeVideoId ? words : undefined
 
-  // after the page's own words, so that it holds up neither them nor the picture
+  const onList = useCallback((listId: string, videoIds: string[]) => {
+    setAnswered(listId)
+    setQueueState((prev) => {
+      if (prev.listId !== listId || prev.items.length > 0 || videoIds.length === 0) return prev
+      const index = Math.min(videoIds.length - 1, prev.pendingListIndex ?? 0)
+      return { ...prev, items: videoIds, index, pendingListIndex: undefined, videoId: videoIds[index] }
+    })
+  }, [])
+
+  const onWords = useCallback((videoId: string, said: EmbedWords | undefined) => {
+    setAnswered(videoId)
+    // what stands there already stays, so that no word changes under the pointer
+    if (said) setWords(before => before?.id === said.id && before.title ? before : said)
+  }, [])
+
+  const onRefusal = useCallback((videoId: string, refusal: PlaybackRefusal | undefined) => setAsked({ videoId, refusal }), [])
+
   useEffect(() => {
-    if (started || !activeVideoId || watchFetching) return
-    return followRefusal(activeVideoId, refusal => setAsked({ videoId: activeVideoId, refusal }))
-  }, [started, activeVideoId, watchFetching])
+    if (loads || !question || words?.id === question) return
+    let current = true
+    askEmbedWords({ videoId: activeVideoId, listId: queueState.listId, index: queueState.pendingListIndex }).then((said) => {
+      if (!current) return
+      const { words: { id }, refusal } = said
+      if (queueState.listId) onList(queueState.listId, said.videoIds)
+      // the engine, once it has answered, knows better
+      setAsked(before => before?.videoId === id ? before : { videoId: id, refusal })
+      onWords(id, said.words)
+    }, () => {
+      if (current) want()
+    })
+    return () => { current = false }
+  }, [question])
+
   const gone = watch && (watch.unavailableText || !watch.title)
     ? { title: 'Video unavailable', description: watch.unavailableText ?? undefined, final: true }
     : undefined
   const refusal: PlaybackRefusal | undefined = asked && asked.videoId === activeVideoId ? asked.refusal : gone
-  const refused = failed || refusal?.final
+  const refused = failed || Boolean(refusal?.final)
 
+  const comes = isComing(refusal)
   useEffect(() => {
-    const playlistInfo = watch?.playlist
-    const playlistItems = playlistInfo?.items?.map(item => item.id).filter(Boolean)
-    if (!playlistInfo || !playlistItems || playlistItems.length === 0) return
-    setQueueState((prev) => {
-      if (!prev.listId || prev.items.length > 0) return prev
-      const index = prev.pendingListIndex !== undefined
-        ? Math.min(playlistItems.length - 1, Math.max(0, prev.pendingListIndex))
-        : (playlistInfo.currentIndex ?? (prev.videoId ? Math.max(0, playlistItems.indexOf(prev.videoId)) : 0))
-      return {
-        ...prev,
-        items: playlistItems,
-        index,
-        pendingListIndex: undefined,
-        videoId: prev.videoId ?? playlistItems[index],
-      }
-    })
-  }, [watch?.playlist])
+    if (loads || !activeVideoId || !comes) return
+    return followRefusal(() => askEmbedRefusal(activeVideoId), answer => onRefusal(activeVideoId, answer), refusal)
+  }, [loads, activeVideoId, comes])
 
   useEffect(() => {
     if (config.chromeless || !watch?.title) return
@@ -434,13 +435,10 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
   useEffect(() => {
     endedByEndAtRef.current = false
     errorEmittedKeyRef.current = undefined
-    setPosterTier('maxres')
     setFailed(false)
   }, [activeVideoId, queueState.loadNonce])
 
-  const missingVideo = !activeVideoId && !playlistFetching && (!queueState.listId || Boolean(playlistError) || queueState.items.length === 0)
-
-  const segments = useSponsorSegments(config.sponsorBlock && started ? activeVideoId : undefined, config.sponsorBlock)
+  const missingVideo = !activeVideoId && !asking
 
   const watchHref = activeVideoId
     ? `${hostOrigin}/watch?v=${encodeURIComponent(activeVideoId)}${queueState.listId ? `&list=${encodeURIComponent(queueState.listId)}` : ''}`
@@ -485,24 +483,6 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
     const target = previousQueueIndex(queueState.index, count, { loop })
     return target !== undefined ? () => playAtQueueIndex(target) : undefined
   }, [queueState.items.length, queueState.index, loop, playAtQueueIndex])
-
-  const relatedSuggestions = useMemo<UpNext[]>(() => {
-    if (!activeVideoId || !watch?.related) return []
-    const ownerChannelId = watch.channel?.id
-    return watch.related
-      .filter((item) => {
-        if (item.id === activeVideoId || item.isShort) return false
-        if (config.rel === 0 && ownerChannelId) return item.channel?.id === ownerChannelId
-        return true
-      })
-      .map(item => ({
-        ...item,
-        id: item.id,
-        title: item.title,
-        thumbnail: item.thumbnail,
-        channel: item.channel ? { ...item.channel } : undefined,
-      }))
-  }, [activeVideoId, watch?.related, watch?.channel?.id, config.rel])
 
   const latestRef = useRef({
     config,
@@ -930,13 +910,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
     packageBridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.ENDED)
   }, [])
 
-  const singleVideoLoop = loop && queueState.items.length <= 1
-  const dropPoster = () => setPosterTier(tier => tier === 'maxres' ? 'hq' : 'none')
-  const posterUrl = activeVideoId && posterTier !== 'none'
-    ? `https://i.ytimg.com/vi/${encodeURIComponent(activeVideoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
-    : undefined
-
-  const title = watch?.title ?? (watchFetching ? 'Loading...' : undefined)
+  const title = watch?.title ?? (asking ? 'Loading...' : undefined)
   const titleBar = !config.chromeless && config.showTitle && title && !refused && watchHref
     ? (
       <div className='embed-title-bar' data-embed-title-bar='true'>
@@ -977,6 +951,8 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
       data-embed-bg={config.background}
       data-embed-color={config.color}
       data-embed-state={String(currentState)}
+      onPointerOver={want}
+      onFocusIn={want}
     >
       <div
         className='embed-frame'
@@ -988,7 +964,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
               ? undefined
               : (
                 <div className='embed-status' data-embed-status='true'>
-                  {playlistQueryActive && playlistFetching ? 'Loading...' : 'Video unavailable'}
+                  {asking ? 'Loading...' : 'Video unavailable'}
                 </div>
               ))
           : !started && !config.chromeless
@@ -998,25 +974,10 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
                 data-embed-facade='true'
                 onClick={refused ? undefined : (event: MouseEvent) => { if (!(event.target as Element).closest('a')) startPlayback() }}
               >
-                {posterUrl && !refused
-                  ? (
-                    <img
-                      className='embed-poster'
-                      src={posterUrl}
-                      alt=''
-                      aria-hidden='true'
-                      referrerpolicy='no-referrer'
-                      onLoad={(event: TargetedEvent<HTMLImageElement>) => {
-                        // YouTube's grey stand-in for a picture that it does not have
-                        if (event.currentTarget.naturalWidth <= 120) dropPoster()
-                      }}
-                      onError={dropPoster}
-                    />
-                  )
-                  : undefined}
+                {!refused ? <EmbedPoster key={`${activeVideoId}:${queueState.loadNonce}`} videoId={activeVideoId} /> : undefined}
                 {titleBar}
                 {refusal
-                  ? <RefusalScreen refusal={refusal} videoId={activeVideoId} offer={watch?.offerText} embedded />
+                  ? <RefusalScreen refusal={refusal} videoId={activeVideoId} offer={watch?.offerText} />
                   : (
                     <button type='button' className='embed-play' data-embed-play='true' aria-label='Play'>
                       <Play size={26} fill='currentColor' strokeWidth={0} aria-hidden='true' />
@@ -1025,79 +986,33 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
                 {config.controls && !config.modestBranding && !refused && watchHref ? <WatchOnFTube href={watchHref} /> : undefined}
               </div>
             )
-            : config.chromeless && refused
-              ? undefined
-              : (
-                <>
-                  {titleBar}
-                  <VideoPlayer
-                    key={`embed:${activeVideoId}:${queueState.loadNonce}`}
-                    videoId={activeVideoId}
-                    list={queueState.listId}
-                    title={watch?.title ?? undefined}
-                    channelName={watch?.channel?.name ?? undefined}
-                    offer={watch?.offerText}
-                    startAt={queueState.startAt}
-                    defaultLoop={singleVideoLoop}
-                    ambientMode={config.ambientMode}
-                    annotations={config.showAnnotations}
-                    segments={segments}
-                    teasers={watch?.cardTeasers}
-                    cardsAvatar={watch?.channelCard?.avatar}
-                    onVideoElement={onVideoElement}
-                    upNext={{
-                      autoplay: queueState.items.length > 1 && Boolean(onNextVideo),
-                      onAutoplay: () => {},
-                      queued: () => queueState.items.length > 1 && Boolean(onNextVideo),
-                      pick: undefined,
-                      suggestions: relatedSuggestions,
-                      onNext: onNextVideo,
-                      onPrevious: onPreviousVideo,
-                      onOpen: (target: UpNext) => {
-                        const targetIndex = queueState.items.indexOf(target.id)
-                        if (targetIndex >= 0) {
-                          playAtQueueIndex(targetIndex)
-                          return
-                        }
-                        if (target.id) {
-                          const targetUrl = `${hostOrigin}${upNextHref(target)}`
-                          window.open(targetUrl, '_blank', 'noopener,noreferrer')
-                        }
-                      },
-                    }}
-                    embed={{
-                      autoPlay: config.chromeless ? config.autoplay : started,
-                      muted: config.mute,
-                      volume: config.volume,
-                      playbackRate: config.playbackRate,
-                      quality: config.quality,
-                      chromeless: config.chromeless,
-                      showControls: config.controls,
-                      disableKeyboard: config.disableKeyboard,
-                      allowFullscreen: config.allowFullscreen,
-                      allowPip: config.allowPip,
-                      fit: config.fit,
-                      background: config.background,
-                      accentColor: config.color,
-                      playsInline: config.playsInline,
-                      ccLoadPolicy: config.ccLoadPolicy,
-                      ccLangPref: config.ccLangPref,
-                      hl: config.hl,
-                      isolateSettings: true,
-                      liveControlRef,
-                      endAt: queueState.endAt,
-                      onEndReached,
-                      onFatalError,
-                      refusal,
-                      onControllerReady,
-                      watchHref: config.modestBranding ? undefined : watchHref,
-                    }}
-                  />
-                </>
-              )}
+            : titleBar}
+        {loads
+          ? (
+            <Player
+              config={config}
+              queue={queueState}
+              started={started}
+              words={watch}
+              refusal={refusal}
+              refused={refused}
+              loop={loop && queueState.items.length <= 1}
+              watchHref={watchHref}
+              liveControlRef={liveControlRef}
+              onNext={onNextVideo}
+              onPrevious={onPreviousVideo}
+              playAt={playAtQueueIndex}
+              onList={onList}
+              onWords={onWords}
+              onRefusal={onRefusal}
+              onVideoElement={onVideoElement}
+              onControllerReady={onControllerReady}
+              onEndReached={onEndReached}
+              onFatalError={onFatalError}
+            />
+          )
+          : undefined}
       </div>
     </div>
   )
 }
-
-export default EmbedPage

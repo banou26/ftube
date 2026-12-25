@@ -32,7 +32,7 @@ import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useHistoryState } from 'wouter/use-browser-location'
 
-import { resetEngine, startEngine } from '../engine/client'
+import { askRefusal, resetEngine, startEngine } from '../engine/client'
 import { lineIsToBlame } from '../engine/line'
 import { freeLine, lineIsBusy, startedSlowly } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
@@ -77,6 +77,7 @@ import { pictureOf } from './end-screen-layout'
 import type { NativeTransitionController } from './ios-playback'
 
 import { followTurns, getFullscreenElement, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
+import { GetExtension } from './get-extension'
 import { bindNativeTransitionResume } from './ios-playback'
 import { endLouder } from './louder'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
@@ -108,6 +109,7 @@ import { TimedCommentsOverlay } from './timed-comments-overlay'
 import { endAction, REFUSED_SECONDS } from './up-next'
 import { usePlayerState } from './use-player-state'
 import { stepVideoVolume, toggleVideoMute, volumeText } from './volume'
+import { signIn } from '../sign-in'
 import { postFinished } from '../social/finished'
 import { INACTIVE_LIVE_ACTIVITY_STATE, watchLiveActivity } from '../social/live-activity'
 
@@ -625,7 +627,7 @@ const VideoPlayer = (
   const coming = isComing(refusal)
   // a stream that has not begun plays by itself once it does
   useEffect(() => coming
-    ? followRefusal(videoId, answer => isComing(answer) ? setRefusal(answer) : setAttempt(value => value + 1), refusal)
+    ? followRefusal(() => askRefusal(videoId), answer => isComing(answer) ? setRefusal(answer) : setAttempt(value => value + 1), refusal)
     : undefined, [refusal])
   // what waited for the video on a slow line waits for nothing then
   useEffect(() => {
@@ -2464,7 +2466,15 @@ const VideoPlayer = (
         )
         : undefined}
       {!isChromeless && refusal
-        ? <RefusalScreen refusal={refusal} videoId={videoId} offer={offer} embedded={isEmbed} onInstalled={() => setAttempt((value) => value + 1)} />
+        ? (
+          <RefusalScreen
+            refusal={refusal}
+            videoId={videoId}
+            offer={offer}
+            onSignIn={isEmbed ? undefined : signIn}
+            extension={isEmbed ? undefined : <GetExtension className='refusal-action extension' onInstalled={() => setAttempt((value) => value + 1)} />}
+          />
+        )
         : undefined}
       {!isChromeless && (!embed || embed.showControls) && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} />

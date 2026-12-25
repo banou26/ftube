@@ -44,9 +44,11 @@ test('production build boots with the import map and navigates to lazy routes wi
   const remappedKeys = new Set(Object.entries(imports).filter(([key, target]) => key !== target).map(([key]) => key))
   expect(remappedKeys.size).toBeGreaterThan(20)
 
-  const entrySrc = await page.locator('script[type="module"][src^="/assets/app-"]').getAttribute('src')
-  expect(entrySrc).toBeTruthy()
-  const entryCode = readFileSync(`${BUILD}${entrySrc!.slice(1)}`, 'utf8')
+  // the app's list of its pages is in one of the files that the page starts with
+  const started = await page.locator('script[type="module"][src^="/assets/"], link[rel="modulepreload"][href^="/assets/"]')
+    .evaluateAll(files => files.map(file => file.getAttribute('src') ?? file.getAttribute('href')!))
+  expect(started).toContainEqual(expect.stringMatching(/^\/assets\/app-/))
+  const startCode = started.map(file => readFileSync(`${BUILD}${file.slice(1)}`, 'utf8')).join('\n')
 
   const routes = [
     { path: '/privacy', chunk: 'privacy', heading: 'Privacy' },
@@ -62,7 +64,7 @@ test('production build boots with the import map and navigates to lazy routes wi
     // the stable key does not exist on disk, so importing it can only succeed through the browser's import map
     expect(existsSync(`${BUILD}${stableKey.slice(1)}`)).toBe(false)
     expect(existsSync(`${BUILD}${hashedTarget.slice(1)}`)).toBe(true)
-    expect(entryCode).toContain(`./${stableKey.slice('/assets/'.length)}`)
+    expect(startCode).toContain(`./${stableKey.slice('/assets/'.length)}`)
     return { stableKey, hashedTarget }
   })
 
@@ -125,4 +127,28 @@ test('embed route boots the in-process local engine and lazy embed chunk with ze
   expect(assetResponses.filter(({ status }) => status !== 200)).toEqual([])
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
+})
+
+test('an embed on another page starts with a tenth of the app\'s files, and has all it needs to play once somebody wants it (APP-2445)', async ({ page }) => {
+  const problems: string[] = []
+  const files: { path: string, status: number }[] = []
+  page.on('pageerror', error => problems.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
+  page.on('response', (response) => {
+    const { origin: from, pathname: path } = new URL(response.url())
+    if (from === origin && path.startsWith('/assets/')) files.push({ path, status: response.status() })
+  })
+  await page.route(`${origin}/host`, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><iframe src="/embed/dQw4w9WgXcQ" width="640" height="360"></iframe>' }))
+  await page.goto(`${origin}/host`)
+  const embed = page.frameLocator('iframe')
+  await expect(embed.getByRole('link', { name: 'Rick Astley', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(embed.getByRole('button', { name: 'Play' })).toBeVisible()
+  expect(files.length).toBeLessThan(20)
+
+  await page.locator('iframe').hover()
+  await expect(embed.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 60_000 })
+  const listed = await embed.locator('#route-preload').evaluate(list => (JSON.parse(list.textContent!) as { embed: string[] }).embed)
+  await expect.poll(() => listed.filter(path => !files.some(file => file.path === path))).toEqual([])
+  expect(files.filter(({ status }) => status !== 200)).toEqual([])
+  expect(problems).toEqual([])
 })

@@ -4,6 +4,7 @@ import { startEngine } from '../engine/client'
 import { noteWorkingSignIn } from '../engine/saved-sign-in'
 import { noteAccount } from '../engine/signed-in'
 import { keptWatch } from '../offline/source'
+import { markStartup } from '../perf'
 import { ownPlaylists } from '../playlists/source'
 import { isEngineFailure, SOURCE_CURSOR_ARGUMENT, SOURCE_METHODS, SOURCE_REPLAY } from './types'
 
@@ -15,6 +16,22 @@ let source = new Promise<SourceApi>((resolve) => {
 export const setSource = (next: SourceApi) => {
   resolveSource(next)
   source = Promise.resolve(next)
+}
+
+/** Starts the engine as a page begins, and says on its root element once it is there, or why it is not. */
+export const startSource = async (options?: Parameters<typeof startEngine>[0]) => {
+  const { dataset } = document.documentElement
+  try {
+    const next = await startEngine(options)
+    setSource(next)
+    markStartup('engine-ready')
+    dataset.engine = 'ready'
+    return next
+  } catch (error) {
+    dataset.engine = 'error'
+    dataset.engineError = error instanceof Error ? error.message : String(error)
+    return undefined
+  }
 }
 
 const callSource = async <Result>(call: (api: SourceApi) => Promise<Result>, retry = true) => {

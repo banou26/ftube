@@ -56,6 +56,7 @@ import { SpeedPicker } from './speed-picker'
 import { SEGMENT_CATEGORIES, segmentColor } from './segment-options'
 import { isTouchPointer, shouldIgnoreHoverPointer } from './surface-interaction'
 import { VolumeControl } from './volume-control'
+import { WatchOnFTube } from './watch-on-ftube'
 
 // Keep the editor off the normal playback path.
 const LayoutEditor = lazy(() => import('../components/player-layout-editor').then(module => ({ default: module.PlayerLayoutEditor })))
@@ -1657,21 +1658,6 @@ type ControlsProps = {
   /** Active Discord Rich Presence broadcast state for rendering the player indicator. */
   liveActivity?: LiveActivityBroadcastState
 }
-
-/** Leads from a player on another site to the video's own page. */
-export const WatchOnFTube = ({ href }: { href: string }) => (
-  <a
-    className='control embed-brand'
-    data-control-id='embed-brand'
-    href={href}
-    target='_blank'
-    rel='noopener noreferrer'
-    aria-label='Watch on FTube'
-    title='Watch on FTube'
-  >
-    FTube
-  </a>
-)
 
 export const PlayerControls = (
   {

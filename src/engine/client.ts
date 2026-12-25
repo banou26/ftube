@@ -251,4 +251,7 @@ export const startEngine = (options?: { deferAgent?: boolean, warmAgent?: boolea
   return engine
 }
 
+/** Why YouTube does not play a video, or undefined when it does, asked the way the video itself comes. */
+export const askRefusal = async (videoId: string) => (await startEngine()).askRefusal(videoId)
+
 export const resetEngine = () => invalidateEngine(engineGeneration, new Error('yt-client: engine reset'))

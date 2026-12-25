@@ -1,0 +1,145 @@
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+import { askEmbedRefusal, askEmbedWords } from '../../../src/player/embed-words'
+
+const askThroughFrame = vi.hoisted(() => vi.fn<(url: string, init: RequestInit) => Promise<Response>>())
+
+vi.mock('../../../src/frame/ask-frame', () => ({ askThroughFrame }))
+
+const notice = (title: string, description: string) =>
+  ({ playerInterstitialRenderer: { content: { interstitialViewModel: { title: { content: title }, description: { content: description } } } } })
+
+// what YouTube says to a question without the number of a player, cut down (2026-12-26)
+const PLAYS = {
+  status: 'UNPLAYABLE',
+  reason: 'The page needs to be reloaded.',
+  errorScreen: { playerErrorMessageRenderer: { reason: { runs: [{ text: 'The page needs to be reloaded.' }] } } },
+}
+const GONE = { status: 'ERROR', reason: 'This video is unavailable', errorScreen: notice('Video unavailable', 'This video is unavailable') }
+const NOT_HERE = {
+  status: 'UNPLAYABLE',
+  reason: 'Video unavailable',
+  errorScreen: notice('Video unavailable', 'The uploader has not made this video available in your country'),
+}
+const FILM = { status: 'UNPLAYABLE', reason: 'Video unavailable', errorScreen: notice('Video unavailable', 'This video is not available') }
+const AGE = {
+  status: 'LOGIN_REQUIRED',
+  reason: 'Sign in to confirm your age',
+  errorScreen: notice('Sign in to confirm your age', 'This video may be inappropriate for some users.'),
+  desktopLegacyAgeGateReason: 1,
+}
+const ROBOT = { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' }
+const COMING = {
+  status: 'LIVE_STREAM_OFFLINE',
+  reason: 'This live event will begin in 2 days.',
+  liveStreamability: {
+    liveStreamabilityRenderer: {
+      offlineSlate: { liveStreamOfflineSlateRenderer: { scheduledStartTime: '1798455600', mainText: { runs: [{ text: 'Live in ' }, { text: '2 days' }] } } },
+      pollDelayMs: '15000',
+    },
+  },
+}
+
+const nextOf = (videoId: string | undefined, title?: string, { badges, list }: { badges?: object[], list?: string[] } = {}) => ({
+  contents: {
+    twoColumnWatchNextResults: {
+      results: { results: { contents: title ? [{ videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] }, badges } }, {}, {}] : [{}] } },
+      ...(list && { playlist: { playlist: { contents: list.map(id => ({ playlistPanelVideoRenderer: { videoId: id } })) } } }),
+    },
+  },
+  ...(videoId && { currentVideoEndpoint: { watchEndpoint: { videoId } } }),
+})
+
+const FILM_BADGES = [
+  { metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_SIMPLE', label: 'CC' } },
+  { metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_YPC', label: 'Free with ads' } },
+]
+
+const answer = (next: object, playabilityStatus: object, videoDetails?: object) => askThroughFrame.mockImplementation(async url =>
+  Response.json(url.includes('/v1/next?') ? next : { playabilityStatus, videoDetails }))
+
+const BLENDER = { author: 'Blender', channelId: 'UCSMOQeBJ2RAnuFungnQOxLg' }
+
+const asked = () => askThroughFrame.mock.calls.map(([url, init]) => ({
+  endpoint: new URL(url).pathname.replace('/youtubei/v1/', ''),
+  ...JSON.parse(init.body as string) as { context: { client: object } } & Record<string, unknown>,
+}))
+
+beforeEach(() => {
+  askThroughFrame.mockReset()
+  vi.stubGlobal('navigator', { language: 'ja' })
+})
+
+describe('askEmbedWords', () => {
+  it('reads what an embed shows out of two small answers, the title in the browser\'s language', async () => {
+    answer(nextOf('aqz-KE-bpKQ', 'Big Buck Bunny 60fps 4K'), PLAYS, BLENDER)
+    expect(await askEmbedWords({ videoId: 'aqz-KE-bpKQ' })).toEqual({
+      words: { id: 'aqz-KE-bpKQ', title: 'Big Buck Bunny 60fps 4K', offerText: undefined, channel: { id: BLENDER.channelId, name: 'Blender' } },
+      refusal: undefined,
+      videoIds: [],
+    })
+    expect(asked()).toMatchObject([
+      { endpoint: 'next', videoId: 'aqz-KE-bpKQ', context: { client: { clientName: 'WEB', acceptLanguage: 'ja' } } },
+      { endpoint: 'player', videoId: 'aqz-KE-bpKQ', context: { client: { clientName: 'WEB', hl: 'en' } } },
+    ])
+    // YouTube answers for the language of `hl` where there is one
+    expect(asked()[0]!.context.client).not.toHaveProperty('hl')
+    for (const [url, { credentials }] of askThroughFrame.mock.calls) {
+      expect([new URL(url).searchParams.has('$fields'), credentials]).toEqual([true, 'omit'])
+    }
+  })
+
+  it('says why a film does not play and what it takes to watch it', async () => {
+    answer(nextOf('YF0lpFHGO-M', 'A film', { badges: FILM_BADGES }), FILM, { author: 'YouTube Movies', channelId: 'UCB-SkWJhfUohQJgjHRdKIRw' })
+    expect(await askEmbedWords({ videoId: 'YF0lpFHGO-M' })).toMatchObject({
+      words: { title: 'A film', offerText: 'Free with ads' },
+      refusal: { status: 'UNPLAYABLE', title: 'Video unavailable', final: true },
+    })
+  })
+
+  it('has no title for a video that is gone, and says so', async () => {
+    answer(nextOf(undefined), GONE)
+    expect(await askEmbedWords({ videoId: 'xxxxxxxxxxx' })).toMatchObject({
+      words: { id: 'xxxxxxxxxxx', title: undefined, channel: undefined },
+      refusal: { title: 'Video unavailable', description: 'This video is unavailable', final: true },
+    })
+  })
+
+  it('finds the video of a list, and the others in it', async () => {
+    answer(nextOf('pFWvGjPg9Us', 'The fourth', { list: ['_ZUqEla8nko', 'eWpr7qU8hJs', 'hUYP14z7zOQ', 'pFWvGjPg9Us'] }), PLAYS, BLENDER)
+    expect(await askEmbedWords({ listId: 'PLTEST1', index: 3 })).toMatchObject({
+      words: { id: 'pFWvGjPg9Us', title: 'The fourth' },
+      videoIds: ['_ZUqEla8nko', 'eWpr7qU8hJs', 'hUYP14z7zOQ', 'pFWvGjPg9Us'],
+    })
+    expect(asked()).toMatchObject([{ endpoint: 'next', playlistId: 'PLTEST1', playlistIndex: 3 }, { endpoint: 'player', videoId: 'pFWvGjPg9Us' }])
+  })
+
+  it('fails where YouTube does not answer the browser, so that the engine is asked', async () => {
+    askThroughFrame.mockImplementation(async () => new Response('', { status: 403 }))
+    await expect(askEmbedWords({ videoId: 'aqz-KE-bpKQ' })).rejects.toThrow('HTTP 403')
+    askThroughFrame.mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(askEmbedWords({ videoId: 'aqz-KE-bpKQ' })).rejects.toThrow('Failed to fetch')
+    // a private list, then a video with neither a title nor a reason
+    answer(nextOf(undefined), GONE)
+    await expect(askEmbedWords({ listId: 'PLPRIVATE' })).rejects.toThrow('without a video')
+    answer(nextOf('aqz-KE-bpKQ'), ROBOT)
+    await expect(askEmbedWords({ videoId: 'aqz-KE-bpKQ' })).rejects.toThrow('without a title')
+  })
+})
+
+describe('askEmbedRefusal', () => {
+  it.each([
+    ['plays', PLAYS, undefined],
+    // the video comes through FKN, from another country than the question
+    ['is not for this country', NOT_HERE, undefined],
+    ['is asked by what looks like a robot', ROBOT, undefined],
+    ['is gone', GONE, { title: 'Video unavailable', final: true }],
+    ['is not for everybody', AGE, { title: 'Sign in to confirm your age', final: true }],
+    ['has not begun', COMING, { title: 'Live in 2 days', startsAt: 1_798_455_600_000, pollMs: 15_000, final: false }],
+  ])('says of a video that %s what holds without the engine too', async (_which, status, refusal) => {
+    answer({}, status)
+    const said = await askEmbedRefusal('aqz-KE-bpKQ')
+    if (refusal) expect(said).toMatchObject(refusal)
+    else expect(said).toBeUndefined()
+  })
+})

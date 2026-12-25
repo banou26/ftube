@@ -16,6 +16,10 @@ const answersPage = (path: string) => {
   return respondWith.mock.calls.length > 0
 }
 
+it('leaves an embed to the site, which has a lighter page for it than the app', () => {
+  expect(['/embed/aqz-KE-bpKQ', '/embed?list=PLTEST1'].filter(answersPage)).toEqual([])
+})
+
 it('leaves the page that asks YouTube for ftube.fkn.app to the site, or the whole app would open in its hidden frame', () => {
   expect(answersPage('/watch?v=aqz-KE-bpKQ')).toBe(true)
   expect(answersPage('/__yt_engine__/ask')).toBe(false)

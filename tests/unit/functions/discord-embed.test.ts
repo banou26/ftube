@@ -559,6 +559,39 @@ describe('handleEmbedRequest and onRequest', () => {
   })
 })
 
+describe('an embed that waits for a press', () => {
+  const CHROME = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36'
+
+  /** The address that a request for `path` goes on to. */
+  const goesOnTo = async (path: string, headers: Record<string, string> = {}) => {
+    const request = new Request(`https://ftube.fkn.app${path}`, { headers: { 'user-agent': CHROME, 'sec-fetch-dest': 'iframe', ...headers } })
+    const next = vi.fn(async (_request?: Request) => new Response('page'))
+    await onRequest({ request, next, env: {} })
+    const [other = request] = next.mock.calls[0]!
+    return { path: other.url.replace('https://ftube.fkn.app', ''), etag: other.headers.get('if-none-match') }
+  }
+
+  it('gets a page of its own in a frame, where the browser can have it already', async () => {
+    const light = { path: '/embed-idle', etag: '"seen"' }
+    for (const path of ['/embed/aqz-KE-bpKQ', '/embed/aqz-KE-bpKQ?enablejsapi=1', '/embed?v=aqz-KE-bpKQ', '/embed/videoseries?list=PLTEST1']) {
+      expect(await goesOnTo(path, { 'if-none-match': '"seen"' })).toEqual(light)
+    }
+  })
+
+  it('gets the app\'s where it plays by itself, and so does one that is opened alone or by a browser that does not say', async () => {
+    for (const path of ['/embed/aqz-KE-bpKQ?autoplay=1', '/embed/aqz-KE-bpKQ?ui=0', '/watch?v=aqz-KE-bpKQ']) {
+      expect((await goesOnTo(path)).path).toBe(path)
+    }
+    for (const dest of ['document', '']) {
+      expect((await goesOnTo('/embed/aqz-KE-bpKQ', { 'sec-fetch-dest': dest })).path).toBe('/embed/aqz-KE-bpKQ')
+    }
+  })
+
+  it('is asked about on every address that Pages runs the function for', () => {
+    expect(routes.include).toEqual(expect.arrayContaining(['/embed', '/embed/*']))
+  })
+})
+
 describe('/oembed endpoint', () => {
   it('returns YouTube-compatible oEmbed JSON with FTube iframe html for FTube and YouTube URLs', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({

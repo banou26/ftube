@@ -104,7 +104,7 @@ export default defineConfig({
             },
             {
               name: 'watch',
-              test: /src[\\/]routes[\\/](?:watch|shorts|embed)\./,
+              test: /src[\\/](?:routes[\\/](?:watch|shorts|embed)|player[\\/]embed-player)\./,
               priority: 30,
             },
             {

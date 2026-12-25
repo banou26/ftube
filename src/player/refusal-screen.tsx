@@ -1,12 +1,9 @@
+import type { ComponentChildren } from 'preact'
 import type { PlaybackRefusal } from '../frame/protocol'
 
 import { css } from '@emotion/react'
 
-import { EXTENSION_URL, useExtensionExposed } from '../components/extension-notice'
-import { promptExtensionInstall } from '../engine/platform'
-import { readSignedIn } from '../engine/signed-in'
 import { isComing, NOT_IN_FTUBE } from '../frame/protocol'
-import { signIn } from '../sign-in'
 import { startText } from './coming'
 
 // youtube.com's two screens, measured in its 880 px player on 2026-11-10
@@ -204,31 +201,16 @@ const style = css`
 `
 
 /**
- * The way to FKN's extension on a computer without it, which plays a video that YouTube refuses where FKN's server is.
- * There is none for Safari, and an account gains nothing: FKN's page asks for it from that server with the extension too.
- */
-export const GetExtension = ({ className, onInstalled }: { className: string, onInstalled?: () => void }) => {
-  if (useExtensionExposed() !== false || readSignedIn() || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches) return null
-  const install = () => {
-    void promptExtensionInstall('Play this video in FTube').then(
-      (installed) => { if (installed) onInstalled?.() },
-      () => window.open(EXTENSION_URL, '_blank', 'noreferrer'),
-    )
-  }
-  return <button type='button' className={className} onClick={install}>Get the extension</button>
-}
-
-/**
  * What the player shows in place of a video upstream refused, laid out as youtube.com does. A film, which says in `offer`
- * what it takes to watch it, and a video refused where FKN's server is lead to youtube.com. A player on another site offers
- * neither the extension nor Sign in.
+ * what it takes to watch it, and a video refused where FKN's server is lead to youtube.com, the second also to the
+ * `extension` (./get-extension.tsx). A player on another site offers neither that nor Sign in, and so has no `onSignIn`.
  */
-export const RefusalScreen = ({ refusal, videoId, offer, embedded = false, onInstalled }: {
+export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, extension }: {
   refusal: PlaybackRefusal
   videoId: string
   offer?: string | null
-  embedded?: boolean
-  onInstalled?: () => void
+  onSignIn?: () => void
+  extension?: ComponentChildren
 }) => {
   if (isComing(refusal)) {
     return (
@@ -265,7 +247,7 @@ export const RefusalScreen = ({ refusal, videoId, offer, embedded = false, onIns
           <a className='refusal-action' href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>
             Watch on YouTube
           </a>
-          {offer || embedded ? undefined : <GetExtension className='refusal-action extension' onInstalled={onInstalled} />}
+          {offer ? undefined : extension}
         </div>
       </div>
     )
@@ -274,8 +256,8 @@ export const RefusalScreen = ({ refusal, videoId, offer, embedded = false, onIns
     <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
       <p className='refusal-title'>{refusal.title}</p>
       {description}
-      {refusal.signIn && !embedded
-        ? <button type='button' className={refusal.largeSignIn ? 'refusal-action large' : 'refusal-action'} title='Sign in' onClick={signIn}>Sign in</button>
+      {refusal.signIn && onSignIn
+        ? <button type='button' className={refusal.largeSignIn ? 'refusal-action large' : 'refusal-action'} title='Sign in' onClick={onSignIn}>Sign in</button>
         : undefined}
     </div>
   )

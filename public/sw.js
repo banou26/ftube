@@ -2,7 +2,7 @@ const SHELL_CACHE = 'ftube-shell-__FTUBE_BUILD_ID__'
 // the build writes the list here (vite.config.ts)
 const FILES = '__FTUBE_FILES__'
 const SHELL_KEY = new Request('/', { method: 'GET' })
-const SKIP_PREFIXES = ['/__yt_scramjet__/', '/__yt_engine__/', '/__oembed', '/oembed', '/api/']
+const SKIP_PREFIXES = ['/__yt_scramjet__/', '/__yt_engine__/', '/__oembed', '/oembed', '/api/', '/embed']
 // a connection can be up and dead, and then no request ever ends
 const PATIENCE_MS = 4_000
 

@@ -1,3 +1,5 @@
+import type { EmbedPageProps } from './routes/embed'
+
 import { css } from '@emotion/react'
 import { Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -49,7 +51,11 @@ const ClipPage = lazyRoute(() => import('./routes/clip'))
 const DownloadsPage = lazyRoute(() => import('./routes/downloads'))
 const EasterEggPage = lazyRoute(() => import('./routes/easter-egg'))
 const EasterEggOverlay = lazyRoute(() => import('./easter-egg/overlay'))
-const EmbedPage = lazyRoute(() => import('./routes/embed'))
+// both at once: an embed that plays by itself needs the player as soon as its page
+const EmbedPage = lazyRoute(async () => {
+  const [{ EmbedPage: Page }, { EmbedPlayer }] = await Promise.all([import('./routes/embed'), import('./player/embed-player')])
+  return { default: (props: Omit<EmbedPageProps, 'Player'>) => <Page {...props} Player={EmbedPlayer} /> }
+})
 const ExplorePage = lazyRoute(() => import('./routes/explore'))
 const FeedChannelsPage = lazyRoute(() => import('./routes/feed-channels'))
 const FeedClipsPage = lazyRoute(() => import('./routes/feed-clips'))
@@ -564,8 +570,8 @@ export const App = () => {
       <ErrorBoundary key={`${mountedEmbed.sessionId}:${route.openId}`}>
         <Suspense fallback={<div data-embed-root='true' data-embed-loading='true' style={{ position: 'fixed', inset: 0, background: bg }} />}>
           <EmbedPage
-            overridePathname={route.pathname}
-            overrideSearch={route.search}
+            pathname={route.pathname}
+            search={route.search}
             openId={route.openId}
             packageBridge={mountedEmbed.bridge}
           />
@@ -578,7 +584,7 @@ export const App = () => {
     return (
       <ErrorBoundary key={`${location}${search}`}>
         <Suspense fallback={<div data-embed-root='true' data-embed-loading='true' style={{ position: 'fixed', inset: 0, background: bg }} />}>
-          <EmbedPage />
+          <EmbedPage pathname={location} search={search} />
         </Suspense>
       </ErrorBoundary>
     )

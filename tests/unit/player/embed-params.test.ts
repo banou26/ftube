@@ -8,6 +8,7 @@ import {
   isEmbedPath,
   parseEmbedQuality,
   parseEmbedRoute,
+  waitsForPress,
 } from '../../../src/player/embed-params'
 
 describe('isEmbedPath and embedOrigin', () => {
@@ -33,6 +34,20 @@ describe('isEmbedPath and embedOrigin', () => {
     expect(embedOrigin('javascript:alert(1)')).toBe('https://ftube.fkn.app')
     expect(clampEmbedPlaybackRate(0.1)).toBe(0.25)
     expect(clampEmbedPlaybackRate(10)).toBe(4)
+  })
+})
+
+describe('waitsForPress', () => {
+  const waits = (path: string) => waitsForPress(new URL(path, 'https://ftube.fkn.app'))
+
+  it('is true of each embed that shows a play button first', () => {
+    const paths = ['/embed/aqz-KE-bpKQ', '/embed/videoseries?list=PLTEST1', '/embed?v=aqz-KE-bpKQ', '/embed/aqz-KE-bpKQ?autoplay=0&enablejsapi=1&controls=0']
+    expect(paths.filter(path => !waits(path))).toEqual([])
+  })
+
+  it('is false of one that plays by itself or shows nothing of FTube, and of every other page', () => {
+    const paths = ['/embed/aqz-KE-bpKQ?autoplay=1', '/embed/aqz-KE-bpKQ?ui=0', '/embed/aqz-KE-bpKQ?chromeless=1', '/watch?v=aqz-KE-bpKQ', '/', '/embedded']
+    expect(paths.filter(waits)).toEqual([])
   })
 })
 

@@ -3,19 +3,21 @@ import { startupTiming } from './perf'
 
 let waiting: string[] = []
 
+const preload = (href: string) => {
+  const link = document.createElement('link')
+  link.rel = 'modulepreload'
+  // the same request mode as Vite's own preload links and the import
+  link.crossOrigin = ''
+  link.href = href
+  document.head.append(link)
+}
+
 const warm = () => {
   const batch = waiting
   waiting = []
   return Promise.allSettled(batch.map(href => fetch(href, { priority: 'low' })
     .then(response => response.ok ? response.arrayBuffer() : Promise.reject(response.status))
-    .then(() => {
-      const link = document.createElement('link')
-      link.rel = 'modulepreload'
-      // the same request mode as Vite's own preload links and the import
-      link.crossOrigin = ''
-      link.href = href
-      document.head.append(link)
-    }, (status: unknown) => {
+    .then(() => preload(href), (status: unknown) => {
       if (status !== 404) waiting.push(href)
     })))
 }
@@ -64,5 +66,10 @@ export const onlyReloadHelps = async () => {
 /** The files the build listed in the app's `index.html` for `warmLazyCode`; none under the dev server. */
 export const lazyCodeList = (): string[] => JSON.parse(document.getElementById('lazy-code')?.textContent ?? '[]')
 
+const routeCodeList = (route: 'watch' | 'embed'): string[] => JSON.parse(document.getElementById('route-preload')?.textContent ?? '{}')[route] ?? []
+
 /** The ones among them that a video's page is made of. */
-export const watchCodeList = (): string[] => JSON.parse(document.getElementById('route-preload')?.textContent ?? '{}').watch ?? []
+export const watchCodeList = () => routeCodeList('watch')
+
+/** Downloads at once all that an embed's page needs to play, where each import would only find the files of the next. */
+export const preloadEmbedCode = () => routeCodeList('embed').forEach(preload)

@@ -1,11 +1,11 @@
-import type { Page } from '@playwright/test'
+import type { FrameLocator, Page, Route } from '@playwright/test'
 import type { PlaybackRefusal } from '../../src/frame/protocol'
 import type { SourceWatchMeta } from '../../src/sources/types'
 
 import { installEngineHook } from './mock-engine'
 import { keepFknAway, rejectFramePlayback } from './mock-playback'
 import { expect, test } from './test'
-import { NOT_IN_FTUBE, PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { isComing, NOT_IN_FTUBE, PLAYBACK_REFUSED } from '../../src/frame/protocol'
 
 const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1e293b"/></svg>',
@@ -272,6 +272,54 @@ const installIframeEngineMock = (page: Page, thumbUrl: string) => installEngineH
   }
 }, thumbUrl, { allowSubframes: true })
 
+/** What YouTube says of a video to the browser itself, which is all that an embed asks until somebody wants the video. */
+type Said = { title?: string, refusal?: PlaybackRefusal, list?: string[] }
+
+const playabilityOf = (refusal: PlaybackRefusal | undefined) => {
+  // to a question without the number of a player, of each video that plays
+  if (!refusal) return { status: 'UNPLAYABLE', reason: 'The page needs to be reloaded.' }
+  const { status, title, description, startsAt = 0, pollMs } = refusal
+  if (isComing(refusal)) {
+    const slate = { liveStreamOfflineSlateRenderer: { scheduledStartTime: String(startsAt / 1_000), mainText: { runs: [{ text: title }] } } }
+    return { status, liveStreamability: { liveStreamabilityRenderer: { offlineSlate: slate, pollDelayMs: String(pollMs) } } }
+  }
+  const notice = { title: { content: title }, description: { content: description } }
+  return {
+    status,
+    errorScreen: { playerInterstitialRenderer: { content: { interstitialViewModel: notice } } },
+    ...(status === 'LOGIN_REQUIRED' && { desktopLegacyAgeGateReason: 1 }),
+  }
+}
+
+const INNERTUBE = /^https:\/\/www\.youtube\.com\/youtubei\/v1\/(next|player)\?/
+
+/** Answers the questions of an embed that nobody wants yet, and lists them as they come. */
+const answerBrowser = async (page: Page, said: Said = {}) => {
+  const asked: { videoId?: string, playlistId?: string, playlistIndex?: number }[] = []
+  await page.route(INNERTUBE, async (route) => {
+    const question = route.request().postDataJSON() as (typeof asked)[number]
+    const { videoId = said.list?.[question.playlistIndex ?? 0] } = question
+    const next = route.request().url().includes('/next?')
+    if (next) asked.push(question)
+    const title = said.refusal && !isComing(said.refusal) ? undefined : said.title ?? `Asked by the browser: ${videoId}`
+    await route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: next
+        ? {
+            contents: {
+              twoColumnWatchNextResults: {
+                results: { results: { contents: [title ? { videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] } } } : {}] } },
+                playlist: { playlist: { contents: said.list?.map(id => ({ playlistPanelVideoRenderer: { videoId: id } })) } },
+              },
+            },
+            currentVideoEndpoint: { watchEndpoint: { videoId } },
+          }
+        : { playabilityStatus: playabilityOf(said.refusal), videoDetails: title && { author: 'Embed Channel', channelId: 'UC_SAME_CHANNEL' } },
+    })
+  })
+  return asked
+}
+
 type Refused = { refusal?: PlaybackRefusal, held?: Promise<void>, release?: () => void }
 
 /** What YouTube says of `embedvid1`, on its page and in its player. A page can change `window.refusal` as it goes, and hold back the player's answer. */
@@ -305,8 +353,16 @@ const installOfflineEmbedEnv = async (page: Page) => {
     route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }))
   await page.route('https://i.ytimg.com/**', route =>
     route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#111827"/></svg>' }))
+  // from the embed's own page: Playwright now and then misses the first request of a sandboxed frame, which Chrome gives a
+  // process of its own, and then YouTube itself answers (2 of 10, 2026-12-26)
+  await page.route('**/src/frame/ask-frame.ts*', route =>
+    route.fulfill({ contentType: 'text/javascript', body: 'export const askThroughFrame = (...asked) => fetch(...asked)\nexport const openAskFrame = () => {}' }))
+  await answerBrowser(page)
   await installIframeEngineMock(page, THUMB)
 }
+
+const sendToEmbed = (page: Page, func: string, args: unknown[] = []) => page.evaluate(([func, args]) =>
+  (window as unknown as { __sendEmbedCommand: (func: string, args: unknown[]) => void }).__sendEmbedCommand(func, args), [func, args] as const)
 
 const mountHostWithIframe = async (page: Page, iframeSrc: string, earlyCommands?: string[]) => {
   await page.unroute('**/__test_embed_host__').catch(() => {})
@@ -532,23 +588,24 @@ test.describe('before the press', () => {
 
   test('an embed says when a stream begins, with its picture and title, and gets its play button then', async ({ page, baseURL }) => {
     await installOfflineEmbedEnv(page)
-    await answerRefused(page, coming)
+    const said: Said = { refusal: { ...coming } }
+    await answerBrowser(page, said)
     await page.clock.install({ time: startsAt - 60_000 })
     await mountHostWithIframe(page, `/embed/embedvid1?enablejsapi=1&origin=${encodeURIComponent(new URL(baseURL!).origin)}`)
     const embed = page.frameLocator('#player')
     await expect(embed.locator('[data-refusal]')).toHaveText('Live in 2 daysDecember 28 at 6:00 AM', { timeout: 20_000 })
     await expect(embed.locator('.embed-poster')).toBeVisible()
-    await expect(embed.locator('[data-embed-title-bar]')).toContainText('Embed Title: embedvid1')
+    await expect(embed.locator('[data-embed-title-bar]')).toContainText('Asked by the browser: embedvid1')
     await expect(embed.locator('[data-embed-play], .spinner')).toHaveCount(0)
 
     await page.locator('#player').evaluate(frame => frame.setAttribute('width', '250'))
-    await inEmbed(page, () => { (window as unknown as Refused).refusal!.title = 'Waiting for a channel with quite a long name' })
+    said.refusal!.title = 'Waiting for a channel with quite a long name'
     await page.clock.fastForward(16_000)
     await expect(embed.locator('[data-refusal]')).toContainText('Waiting for a channel')
     const slate = (await embed.locator('.refusal-slate').boundingBox())!
     expect(slate.x + slate.width).toBeLessThan((await embed.getByRole('link', { name: 'Watch on FTube' }).boundingBox())!.x)
 
-    await inEmbed(page, () => { delete (window as unknown as Refused).refusal })
+    delete said.refusal
     await page.clock.fastForward(16_000)
     await expect(embed.locator('[data-embed-play]')).toBeVisible()
     await expect(embed.locator('[data-refusal]')).toHaveCount(0)
@@ -557,6 +614,7 @@ test.describe('before the press', () => {
 
   test('a press on a stream that has not begun waits for it, still with its picture and title', async ({ page, baseURL }) => {
     await installOfflineEmbedEnv(page)
+    await answerBrowser(page, { refusal: coming })
     await answerRefused(page, coming)
     await page.clock.install({ time: startsAt - 60_000 })
     await mountHostWithIframe(page, `/embed/embedvid1?enablejsapi=1&origin=${encodeURIComponent(new URL(baseURL!).origin)}`)
@@ -613,6 +671,7 @@ test.describe('before the press', () => {
   ]) {
     test(`an embed of ${name} says so and why, with nothing else and nothing to press`, async ({ page, baseURL }) => {
       await installOfflineEmbedEnv(page)
+      await answerBrowser(page, { refusal })
       await answerRefused(page, refusal, watch)
       const embed = page.frameLocator('#player')
       for (const start of ['', '&autoplay=1']) {
@@ -666,6 +725,8 @@ test.describe('before the press', () => {
     const embed = page.frameLocator('#player')
     for (const start of ['', '&autoplay=1']) {
       await mountHostWithIframe(page, `/embed/embedvid1?enablejsapi=1&origin=${encodeURIComponent(new URL(baseURL!).origin)}${start}`)
+      // the visitor's own browser hears from YouTube that it plays
+      if (!start) await embed.locator('[data-embed-play]').click({ timeout: 20_000 })
       await expect(embed.locator('.refusal-title')).toHaveText('YouTube doesn\'t play this video in FTube', { timeout: 20_000 })
       await expect(embed.getByRole('link')).toHaveText(['Watch on YouTube'])
       await expect(embed.getByRole('link')).toHaveAttribute('href', 'https://www.youtube.com/watch?v=embedvid1')
@@ -694,6 +755,179 @@ test.describe('before the press', () => {
   })
 })
 
+test.describe('until somebody wants the video', () => {
+  test.use({ hasTouch: true })
+
+  // what plays a video, and what asks for one
+  const LATE = /\/\/fkn\.app\/|\/src\/(?:index|app|embed-start|graphql|settings|player\/(?:embed-player|video-player|shaka)|engine\/(?:client|platform))\.tsx?/
+
+  const open = async (page: Page, baseURL: string, path = '/embed/embedvid1?enablejsapi=1', early?: string[]) => {
+    const late: string[] = []
+    page.on('request', request => { if (LATE.test(request.url())) late.push(request.url()) })
+    await mountHostWithIframe(page, `${path}&origin=${encodeURIComponent(new URL(baseURL).origin)}`, early)
+    return { embed: page.frameLocator('#player'), late }
+  }
+
+  const plays = (embed: FrameLocator) => expect.poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => !video.paused && video.currentTime > 0), { timeout: 20_000 }).toBe(true)
+
+  test('an embed loads its picture and its words, and nothing of the player, the engine or FKN', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    const { embed, late } = await open(page, baseURL!)
+    await expect(embed.locator('[data-embed-title-bar]')).toHaveText('Asked by the browser: embedvid1Embed Channel')
+    await expect(embed.getByRole('link', { name: 'Embed Channel' })).toHaveAttribute('href', /\/channel\/UC_SAME_CHANNEL$/)
+    await expect(embed.locator('.embed-poster')).toBeVisible()
+    await expect(embed.getByRole('button', { name: 'Play' })).toBeVisible()
+    await expect(embed.getByRole('link', { name: 'Watch on FTube' })).toBeVisible()
+
+    // nor does its page's own script bring them, with what neither plays nor loads a video
+    for (const [func, ...args] of [['mute'], ['setVolume', 30], ['setPlaybackRate', 1.5], ['seekTo', 12, true], ['getDuration']] as const) await sendToEmbed(page, func, [...args])
+    await sendToEmbed(page, 'cueVideoById', ['prevvid0002'])
+    await expect(embed.locator('[data-embed-title-bar]')).toContainText('Asked by the browser: prevvid0002')
+    await page.waitForTimeout(1_000)
+    expect(late).toEqual([])
+
+    await embed.getByRole('button', { name: 'Play' }).click()
+    await plays(embed)
+    expect(await embed.locator('video').evaluate((video: HTMLVideoElement) => [video.muted, Math.round(video.volume * 100), video.playbackRate])).toEqual([true, 30, 1.5])
+    expect(late.length).toBeGreaterThan(5)
+  })
+
+  for (const [name, want] of [
+    ['the pointer comes over it', (page: Page) => page.locator('#player').hover()],
+    ['the keyboard comes into it', (page: Page) => page.keyboard.press('Tab')],
+  ] as const) {
+    test(`it all comes as soon as ${name}, with the video in its place still a picture`, async ({ page, baseURL }) => {
+      await installOfflineEmbedEnv(page)
+      const { embed, late } = await open(page, baseURL!)
+      await expect(embed.locator('[data-embed-title-bar]')).toContainText('Asked by the browser: embedvid1')
+      expect(late).toEqual([])
+      await want(page)
+      await expect(embed.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 20_000 })
+      expect(late).toContainEqual(expect.stringContaining('/src/player/video-player.tsx'))
+      // no word changes under the pointer
+      await expect(embed.locator('[data-embed-title-bar]')).toContainText('Asked by the browser: embedvid1')
+      await expect(embed.locator('.embed-poster')).toBeVisible()
+      await expect(embed.locator('video')).toHaveCount(0)
+      await embed.getByRole('button', { name: 'Play' }).press('Enter')
+      await plays(embed)
+    })
+  }
+
+  test('a finger starts it with its first touch, and shows that it loads until it plays', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    let arrive = () => {}
+    const arrived = new Promise<void>((resolve) => { arrive = resolve })
+    await page.route('**/src/embed-start.tsx*', async (route) => {
+      await arrived
+      await route.continue()
+    })
+    const { embed } = await open(page, baseURL!)
+    await embed.getByRole('button', { name: 'Play' }).tap()
+    await expect(embed.locator('.embed-spinner')).toBeVisible()
+    await expect(embed.locator('.embed-poster')).toBeVisible()
+    await expect(embed.locator('[data-embed-title-bar]')).toHaveCSS('opacity', '1')
+    await expect(embed.getByRole('button', { name: 'Play' })).toHaveCount(0)
+    arrive()
+    await plays(embed)
+    await expect(embed.locator('.embed-spinner')).toHaveCount(0)
+  })
+
+  for (const [func, args, id] of [
+    ['playVideo', [], 'embedvid1'],
+    ['loadVideoById', ['prevvid0002', 3], 'prevvid0002'],
+    ['loadPlaylist', [['prevvid0003', 'prevvid0002'], 1], 'prevvid0002'],
+  ] as const) {
+    test(`${func} from its page, sent as soon as the player is ready, plays`, async ({ page, baseURL }) => {
+      await installOfflineEmbedEnv(page)
+      const { embed } = await open(page, baseURL!, undefined, [JSON.stringify({ event: 'command', func, args })])
+      await plays(embed)
+      await expect(embed.locator('[data-embed-root]')).toHaveAttribute('data-embed-video-id', id)
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __embedMessages: { event: string, info?: unknown }[] }).__embedMessages
+        .filter(({ event }) => event === 'onStateChange').at(-1)?.info)).toBe(1)
+    })
+  }
+
+  test('an embed of a list shows the video it begins with, and goes on to the next', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    const asked = await answerBrowser(page, { list: ['prevvid0003', 'embedvid1', 'prevvid0002'] })
+    const { embed, late } = await open(page, baseURL!, '/embed/videoseries?list=PLTEST1&index=2&enablejsapi=1')
+    await expect(embed.locator('[data-embed-title-bar]')).toContainText('Asked by the browser: embedvid1')
+    expect(asked).toMatchObject([{ playlistId: 'PLTEST1', playlistIndex: 1 }])
+    expect(late).toEqual([])
+    await embed.getByRole('button', { name: 'Play' }).click()
+    await plays(embed)
+    await sendToEmbed(page, 'nextVideo')
+    await expect(embed.locator('[data-embed-root]')).toHaveAttribute('data-embed-video-id', 'prevvid0002')
+  })
+
+  for (const [how, answer] of [
+    ['refuses the browser', (route: Route) => route.fulfill({ status: 403 })],
+    ['never answers it', () => {}],
+  ] as const) {
+    test(`where YouTube ${how}, FTube's engine asks for the words`, async ({ page, baseURL }) => {
+      await installOfflineEmbedEnv(page)
+      await page.route(INNERTUBE, answer)
+      const { embed } = await open(page, baseURL!)
+      await expect(embed.locator('[data-embed-title-bar]')).toContainText('Loading...')
+      await expect(embed.locator('[data-embed-title-bar]')).toContainText('Embed Title: embedvid1', { timeout: 20_000 })
+      await expect(embed.locator('video')).toHaveCount(0)
+      await expect(embed.getByRole('button', { name: 'Play' })).toBeVisible()
+    })
+  }
+
+  test('who is signed in here gets the words of their own YouTube, for which the engine starts at once', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    const asked = await answerBrowser(page)
+    await page.addInitScript(() => localStorage.setItem('yt-client:signed-in', '1'))
+    const { late } = await open(page, baseURL!)
+    await expect.poll(() => late.some(url => url.includes('/src/engine/platform.ts')), { timeout: 20_000 }).toBe(true)
+    expect(asked).toEqual([])
+  })
+
+  test('a sign-in to YouTube that comes back does not load the embed again', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    const { embed } = await open(page, baseURL!)
+    await embed.getByRole('button', { name: 'Play' }).click()
+    await plays(embed)
+    await embed.locator('html').evaluate(async () => {
+      const { openRestoredSession } = await import('/src/engine/session-recovery.ts' as string) as typeof import('../../src/engine/session-recovery')
+      openRestoredSession()
+    })
+    await page.waitForTimeout(500)
+    await plays(embed)
+  })
+
+  test('when the player does not arrive, the embed loads again once by itself, and then says so', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    let tries = 0
+    await page.route('**/src/embed-start.tsx*', async (route) => {
+      tries += 1
+      await route.abort()
+    })
+    const { embed } = await open(page, baseURL!)
+    // the pointer stays where it is, and so wants the video of the second page too
+    await embed.getByRole('button', { name: 'Play' }).click()
+    await expect(embed.getByRole('alert')).toContainText('FTube didn\'t load.')
+    expect(tries).toBe(2)
+    await page.unroute('**/src/embed-start.tsx*')
+    await embed.getByRole('button', { name: 'Reload' }).click()
+    await embed.getByRole('button', { name: 'Play' }).click()
+    await plays(embed)
+  })
+
+  test('one that plays by itself, or that shows nothing of FTube, starts with the app\'s page as before', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    const asked = await answerBrowser(page)
+    for (const path of ['/embed/embedvid1?autoplay=1&mute=1', '/embed/embedvid1?ui=0']) {
+      const { embed, late } = await open(page, baseURL!, path)
+      await expect(embed.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 20_000 })
+      expect(late).toContainEqual(expect.stringContaining('/src/index.tsx'))
+      expect(late.filter(url => url.includes('/src/embed-start.tsx'))).toEqual([])
+    }
+    expect(asked).toEqual([])
+  })
+})
+
 test('standard embed supports pre-play facade, YouTube styling/feature params, clip end stop/loop, and playlist JS API', async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin
   await installOfflineEmbedEnv(page)
@@ -705,7 +939,7 @@ test('standard embed supports pre-play facade, YouTube styling/feature params, c
   )
   const frame = page.frameLocator('#player')
   await expect(frame.locator('[data-embed-facade="true"]')).toBeVisible()
-  await expect(frame.locator('[data-embed-title-bar="true"]')).toContainText('Embed Title: embedvid1')
+  await expect(frame.locator('[data-embed-title-bar="true"]')).toContainText('Asked by the browser: embedvid1')
   await expect(frame.locator('header')).toHaveCount(0)
 
   await frame.locator('[data-embed-play="true"]').click()

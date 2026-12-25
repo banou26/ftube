@@ -4,9 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { followRefusal, startText } from '../../../src/player/coming'
 
-const engine = vi.hoisted(() => ({ askRefusal: vi.fn<(videoId: string) => Promise<unknown>>() }))
-
-vi.mock('../../../src/engine/client', () => ({ startEngine: async () => engine }))
+const ask = vi.fn<() => Promise<PlaybackRefusal | undefined>>()
 
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
@@ -31,7 +29,7 @@ describe('startText', () => {
 describe('followRefusal', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    engine.askRefusal.mockReset()
+    ask.mockReset()
   })
 
   afterEach(() => {
@@ -44,38 +42,38 @@ describe('followRefusal', () => {
     ['minutes before', 3 * MINUTE, 15 * SECOND],
     ['when it is late', -HOUR, 15 * SECOND],
   ])('asks again %s, neither more often than YouTube does nor much too late', async (_when, startsIn, wait) => {
-    engine.askRefusal.mockResolvedValue(undefined)
+    ask.mockResolvedValue(undefined)
     const onAnswer = vi.fn()
-    followRefusal('stream', onAnswer, coming(startsIn))
+    followRefusal(ask, onAnswer, coming(startsIn))
     await vi.advanceTimersByTimeAsync(wait - 1)
-    expect(engine.askRefusal).not.toHaveBeenCalled()
+    expect(ask).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
-    expect(engine.askRefusal).toHaveBeenCalledExactlyOnceWith('stream')
+    expect(ask).toHaveBeenCalledOnce()
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith(undefined)
     // it plays now
     await vi.advanceTimersByTimeAsync(HOUR)
-    expect(engine.askRefusal).toHaveBeenCalledOnce()
+    expect(ask).toHaveBeenCalledOnce()
   })
 
   it('waits as long as YouTube asks for', async () => {
-    followRefusal('stream', () => {}, coming(MINUTE, { pollMs: 40 * SECOND }))
+    followRefusal(ask, () => {}, coming(MINUTE, { pollMs: 40 * SECOND }))
     await vi.advanceTimersByTimeAsync(40 * SECOND - 1)
-    expect(engine.askRefusal).not.toHaveBeenCalled()
+    expect(ask).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
-    expect(engine.askRefusal).toHaveBeenCalledOnce()
+    expect(ask).toHaveBeenCalledOnce()
   })
 
   it('goes on after a question that fails and an answer another try can change', async () => {
     const soon = coming(MINUTE)
-    engine.askRefusal
+    ask
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ status: 'LOGIN_REQUIRED', title: 'Sign in to confirm you’re not a bot', final: false })
       .mockResolvedValueOnce(soon)
       .mockResolvedValueOnce(undefined)
     const onAnswer = vi.fn()
-    followRefusal('stream', onAnswer, soon)
+    followRefusal(ask, onAnswer, soon)
     await vi.advanceTimersByTimeAsync(30 * SECOND)
-    expect(engine.askRefusal).toHaveBeenCalledTimes(2)
+    expect(ask).toHaveBeenCalledTimes(2)
     expect(onAnswer).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(30 * SECOND)
     expect(onAnswer.mock.calls).toEqual([[soon], [undefined]])
@@ -83,25 +81,25 @@ describe('followRefusal', () => {
 
   it('asks at once about a video of which nothing is known, and once where YouTube has it no more', async () => {
     const gone = { status: 'ERROR', title: 'Video unavailable', final: true }
-    engine.askRefusal.mockResolvedValue(gone)
+    ask.mockResolvedValue(gone)
     const onAnswer = vi.fn()
-    followRefusal('gone', onAnswer)
+    followRefusal(ask, onAnswer)
     await vi.advanceTimersByTimeAsync(HOUR)
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith(gone)
-    expect(engine.askRefusal).toHaveBeenCalledOnce()
+    expect(ask).toHaveBeenCalledOnce()
   })
 
   it('says and asks nothing more once it is stopped', async () => {
     const answer = Promise.withResolvers<undefined>()
-    engine.askRefusal.mockReturnValue(answer.promise)
+    ask.mockReturnValue(answer.promise)
     const onAnswer = vi.fn()
-    const stop = followRefusal('stream', onAnswer)
+    const stop = followRefusal(ask, onAnswer)
     await vi.advanceTimersByTimeAsync(0)
     stop()
     answer.resolve(undefined)
-    followRefusal('stream', onAnswer, coming(MINUTE))()
+    followRefusal(ask, onAnswer, coming(MINUTE))()
     await vi.advanceTimersByTimeAsync(HOUR)
     expect(onAnswer).not.toHaveBeenCalled()
-    expect(engine.askRefusal).toHaveBeenCalledOnce()
+    expect(ask).toHaveBeenCalledOnce()
   })
 })

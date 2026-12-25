@@ -1,10 +1,14 @@
 import type { Packages } from './packages'
 
+import { waitsForPress } from '../src/player/embed-params'
 import { answerPackage } from './packages'
+
+/** Goes on to the site's files, for the request itself or for another. */
+type Next = (request?: Request) => Promise<Response>
 
 type PagesContext = {
   request: Request
-  next: () => Promise<Response>
+  next: Next
   env: { PACKAGES?: Packages }
 }
 
@@ -640,11 +644,12 @@ export const handleStandardOembedRequest = async (
 
 /**
  * Serves whoever makes a card of a link FTube-branded metadata on YouTube content routes (falling back to a canonical
- * `302` redirect if metadata lookup fails) and for a party, handles `/__oembed` and `/oembed`, and passes browsers through.
+ * `302` redirect if metadata lookup fails) and for a party, handles `/__oembed` and `/oembed`, and passes browsers through,
+ * those of an embed that waits for a press to a lighter page (src/embed-idle.tsx).
  */
 export const handleEmbedRequest = async (
   request: Request,
-  next: () => Promise<Response>,
+  next: Next,
   fetchImpl: FetchLike = fetch,
 ): Promise<Response> => {
   const url = new URL(request.url)
@@ -672,7 +677,11 @@ export const handleEmbedRequest = async (
 
   if (request.method !== 'GET' && request.method !== 'HEAD') return next()
   const userAgent = request.headers.get('user-agent') ?? ''
-  if (!isLinkReader(userAgent)) return next()
+  if (!isLinkReader(userAgent)) {
+    // the app's own page has over 100 files, and most who read a page with a video in it never press that
+    const idle = request.headers.get('sec-fetch-dest') === 'iframe' && waitsForPress(url)
+    return idle ? next(new Request(new URL('/embed-idle', url), request)) : next()
+  }
   const target = youtubeEmbedRedirect(url)
   const found = target
     ? (await fetchYoutubeHeadMeta(target, url.origin, fetchImpl)) ?? (await fetchYoutubeOembedMeta(target, url.origin, fetchImpl))
