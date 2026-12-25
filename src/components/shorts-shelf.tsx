@@ -4,6 +4,7 @@ import { css } from '@emotion/react'
 
 import { Rail } from './rail'
 import { ShortsTile } from './shorts-tile'
+import { Shorts } from './symbols'
 
 const style = css`
   /* A full-width band in the grid's second row. An item placed on both axes is
@@ -41,13 +42,7 @@ export const ShortsShelf = ({ shorts, title = 'Shorts' }: { shorts: readonly Vid
   return (
     <section css={style} aria-label={title}>
       <div className='shelf-head'>
-        <svg width='24' height='24' viewBox='0 0 24 24' aria-hidden='true'>
-          <path
-            fill='#f00'
-            d='M17.77 10.32l-1.2-.5 1.2-.5a3.7 3.7 0 0 0-3.24-6.64L5.1 7.2a3.7 3.7 0 0 0 .13 6.68l1.2.5-1.2.5a3.7 3.7 0 0 0 3.24 6.64l9.43-4.52a3.7 3.7 0 0 0-.13-6.68z'
-          />
-          <path fill='#fff' d='M10 14.65v-5.3L15 12z' />
-        </svg>
+        <Shorts />
         <h2 className='shelf-title'>{title}</h2>
       </div>
       <Rail label='shorts' count={shorts.length}>
