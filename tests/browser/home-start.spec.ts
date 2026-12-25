@@ -121,6 +121,44 @@ test('Home asks for Explore\'s rows once YouTube has nothing for it, leads to th
   expect(await asked(page)).toEqual([])
 })
 
+test('the first row shows its videos once, in the places they keep, and does not wait long for a topic that never answers', async ({ page }) => {
+  await open(page)
+  await installEngineHook(page, ({ Gaming, Sports }: Record<string, string>) => {
+    const released = (name: string) => new Promise(resolve => { document.addEventListener(`release-${name}`, resolve, { once: true }) })
+    const held = new Map([[Gaming, released('Gaming')], [Sports, released('Sports')]])
+    return {
+      call: async ({ method, args, next }) => {
+        if (method === 'channel') await held.get(String(args[0]))
+        return next(...args)
+      },
+    }
+  }, EXPLORE_CHANNELS)
+  await page.addInitScript(() => {
+    const shown: string[] = []
+    Object.assign(window, { shown })
+    new MutationObserver(() => {
+      const titles = [...document.querySelectorAll('section[aria-label="Trending"] article h3')].map(title => title.textContent).join(', ')
+      if (titles && titles !== shown.at(-1)) shown.push(titles)
+    }).observe(document, { childList: true, subtree: true, characterData: true })
+  })
+  const shown = () => page.evaluate(() => (window as unknown as { shown: string[] }).shown)
+  const all = ['Music 1, Gaming 1, Music 2, Gaming 2, Music Short, Gaming Short']
+
+  await page.goto('/')
+  await expect(row(page, 'Music').getByText('Music 1')).toBeVisible({ timeout: 30_000 })
+  await releaseAnswer(page, 'Gaming')
+  await expect(row(page, 'Gaming').getByText('Gaming 1')).toBeVisible()
+  await releaseAnswer(page, 'Sports')
+  await expect.poll(shown).toEqual(all)
+
+  await page.reload()
+  await expect(row(page, 'Music').getByText('Music 1')).toBeVisible({ timeout: 30_000 })
+  await releaseAnswer(page, 'Gaming')
+  await expect(row(page, 'Gaming').getByText('Gaming 1')).toBeVisible()
+  expect(await shown()).toEqual([])
+  await expect.poll(shown, { timeout: 6_000 }).toEqual(all)
+})
+
 test('channels brought over from YouTube have their videos on Home at once, and Explore\'s rows are back without them', async ({ page }) => {
   await open(page)
   await page.goto('/')

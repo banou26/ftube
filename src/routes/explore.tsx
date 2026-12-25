@@ -2,7 +2,7 @@ import type { ComponentChildren, TargetedKeyboardEvent } from 'preact'
 import type { ExploreCard, ExploreTab } from './explore-shelves'
 
 import { css } from '@emotion/react'
-import { useId, useState } from 'preact/hooks'
+import { useEffect, useId, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link } from 'wouter'
 
@@ -352,16 +352,28 @@ const TechTopic = ({ hideShorts }: { hideShorts: boolean }) => {
   )
 }
 
+/** So long Trending waits for the rest of its topics once one is there. Each that comes later moves the videos of the others. */
+const PATIENCE_MS = 3_000
+
 /** Browse each topic independently so a region-limited channel cannot block the other rows. */
 export const ExploreRows = ({ hideShorts }: { hideShorts: boolean }) => {
   const music = useTopic('Music', hideShorts)
   const gaming = useTopic('Gaming', hideShorts)
   const sports = useTopic('Sports', hideShorts)
-  const tabs = trendingTabs({ Music: music.shelves, Gaming: gaming.shelves, Sports: sports.shelves })
+  const topics = [music, gaming, sports]
+  const loading = topics.some(topic => topic.loading)
+  const started = topics.some(topic => !topic.loading)
+  const [isPatient, setPatient] = useState(true)
+  useEffect(() => {
+    if (!started) return
+    const timer = setTimeout(() => setPatient(false), PATIENCE_MS)
+    return () => clearTimeout(timer)
+  }, [started])
+  const tabs = loading && isPatient ? [] : trendingTabs({ Music: music.shelves, Gaming: gaming.shelves, Sports: sports.shelves })
 
   return (
     <div css={style}>
-      <Preview name='Trending' tabs={tabs} loading={music.loading || gaming.loading || sports.loading} />
+      <Preview name='Trending' tabs={tabs} loading={loading} />
       <Preview {...music} tabs={musicTabs(music.shelves)} items={categoryCards(music.shelves)} />
       <Preview {...gaming} items={categoryCards(gaming.shelves)} />
       <Topic name='Live' hideShorts={hideShorts} />
