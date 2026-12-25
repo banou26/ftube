@@ -1,0 +1,18 @@
+[
+ {
+  "file": "unavailable.spec.ts",
+  "line": 218,
+  "breakFile": "src/player/refusal-screen.tsx",
+  "breakOld": "    & > :not(.refusal-backdrop) {",
+  "breakNew": "    &.slate {",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 533,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "    .slate ~ .embed-brand {",
+  "breakNew": "    .slate ~ .embed-nobody {",
+  "coveredBy": ""
+ }
+]
