@@ -395,7 +395,8 @@ const triggerBrowsePostFeedWarm = () => {
   }, 1_000)
 }
 
-noteStart(performance.now())
+// the dev server sends hundreds of files, so there a late start says nothing of the line
+noteStart(import.meta.env.DEV ? 0 : performance.now())
 void startEngine({ deferAgent: isBrowseBootRoute }).then(
   (source) => {
     readySource = source

@@ -159,11 +159,8 @@ for (const refused of [false, true]) {
     await hideFknNotice(page)
     if (refused) await rejectFramePlayback(page, PLAYBACK_REFUSED + JSON.stringify({ title: 'Private video', final: true }))
     else await installMockPlayback(page, { firstFrameAfter: 60_000 })
-    // the app takes a line as slow from how late its own code runs
-    await page.addInitScript(() => {
-      const now = performance.now.bind(performance)
-      performance.now = () => now() + 3_000
-    })
+    // what the line brought for the last video
+    await page.addInitScript(() => localStorage.setItem('yt-client:line-speed', '1000000'))
     const asked = new Set<string>()
     await page.route('https://i.ytimg.com/vi/**', (route) => {
       asked.add(new URL(route.request().url()).pathname.slice('/vi/'.length))
