@@ -79,10 +79,14 @@ for (const [name, path] of [['a video', '/watch?v=dockvid0001'], ['an embed', '/
   })
 }
 
-test('a paused video says nothing about the line', async ({ page }) => {
+test('a paused video says nothing about the line, nor where it waits for the picture of a jump', async ({ page }) => {
   await openOver(page, '/watch?v=dockvid0001', { line: 'gone' })
   await expect(words(page)).toBeVisible({ timeout: 20_000 })
   await page.keyboard.press('k')
+  await expect(words(page)).toHaveCount(0)
+  await page.keyboard.press('8')
+  await expect(page.locator('[data-player-root] .spinner')).toBeVisible()
+  await page.waitForTimeout(2_000)
   await expect(words(page)).toHaveCount(0)
   await page.keyboard.press('k')
   await expect(words(page)).toBeVisible()
