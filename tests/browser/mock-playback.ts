@@ -12,6 +12,8 @@ export type MockVideo = {
   storyboards?: Storyboard[]
   endScreen?: EndScreenElement[]
   isLive?: boolean
+  /** YouTube's own length of it, beside the 180 seconds of the stream. */
+  lengthSeconds?: number
   /** Where a stream stands as it opens, in seconds. */
   startTime?: number
   /** Seconds that count as played already, for a rule about how long somebody watched. */
@@ -110,6 +112,7 @@ const installVideoController = (video, options) => {
       destroy: async () => {},
     },
     heights: [720],
+    lengthSeconds: given.lengthSeconds,
     storyboards: given.storyboards ?? [],
     isLive: Boolean(given.isLive),
     audioTracks: [{ id: 'en-audio', languageCode: 'en', label: 'English', isDefault: true }],

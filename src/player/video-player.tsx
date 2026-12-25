@@ -635,6 +635,7 @@ const VideoPlayer = (
   const [qualityOptions, setQualityOptions] = useState<QualityOption[]>([])
   const [hdrTrackIds, setHdrTrackIds] = useState<ReadonlySet<string>>(() => new Set())
   const [storyboards, setStoryboards] = useState<Storyboard[]>([])
+  const [lengthSeconds, setLengthSeconds] = useState<number | undefined>(undefined)
   const [endScreen, setEndScreen] = useState<EndScreenElement[]>([])
   const [isLive, setIsLive] = useState(false)
   const [quality, setQuality] = useState<'auto' | number>(() => embed?.quality ?? (isolateSettings ? 'auto' : getEffectiveQuality()))
@@ -1406,6 +1407,7 @@ const VideoPlayer = (
       setQualityOptions(controller.qualityOptions)
       setHdrTrackIds(controller.hdrTrackIds)
       setStoryboards(controller.storyboards)
+      setLengthSeconds(controller.lengthSeconds)
       if (!isEmbed && getPlayerSession().videoId === videoId) setPlayerStoryboards(controller.storyboards)
       setIsLive(controller.isLive)
       selectQualityRef.current = controller.selectQuality
@@ -2495,6 +2497,7 @@ const VideoPlayer = (
             videoId={videoId}
             state={state}
             isLive={isLive}
+            lengthSeconds={lengthSeconds}
             revealed={touchMiniControls}
             isShort
             shortsAutoplay={upNext?.autoplay}
@@ -2540,6 +2543,7 @@ const VideoPlayer = (
                   qualityOptions={qualityOptions}
                   playingHdr={state.videoTrackId ? hdrTrackIds.has(state.videoTrackId) : undefined}
                   storyboards={storyboards}
+                  lengthSeconds={lengthSeconds}
                   quality={quality}
                   onQuality={applyQuality}
                   soundOnly={soundOnly}
