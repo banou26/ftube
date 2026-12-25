@@ -1,11 +1,14 @@
+/// <reference types="vite/client" />
 import { describe, expect, it, vi } from 'vite-plus/test'
 
+import manifest from '../../../public/app.webmanifest?raw'
+import routes from '../../../public/_routes.json'
 import {
   extractYoutubeMeta,
   handleEmbedRequest,
   handleOembedRequest,
   handleStandardOembedRequest,
-  isDiscordBot,
+  isLinkReader,
   onRequest,
   renderEmbedHtml,
   youtubeEmbedRedirect,
@@ -52,19 +55,142 @@ const CHANNEL_HTML = `<!doctype html><html><head>
 <span itemprop="author"><link itemprop="url" href="https://www.youtube.com/channel/UCBJycsmduvYEL83R_U4JriQ"><link itemprop="name" content="Marques Brownlee"></span>
 </head></html>`
 
-describe('isDiscordBot', () => {
-  it('matches Discord crawler User-Agent strings case-insensitively', () => {
-    expect(isDiscordBot('Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)')).toBe(true)
-    expect(isDiscordBot('discordbot/2.0')).toBe(true)
-    expect(isDiscordBot('Mozilla/5.0 DISCORDBOT')).toBe(true)
+/** What the programs that make a card of a link really send, and where that is written. */
+const READERS = {
+  // https://developers.facebook.com/documentation/business-messaging/whatsapp/link-previews
+  'WhatsApp on Android': 'WhatsApp/2.22.20.72 A',
+  'WhatsApp on the web': 'WhatsApp/2.2236.3 N',
+  // Signal's own code: LinkPreviewRepository.java on Android, linkPreviewFetch.dom.ts on a computer
+  Signal: 'WhatsApp/2',
+  // https://developers.facebook.com/docs/sharing/webmasters/web-crawlers
+  'Facebook, Messenger and Instagram': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+  'the same, in short': 'facebookexternalhit/1.1',
+  // https://api.slack.com/robots
+  Slack: 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+  // https://github.com/monperrus/crawler-user-agents
+  Discord: 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)',
+  Telegram: 'TelegramBot (like TwitterBot)',
+  X: 'Twitterbot/1.0',
+  LinkedIn: 'LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)',
+  'Teams and Skype': 'Mozilla/5.0 (Windows NT 6.1; WOW64) SkypeUriPreview Preview/0.5',
+  Reddit: 'Mozilla/5.0 (compatible; redditbot/1.0; +http://www.reddit.com/feedback)',
+  VK: 'Mozilla/5.0 (compatible; vkShare; +http://vk.com/dev/Share)',
+  Notion: 'Notion/1.0 (https://notion.so; team@makenotion.com)',
+  Mattermost: 'Mattermost-Bot/1.1',
+  Matrix: 'Synapse (bot; +https://github.com/matrix-org/synapse)',
+  Applebot: 'Mozilla/5.0 (compatible; Applebot/0.3; +http://www.apple.com/go/applebot)',
+  Googlebot: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+  'Google Chat': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/56.0.2924.87 Safari/537.36 Google-PageRenderer Google (+https://developers.google.com/+/web/snippet/)',
+  // https://developers.google.com/crawling/docs/crawlers-fetchers/google-user-triggered-fetchers
+  'Google Messages': 'GoogleMessages',
+  // https://github.com/omrilotan/isbot/blob/main/fixtures/browsers.yml
+  Viber: 'Viber/12.8.0.1 CFNetwork/1121.2.2 Darwin/19.3.0',
+  // https://opengraphplus.com/consumers/apple
+  iMessage: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0',
+  // https://udger.com/resources/ua-list/bot-detail?bot=line-poker
+  LINE: 'facebookexternalhit/1.1;line-poker/1.0',
+  // https://devtalk.kakao.com/t/open-graph/145458
+  KakaoTalk: 'facebookexternalhit/1.1; kakaotalk-scrap/1.0; +https://devtalk.kakao.com/t/scrap/33984',
+  // Mastodon's own code: fetch_link_card_service.rb
+  Mastodon: 'Mastodon/4.5.0 (http.rb/5.3.1; +https://mastodon.social/) Bot',
+  // https://github.com/bluesky-social/social-app/issues/6538
+  Bluesky: 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Bluesky Cardyb/1.1; +mailto:support@bsky.app) Chrome/W.X.Y.Z Safari/537.36',
+}
+
+/** Browsers of people, most of them inside a chat app, by https://github.com/omrilotan/isbot/blob/main/fixtures/browsers.yml */
+const PEOPLE = {
+  Chrome: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+  'a phone of Cubot': 'Mozilla/5.0 (Linux; Android 6.0; CUBOT MAX) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/72.0.3626.121 Mobile Safari/537.36',
+  'Viber on a phone': 'Mozilla/5.0 (Linux; Android 7.1.2; G011A Build/N2G48H; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/66.0.3359.158 Safari/537.36 Viber/11.9.5.8',
+  'Viber on a computer': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_4) AppleWebKit/537.36 (KHTML, like Gecko) QtWebEngine/5.6.0 Chrome/45.0.2454.101 Safari/537.36 Viber',
+  Discord: 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) discord/0.0.306 Chrome/78.0.3904.130 Electron/7.1.11 Safari/537.36',
+  Facebook: 'Mozilla/5.0 (Linux; Android 9; SM-G950U Build/PPR1.180610.011; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/80.0.3987.149 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/263.0.0.46.121;]',
+  Instagram: 'Mozilla/5.0 (iPhone; CPU iPhone OS 13_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 123.1.0.26.115 (iPhone11,8; iOS 13_3; en_US; en-US; scale=2.00; 828x1792; 190542906)',
+  X: 'Mozilla/5.0 (iPad; CPU OS 10_3_4 like Mac OS X) AppleWebKit/603.1.30 (KHTML, like Gecko) Mobile/14G61 Twitter for iPhone/7.51.5',
+}
+
+/** What `path` answers whoever sends `userAgent`, and what it asked YouTube, which answers with `page`. */
+const ask = async (path: string, userAgent: string, page = () => new Response(WATCH_HTML)) => {
+  const asked: string[] = []
+  const response = await handleEmbedRequest(
+    new Request(`https://ftube.fkn.app${path}`, { headers: { 'user-agent': userAgent } }),
+    async () => new Response('the app'),
+    async (input) => {
+      asked.push(String(input))
+      return page()
+    },
+  )
+  return { status: response.status, text: await response.text(), asked }
+}
+
+describe('who gets a card', () => {
+  it('is every program that makes one, with the title, the picture and its size, at the start of the page', async () => {
+    for (const [name, userAgent] of Object.entries(READERS)) {
+      const { status, text } = await ask('/watch?v=q4zQN5r-TZg', userAgent)
+      expect(status, name).toBe(200)
+      for (const tag of [
+        'property="og:site_name" content="FTube"',
+        'property="og:url" content="https://ftube.fkn.app/watch?v=q4zQN5r-TZg"',
+        'property="og:title" content="Rockstar actually &amp; truly thought of this &#39;now&#39;.."',
+        'property="og:description" content="This is &quot;GTA 6&quot; Gameplay"',
+        'property="og:image" content="https://i.ytimg.com/vi/q4zQN5r-TZg/maxresdefault.jpg"',
+        'property="og:image:width" content="1280"',
+        'property="og:image:height" content="720"',
+        'name="twitter:card" content="summary_large_image"',
+      ]) expect(text.slice(0, 4_096), name).toContain(tag)
+    }
   })
 
-  it('rejects browsers, other crawlers, and missing values', () => {
-    expect(isDiscordBot(null)).toBe(false)
-    expect(isDiscordBot('')).toBe(false)
-    expect(isDiscordBot('Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0.0.0 Safari/537.36')).toBe(false)
-    expect(isDiscordBot('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)')).toBe(false)
-    expect(isDiscordBot('Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)')).toBe(false)
+  it('is nobody who opens the link, in a browser inside a chat app either', async () => {
+    for (const [name, userAgent] of [...Object.entries(PEOPLE), ['no name', '']]) {
+      for (const path of ['/watch?v=q4zQN5r-TZg', '/party?v=q4zQN5r-TZg']) {
+        expect(await ask(path, userAgent!), name).toEqual({ status: 200, text: 'the app', asked: [] })
+      }
+    }
+  })
+
+  // Slack and Mastodon show what it says in place of the tags, and it has no picture
+  it('hears of oEmbed only as Discord', async () => {
+    for (const [name, userAgent] of Object.entries(READERS)) {
+      expect((await ask('/watch?v=q4zQN5r-TZg', userAgent)).text.includes('json+oembed'), name).toBe(name === 'Discord')
+    }
+  })
+})
+
+describe('public/_routes.json', () => {
+  it('hands on every page that has a card, and no other', () => {
+    const reached = (path: string) => routes.include.some(rule => rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule)
+    for (const path of ['/watch', '/watch/dQw4w9WgXcQ', '/shorts/dQw4w9WgXcQ', '/live/dQw4w9WgXcQ', '/embed/dQw4w9WgXcQ', '/playlist',
+      '/channel/UC123', '/c/BlenderGuru', '/user/BlenderGuru', '/@MKBHD', '/post/Ugkx123', '/clip/Ugkx123', '/party']) {
+      expect(reached(path), path).toBe(true)
+    }
+    for (const path of ['/', '/results', '/hashtag/blender', '/settings', '/assets/index.js', '/sw.js']) expect(reached(path), path).toBe(false)
+  })
+})
+
+describe("the card of a party's link", () => {
+  const titleOf = (text: string) => /property="og:title" content="([^"]*)"/.exec(text)?.[1]
+  const imageOf = (text: string) => /property="og:image" content="([^"]*)"/.exec(text)?.[1]
+
+  it('is an invitation with the title and the picture of the video it names', async () => {
+    const { status, text, asked } = await ask('/party?v=q4zQN5r-TZg', READERS['WhatsApp on Android'])
+    expect(status).toBe(200)
+    expect(titleOf(text)).toBe('Watch together: Rockstar actually &amp; truly thought of this &#39;now&#39;..')
+    expect(imageOf(text)).toBe('https://i.ytimg.com/vi/q4zQN5r-TZg/maxresdefault.jpg')
+    expect(text).toContain('property="og:description" content="Join the party on FTube."')
+    expect(asked).toEqual(['https://www.youtube.com/watch?v=q4zQN5r-TZg'])
+  })
+
+  it("has FTube's own picture without a video, and where YouTube does not answer", async () => {
+    for (const [path, requests] of [['/party', 0], ['/party?v=q4zQN5r-TZg', 2]] as const) {
+      const { status, text, asked } = await ask(path, READERS.Discord, () => new Response('', { status: 429 }))
+      expect(status, path).toBe(200)
+      expect(titleOf(text), path).toBe('Watch together')
+      expect(imageOf(text), path).toBe('https://ftube.fkn.app/icons/icon-512.png')
+      expect(text, path).toContain('property="og:image:width" content="512"')
+      expect(asked, path).toHaveLength(requests)
+    }
+    expect(manifest).toContain('/icons/icon-512.png')
   })
 })
 
@@ -98,7 +224,7 @@ describe('youtubeEmbedRedirect', () => {
     expect(mapUrl('/playlist')).toBeUndefined()
   })
 
-  it('maps channels, posts, gaming, search, and hashtag routes', () => {
+  it('maps channels, posts, and clips', () => {
     expect(mapUrl('/@MKBHD')).toBe('https://www.youtube.com/@MKBHD')
     expect(mapUrl('/@MKBHD/videos')).toBe('https://www.youtube.com/@MKBHD/videos')
     expect(mapUrl('/@MKBHD?tab=PLAYLISTS')).toBe('https://www.youtube.com/@MKBHD/playlists')
@@ -108,18 +234,15 @@ describe('youtubeEmbedRedirect', () => {
     expect(mapUrl('/user/BlenderGuru')).toBe('https://www.youtube.com/user/BlenderGuru')
 
     expect(mapUrl('/post/Ugkx123')).toBe('https://www.youtube.com/post/Ugkx123')
-    expect(mapUrl('/gaming')).toBe('https://www.youtube.com/gaming')
-    expect(mapUrl('/results?search_query=blender+guru')).toBe('https://www.youtube.com/results?search_query=blender+guru')
-    expect(mapUrl('/results?search_query=music&sp=EgIQAQ%253D%253D')).toBe(
-      'https://www.youtube.com/results?search_query=music&sp=EgIQAQ%253D%253D',
-    )
-    expect(mapUrl('/results')).toBeUndefined()
-    expect(mapUrl('/search/blender%20guru')).toBe('https://www.youtube.com/results?search_query=blender+guru')
-    expect(mapUrl('/hashtag/blender')).toBe('https://www.youtube.com/hashtag/blender')
+    expect(mapUrl('/clip/Ugkx123')).toBe('https://www.youtube.com/clip/Ugkx123')
   })
 
-  it('returns undefined for app-only and static routes', () => {
+  it('returns undefined for app-only and static routes, and for those that YouTube has no title or picture for', () => {
     for (const path of [
+      '/results?search_query=blender+guru',
+      '/search/blender%20guru',
+      '/hashtag/blender',
+      '/gaming',
       '/',
       '/settings',
       '/privacy',
@@ -200,7 +323,7 @@ describe('renderEmbedHtml', () => {
       authorUrl: 'https://youtube.fkn.app/@muaxh03',
       datePublished: '2026-11-18T05:27:54-08:00',
     }
-    const html = renderEmbedHtml(meta, new URL('https://youtube.fkn.app/watch?v=q4zQN5r-TZg'))
+    const html = renderEmbedHtml(meta, new URL('https://youtube.fkn.app/watch?v=q4zQN5r-TZg'), true)
     expect(html).toContain('<title>Rockstar actually thought of this.. - FTube</title>')
     expect(html).toContain('<meta property="og:site_name" content="FTube">')
     expect(html).toContain('<meta property="og:url" content="https://youtube.fkn.app/watch?v=q4zQN5r-TZg">')
@@ -219,6 +342,7 @@ describe('renderEmbedHtml', () => {
         twitterCard: 'summary',
       },
       new URL('https://youtube.fkn.app/@MKBHD'),
+      true,
     )
     expect(html).not.toContain('oembed')
     expect(html).toContain('<meta property="og:site_name" content="FTube">')

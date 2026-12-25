@@ -14,10 +14,8 @@
     "/user/*",
     "/@*",
     "/post/*",
-    "/gaming",
-    "/results",
-    "/search/*",
-    "/hashtag/*",
+    "/clip/*",
+    "/party",
     "/.well-known/fkn-package.json",
     "/packages/*"
   ],

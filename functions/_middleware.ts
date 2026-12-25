@@ -26,6 +26,7 @@ export type EmbedMeta = {
 const YOUTUBE_ORIGIN = 'https://www.youtube.com'
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com'])
 const SITE_NAME = 'FTube'
+const PARTY_PATH = '/party'
 const DISCORDBOT_FETCH_UA = 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)'
 const CONSENT_COOKIE = 'SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiAo_CmBg'
 const HEAD_BYTES_LIMIT = 32_768
@@ -49,11 +50,12 @@ const CHANNEL_TABS: Record<string, string> = {
   SEARCH: 'search',
 }
 
+// Not Cubot's phones, and not a browser inside Viber or made for it: that has Viber's name too, but at its end.
+const LINK_READER_UA = /(?<!cu)bot\b|externalhit|preview|https?:|mailto:|^(?:whatsapp|viber|googlemessages)/i
 const DISCORDBOT_UA = /\bdiscordbot\b/i
 
-/** Whether the User-Agent identifies Discord's link-preview crawler (`Discordbot`). */
-export const isDiscordBot = (userAgent: string | null): boolean =>
-  userAgent !== null && DISCORDBOT_UA.test(userAgent)
+/** Whether the User-Agent is no person's browser, but a program that makes a card of a link, as chat apps do, or a search engine. */
+export const isLinkReader = (userAgent: string): boolean => LINK_READER_UA.test(userAgent)
 
 const safeDecode = (value: string): string => {
   try {
@@ -140,7 +142,7 @@ const matchTarget = (url: URL): string | undefined => {
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname
   if (!path.startsWith('/') || path.includes('//')) return undefined
 
-  if (path === '/watch') {
+  if (path === '/watch' || path === PARTY_PATH) {
     const videoId = url.searchParams.get('v')
     return videoId ? buildWatchUrl(videoId, url.searchParams) : undefined
   }
@@ -193,40 +195,18 @@ const matchTarget = (url: URL): string | undefined => {
     return buildChannelUrl(base, channelMatch[3], url.searchParams)
   }
 
-  const postMatch = /^\/post\/([^/]+)$/.exec(path)
-  if (postMatch?.[1]) {
-    return `${YOUTUBE_ORIGIN}/post/${encodeURIComponent(safeDecode(postMatch[1]))}`
-  }
-
-  if (path === '/gaming') {
-    return `${YOUTUBE_ORIGIN}/gaming`
-  }
-
-  if (path === '/results') {
-    const searchQuery = url.searchParams.get('search_query')
-    if (!searchQuery) return undefined
-    const query = new URLSearchParams({ search_query: searchQuery })
-    const sp = url.searchParams.get('sp')
-    if (sp) query.set('sp', sp)
-    return `${YOUTUBE_ORIGIN}/results?${query}`
-  }
-
-  const searchMatch = /^\/search\/([^/]+)$/.exec(path)
-  if (searchMatch?.[1]) {
-    return `${YOUTUBE_ORIGIN}/results?${new URLSearchParams({ search_query: safeDecode(searchMatch[1]) })}`
-  }
-
-  const hashtagMatch = /^\/hashtag\/([^/]+)$/.exec(path)
-  if (hashtagMatch?.[1]) {
-    return `${YOUTUBE_ORIGIN}/hashtag/${encodeURIComponent(safeDecode(hashtagMatch[1]))}`
+  const postOrClipMatch = /^\/(post|clip)\/([^/]+)$/.exec(path)
+  if (postOrClipMatch?.[1] && postOrClipMatch[2]) {
+    return `${YOUTUBE_ORIGIN}/${postOrClipMatch[1]}/${encodeURIComponent(safeDecode(postOrClipMatch[2]))}`
   }
 
   return undefined
 }
 
 /**
- * Maps an FTube URL on a YouTube content route to its canonical `https://www.youtube.com/...` URL,
- * or `undefined` when the route is app-specific or lacks required identifiers.
+ * Maps an FTube URL on a YouTube content route to its canonical `https://www.youtube.com/...` URL, and a party's link to
+ * the video it names, or `undefined` when the route is app-specific or lacks required identifiers. Searches, hashtags and
+ * Gaming are left out: YouTube has no title or picture for them.
  */
 export const youtubeEmbedRedirect = (url: URL): string | undefined => {
   const target = matchTarget(url)
@@ -309,11 +289,14 @@ export const extractYoutubeMeta = (html: string, siteOrigin: string): EmbedMeta 
   }
 }
 
-/** Renders the minimal crawler-facing HTML document branded as `FTube`. */
-export const renderEmbedHtml = (meta: EmbedMeta, requestUrl: URL): string => {
+/**
+ * Renders the minimal crawler-facing HTML document branded as `FTube`. `oembed` is for Discord, which has no other way to
+ * name the channel. Slack and Mastodon take what oEmbed says in place of the tags, and `/__oembed` has no picture.
+ */
+export const renderEmbedHtml = (meta: EmbedMeta, requestUrl: URL, oembed: boolean): string => {
   const canonicalUrl = requestUrl.toString()
   let oembedUrl: URL | undefined
-  if (meta.authorName) {
+  if (oembed && meta.authorName) {
     oembedUrl = new URL('/__oembed', requestUrl.origin)
     oembedUrl.searchParams.set('author_name', meta.authorName.slice(0, 200))
     if (meta.authorUrl) oembedUrl.searchParams.set('author_url', meta.authorUrl.slice(0, 300))
@@ -476,6 +459,13 @@ const fetchYoutubeOembedMeta = async (
     return undefined
   }
 }
+
+/** The card of a party's link: the video it names, or FTube's own picture without one, or where YouTube does not answer. */
+const partyMeta = (video: EmbedMeta | undefined, siteOrigin: string): EmbedMeta => ({
+  ...video ?? { image: `${siteOrigin}/icons/icon-512.png`, imageWidth: '512', imageHeight: '512', ogType: 'website', twitterCard: 'summary' },
+  title: video ? `Watch together: ${video.title}` : 'Watch together',
+  description: 'Join the party on FTube.',
+})
 
 const FTUBE_HOSTS = new Set(['ftube.fkn.app', 'youtube.fkn.app'])
 const OEMBED_HOSTS = new Set([
@@ -643,8 +633,8 @@ export const handleStandardOembedRequest = async (
 }
 
 /**
- * Serves FTube-branded Discord metadata for `Discordbot` on YouTube content routes (falling back to a
- * canonical `302` redirect if metadata lookup fails), handles `/__oembed` and `/oembed`, and passes browsers through.
+ * Serves whoever makes a card of a link FTube-branded metadata on YouTube content routes (falling back to a canonical
+ * `302` redirect if metadata lookup fails) and for a party, handles `/__oembed` and `/oembed`, and passes browsers through.
  */
 export const handleEmbedRequest = async (
   request: Request,
@@ -675,14 +665,15 @@ export const handleEmbedRequest = async (
   }
 
   if (request.method !== 'GET' && request.method !== 'HEAD') return next()
-  if (!isDiscordBot(request.headers.get('user-agent'))) return next()
+  const userAgent = request.headers.get('user-agent') ?? ''
+  if (!isLinkReader(userAgent)) return next()
   const target = youtubeEmbedRedirect(url)
-  if (!target) return next()
-
-  const meta = (await fetchYoutubeHeadMeta(target, url.origin, fetchImpl))
-    ?? (await fetchYoutubeOembedMeta(target, url.origin, fetchImpl))
+  const found = target
+    ? (await fetchYoutubeHeadMeta(target, url.origin, fetchImpl)) ?? (await fetchYoutubeOembedMeta(target, url.origin, fetchImpl))
+    : undefined
+  const meta = url.pathname === PARTY_PATH ? partyMeta(found, url.origin) : found
   if (meta) {
-    const html = renderEmbedHtml(meta, url)
+    const html = renderEmbedHtml(meta, url, DISCORDBOT_UA.test(userAgent))
     // `no-store` is mandatory: Cloudflare CDN does not vary cached responses by User-Agent on Free/Pro plans.
     return new Response(request.method === 'HEAD' ? null : html, {
       status: 200,
@@ -694,6 +685,7 @@ export const handleEmbedRequest = async (
     })
   }
 
+  if (!target) return next()
   return new Response(null, {
     status: 302,
     headers: {
@@ -704,6 +696,6 @@ export const handleEmbedRequest = async (
   })
 }
 
-/** Cloudflare Pages middleware entrypoint for FTube's signed package, Discord embed handling and `/__oembed`. */
+/** Cloudflare Pages middleware entrypoint for FTube's signed package, the cards of its links and `/__oembed`. */
 export const onRequest = async ({ request, next, env }: PagesContext): Promise<Response> =>
   await answerPackage(request, env.PACKAGES) ?? handleEmbedRequest(request, next)
