@@ -79,6 +79,26 @@ const DELETED = {
   },
 }
 
+// trimmed from the answer to /player on 2026-12-25, signed out. The page's own zone is a guess of YouTube's
+const COMING = {
+  playabilityStatus: {
+    status: 'LIVE_STREAM_OFFLINE',
+    reason: 'This live event will begin in 2 days.',
+    liveStreamability: {
+      liveStreamabilityRenderer: {
+        offlineSlate: {
+          liveStreamOfflineSlateRenderer: {
+            scheduledStartTime: '1798455600',
+            mainText: { runs: [{ text: 'Live in ' }, { text: '2 days' }] },
+            subtitleText: { simpleText: 'December 28 at 6:00 AM GMT-5' },
+          },
+        },
+        pollDelayMs: '15000',
+      },
+    },
+  },
+}
+
 describe('a refused video', () => {
   it('retains the upstream sign-in requirement even without a localized message or action', () => {
     expect(readRefusal({ playabilityStatus: { status: 'LOGIN_REQUIRED' } })).toMatchObject({
@@ -155,6 +175,21 @@ describe('a refused video', () => {
     })
     expect(readRefusal({ playabilityStatus: { status: 'LIVE_STREAM_OFFLINE', reason: 'This live event will begin in 2 hours.' } }))
       .toMatchObject({ title: 'This live event will begin in 2 hours.', final: false })
+  })
+
+  it('reads when a stream that has not begun does, in youtube.com\'s words, and how soon to ask again', () => {
+    expect(readRefusal(COMING)).toMatchObject({
+      status: 'LIVE_STREAM_OFFLINE',
+      title: 'Live in 2 days',
+      startsAt: Date.UTC(2026, 11, 28, 11),
+      pollMs: 15_000,
+      final: false,
+    })
+  })
+
+  it('keeps a refusal of the player at hand retryable, since another player can clear it', () => {
+    const playabilityStatus = { status: 'UNPLAYABLE', reason: 'The page needs to be reloaded.', errorScreen: { playerErrorMessageRenderer: { reason: { simpleText: 'The page needs to be reloaded.' } } } }
+    expect(readRefusal({ playabilityStatus })).toMatchObject({ title: 'The page needs to be reloaded.', final: false })
   })
 
   it('falls back to upstream\'s reason for a screen it does not read', () => {

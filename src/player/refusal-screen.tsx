@@ -2,7 +2,9 @@ import type { PlaybackRefusal } from '../frame/protocol'
 
 import { css } from '@emotion/react'
 
+import { isComing } from '../frame/protocol'
 import { signIn } from '../sign-in'
+import { startText } from './coming'
 
 // youtube.com's two screens, measured in its 880 px player on 2026-11-10
 const style = css`
@@ -17,6 +19,7 @@ const style = css`
     justify-content: center;
     align-items: flex-start;
     padding: 0 12%;
+    cursor: default;
     background: radial-gradient(circle at 72% 50%, rgba(88, 20, 100, 0.55), transparent 42%), #0f0f0f;
   }
 
@@ -34,7 +37,9 @@ const style = css`
     color: rgba(255, 255, 255, 0.7);
   }
 
-  .refusal-sign-in {
+  .refusal-action {
+    display: inline-flex;
+    align-items: center;
     margin-top: 1.6rem;
     height: 4rem;
     padding: 0 1.6rem;
@@ -44,23 +49,30 @@ const style = css`
     color: #000000;
     font-size: 1.4rem;
     font-weight: 500;
+    text-decoration: none;
     cursor: pointer;
   }
 
-  .refusal-sign-in.large {
+  .refusal-action.large {
     height: 4.8rem;
     padding: 0 2rem;
     border-radius: 2.4rem;
     font-size: 1.8rem;
   }
 
-  .refusal-sign-in:hover {
+  .refusal-action:hover {
     background: #d9d9d9;
+  }
+
+  .refusal-action:focus-visible {
+    outline: 2px solid #3ea6ff;
+    outline-offset: 2px;
   }
 
   /* a members-only video: its thumbnail under a 75% black, the channel's avatar beside the text */
   &.offer {
     background: #000000;
+    cursor: default;
   }
 
   .refusal-backdrop {
@@ -108,6 +120,41 @@ const style = css`
     line-height: 1.68rem;
   }
 
+  /* a stream that has not begun, in the corner of its picture */
+  &.slate {
+    display: flex;
+    align-items: flex-end;
+    padding: 1.2rem;
+  }
+
+  .refusal-slate {
+    padding: 0.8rem 1.2rem;
+    border-radius: 0.8rem;
+    background: rgba(0, 0, 0, 0.8);
+  }
+
+  &.slate .refusal-title {
+    font-size: 1.5rem;
+    font-weight: 400;
+    line-height: 2rem;
+  }
+
+  &.slate .refusal-text {
+    display: block;
+    margin: 0;
+    color: inherit;
+    font-size: 1.2rem;
+    font-weight: 500;
+    line-height: 1.6rem;
+  }
+
+  /* the dock of a phone has room for the picture alone */
+  @container player (max-width: 160px) {
+    &.slate {
+      display: none;
+    }
+  }
+
   @container player (max-width: 600px) {
     &.notice {
       padding: 0 2.4rem;
@@ -138,8 +185,28 @@ const style = css`
   }
 `
 
-/** What the player shows in place of a video upstream refused, laid out as youtube.com does. */
-export const RefusalScreen = ({ refusal }: { refusal: PlaybackRefusal }) => {
+/**
+ * What the player shows in place of a video upstream refused, laid out as youtube.com does. A film, which says in `offer`
+ * what it takes to watch it, leads to youtube.com. A player on another site has no Sign in.
+ */
+export const RefusalScreen = ({ refusal, videoId, offer, embedded = false }: {
+  refusal: PlaybackRefusal
+  videoId: string
+  offer?: string | null
+  embedded?: boolean
+}) => {
+  if (isComing(refusal)) {
+    return (
+      <div css={style} className='slate' data-refusal data-playability-status={refusal.status}>
+        <div className='refusal-slate'>
+          <p className='refusal-title'>{refusal.title}</p>
+          {refusal.startsAt
+            ? <time className='refusal-text' dateTime={new Date(refusal.startsAt).toISOString()}>{startText(refusal.startsAt)}</time>
+            : undefined}
+        </div>
+      </div>
+    )
+  }
   const description = refusal.description ? <p className='refusal-text'>{refusal.description}</p> : undefined
   if (refusal.avatar !== undefined || refusal.thumbnail !== undefined) {
     return (
@@ -155,12 +222,22 @@ export const RefusalScreen = ({ refusal }: { refusal: PlaybackRefusal }) => {
       </div>
     )
   }
+  if (offer && refusal.status === 'UNPLAYABLE') {
+    return (
+      <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
+        <p className='refusal-title'>{offer}</p>
+        <a className='refusal-action' href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>
+          Watch on YouTube
+        </a>
+      </div>
+    )
+  }
   return (
     <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
       <p className='refusal-title'>{refusal.title}</p>
       {description}
-      {refusal.signIn
-        ? <button type='button' className={refusal.largeSignIn ? 'refusal-sign-in large' : 'refusal-sign-in'} title='Sign in' onClick={signIn}>Sign in</button>
+      {refusal.signIn && !embedded
+        ? <button type='button' className={refusal.largeSignIn ? 'refusal-action large' : 'refusal-action'} title='Sign in' onClick={signIn}>Sign in</button>
         : undefined}
     </div>
   )

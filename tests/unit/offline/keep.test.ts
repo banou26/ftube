@@ -28,6 +28,7 @@ const sound = (key: string, language: string, more: object = ranges) =>
 const session = (more: Partial<PlaybackSession> = {}) => ({
   id: 'playback:1',
   durationMs: 60_000,
+  lengthSeconds: 61,
   videoFormats: [video('144', 144), video('360', 360), video('720', 720, 'video/mp4; codecs="av01.0.05M.08"'), video('480', 480, undefined, {}), video('1080', 1080)],
   audioFormats: [
     sound('ja', 'ja'), sound('en', 'en', { ...ranges, mimeType: 'audio/mp4; codecs="mp4a.40.2"' }),
@@ -126,6 +127,7 @@ describe('keepVideo', () => {
       'about.json': {
         entry,
         durationMs: 60_000,
+        lengthSeconds: 61,
         video: expect.objectContaining({ key: '360' }),
         audio: expect.objectContaining({ key: 'en' }),
         captions: [

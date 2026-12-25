@@ -23,9 +23,9 @@ import type { startShakaPlayback } from './shaka'
 
 import { Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
-import { playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
-import { EMBED_ERROR_CODE } from './embed-api'
+import { EMBED_ERROR_CODE, refusalErrorCode } from './embed-api'
 
 import { css } from '@emotion/react'
 import { createPortal } from 'preact/compat'
@@ -35,6 +35,7 @@ import { resetEngine, startEngine } from '../engine/client'
 import { freeLine, lineIsBusy } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
+import { followRefusal } from './coming'
 import { warmShaka } from './prefetch'
 import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
 import { repeatRestartTarget, repeatStateForStart, shouldPreemptCustomRepeatEnd } from './repeat'
@@ -478,26 +479,21 @@ export type EmbedVideoOptions = {
   liveControlRef?: { current: EmbedLiveControl }
   endAt?: number
   onEndReached?: () => void
-  onFatalError?: (code: EmbedErrorCode, message: string) => void
+  onFatalError?: (code: EmbedErrorCode) => void
+  /** What YouTube said of the video before the press. */
+  refusal?: PlaybackRefusal
   onControllerReady?: (handle: EmbedControllerHandle | undefined) => void
   watchHref?: string
 }
 
 const classifyEmbedError = (error: unknown, refused: PlaybackRefusal | undefined): EmbedErrorCode => {
   if (isStreamRefusal(error)) return EMBED_ERROR_CODE.NOT_EMBEDDABLE
-  if (refused) {
-    const text = `${refused.title} ${refused.description ?? ''}`.toLowerCase()
-    if (/unavailable|private|removed|deleted|not available|no longer available/.test(text)) {
-      return EMBED_ERROR_CODE.NOT_FOUND
-    }
-    return EMBED_ERROR_CODE.NOT_EMBEDDABLE
-  }
-  return EMBED_ERROR_CODE.HTML5_ERROR
+  return refused ? refusalErrorCode(refused) : EMBED_ERROR_CODE.HTML5_ERROR
 }
 
 const VideoPlayer = (
   {
-    videoId, playerParams, list, title, poster, channelName, channelId, channelAvatar, isLiveHint = false, startAt, clip, clipSuspended = false, onExitClip,
+    videoId, playerParams, list, title, poster, channelName, channelId, channelAvatar, isLiveHint = false, offer, startAt, clip, clipSuspended = false, onExitClip,
     defaultLoop = false, docked = false, claimed = true, compactDock,
     isShort = false, onStepShort, canDocumentPip = false, inDocumentPip = false, onToggleDocumentPip,
     theater = 'default', onTheater, onMiniplayer, upNext, embed,
@@ -512,6 +508,7 @@ const VideoPlayer = (
     channelId?: string
     channelAvatar?: string
     isLiveHint?: boolean
+    offer?: string | null
     startAt?: number
     clip?: ClipRange
     clipSuspended?: boolean
@@ -590,7 +587,12 @@ const VideoPlayer = (
   }
   const [posterTier, setPosterTier] = useState<'maxres' | 'hq' | 'none'>(() => lineIsBusy() ? 'hq' : 'maxres')
   const [status, setStatus] = useState('')
-  const [refusal, setRefusal] = useState<PlaybackRefusal | undefined>(undefined)
+  const [refusal, setRefusal] = useState(embed?.refusal)
+  const coming = isComing(refusal)
+  // a stream that has not begun plays by itself once it does
+  useEffect(() => coming
+    ? followRefusal(videoId, answer => isComing(answer) ? setRefusal(answer) : setAttempt(value => value + 1), refusal)
+    : undefined, [refusal])
   // what waited for the video on a slow line waits for nothing then
   useEffect(() => {
     if (status || refusal) freeLine()
@@ -602,6 +604,7 @@ const VideoPlayer = (
   const [qualityOptions, setQualityOptions] = useState<QualityOption[]>([])
   const [hdrTrackIds, setHdrTrackIds] = useState<ReadonlySet<string>>(() => new Set())
   const [storyboards, setStoryboards] = useState<Storyboard[]>([])
+  const [lengthSeconds, setLengthSeconds] = useState<number | undefined>(undefined)
   const [endScreen, setEndScreen] = useState<EndScreenElement[]>([])
   const [isLive, setIsLive] = useState(false)
   const [quality, setQuality] = useState<'auto' | number>(() => embed?.quality ?? (isolateSettings ? 'auto' : getEffectiveQuality()))
@@ -1165,6 +1168,11 @@ const VideoPlayer = (
         ? liveResumeTime(controller.player.seekRange(), video.currentTime)
         : video.currentTime || resumeAt.current
     }
+    const giveUp = (refused?: PlaybackRefusal) => {
+      setLoading(false)
+      setRefusal(refused)
+      setStatus(refused ? '' : UNPLAYABLE)
+    }
     const restart = (error: unknown) => {
       if (abort.signal.aborted || restarting || retryTimer !== undefined) return
       restarting = true
@@ -1182,9 +1190,8 @@ const VideoPlayer = (
         abort.abort()
         const wait = restarts.refused()
         if (wait === undefined) {
-          setLoading(false)
-          setStatus(UNPLAYABLE)
-          embedRef.current?.onFatalError?.(EMBED_ERROR_CODE.NOT_EMBEDDABLE, UNPLAYABLE)
+          giveUp()
+          embedRef.current?.onFatalError?.(EMBED_ERROR_CODE.NOT_EMBEDDABLE)
           logPlayerFailure(error)
           return
         }
@@ -1194,20 +1201,15 @@ const VideoPlayer = (
         return
       }
       const refused = playbackRefusal(error)
-      if (refused?.final === true || !restarts.spend()) {
+      const waits = isComing(refused)
+      if (waits || refused?.final === true || !restarts.spend()) {
         abort.abort()
         closeOwnedSession()
         void controller?.destroy()
-        setLoading(false)
-        if (refused?.final !== true) logPlayerFailure(error)
-        const message = refused ? refused.title : error instanceof Error ? error.message : String(error)
-        embedRef.current?.onFatalError?.(classifyEmbedError(error, refused), message)
-        if (refused) {
-          setStatus('')
-          setRefusal(refused)
-          return
-        }
-        setStatus(UNPLAYABLE)
+        giveUp(refused)
+        if (!waits && refused?.final !== true) logPlayerFailure(error)
+        // a player without anything to read leaves it to its host what to show until a stream begins
+        if (!waits || isChromeless) embedRef.current?.onFatalError?.(classifyEmbedError(error, refused))
         return
       }
       const engineFailure = resetsEngine(error)
@@ -1351,6 +1353,7 @@ const VideoPlayer = (
       }
       setLoading(false)
       setStatus('')
+      setRefusal(undefined)
       if (!isEmbed) {
         registerSeek(
           videoId,
@@ -1373,6 +1376,7 @@ const VideoPlayer = (
       setQualityOptions(controller.qualityOptions)
       setHdrTrackIds(controller.hdrTrackIds)
       setStoryboards(controller.storyboards)
+      setLengthSeconds(controller.lengthSeconds)
       if (!isEmbed && getPlayerSession().videoId === videoId) setPlayerStoryboards(controller.storyboards)
       setIsLive(controller.isLive)
       selectQualityRef.current = controller.selectQuality
@@ -2059,7 +2063,7 @@ const VideoPlayer = (
   const video = videoElement
   const showSpinner = !status && !refusal && (loading || (Boolean(player) && (state.buffering || state.seeking)))
   const hasPicture = hasFrame && !soundOnly
-  const posterUrl = !hasPicture && !status && !refusal && (keptThumbnail || posterTier !== 'none')
+  const posterUrl = !hasPicture && !status && (!refusal || coming) && (keptThumbnail || posterTier !== 'none')
     ? keptThumbnail ?? poster ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
     : undefined
   const { fullPageBackdrop, seamlessSurface } = useWatchAmbientSurface({
@@ -2418,7 +2422,7 @@ const VideoPlayer = (
           </div>
         )
         : undefined}
-      {!isChromeless && refusal ? <RefusalScreen refusal={refusal} /> : undefined}
+      {!isChromeless && refusal ? <RefusalScreen refusal={refusal} videoId={videoId} offer={offer} embedded={isEmbed} /> : undefined}
       {!isChromeless && (!embed || embed.showControls) && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} />
         : undefined}
@@ -2462,6 +2466,7 @@ const VideoPlayer = (
             videoId={videoId}
             state={state}
             isLive={isLive}
+            lengthSeconds={lengthSeconds}
             revealed={touchMiniControls}
             isShort
             shortsAutoplay={upNext?.autoplay}
@@ -2507,6 +2512,7 @@ const VideoPlayer = (
                   qualityOptions={qualityOptions}
                   playingHdr={state.videoTrackId ? hdrTrackIds.has(state.videoTrackId) : undefined}
                   storyboards={storyboards}
+                  lengthSeconds={lengthSeconds}
                   quality={quality}
                   onQuality={applyQuality}
                   soundOnly={soundOnly}

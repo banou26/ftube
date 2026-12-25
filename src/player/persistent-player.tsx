@@ -1691,6 +1691,7 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
                   channelId={watch?.channel?.id ?? undefined}
                   channelAvatar={watch?.channel?.avatar ?? undefined}
                   isLiveHint={watch?.isLive === true}
+                  offer={watch?.offerText}
                   startAt={session.startAt}
                   clip={isShort ? undefined : session.clip}
                   clipSuspended={Boolean(session.clipSuspended)}

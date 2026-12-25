@@ -20,7 +20,7 @@ export const openKept = async (id: string): Promise<{ api: PlaybackApi, thumbnai
     keptVideos.remove(id)
     throw new Error('This video is no longer kept')
   }
-  const { durationMs, captions, thumbnail } = about
+  const { durationMs, lengthSeconds, captions, thumbnail } = about
   const tracks = {
     video: about.video && { format: about.video, file: await openFile(id, 'video') },
     audio: { format: about.audio, file: await openFile(id, 'audio') },
@@ -30,6 +30,7 @@ export const openKept = async (id: string): Promise<{ api: PlaybackApi, thumbnai
   const session: PlaybackSession = {
     id,
     durationMs,
+    lengthSeconds,
     // YouTube rounds a length to whole seconds, and what lies past the manifest's never plays
     manifest: buildVodManifest({ videoFormats, audioFormats, durationMs: durationMs + 500 }, byRange),
     videoFormats,

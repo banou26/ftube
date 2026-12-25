@@ -1,3 +1,5 @@
+import type { PlaybackRefusal } from '../frame/protocol'
+
 import { formatYoutubeQualityLabel, parseEmbedQuality } from './embed-params'
 
 export const EMBED_PLAYER_STATE = {
@@ -19,6 +21,12 @@ export const EMBED_ERROR_CODE = {
 } as const
 
 export type EmbedErrorCode = (typeof EMBED_ERROR_CODE)[keyof typeof EMBED_ERROR_CODE]
+
+/** The code a host hears for a video that YouTube refuses. */
+export const refusalErrorCode = ({ title, description }: Pick<PlaybackRefusal, 'title' | 'description'>): EmbedErrorCode =>
+  /unavailable|private|removed|deleted|not available|no longer available/i.test(`${title} ${description ?? ''}`)
+    ? EMBED_ERROR_CODE.NOT_FOUND
+    : EMBED_ERROR_CODE.NOT_EMBEDDABLE
 
 /** Mutable desired state shared between the JS API bridge and VideoPlayer startup. */
 export type EmbedLiveControl = {
