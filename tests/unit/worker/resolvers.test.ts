@@ -27,6 +27,35 @@ describe('a channel', () => {
   })
 })
 
+it('keeps what cards and pages show of a video for whoever saves it', async () => {
+  const [maker, other] = [{ id: 'UCmaker', name: 'Maker' }, { id: 'UCother', name: 'Other' }]
+  const grid = { id: 'grid', title: 'In the grid', durationSeconds: 60, badges: [] }
+  const guest = { id: 'guest', title: 'Of somebody else', durationSeconds: 5, channel: other, badges: [] }
+  const [addToPlaylist, createPlaylist] = [vi.fn(), vi.fn()]
+  const source = {
+    channel: async () => ({ channel: maker, videos: { items: [grid], playlists: [] }, home: { shelves: [{ videos: [guest] }] } }),
+    watch: async (id: string) => ({ id, title: 'On its own page', channel: maker }),
+    addToPlaylist,
+    createPlaylist,
+  } as unknown as SourceApi
+  await resolvers.Query.channel({}, { id: maker.id }, { source } as never)
+  for (const video of [grid, guest, { id: 'card', title: 'A card', channel: other, durationSeconds: 7, isShort: true, badges: [] }]) {
+    await resolvers.Video.title(video, {}, { source } as never)
+  }
+  for (const id of ['opened', 'card']) await resolvers.Query.watch({}, { id }, { source } as never)
+  const videoIds = ['grid', 'guest', 'opened', 'card', 'unseen']
+  const shown = [
+    { id: 'grid', title: 'In the grid', channel: maker, durationSeconds: 60 },
+    { id: 'guest', title: 'Of somebody else', channel: other, durationSeconds: 5 },
+    { id: 'opened', title: 'On its own page', channel: maker },
+    { id: 'card', title: 'On its own page', channel: maker, durationSeconds: 7, isShort: true },
+  ]
+  resolvers.Mutation.addToPlaylist({}, { playlistId: 'WL', videoIds }, { source } as never)
+  expect(addToPlaylist.mock.lastCall).toEqual(['WL', videoIds, shown])
+  resolvers.Mutation.createPlaylist({}, { title: 'Music', videoIds }, { source } as never)
+  expect(createPlaylist.mock.lastCall).toEqual(['Music', videoIds, undefined, undefined, shown])
+})
+
 describe('titles in the language of the browser', () => {
   const source = { videoTitles: async (ids: string[]) => ids.map(id => ({ id, title: `${id} en français` })) } as unknown as SourceApi
   beforeEach(() => { vi.stubGlobal('navigator', { language: 'fr-FR' }) })

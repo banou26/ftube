@@ -3,6 +3,7 @@ import type { Resolvers } from '../generated/resolvers'
 import type { SourceSearchFilters, SourceSearchResult } from '../sources/types'
 
 import { ownLanguage } from '../engine/accept-language'
+import { noteVideo, shownVideos } from '../playlists/shown'
 import { ownTitle } from './own-titles'
 
 // A null reaching youtubei.js is a real filter value, not an absent one, so every field is converted rather than passed through
@@ -47,7 +48,10 @@ export const resolvers = {
     isVerifiedArtist: ({ id, isVerifiedArtist }) => marked(artists, id, isVerifiedArtist),
   },
   Video: {
-    title: async ({ id, title }, _, { source }) => await ownTitle(id, source) ?? title,
+    title: async (video, _, { source }) => {
+      noteVideo(video)
+      return await ownTitle(video.id, source) ?? video.title
+    },
   },
   TopicVideo: {
     title: async ({ id, title }, _, { source }) => await ownTitle(id, source) ?? title,
@@ -90,6 +94,9 @@ export const resolvers = {
     videoDescription: (_, { id }, context) => context.source.videoDescription(id).then((text) => text ?? null),
     channel: async (_, { id, tab, sort, query, cursor, filter }, context) => {
       const page = await context.source.channel(id, tab ?? undefined, sort ?? undefined, query ?? undefined, cursor ?? undefined, filter ?? undefined)
+      for (const video of [...page.videos.items, ...(page.home?.shelves ?? []).flatMap(({ videos }) => videos)]) {
+        noteVideo({ ...video, channel: video.channel ?? page.channel })
+      }
       if (tab !== 'SEARCH' && !query) return page
       // Channel grids omit owner fields in GraphQL, so enforce the scope before those fields disappear.
       const owner = page.channel.id
@@ -114,7 +121,10 @@ export const resolvers = {
     post: (_, { id }, context) => context.source.post(id).then((post) => post ?? null),
     clip: (_, { id }, context) => context.source.clip(id).then((clip) => clip ?? null),
     watch: (_, { id, playlistId, playlistIndex }, context) =>
-      context.source.watch(id, playlistId ?? undefined, playlistIndex ?? undefined).then((meta) => meta ?? null),
+      context.source.watch(id, playlistId ?? undefined, playlistIndex ?? undefined).then((meta) => {
+        if (meta) noteVideo({ id, title: meta.title, channel: meta.channel })
+        return meta ?? null
+      }),
     hypeInfo: (_, { panelId, params }, context) => context.source.hypeInfo(panelId, params),
     hypeLeaderboard: (_, _args, context) => context.source.hypeLeaderboard(),
     transcript: (_, { panelId, params }, context) => context.source.transcript(panelId, params),
@@ -160,10 +170,10 @@ export const resolvers = {
       context.source.ratePost(actionsToken, status, currentStatus ?? undefined),
     setSubscribed: (_, { channelId, subscribed }, context) => context.source.setSubscribed(channelId, subscribed),
     setNotificationLevel: (_, { channelId, level }, context) => context.source.setNotificationLevel(channelId, level),
-    addToPlaylist: (_, { playlistId, videoIds }, context) => context.source.addToPlaylist(playlistId, videoIds),
+    addToPlaylist: (_, { playlistId, videoIds }, context) => context.source.addToPlaylist(playlistId, videoIds, shownVideos(videoIds)),
     removeFromPlaylist: (_, { playlistId, setVideoIds }, context) => context.source.removeFromPlaylist(playlistId, setVideoIds),
     createPlaylist: (_, { title, videoIds, privacy, description }, context) =>
-      context.source.createPlaylist(title, videoIds ?? undefined, privacy ?? undefined, description ?? undefined),
+      context.source.createPlaylist(title, videoIds ?? undefined, privacy ?? undefined, description ?? undefined, shownVideos(videoIds ?? [])),
     deletePlaylist: (_, { id }, context) => context.source.deletePlaylist(id),
     renamePlaylist: (_, { id, title }, context) => context.source.renamePlaylist(id, title),
     setPlaylistDescription: (_, { id, description }, context) => context.source.setPlaylistDescription(id, description),

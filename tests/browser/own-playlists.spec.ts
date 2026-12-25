@@ -83,6 +83,20 @@ test('the button under a video keeps it for later (APP-2013)', async ({ page }) 
   await expect(button(page, 'Share')).toHaveCount(0)
 })
 
+test('signed out, a video is saved with what its card shows where YouTube tells nothing of it', async ({ page }) => {
+  await installMockPlayback(page)
+  // as to somebody who is to confirm first that they are no robot
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => method === 'video' ? Promise.resolve({ id: args[0], title: '', badges: [] }) : next(...args),
+  }))
+  await page.goto('/results?search_query=bread')
+  await button(page, 'More actions for Second Preview Video').first().click({ timeout: 60_000 })
+  await page.getByRole('menuitem', { name: 'Save to Watch later' }).click()
+  await expect(page.getByText('Saved to Watch later', { exact: true })).toBeVisible()
+  await page.goto('/playlist?list=WL')
+  await expect.poll(() => titles(page), { timeout: 30_000 }).toEqual(['Second Preview Video'])
+})
+
 test('a playlist of FTube\'s own is renamed, loses a video, and is deleted (APP-2013)', async ({ page }) => {
   await saved(page, { Bread: BREAD })
   await page.goto('/playlist?list=ftube-Bread')

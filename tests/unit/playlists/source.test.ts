@@ -1,4 +1,4 @@
-import type { SourceApi, SourceVideo } from '../../../src/sources/types'
+import type { SourceApi } from '../../../src/sources/types'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
@@ -7,6 +7,7 @@ import { itemsOf } from '../../../src/playlists/page'
 import { createPlaylistStore } from '../../../src/playlists/store'
 
 const kept = new Map<string, string>()
+const channel = { id: 'UC1', name: 'Channel' }
 
 /** YouTube as the source calls it: every call is written down, and answered with what it was asked for. */
 const setUp = () => {
@@ -15,9 +16,11 @@ const setUp = () => {
     get: (_target, method: string) => async (...args: unknown[]) => {
       asked.push([method, ...args.filter(arg => arg !== undefined).map(arg => JSON.stringify(arg))].join(' '))
       if (method === 'videoTitles') return (args[0] as string[]).filter(id => id !== 'private').map(id => ({ id, title: `${id} en français` }))
+      // as to somebody who is to confirm first that they are no robot
+      if (method === 'video' && args[0] === 'refused') return { id: 'refused', title: '', badges: [] }
+      if (method === 'video' && args[0] === 'failed') throw new Error('youtube: no answer')
       if (method === 'video') return { id: args[0], title: `YouTube's ${String(args[0])}`, durationSeconds: 30, badges: [] }
       if (method === 'watch') return { id: args[0], title: 'Watched' }
-      if (method === 'playlist') return { playlist: { id: args[0] }, items: ['x', 'y'].map(id => ({ video: { id, title: `Read ${id}`, badges: [] } satisfies SourceVideo })) }
       return method
     },
   }) as SourceApi
@@ -54,21 +57,30 @@ describe('signed out of YouTube', () => {
     expect(asked).toEqual(['video "a"', 'video "b"'])
   })
 
-  it('videos copied from one of YouTube\'s playlists are not asked for one by one', async () => {
+  it('videos are saved with what their cards showed, and asked for only where one left something out', async () => {
     const { api, asked, store } = setUp()
-    await api.playlist('PL1')
-    await api.addToPlaylist('WL', ['y', 'x'])
-    expect(store.find('WL')!.videos.map(({ title }) => title)).toEqual(['Read y', 'Read x'])
-    expect(asked).toEqual(['playlist "PL1"'])
+    const cards = ['x', 'y'].map(id => ({ id, title: `Card of ${id}`, channel, durationSeconds: 60 }))
+    await api.addToPlaylist('WL', ['y', 'x', 'opened'], [...cards, { id: 'opened', title: 'On its own page', channel }])
+    expect(store.find('WL')!.videos.map(({ title }) => title)).toEqual(['Card of y', 'Card of x', "YouTube's opened"])
+    expect(store.video('x')).toMatchObject({ channel, durationSeconds: 60 })
+    await api.createPlaylist('Music', ['z'], 'PUBLIC', undefined, [{ id: 'z', title: 'Card of z', channel, durationSeconds: 60 }])
+    expect(store.video('z')?.title).toBe('Card of z')
+    expect(asked).toEqual(['video "opened"'])
+  })
+
+  it('a video is saved with what the page shows of it where YouTube does not tell it again, and none without a title', async () => {
+    const { api, store } = setUp()
+    for (const id of ['refused', 'failed']) await expect(api.addToPlaylist('WL', [id])).rejects.toThrow('youtube: ')
+    await api.addToPlaylist('WL', ['refused', 'failed'], ['refused', 'failed'].map(id => ({ id, title: 'On its own page', channel })))
+    expect(store.find('WL')!.videos).toMatchObject([{ id: 'refused', title: 'On its own page', channel }, { id: 'failed', title: 'On its own page', channel }])
   })
 
   it('keeps the titles of the browser\'s language, and YouTube\'s English one where there is none', async () => {
     vi.stubGlobal('navigator', { language: 'fr-FR' })
     const { api, asked, store } = setUp()
-    await api.playlist('PL1')
-    await api.addToPlaylist('WL', ['x', 'private'])
+    await api.addToPlaylist('WL', ['x', 'private'], [{ id: 'x', title: 'Card of x', channel, durationSeconds: 60 }])
     expect(store.find('WL')!.videos.map(({ title }) => title)).toEqual(['x en français', "YouTube's private"])
-    expect(asked).toEqual(['playlist "PL1"', 'videoTitles ["x","private"]', 'video "private"'])
+    expect(asked).toEqual(['videoTitles ["x","private"]', 'video "private"'])
   })
 
   it('a video opened from a playlist comes with the playlist around it, and alone from one that is gone', async () => {
@@ -98,9 +110,8 @@ it('signed in, YouTube answers for its own playlists, and FTube for the ones it 
   await api.playlists()
   await api.createPlaylist('Films', ['a'], 'PRIVATE')
   await api.addToPlaylist('WL', ['a'])
-  await api.playlist('WL')
-  expect(asked).toEqual(['playlists', 'createPlaylist "Films" ["a"] "PRIVATE"', 'addToPlaylist "WL" ["a"]', 'playlist "WL"'])
+  expect(asked).toEqual(['playlists', 'createPlaylist "Films" ["a"] "PRIVATE"', 'addToPlaylist "WL" ["a"]'])
   await api.renamePlaylist(own, 'Songs')
   expect(store.find(own)!.title).toBe('Songs')
-  expect(asked).toHaveLength(4)
+  expect(asked).toHaveLength(3)
 })

@@ -1,3 +1,5 @@
+import type { SavedVideo } from '../playlists/store'
+
 export type SourceLikeStatus = 'LIKE' | 'DISLIKE' | 'INDIFFERENT'
 
 export type SourceNotificationLevel = 'ALL' | 'PERSONALIZED' | 'NONE'
@@ -1182,9 +1184,10 @@ export type Source = {
   ratePost(actionsToken: string, status: SourceLikeStatus, currentStatus?: SourceLikeStatus): Promise<SourcePost>
   setSubscribed(channelId: string, subscribed: boolean): Promise<SourceChannel>
   setNotificationLevel(channelId: string, level: SourceNotificationLevel): Promise<SourceChannel>
-  addToPlaylist(playlistId: string, videoIds: string[]): Promise<SourcePlaylist>
+  /** `shown` is what their cards showed of the videos, for a playlist of FTube's own. */
+  addToPlaylist(playlistId: string, videoIds: string[], shown?: SavedVideo[]): Promise<SourcePlaylist>
   removeFromPlaylist(playlistId: string, setVideoIds: string[]): Promise<SourcePlaylist>
-  createPlaylist(title: string, videoIds?: string[], privacy?: SourcePlaylistPrivacy, description?: string): Promise<SourcePlaylist>
+  createPlaylist(title: string, videoIds?: string[], privacy?: SourcePlaylistPrivacy, description?: string, shown?: SavedVideo[]): Promise<SourcePlaylist>
   deletePlaylist(id: string): Promise<string>
   renamePlaylist(id: string, title: string): Promise<SourcePlaylist>
   setPlaylistDescription(id: string, description: string): Promise<SourcePlaylist>
