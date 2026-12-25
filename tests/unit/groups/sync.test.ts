@@ -22,6 +22,17 @@ describe('mergeGroups', () => {
     expect(merged.deleted).toEqual({ a: 7, c: 4, b: 8 })
   })
 
+  it('keeps the picture that either copy has of a channel, whichever copy of its group or follow is the later one', () => {
+    const channel = { id: 'UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Alpha' }
+    const pictured = { ...channel, avatar: 'https://yt3.ggpht.com/alpha' }
+    const later = { groups: [{ ...group('a', 6), channels: [channel] }], follows: [{ ...channel, updatedAt: 6 }], deleted: {} }
+    const earlier = { groups: [{ ...group('a', 5), channels: [pictured] }], follows: [], deleted: {} }
+    for (const merged of [mergeGroups(later, earlier), mergeGroups(earlier, later)]) {
+      expect(merged.groups[0]?.channels).toEqual([pictured])
+      expect(merged.follows).toEqual([{ ...pictured, updatedAt: 6 }])
+    }
+  })
+
   it('keeps the account\'s order and puts groups only this browser holds after it', () => {
     const merged = mergeGroups(
       { groups: [group('b', 1), group('a', 1)], follows: [], deleted: {} },

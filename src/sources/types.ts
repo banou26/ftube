@@ -1112,6 +1112,8 @@ export type Source = {
   channelUploads(channelId: string, includeDurations?: boolean, everyKind?: boolean): Promise<SourceVideo[]>
   // What a row of a list says of each video at the moment: its length, whether it is live or to come. One that is gone is left out
   videosNow(ids: readonly string[]): Promise<SourceVideo[]>
+  // A channel's name and picture alone, in the smallest answer there is
+  channelPicture(id: string): Promise<SourceChannel | undefined>
   search(query: string, filters?: SourceSearchFilters, cursor?: string): Promise<SourceSearchPage>
   hashtag(tag: string, tab?: SourceHashtagTab, cursor?: string): Promise<SourceHashtagPage>
   // Not an InnerTube call: every keystroke that reaches it is a tunneled round trip, so the caller is expected to debounce
@@ -1202,6 +1204,7 @@ export const SOURCE_METHODS = [
   'subscriptionDirectory',
   'channelUploads',
   'videosNow',
+  'channelPicture',
   'search',
   'hashtag',
   'searchSuggestions',
@@ -1306,6 +1309,7 @@ export const SOURCE_REPLAY = {
   subscriptionDirectory: 'unless-cursor',
   channelUploads: 'always',
   videosNow: 'always',
+  channelPicture: 'always',
   search: 'unless-cursor',
   hashtag: 'unless-cursor',
   searchSuggestions: 'always',

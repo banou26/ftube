@@ -19,6 +19,9 @@ type Engine = {
   held?: string[]
 }
 
+/** The channels that were asked for their picture, and how many at once at most. */
+type Asked = { pictures: string[], atOnce: number }
+
 const channelOf = (letter: string) => ({ id: `UC${letter.repeat(22)}`, name: `Channel ${letter}`, updatedAt: 1 })
 
 const RUNNING = { isLive: true, viewCount: '87 watching' }
@@ -43,9 +46,12 @@ const open = async (page: Page, engine: Engine, path = '/feed/subscriptions', { 
     localStorage.setItem('yt-client:settings', JSON.stringify(settings))
   }, { follows, settings })
   await installEngineHook(page, ({ channels, now = {}, unwatched = [], held = [] }: Engine) => {
-    const state = window as unknown as { answer: (name: string) => void }
+    const state = window as unknown as Asked & { answer: (name: string) => void }
     const waiting = new Map<string, () => void>()
     state.answer = name => waiting.get(name)?.()
+    state.pictures = []
+    state.atOnce = 0
+    let asking = 0
     const wait = async (name: string) => {
       if (held.includes(name)) await new Promise<void>((resolve) => { waiting.set(name, resolve) })
     }
@@ -56,6 +62,14 @@ const open = async (page: Page, engine: Engine, path = '/feed/subscriptions', { 
     return {
       call: async ({ method, args, next }) => {
         if (method === 'session') return { signedIn: false, accounts: [] }
+        if (method === 'channelPicture') {
+          state.pictures.push(String(args[0]))
+          asking += 1
+          state.atOnce = Math.max(state.atOnce, asking)
+          await new Promise((resolve) => { setTimeout(resolve, 20) })
+          asking -= 1
+          return { id: args[0], name: 'Its own name', avatar: `https://yt3.googleusercontent.com/${String(args[0])}=s900-c-k` }
+        }
         if (method === 'videosNow') {
           return (args[0] as string[]).map((id) => {
             const title = id.replace(/0+$/, '')
@@ -80,6 +94,11 @@ const card = (page: Page, title: string) => page.locator('main article').filter(
 const titles = (page: Page) => page.locator('main article h3').allTextContents()
 const type = (page: Page, name: string) => page.getByRole('group', { name: 'Content type' }).getByRole('button', { name, exact: true })
 const answer = (page: Page, name: string) => page.evaluate(name => (window as unknown as { answer: (name: string) => void }).answer(name), name)
+const asked = (page: Page) => page.evaluate(() => {
+  const { pictures, atOnce } = window as unknown as Asked
+  return { pictures, atOnce }
+})
+const pictureOf = (id: string) => `img[src="https://yt3.googleusercontent.com/${id}=s176-c-k"]`
 const loading = (page: Page) => page.getByRole('progressbar', { name: 'Loading channels' })
 
 test.use({ viewport: { width: 1440, height: 900 } })
@@ -159,4 +178,40 @@ test('what comes late goes below the cards on the screen, and to its place at th
   expect((await titles(page)).slice(0, 3)).toEqual(['short', 'over', 'video-a'])
   await expect(card(page, 'over')).toContainText('Streamed 2 hours ago')
   await expect(loading(page)).toHaveCount(0)
+})
+
+const MANY = Array.from({ length: 400 }, (_, index) => ({ id: `UC${String(index).padStart(22, '0')}`, name: `Channel ${String(index).padStart(3, '0')}`, updatedAt: 1 }))
+
+test('of hundreds of imported channels those on the screen get their pictures, one after the other, and keep them', async ({ page }) => {
+  await open(page, { channels: {} }, '/feed/channels', { follows: MANY })
+  const rows = page.locator('main .row')
+  await expect(rows.first().locator(pictureOf(MANY[0]!.id))).toBeAttached({ timeout: 60_000 })
+  await expect(rows.first().locator('.avatar-link')).toHaveText('')
+  await expect.poll(async () => {
+    const { length } = (await asked(page)).pictures
+    await page.waitForTimeout(500)
+    return (await asked(page)).pictures.length === length
+  }).toBe(true)
+  const { pictures, atOnce } = await asked(page)
+  expect(atOnce).toBe(1)
+  expect(pictures.length).toBeLessThan(30)
+  expect(new Set(pictures).size).toBe(pictures.length)
+
+  const later = rows.nth(40)
+  await expect(later.locator('img')).toHaveCount(0)
+  await later.scrollIntoViewIfNeeded()
+  await expect(later.locator(pictureOf(MANY[40]!.id))).toBeAttached()
+
+  await page.reload()
+  await expect(rows.first().locator(pictureOf(MANY[0]!.id))).toBeAttached({ timeout: 60_000 })
+  await expect(later.locator(pictureOf(MANY[40]!.id))).toBeAttached()
+  expect((await asked(page)).pictures).not.toContain(MANY[0]!.id)
+})
+
+test('a followed channel gets the picture that its videos come with', async ({ page }) => {
+  await open(page, {
+    channels: { a: { long: { video: 30 } } },
+    now: { video: { durationSeconds: 600, channel: { id: channelOf('a').id, name: 'Channel a', avatar: `https://yt3.googleusercontent.com/${channelOf('a').id}=s68-c-k` } } },
+  })
+  await expect(card(page, 'video').locator(pictureOf(channelOf('a').id))).toBeAttached({ timeout: 60_000 })
 })

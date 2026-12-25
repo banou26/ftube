@@ -4,6 +4,7 @@ import { cacheExchange } from '@urql/exchange-graphcache'
 import { Client, fetchExchange } from 'urql'
 
 import { usesOwnPlaylists } from './engine/signed-in'
+import { groupStore } from './groups/store'
 import { noteWatchLaterEdit } from './player/watch-later'
 import { handleRequest } from './worker'
 
@@ -137,6 +138,12 @@ export const createCache = () => cacheExchange({
     rateVideo: ({ id, status }) => ({ __typename: 'WatchMeta', id: id as string, likeStatus: status as string }),
   },
   updates: {
+    Channel: {
+      // whatever answer it came with: an imported channel has no picture until YouTube shows it one
+      avatar: ({ id, avatar }) => {
+        if (typeof id === 'string' && typeof avatar === 'string') groupStore.seePicture(id, avatar)
+      },
+    },
     Mutation: {
       // every cursor page of that playlist is invalidated, because a removal shifts rows across page boundaries
       addToPlaylist: (_result, args, cache) => invalidatePlaylistPages(cache, args.playlistId as string),

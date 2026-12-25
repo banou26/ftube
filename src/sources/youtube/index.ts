@@ -22,7 +22,7 @@ import { SHORT_OVERLAY, shortPills } from './short-overlay'
 import { INTERFACE_LANGUAGE } from '../../engine/accept-language'
 import { sortGuideSubscriptions } from '../../subscriptions/guide-order'
 import { normalizeSearchHelp } from './search-help'
-import { MAKE_VIDEO_LIST, madeListId, VIDEO_LIST_ROWS } from './small-answers'
+import { CHANNEL_PICTURE, channelPicture, MAKE_VIDEO_LIST, madeListId, VIDEO_LIST_ROWS } from './small-answers'
 import { readSearchSuggestions, searchSuggestionsUrl } from './suggestions'
 
 type Feed = {
@@ -583,6 +583,7 @@ export type YoutubeClient = {
     execute(endpoint: typeof SHORT_OVERLAY, args: { playerRequest: { videoId: string }, disablePlayerResponse: boolean }): Promise<{ data: unknown }>
     execute(endpoint: typeof MAKE_VIDEO_LIST, args: { videoId: string | undefined, params: string }): Promise<{ data: unknown }>
     execute(endpoint: typeof VIDEO_LIST_ROWS, args: { browseId: string, parse: true }): Promise<{ contents_memo?: Map<string, unknown[]> }>
+    execute(endpoint: typeof CHANNEL_PICTURE, args: { browseId: string }): Promise<{ data: unknown }>
     execute(endpoint: '/account/accounts_list', args: { client: 'WEB', parse: true }): Promise<{ actions_memo?: { get(type: string): unknown[] | undefined } }>
     execute(endpoint: '/browse', args: { browseId: string, params?: string, parse: true }): Promise<{ header?: { item?: () => unknown }, contents_memo?: Map<string, unknown[]> }>
     execute(endpoint: '/browse', args: { browseId?: string, params?: string, continuation?: string, parse: false }): Promise<{ data: unknown }>
@@ -2682,6 +2683,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
       return tabUploads(channelId)
     },
     videosNow,
+    channelPicture: async (id) => channelPicture(id, (await (await client).actions.execute(CHANNEL_PICTURE, { browseId: id })).data),
     search: async (query, filters, cursor) => {
       const kind = `search:${query}:${filterKey(filters)}`
       if (cursor) return searchContinuations.resolve(kind, cursor)

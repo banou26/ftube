@@ -110,7 +110,7 @@ export const ChannelUploads = ({ channels, keep = false, emptyTitle, children }:
   const page = uploads.slice(0, shown)
   const cardOf = (video: ChannelUpload) => {
     const now = answers.get(video.id)
-    if (now?.isLive || now?.isUpcoming) return { ...video, ...now }
+    if (now?.isLive || now?.isUpcoming) return { ...video, ...now, channel: video.channel }
     const durationSeconds = durationOf(video)
     const ago = formatAgo(video.publishedAt)
     return { ...video, durationSeconds, publishedText: ago && video.isStream && durationSeconds ? `Streamed ${ago}` : ago }

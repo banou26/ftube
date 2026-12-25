@@ -301,7 +301,10 @@ export const mountChannelsSurface = (options?: {
     },
     videosNow: async (ids: string[]) => {
       host.dataset.durationLookups = String(Number(host.dataset.durationLookups ?? 0) + ids.length)
-      return ids.map(id => ({ id, title: '', badges: [], durationSeconds: 125 }))
+      return ids.map((id) => {
+        const channelId = id.startsWith('age') ? `UC${id.slice(3).padStart(22, '0')}` : Object.keys(uploadsByChannel).find(key => uploadsByChannel[key]!.some(upload => upload.id === id))!
+        return { id, title: '', badges: [], durationSeconds: 125, channel: { id: channelId, name: channelId, avatar: 'https://yt3.ggpht.com/a=s68-c-k' } }
+      })
     },
     channelUploads: async (channelId: string, _: boolean, everyKind: boolean) => {
       if (everyKind) return uploadsOf(channelId)

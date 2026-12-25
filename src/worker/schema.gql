@@ -146,6 +146,7 @@ type VideoNow {
   publishedText: String
   isLive: Boolean
   isUpcoming: Boolean
+  channel: Channel
 }
 
 type BylinePart {
@@ -1448,6 +1449,8 @@ type Query {
   channelUploads(channelId: ID!, includeDurations: Boolean, everyKind: Boolean): [Video!]!
   # One that is gone, or that nobody but its owner can open, is left out.
   videosNow(ids: [ID!]!): [VideoNow!]!
+  # Its name and avatar alone, for a row that has only its name.
+  channelPicture(id: ID!): Channel
   # Results are heterogeneous: see the SearchResult union. A cursor is bound to
   # the query AND the filter set that minted it, so changing a filter starts a
   # fresh feed rather than paging the previous one's results.

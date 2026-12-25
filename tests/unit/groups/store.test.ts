@@ -250,6 +250,35 @@ describe('group store', () => {
     expect(edits).toBe(2)
   })
 
+  it('keeps the pictures YouTube shows for channels that have none, together and not as an edit', async () => {
+    const { storage } = memoryStorage()
+    const store = createGroupStore(storage)
+    const GAMMA = { id: 'UCcccccccccccccccccccccc', name: 'Gamma' }
+    store.setFollows([ALPHA, BETA], true)
+    store.createGroup({ name: 'Some', channels: [BETA, GAMMA] })
+    const before = store.snapshot()
+    let edits = 0
+    let changes = 0
+    store.onEdit(() => { edits += 1 })
+    store.subscribe(() => { changes += 1 })
+    store.seePicture(ALPHA.id, 'https://yt3.ggpht.com/other=s68-c')
+    store.seePicture('UCdddddddddddddddddddddd', 'https://yt3.ggpht.com/nobody=s68-c')
+    await Promise.resolve()
+    expect(changes).toBe(0)
+
+    // a card's, and that of the channel's own page
+    store.seePicture(BETA.id, 'https://yt3.ggpht.com/beta=s68-c-k-c0x00ffffff-no-rj')
+    store.seePicture(GAMMA.id, 'https://yt3.googleusercontent.com/gamma=s900-c-k-c0x00ffffff-no-rj')
+    await Promise.resolve()
+    expect([changes, edits]).toEqual([1, 0])
+    const beta = 'https://yt3.ggpht.com/beta=s176-c-k-c0x00ffffff-no-rj'
+    expect(createGroupStore(storage).snapshot()).toEqual({
+      ...before,
+      follows: [before.follows[0], { ...before.follows[1], avatar: beta }],
+      groups: [{ ...before.groups[0], channels: [{ ...BETA, avatar: beta }, { ...GAMMA, avatar: 'https://yt3.googleusercontent.com/gamma=s176-c-k-c0x00ffffff-no-rj' }] }],
+    })
+  })
+
   it('reads no follows of an account that a build without follows took out of the browser', () => {
     const { storage, data } = memoryStorage()
     const store = createGroupStore(storage)

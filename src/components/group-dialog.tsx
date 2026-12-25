@@ -14,6 +14,7 @@ import { DEFAULT_EMOJI, groupEdit, groupStore, groupTreeOrder, isDescendant, NAM
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
 import { showUndoableToast } from '../undo'
+import { ChannelLetter } from './channel-letter'
 import { ChannelPreviewCard } from './channel-preview'
 import { DataFailure } from './data-failure'
 import { EmojiButton } from './emoji-picker'
@@ -354,7 +355,7 @@ type PreviewHover = {
 const Avatar = ({ channel }: { channel: GroupChannel }) => (
   channel.avatar
     ? <img className='avatar' loading='lazy' src={channel.avatar} alt='' referrerpolicy='no-referrer' />
-    : <span className='avatar fallback' aria-hidden='true'>{channel.name.slice(0, 1).toUpperCase()}</span>
+    : <ChannelLetter channel={channel} className='avatar fallback' />
 )
 
 const ChannelLink = ({ channel, preview }: { channel: GroupChannel, preview: PreviewHover }) => (

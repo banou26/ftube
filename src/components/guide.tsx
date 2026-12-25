@@ -29,6 +29,7 @@ import {
   useSeenSubscriptions,
 } from '../subscriptions/seen'
 import { APP_COMMIT_HASH } from '../version'
+import { ChannelLetter } from './channel-letter'
 import { CreatorLink } from './creator-link'
 import { Logo } from './header'
 import {
@@ -229,7 +230,7 @@ const SubscriptionRail = ({ follows }: { follows?: readonly Follow[] }) => {
             >
               {channel.avatar
                 ? <img className='avatar' loading='lazy' src={channel.avatar} alt='' referrerpolicy='no-referrer' />
-                : <span className='avatar fallback' aria-hidden='true'>{channel.name.slice(0, 1).toUpperCase()}</span>}
+                : <ChannelLetter channel={channel} className='avatar fallback' />}
               <span className='label channel-name'>{channel.name}</span>
               {channel.isLive
                 ? (

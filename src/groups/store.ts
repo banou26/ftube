@@ -198,6 +198,10 @@ export const groupEdit = (opened: GroupFields, draft: GroupFields) => (now: Grou
   channels: mergeList(now.channels, opened.channels ?? [], draft.channels ?? [], channel => channel.id),
 })
 
+/** `channels` with those of `pictures`, by channel, for the ones that have none. */
+export const withPictures = <Channel extends GroupChannel>(channels: readonly Channel[], pictures: ReadonlyMap<string, string>) =>
+  channels.map(channel => channel.avatar ? channel : { ...channel, avatar: pictures.get(channel.id) })
+
 export type GroupStore = ReturnType<typeof createGroupStore>
 
 /** The groups and the followed channels of this browser, or of the FKN account it is signed in to. */
@@ -222,6 +226,7 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
     },
   }, storage, events)
   const { get, latest, edit } = kept
+  const seenPictures = new Map<string, string>()
 
   const update = (id: string, change: (group: Group) => Group) => edit({
     groups: latest().groups.map(group => group.id === id ? coerceGroup({ ...change(group), updatedAt: stamp(group.updatedAt) }) ?? group : group),
@@ -297,6 +302,27 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
       edit(followed
         ? { follows: [...others, ...coerceFollows(channels.map(channel => ({ ...channel, updatedAt: at[channel.id] })))] }
         : { follows: others, deleted: { ...deleted, ...at } })
+    },
+    /**
+     * Takes the picture YouTube shows for a channel, for a follow or a channel of a group that has none, as an imported one.
+     * Many come in one answer and are kept together, without counting as an edit.
+     */
+    seePicture: (channelId: string, avatar: string) => {
+      const lacks = ({ id, avatar }: GroupChannel) => id === channelId && !avatar
+      if (!get().follows.some(lacks) && !get().groups.some(({ channels }) => channels.some(lacks))) return
+      if (seenPictures.size === 0) {
+        queueMicrotask(() => {
+          const now = latest()
+          kept.save({
+            ...now,
+            follows: withPictures(now.follows, seenPictures),
+            groups: now.groups.map(group => ({ ...group, channels: withPictures(group.channels, seenPictures) })),
+          })
+          seenPictures.clear()
+        })
+      }
+      // sharp on a row of the channel list too, where a card's picture is too small
+      seenPictures.set(channelId, avatar.replace(/=s\d+/, '=s176'))
     },
     /**
      * The uploads of followed channels as Subscriptions last knew them, and those of them and of the groups on Home as Home

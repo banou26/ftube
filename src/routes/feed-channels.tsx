@@ -10,6 +10,7 @@ import { useClient, useMutation } from 'urql'
 import { Link } from 'wouter'
 
 import { useDocumentTitle, useMediaQuery } from '../app'
+import { ChannelLetter } from '../components/channel-letter'
 import { CreatorLink } from '../components/creator-link'
 import { lineFor } from '../components/data-failure'
 import { formatAgo, formatCount } from '../components/format'
@@ -1076,7 +1077,7 @@ const FeedChannelsPage = () => {
                 >
                   {channel.avatar
                     ? <img loading='lazy' src={channel.avatar} alt='' referrerpolicy='no-referrer' />
-                    : channel.name.slice(0, 1).toUpperCase()}
+                    : <ChannelLetter channel={channel} />}
                 </Link>
                 <div className='info'>
                   <CreatorLink channel={{ ...channel, isSubscribed: subscribed }} href={href} className='name'>

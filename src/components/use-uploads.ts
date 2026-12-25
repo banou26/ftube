@@ -54,6 +54,7 @@ const NOW = gql(`
       publishedText
       isLive
       isUpcoming
+      channel { id avatar }
     }
   }
 `)
@@ -214,8 +215,8 @@ const ASKED_IN_ONE = 100
 
 /**
  * What YouTube says of videos at the moment: how long they are, where `last` does not know, and which are live or to come.
- * `ask` asks once for those among `videos` whose length is not known, and with them for as many of `spare` as there is room
- * for. `onShow` is called before an answer is shown.
+ * `ask` asks once for those among `videos` whose length is not known, or whose channel has no picture, and with them for as
+ * many of `spare` as there is room for. `onShow` is called before an answer is shown.
  */
 export const useVideosNow = (last: LastUploads, onShow?: () => void) => {
   const client = useClient()
@@ -226,7 +227,7 @@ export const useVideosNow = (last: LastUploads, onShow?: () => void) => {
 
   const durationOf = ({ id }: ChannelUpload) => answers.get(id)?.durationSeconds ?? lengths.get(id) ?? undefined
 
-  const isUnknown = (video: ChannelUpload) => !asked.has(video.id) && !durationOf(video)
+  const isUnknown = (video: ChannelUpload) => !asked.has(video.id) && !(durationOf(video) && video.channel.avatar)
 
   const ask = async (videos: readonly ChannelUpload[], spare: readonly ChannelUpload[] = []) => {
     if (isAsking.current || !videos.some(isUnknown)) return

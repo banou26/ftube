@@ -62,6 +62,7 @@ export const resolvers = {
     channelUploads: (_, { channelId, includeDurations, everyKind }, context) =>
       context.source.channelUploads(channelId, includeDurations ?? true, everyKind ?? false),
     videosNow: (_, { ids }, context) => context.source.videosNow(ids),
+    channelPicture: (_, { id }, context) => context.source.channelPicture(id).then((channel) => channel ?? null),
     search: (_, { query, filters, cursor }, context) =>
       context.source.search(query, searchFilters(filters), cursor ?? undefined),
     hashtag: (_, { tag, tab, cursor }, context) =>

@@ -221,6 +221,22 @@ describe('channelUploads', () => {
     expect(videos[1]?.channel).toMatchObject({ id: 'UCLA_DiR1FfKNvjuUpBHmylQ', name: 'NASA', avatar: expect.stringMatching(/^https:\/\/yt3\.ggpht\.com\//) })
   })
 
+  it('reads the picture of a channel out of an answer that has little else', async () => {
+    const asked: [string, unknown][] = []
+    const source = sourceWith(
+      async () => { throw new Error('read a feed') },
+      async (endpoint, args) => {
+        asked.push([endpoint, args])
+        return { data: asked.length > 1 ? {} : { metadata: { channelMetadataRenderer: {
+          title: 'Computerphile', avatar: { thumbnails: [{ url: 'https://yt3.googleusercontent.com/computerphile=s900-c-k-c0x00ffffff-no-rj' }] },
+        } } } }
+      },
+    )
+    await expect(source.channelPicture(CHANNEL)).resolves.toEqual({ id: CHANNEL, name: 'Computerphile', avatar: 'https://yt3.googleusercontent.com/computerphile=s900-c-k-c0x00ffffff-no-rj' })
+    await expect(source.channelPicture(CHANNEL)).resolves.toBeUndefined()
+    expect(asked[0]).toEqual([expect.stringMatching(/^\/browse\?\$fields=metadata\//), { browseId: CHANNEL }])
+  })
+
   it('reads every kind of upload from a feed of its own, and nothing else where a channel has none', async () => {
     const urls: string[] = []
     const answers = [new Response(feed), new Response(notFound, { status: 404 })]
