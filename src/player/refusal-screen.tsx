@@ -36,7 +36,9 @@ const style = css`
     color: rgba(255, 255, 255, 0.7);
   }
 
-  .refusal-sign-in {
+  .refusal-action {
+    display: inline-flex;
+    align-items: center;
     margin-top: 1.6rem;
     height: 4rem;
     padding: 0 1.6rem;
@@ -46,18 +48,24 @@ const style = css`
     color: #000000;
     font-size: 1.4rem;
     font-weight: 500;
+    text-decoration: none;
     cursor: pointer;
   }
 
-  .refusal-sign-in.large {
+  .refusal-action.large {
     height: 4.8rem;
     padding: 0 2rem;
     border-radius: 2.4rem;
     font-size: 1.8rem;
   }
 
-  .refusal-sign-in:hover {
+  .refusal-action:hover {
     background: #d9d9d9;
+  }
+
+  .refusal-action:focus-visible {
+    outline: 2px solid #3ea6ff;
+    outline-offset: 2px;
   }
 
   /* a members-only video: its thumbnail under a 75% black, the channel's avatar beside the text */
@@ -175,8 +183,15 @@ const style = css`
   }
 `
 
-/** What the player shows in place of a video upstream refused, laid out as youtube.com does. */
-export const RefusalScreen = ({ refusal }: { refusal: PlaybackRefusal }) => {
+/**
+ * What the player shows in place of a video upstream refused, laid out as youtube.com does. A film, which says in `offer`
+ * what it takes to watch it, leads to youtube.com.
+ */
+export const RefusalScreen = ({ refusal, videoId, offer }: {
+  refusal: PlaybackRefusal
+  videoId: string
+  offer?: string | null
+}) => {
   if (isComing(refusal)) {
     return (
       <div css={style} className='slate' data-refusal data-playability-status={refusal.status}>
@@ -204,12 +219,22 @@ export const RefusalScreen = ({ refusal }: { refusal: PlaybackRefusal }) => {
       </div>
     )
   }
+  if (offer && refusal.status === 'UNPLAYABLE') {
+    return (
+      <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
+        <p className='refusal-title'>{offer}</p>
+        <a className='refusal-action' href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>
+          Watch on YouTube
+        </a>
+      </div>
+    )
+  }
   return (
     <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
       <p className='refusal-title'>{refusal.title}</p>
       {description}
       {refusal.signIn
-        ? <button type='button' className={refusal.largeSignIn ? 'refusal-sign-in large' : 'refusal-sign-in'} title='Sign in' onClick={signIn}>Sign in</button>
+        ? <button type='button' className={refusal.largeSignIn ? 'refusal-action large' : 'refusal-action'} title='Sign in' onClick={signIn}>Sign in</button>
         : undefined}
     </div>
   )

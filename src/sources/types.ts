@@ -551,6 +551,8 @@ export type SourceWatchMeta = {
   id: string
   /** Upstream's own line for a video that no longer exists, which youtube.com shows in place of the whole page. */
   unavailableText?: string
+  /** What it takes to watch a film, as YouTube's label under its title says it: "Buy or rent", "Free with ads". */
+  offerText?: string
   /** Set on the page stored with a kept video, which stands in while YouTube gives none. */
   isStored?: true
   isLive?: boolean

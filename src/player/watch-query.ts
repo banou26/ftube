@@ -13,6 +13,7 @@ export const WATCH_META_QUERY = gql(`
     watch(id: $id, playlistId: $playlistId, playlistIndex: $playlistIndex) {
       id
       unavailableText
+      offerText
       isStored
       isLive
       hasChatReplay

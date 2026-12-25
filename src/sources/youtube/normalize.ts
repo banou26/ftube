@@ -2902,6 +2902,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   return {
     id,
     unavailableText: presentText(promo?.title),
+    offerText: primary?.badges?.find((badge) => badge.style === 'BADGE_STYLE_TYPE_YPC')?.label,
     title: text(primary?.title),
     titleRuns: titleRuns.some((run) => run.url) ? titleRuns : undefined,
     isLive: primary?.view_count?.is_live === true,

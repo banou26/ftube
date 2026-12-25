@@ -215,6 +215,15 @@ test.describe('a stream that has not begun', () => {
   })
 })
 
+test('a film says what it takes to watch it, with a link to youtube.com', async ({ page }) => {
+  await openRefused(page, { status: 'UNPLAYABLE', title: 'Video unavailable', description: 'This video is not available', final: true }, { offerText: 'Buy or rent' })
+  await expect(refusal(page).locator('.refusal-title')).toHaveText('Buy or rent', { timeout: 60_000 })
+  const link = refusal(page).getByRole('link', { name: 'Watch on YouTube' })
+  await expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=dockvid0001')
+  await expect(link).toHaveAttribute('target', '_blank')
+  await expect(page.locator('[data-player-root]')).not.toContainText('unavailable')
+})
+
 test('a refusal a new identity can clear is asked again, then shown and logged', async ({ page }) => {
   const title = 'Sign in to confirm you’re not a bot'
   const errors: string[] = []
