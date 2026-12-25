@@ -109,6 +109,8 @@ export const createCache = () => cacheExchange({
     Song: () => null,
     ChannelCard: () => null,
     InfoCard: () => null,
+    DescriptionShelf: () => null,
+    DetailRow: () => null,
     CardTeaser: () => null,
     HypeInfoPanel: () => null,
     WatchHype: () => null,

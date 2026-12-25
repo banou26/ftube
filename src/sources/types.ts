@@ -584,6 +584,10 @@ export type SourceWatchMeta = {
   howThisWasMade?: SourceHowThisWasMade
   /** youtube.com's description section "Music", absent for a video without one. */
   music?: SourceMusicSection
+  /** The other boxes of youtube.com's description: an album, a podcast, a game, people, a course. */
+  shelves?: SourceDescriptionShelf[]
+  /** What youtube.com's details say beside the date and the counts: an official song's artist and provider. */
+  details?: SourceDetailRow[]
   /** The card for the video's channel that ends youtube.com's expanded description. */
   channelCard?: SourceChannelCard
   /** What youtube.com slides over the player at set times, each opening the channel card's info cards; empty without. */
@@ -671,17 +675,30 @@ export type SourceCardTeaser = {
   durationMs: number
 }
 
+export type SourceDescriptionShelf = {
+  title: string
+  /** "1 person" */
+  subtitle?: string
+  /** Each opens its url, if anything. */
+  cards: SourceInfoCard[]
+}
+
+export type SourceDetailRow = {
+  label: string
+  runs: SourceTextRun[]
+}
+
 /** A card a creator added, which youtube.com lists under the channel card; it opens one of the video, channel or url. */
 export type SourceInfoCard = {
   title: string
   /** "by BeckyGVEVO" for a video, the subscriber count for a channel, the call to action for a link. */
   subtitle?: string
   thumbnail?: string
-  /** A video's length, as its thumbnail shows it. */
+  /** A video's length, or how many a course has ("10 lessons"), as its thumbnail shows it. */
   duration?: string
   videoId?: string
   channelId?: string
-  /** A page outside youtube.com, past its redirect page. */
+  /** A page outside youtube.com, past its redirect page. In a shelf a path of youtube.com. */
   url?: string
 }
 

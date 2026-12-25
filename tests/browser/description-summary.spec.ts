@@ -135,3 +135,45 @@ test('ends a description with its music, transcript, channel and details, after 
   await expect(card.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/channel/UC-owner/about')
   await expect(card.getByRole('link', { name: 'Studio site' })).toHaveAttribute('href', 'https://studio.example/')
 })
+
+test('draws a podcast, the people mentioned and a course beside their covers, and the rows only YouTube knows', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.goto('/privacy')
+  await page.evaluate(async ([path]) => {
+    const mod = await import(path!) as typeof import('./fixtures/description-harness')
+    mod.mountPanelDescription(1, {
+      publishedDateText: 'Nov 26, 2026',
+      shelves: [
+        { title: 'Podcast', cards: [{ title: 'The Podcast', subtitle: '452 episodes', url: '/playlist?list=PLpodcast' }] },
+        { title: 'People mentioned', subtitle: '2 people', cards: [{ title: 'Ada Example', subtitle: 'Researcher' }, { title: 'Ben Example' }] },
+        { title: 'Explore this course', cards: [{ title: 'Neural networks', subtitle: 'The Teacher', duration: '10 lessons', url: '/playlist?list=PLcourse' }] },
+      ],
+      moreDetails: [
+        { label: 'Artist', runs: [{ text: 'The Singer', url: '/channel/UC-singer' }] },
+        { label: 'Provider', runs: [{ text: 'The Label' }] },
+      ],
+    })
+  }, [HARNESS] as const)
+  const text = page.locator('[data-description-harness]')
+  expect(await text.locator('section').evaluateAll(sections => sections.map(section => section.getAttribute('aria-label'))))
+    .toEqual(['Podcast', 'People mentioned', 'Explore this course', 'Video details'])
+
+  await expect(text.getByRole('link', { name: 'The Podcast 452 episodes' })).toHaveAttribute('href', '/playlist?list=PLpodcast')
+  const people = text.getByRole('region', { name: 'People mentioned' })
+  await expect(people).toContainText('2 people')
+  await expect(people.locator('.song-title')).toHaveText(['Ada Example', 'Ben Example'])
+  // a person leads nowhere on youtube.com either
+  await expect(people.getByRole('link')).toHaveCount(0)
+  await expect(text.getByRole('link', { name: /10 lessons\s*Neural networks\s*The Teacher/ })).toHaveAttribute('href', '/playlist?list=PLcourse')
+
+  const details = text.getByRole('region', { name: 'Video details' })
+  await expect(details.locator('.detail-row')).toHaveText(['DateNov 26, 2026', 'ArtistThe Singer', 'ProviderThe Label'])
+  await expect(details.getByRole('link', { name: 'The Singer' })).toHaveAttribute('href', '/channel/UC-singer')
+  // a row without an icon begins where the words of the others do
+  const starts = await details.locator('.detail-label').evaluateAll(labels => labels.map((label) => {
+    const words = document.createRange()
+    words.selectNodeContents(label.querySelector('span') ?? label)
+    return Math.round(words.getBoundingClientRect().left)
+  }))
+  expect(new Set(starts).size).toBe(1)
+})

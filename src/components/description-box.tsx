@@ -1,4 +1,4 @@
-import type { TargetedPointerEvent } from 'preact'
+import type { ComponentChildren, TargetedPointerEvent } from 'preact'
 
 import type { WatchMetaQuery } from '../generated/graphql'
 import type { PlayerChapter } from '../player/chapters'
@@ -23,7 +23,6 @@ import { Thumbnail } from './thumbnail'
 import { watchHrefFor } from './video-card'
 
 type Watch = NonNullable<WatchMetaQuery['watch']>
-type Song = NonNullable<Watch['music']>['songs'][number]
 type InfoCard = NonNullable<Watch['channelCard']>['cards'][number]
 
 const LINES = 3
@@ -178,7 +177,7 @@ const style = css`
   .chapters,
   .video-summary,
   .how-this-was-made,
-  .music,
+  .covers,
   .transcript,
   .channel-card,
   .video-details {
@@ -288,9 +287,20 @@ const style = css`
   }
 
   .song-thumb {
+    position: relative;
     width: 16.4rem;
     height: 16.4rem;
     border-radius: 0.8rem;
+  }
+
+  /* a course has the picture of a video */
+  .song-thumb.wide {
+    height: 9.2rem;
+  }
+
+  /* a game's cover is taller than wide, with its name at the top */
+  .song-thumb img {
+    object-position: top;
   }
 
   .song-thumb img,
@@ -463,7 +473,7 @@ const style = css`
 
   .detail-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 1.6rem;
     line-height: 2rem;
@@ -481,12 +491,15 @@ const style = css`
     flex: none;
   }
 
+  .detail-label:not(:has(svg)) {
+    padding-left: 3.4rem;
+  }
+
   .detail-value {
     margin: 0;
     color: var(--text-primary);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    text-align: right;
   }
 `
 
@@ -535,7 +548,7 @@ export const DescriptionBox = (
   {
     viewCountText, publishedDateText, shortViewCountText, relativeDateText, likeCount, likeCountText, hashtags = [],
     hypePointsText, hypeExactPointsText, hypeRankText, hypeLeaderboardUrl, onOpenHype,
-    description, runs, videoId, thumbnail, chapters = [], currentChapter = -1, onViewChapters, onShowTranscript, summary, howThisWasMade, music, channelCard, open = false, onWatch = false, ownerId,
+    description, runs, videoId, thumbnail, chapters = [], currentChapter = -1, onViewChapters, onShowTranscript, summary, howThisWasMade, music, shelves, moreDetails, channelCard, open = false, onWatch = false, ownerId,
   }: {
     viewCountText?: string | null
     publishedDateText?: string | null
@@ -561,6 +574,8 @@ export const DescriptionBox = (
     summary?: Watch['summary']
     howThisWasMade?: Watch['howThisWasMade']
     music?: Watch['music']
+    shelves?: Watch['shelves']
+    moreDetails?: Watch['details']
     channelCard?: Watch['channelCard']
     onWatch?: boolean
     ownerId?: string
@@ -753,18 +768,14 @@ export const DescriptionBox = (
         : undefined}
       {full && music
         ? (
-          <section className='music' aria-label='Music'>
-            <h2 className='chapters-heading'>Music</h2>
-            {music.countText ? <span className='music-count'>{music.countText}</span> : undefined}
-            {music.songs.length === 1
-              ? <div className='songs single'><SongCard song={music.songs[0]!} /></div>
-              : (
-                <div className='songs'>
-                  <Rail label='songs' count={music.songs.length}>
-                    {music.songs.map((song, index) => <SongCard key={`${index}:${song.title}`} song={song} />)}
-                  </Rail>
-                </div>
-              )}
+          <CoverShelf
+            title='Music'
+            label='songs'
+            countText={music.countText}
+            covers={music.songs.map(({ title, artist, album, thumbnail: cover, videoId: song }) => ({
+              title, lines: [artist, album], thumbnail: cover, href: song && watchHrefFor(song),
+            }))}
+          >
             {music.channelId
               ? (
                 <Link className='view-all pill music-channel' href={`/channel/${music.channelId}`}>
@@ -773,9 +784,17 @@ export const DescriptionBox = (
                 </Link>
               )
               : undefined}
-          </section>
+          </CoverShelf>
         )
         : undefined}
+      {full && shelves?.map(shelf => (
+        <CoverShelf
+          key={shelf.title}
+          title={shelf.title}
+          countText={shelf.subtitle}
+          covers={shelf.cards.map(card => ({ title: card.title, lines: [card.subtitle], thumbnail: card.thumbnail, badge: card.duration, href: card.url }))}
+        />
+      ))}
       {full && onShowTranscript
         ? (
           <section className='transcript' aria-label='Transcript'>
@@ -824,7 +843,7 @@ export const DescriptionBox = (
           </section>
         )
         : undefined}
-      {full && details.length > 0
+      {full && (details.length > 0 || moreDetails?.length)
         ? (
           <section className='video-details' aria-label='Video details'>
             <h2 className='chapters-heading'>Video details</h2>
@@ -841,6 +860,12 @@ export const DescriptionBox = (
                   </div>
                 )
               })}
+              {moreDetails?.map(({ label, runs: value }) => (
+                <div key={label} className='detail-row'>
+                  <dt className='detail-label'>{label}</dt>
+                  <dd className='detail-value'><RichText runs={value} /></dd>
+                </div>
+              ))}
             </dl>
           </section>
         )
@@ -869,20 +894,53 @@ const InfoCardRow = ({ card }: { card: InfoCard }) => {
   return <Link className='info-card' href={card.videoId ? watchHrefFor(card.videoId) : `/channel/${card.channelId}`}>{body}</Link>
 }
 
-const SongCard = ({ song }: { song: Song }) => {
+type Cover = {
+  title: string
+  lines: readonly (string | null | undefined)[]
+  thumbnail?: string | null
+  badge?: string | null
+  href?: string | null
+}
+
+const CoverCard = ({ title, lines, thumbnail, badge, href }: Cover) => {
   const body = (
     <>
-      <span className='song-thumb'>{song.thumbnail ? <Thumbnail src={song.thumbnail} /> : undefined}</span>
+      <span className={badge ? 'song-thumb wide' : 'song-thumb'}>
+        {thumbnail ? <Thumbnail src={thumbnail} /> : undefined}
+        {badge ? <span className='card-duration'>{badge}</span> : undefined}
+      </span>
       <span className='song-details'>
-        <span className='song-title'>{song.title}</span>
-        {song.artist ? <span className='song-line'>{song.artist}</span> : undefined}
-        {song.album ? <span className='song-line'>{song.album}</span> : undefined}
+        <span className='song-title'>{title}</span>
+        {lines.map((line, index) => line ? <span key={index} className='song-line'>{line}</span> : undefined)}
       </span>
     </>
   )
-  return song.videoId
-    ? <Link className='song' href={watchHrefFor(song.videoId)}>{body}</Link>
+  return href
+    ? <OutLink className='song' href={href}>{body}</OutLink>
     : <div className='song'>{body}</div>
 }
+
+const CoverShelf = ({ title, label = title, countText, covers, children }: {
+  title: string
+  label?: string
+  countText?: string | null
+  covers: readonly Cover[]
+  children?: ComponentChildren
+}) => (
+  <section className='covers' aria-label={title}>
+    <h2 className='chapters-heading'>{title}</h2>
+    {countText ? <span className='music-count'>{countText}</span> : undefined}
+    {covers.length === 1
+      ? <div className='songs single'><CoverCard {...covers[0]!} /></div>
+      : (
+        <div className='songs'>
+          <Rail label={label} count={covers.length}>
+            {covers.map((cover, index) => <CoverCard key={`${index}:${cover.title}`} {...cover} />)}
+          </Rail>
+        </div>
+      )}
+    {children}
+  </section>
+)
 
 export default DescriptionBox

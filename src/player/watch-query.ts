@@ -44,6 +44,8 @@ export const WATCH_META_QUERY = gql(`
       summary { title label subtitle paragraphs }
       howThisWasMade { title header body bodyRuns { text url videoId startSeconds browseId } }
       music { countText channelId songs { title artist album thumbnail videoId } }
+      shelves { title subtitle cards { title subtitle thumbnail duration url } }
+      details { label runs { text url } }
       channelCard {
         id
         name
@@ -133,6 +135,8 @@ export const descriptionOf = (watch: Watch) => ({
   summary: watch.summary,
   howThisWasMade: watch.howThisWasMade,
   music: watch.music,
+  shelves: watch.shelves,
+  moreDetails: watch.details,
   channelCard: watch.channelCard,
   hypePointsText: watch.hype?.pointsText,
   hypeExactPointsText: watch.hype?.exactPointsText,

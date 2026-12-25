@@ -1131,6 +1131,8 @@ describe('youtube normalization', () => {
       ],
       chapters: [],
       heatmap: [],
+      shelves: [],
+      details: [],
       cardTeasers: [],
       relatedChips: [],
     })

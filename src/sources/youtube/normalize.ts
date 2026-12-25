@@ -1,4 +1,4 @@
-import type { SourceBylinePart, SourceCardTeaser, SourceChannel, SourceChannelAbout, SourceChannelCard, SourceChannelShelf, SourceChapter, SourceFeedChip, SourceGame, SourceHeatMarker, SourceHowThisWasMade, SourceInfoCard, SourceNotification, SourceTextRun, SourceComment, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatMessage, SourceLiveChatPinnedMessage, SourceLiveChatRun, SourceMix, SourceMusicSection, SourcePost, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourceSearchCard, SourceSearchCorrection, SourceSearchNotice, SourceSearchShelf, SourceSearchTopic, SourceSession, SourceStoreShelf, SourceTopicVideo, SourceTranscript, SourceTranscriptLine, SourceTranscriptPanel, SourceVideo, SourceVideoSummary, SourceWatchMeta, SourceWatchPlaylist } from '../types'
+import type { SourceBylinePart, SourceCardTeaser, SourceChannel, SourceChannelAbout, SourceChannelCard, SourceChannelShelf, SourceChapter, SourceDescriptionShelf, SourceDetailRow, SourceFeedChip, SourceGame, SourceHeatMarker, SourceHowThisWasMade, SourceInfoCard, SourceNotification, SourceTextRun, SourceComment, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatMessage, SourceLiveChatPinnedMessage, SourceLiveChatRun, SourceMix, SourceMusicSection, SourcePost, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourceSearchCard, SourceSearchCorrection, SourceSearchNotice, SourceSearchShelf, SourceSearchTopic, SourceSession, SourceStoreShelf, SourceTopicVideo, SourceTranscript, SourceTranscriptLine, SourceTranscriptPanel, SourceVideo, SourceVideoSummary, SourceWatchMeta, SourceWatchPlaylist } from '../types'
 import type { NotificationIdentity } from './notification-target'
 
 import { sanitizeHeatMarkers } from '../../player/heatmap'
@@ -437,6 +437,9 @@ export const AVATAR_WIDTH = 160
 
 // a grid card is roughly 360px wide, so 720 covers it at 2x
 const STILL_WIDTH = 720
+
+// a cover in the description is 164px wide
+const COVER_WIDTH = 328
 
 const durationSeconds = (value: string | undefined) => {
   // a stream that ran for years has "20,843:43:51"
@@ -2247,6 +2250,7 @@ type DetailsNode = {
   renderer_context?: {
     command_context?: {
       on_tap?: {
+        metadata?: { url?: string }
         commands?: { payload?: { videoId?: string } }[]
         // the sheet that a row opens
         command?: { inline_content?: { content?: { items?: DetailsNode[] } } }
@@ -2275,14 +2279,22 @@ type HeroCardNode = {
     top_content?: { text?: string }
     body_content?: { items?: { metadata_rows?: { metadata_parts?: { text?: Text }[] }[] }[] }
   }
+  background?: { image?: { sources?: Thumbnail[] } }
+  renderer_context?: { commandContext?: { onTap?: { innertubeCommand?: { metadata?: { url?: string } } } } }
 }
 
 // the big picture card of an album, a podcast or a game, which youtubei.js builds from its keys
 const heroCard = (input: unknown) => {
   const card = descriptionSection(input, 'hero-card') as HeroCardNode | undefined
-  const [title] = (card?.body_content?.body_content?.items?.[0]?.metadata_rows ?? [])
+  const [title, subtitle] = (card?.body_content?.body_content?.items?.[0]?.metadata_rows ?? [])
     .map((row) => presentText(row.metadata_parts?.[0]?.text))
-  return { kind: card?.body_content?.top_content?.text, title }
+  return {
+    kind: card?.body_content?.top_content?.text,
+    title,
+    subtitle,
+    thumbnail: thumbnail(card?.background?.image?.sources, COVER_WIDTH),
+    url: safeRunUrl(card?.renderer_context?.commandContext?.onTap?.innertubeCommand?.metadata?.url),
+  }
 }
 
 type ExpandableSummaryNode = {
@@ -2406,6 +2418,69 @@ const normalizeMusicSection = (input: unknown): SourceMusicSection | undefined =
   })
   return sheetSongs.length > 0 ? { countText: presentText(row?.trailing_label), songs: sheetSongs } : undefined
 }
+
+type ShelfNode = {
+  type?: string
+  target_id?: string
+  header_title?: string
+  header_subtitle?: string
+  video_attributes?: (SongNode & { on_tap?: { metadata?: { url?: string } } })[]
+  section_title?: Text
+  media_lockups?: {
+    title?: Text
+    short_byline_text?: Text
+    video_count_short_text?: Text
+    thumbnail?: Thumbnail[]
+    endpoint?: { metadata?: { url?: string } }
+  }[]
+}
+
+const descriptionShelf = (title: string | undefined, subtitle: string | undefined, cards: (Omit<SourceInfoCard, 'title'> & { title?: string })[]) => {
+  const named = cards.filter((card): card is SourceInfoCard => Boolean(card.title))
+  return title && named.length > 0 ? [{ title, subtitle, cards: named }] : []
+}
+
+// an album, a podcast or a game, the people and games in the video, and the course it belongs to
+const normalizeShelves = (input: unknown, hasMusic: boolean): SourceDescriptionShelf[] =>
+  (descriptionItems(input) as ShelfNode[]).flatMap((item) => {
+    if (item.target_id === 'hero-card') {
+      const { kind, ...card } = heroCard(input)
+      // Music names the album beside its song
+      return hasMusic && kind === 'Album' ? [] : descriptionShelf(kind, undefined, [card])
+    }
+    if (item.type === 'VideoAttributesSectionView') {
+      return descriptionShelf(item.header_title, item.header_subtitle, (item.video_attributes ?? []).map((card) => ({
+        title: presentText(card.title),
+        subtitle: presentText(card.subtitle),
+        thumbnail: Array.isArray(card.image) ? thumbnail(card.image, COVER_WIDTH) : undefined,
+        url: safeRunUrl(card.on_tap?.metadata?.url),
+      })))
+    }
+    if (item.type === 'VideoDescriptionCourseSection') {
+      return descriptionShelf(presentText(item.section_title), undefined, (item.media_lockups ?? []).map((lockup) => ({
+        title: presentText(lockup.title),
+        subtitle: presentText(lockup.short_byline_text),
+        thumbnail: thumbnail(lockup.thumbnail, COVER_WIDTH),
+        duration: presentText(lockup.video_count_short_text),
+        url: safeRunUrl(lockup.endpoint?.metadata?.url),
+      })))
+    }
+    return []
+  })
+
+// FTube fills these from elsewhere, since YouTube's rows of the counts come without a number
+const OWN_DETAILS = ['Date', 'Views', 'Viewers', 'Waiting', 'Likes']
+
+const normalizeDetails = (input: unknown, shelves: SourceDescriptionShelf[]): SourceDetailRow[] =>
+  detailsRows(input).flatMap((row) => {
+    const label = presentText(row.title)
+    const value = presentText(row.trailing_label)
+    // a row with a sheet is a section of its own here, and one that repeats a box says nothing new
+    const shown = sheetItems(row).length > 0 || shelves.some((shelf) => shelf.cards.some((card) => card.title === value))
+    return label && value && !shown && !OWN_DETAILS.includes(label)
+      ? [{ label, runs: [{ text: value, url: safeRunUrl(row.renderer_context?.command_context?.on_tap?.metadata?.url) }] }]
+      : []
+  })
 
 type ChannelCardNode = {
   section_title?: Text
@@ -2757,6 +2832,8 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   const { hype } = extractWatchHype(input, id, resolvedChannel?.id ?? author?.id)
   const summary = normalizeVideoSummary(input)
   const howThisWasMade = normalizeHowThisWasMade(input)
+  const music = normalizeMusicSection(input)
+  const shelves = normalizeShelves(input, music !== undefined)
   return {
     id,
     unavailableText: presentText(promo?.title),
@@ -2796,7 +2873,9 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     transcriptPanel: normalizeTranscriptPanel(input),
     ...(summary ? { summary } : {}),
     ...(howThisWasMade ? { howThisWasMade } : {}),
-    music: normalizeMusicSection(input),
+    music,
+    shelves,
+    details: normalizeDetails(input, shelves),
     channelCard: normalizeChannelCard(input),
     cardTeasers: normalizeCardTeasers(input),
     ...(hype ? { hype } : {}),

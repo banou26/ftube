@@ -769,6 +769,12 @@ type WatchMeta {
   howThisWasMade: HowThisWasMade
   # youtube.com's description section "Music". Null for a video without one.
   music: MusicSection
+  # The other boxes of youtube.com's description: an album, a podcast, a game,
+  # people, a course. Null on a page stored with a kept video.
+  shelves: [DescriptionShelf!]
+  # What youtube.com's details say beside the date and the counts: an official
+  # song's artist and provider. Null on a page stored with a kept video.
+  details: [DetailRow!]
   # The card for the video's channel that ends youtube.com's expanded
   # description. Null when upstream sends none.
   channelCard: ChannelCard
@@ -850,6 +856,19 @@ type CardTeaser {
   durationMs: Float!
 }
 
+type DescriptionShelf {
+  title: String!
+  # "1 person"
+  subtitle: String
+  # Each opens its url, if anything.
+  cards: [InfoCard!]!
+}
+
+type DetailRow {
+  label: String!
+  runs: [TextRun!]!
+}
+
 # A card a creator added, which youtube.com lists under the channel card. It
 # opens exactly one of its video, its channel or its url.
 type InfoCard {
@@ -858,11 +877,13 @@ type InfoCard {
   # to action for a link.
   subtitle: String
   thumbnail: String
-  # A video's length, as its thumbnail shows it.
+  # A video's length, or how many a course has ("10 lessons"), as its thumbnail
+  # shows it.
   duration: String
   videoId: ID
   channelId: ID
-  # A page outside youtube.com, past its redirect page.
+  # A page outside youtube.com, past its redirect page. In a shelf a path of
+  # youtube.com.
   url: String
 }
 
