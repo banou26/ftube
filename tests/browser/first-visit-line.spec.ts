@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test'
 
 import { startBuildServer } from './built-server'
+import { holdAnswers, releaseAnswer } from './mock-channel'
+import { installEngineHook } from './mock-engine'
 import { expect, test } from './test'
 
 /* What a first visit on a slow line waits for (APP-2310). These run on the built app (`npm run build` first), since only
@@ -120,6 +122,30 @@ test('over a slow line a search has only what a video starts with fetched ahead,
 
   await page.locator('article.result a[href^="/watch"]').first().click()
   await expect.poll(() => page.locator('[data-player-root] video').evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 90_000 }).toBeGreaterThan(1)
+  await expectAllAhead(page, asked)
+})
+
+test('nothing is fetched ahead until a Home that is empty has a row of Explore\'s', async ({ page }) => {
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => {
+      if (method === 'session') return { signedIn: false, accounts: [] }
+      if (method === 'home') return { items: [], shorts: [], chips: [] }
+      if (method !== 'channel') return next(...args)
+      const shelf = { title: 'Featured', videos: [{ id: 'featured', title: 'Featured', badges: [] }], shorts: [], playlists: [], channels: [], games: [], posts: [] }
+      return {
+        channel: { id: args[0], name: 'Topic' }, videos: { items: [], playlists: [] }, availableTabs: ['HOME'], tab: 'HOME',
+        sortOptions: [], sortMenu: false, filterOptions: [], home: { shelves: [shelf] },
+      }
+    },
+  }), undefined, { includeBuilt: true })
+  await holdAnswers(page, ['channel'])
+  const { asked } = await watchSite(page, FKN_PAGE)
+  await page.goto(`${origin}/`, { waitUntil: 'commit' })
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Explore' })).toBeVisible()
+  await expectNothingAhead(page, asked)
+
+  await releaseAnswer(page, 'channel')
+  await expect(page.locator('main article').first()).toBeVisible()
   await expectAllAhead(page, asked)
 })
 

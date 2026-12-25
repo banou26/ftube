@@ -31,8 +31,10 @@ type Engine = {
   watched?: string[]
 }
 
-const open = async (page: Page, { groups, shown = [], excluded = [], settings = {}, ...engine }: Engine & {
+const open = async (page: Page, { groups, follows = [], shown = [], excluded = [], settings = {}, ...engine }: Engine & {
   groups: ReturnType<typeof group>[]
+  /** The channels followed in FTube itself, by their letters. */
+  follows?: string[]
   /** The groups on Home, and the words that are kept off it. */
   shown?: string[]
   excluded?: string[]
@@ -40,15 +42,17 @@ const open = async (page: Page, { groups, shown = [], excluded = [], settings = 
   settings?: object
 }, path = '/') => {
   await installYouTubeSession(page)
-  await page.addInitScript(({ groups, view, signedIn }) => {
+  await page.addInitScript(({ groups, follows, view, signedIn }) => {
     if (window !== top || localStorage.getItem('yt-client:groups')) return
     localStorage.setItem('yt-client:groups', JSON.stringify(groups))
+    localStorage.setItem('yt-client:follows', JSON.stringify({ follows }))
     localStorage.setItem('yt-client:feed-view', JSON.stringify(view))
     if (!signedIn) return
     localStorage.setItem('yt-client:signed-in', '1')
     localStorage.setItem('yt-client:auth-source', 'synced')
   }, {
     groups,
+    follows: follows.map(letter => ({ ...channel(letter), updatedAt: 1 })),
     view: {
       ...settings,
       home: { tags: shown.map(name => ({ kind: 'group', value: `g-${name}` })), excluded: excluded.map(value => ({ kind: 'keyword', value })), hiddenTopics: [] },
@@ -188,7 +192,7 @@ test('without anything from YouTube, Home is the videos of the groups on it, whi
   await expect.poll(() => titles(page, 4)).toEqual(['a1', 'q2', '', ''])
   await answer(page, 'b')
   await expect.poll(() => titles(page)).toEqual(['a1', 'q2', 'b3', 'b14', 'a16'])
-  await expect(page.getByText('Try searching to get started')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Explore' })).toHaveCount(0)
 
   // one that was watched since is still there on going back
   await cards(page).filter({ hasText: 'b3' }).getByRole('link', { name: 'Channel b' }).first().click()
@@ -197,6 +201,19 @@ test('without anything from YouTube, Home is the videos of the groups on it, whi
   await page.goBack()
   await expect.poll(() => titles(page)).toEqual(['a1', 'q2', 'b3', 'b14', 'a16'])
 })
+
+for (const [who, watched, theirs] of [['signed out', undefined, ['a1', 'b2']], ['signed in', [], ['a1']]] as const) {
+  test(`${who}, the channels that FTube follows by itself ${watched ? 'are not on Home' : 'count for Home as one more group, and a pressed one does not wait for them'}`, async ({ page }) => {
+    await open(page, { recommended: 12, uploads: { a: [1], b: [2] }, groups: [group('Music', 'a')], follows: ['b'], shown: ['Music'], held: ['b'], watched: watched && [...watched] })
+    await expect.poll(async () => (await asked(page)).sort(), { timeout: 30_000 }).toEqual(watched ? ['a'] : ['a', 'b'])
+    const chip = page.getByRole('button', { name: /Music/ })
+    await chip.click()
+    await expect.poll(() => titles(page)).toEqual(['a1'])
+    await chip.click()
+    await answer(page, 'b')
+    await expect.poll(async () => (await titles(page)).filter(title => !title.startsWith('Pick'))).toEqual(theirs)
+  })
+}
 
 test('the groups\' videos after YouTube\'s last one stay while "Load more" looks for others', async ({ page }) => {
   // YouTube's pages 1 to 5 have nothing new, page 6 has one
@@ -362,7 +379,7 @@ test('a filter on the length finds the one long video, however far back it is, a
 test('signed out, a filter that hides all of the groups\' videos is what Home names', async ({ page }) => {
   await open(page, { recommended: 0, uploads: { a: [5] }, groups: [group('Music', 'a')], shown: ['Music'], settings: { uploadDate: 'today' } })
   await expect(page.getByText('Filters hide everything on this page.')).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByText('Try searching to get started')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Explore' })).toHaveCount(0)
 })
 
 test('what was taken off Home does not come back by a group, and what is only among hidden news does', async ({ page }) => {
@@ -380,6 +397,16 @@ test('Home starts with what it knew at the last visit, before any channel answer
   await expect(cards(page).filter({ hasText: 'b3' }).locator('.thumb .badge')).toHaveText('10:03')
 })
 
+test('a visit that ends before the session is known keeps what Home knew of the followed channels', async ({ page }) => {
+  await open(page, { recommended: 12, uploads: { b: [3] }, groups: [], follows: ['b'] })
+  const known = () => page.evaluate(() => localStorage.getItem('yt-client:home-uploads'))
+  await expect.poll(known, { timeout: 30_000 }).toContain('"b3"')
+  await installEngineHook(page, () => ({ call: ({ method, args, next }) => method === 'session' ? new Promise(() => {}) : next(...args) }))
+  await page.reload()
+  await expect.poll(() => titles(page, 3), { timeout: 30_000 }).toEqual(['Pick 1.0', 'Pick 1.1', 'Pick 1.2'])
+  expect(await known()).toContain('"b3"')
+})
+
 test('a short visit asks channels of every group, and later those with new videos and those without in turn', async ({ page }) => {
   const letters = 'abcdefghijklmnopqrstuvwx'.split('')
   await open(page, {
@@ -389,7 +416,9 @@ test('a short visit asks channels of every group, and later those with new video
   // ten at once, and none of them answers
   await expect.poll(async () => (await asked(page)).join(''), { timeout: 30_000 }).toBe('aiqbjrcksd')
 
-  await page.evaluate((letters) => {
+  // as the next page starts, since this one may still write what it knows
+  await page.addInitScript((letters) => {
+    if (window !== top) return
     localStorage.setItem('yt-client:home-uploads', JSON.stringify(Object.fromEntries(letters.map((letter, index) => [`UC${letter.repeat(22)}`, {
       videos: index % 2 ? [] : [{ id: `${letter}1`, title: `${letter}1`, publishedAt: new Date(Date.now() - index * 3_600_000).toISOString() }],
     }]))))

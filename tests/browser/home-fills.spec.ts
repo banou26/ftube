@@ -90,10 +90,8 @@ test('a signed-out Home that was empty fills on a later visit, and going back to
     }
   })
   await page.goto('/')
-  const empty = page.getByRole('heading', { name: 'Try searching to get started' })
-  const invitation = page.getByText("Start watching videos to help us build a feed of videos you'll love.", { exact: true })
+  const empty = page.getByRole('main').getByRole('heading', { name: 'Explore' })
   await expect(empty).toBeVisible({ timeout: 60_000 })
-  await expect(invitation).toBeVisible()
 
   await page.locator('header').getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(page).toHaveURL(/\/settings$/)
@@ -101,7 +99,6 @@ test('a signed-out Home that was empty fills on a later visit, and going back to
   const titles = page.locator('main article h3 a')
   await expect(titles).toHaveCount(40)
   await expect(empty).toHaveCount(0)
-  await expect(invitation).toHaveCount(0)
 
   const firstTitles = async () => (await titles.allTextContents()).slice(0, 6)
   const shown = await firstTitles()

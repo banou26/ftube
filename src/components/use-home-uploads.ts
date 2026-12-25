@@ -12,6 +12,7 @@ import { mixUploads } from '../feeds/home-uploads'
 import { gql } from '../generated'
 import { groupStore, uniqueById } from '../groups/store'
 import { inTurns, mergeUploads } from '../groups/uploads'
+import { useSession } from '../session'
 import { formatAgo } from './format'
 import { lastUploadsOf, useDurations, useUploads } from './use-uploads'
 
@@ -51,6 +52,7 @@ const ageOf = ({ isLive, publishedText, publishedAt }: VideoCardData & { publish
  * next of what is known, and `shown` changes with each time.
  */
 export const useHomeUploads = ({ groups, view, pressed, recommended, isEarly, ended, settings, passes, removed, fresh, refreshed }: {
+  /** Those on Home, and the followed channels as one more. */
   groups: readonly { id: string, channels: readonly GroupChannel[] }[]
   /** Names what Home shows, since each view has places of its own. Empty for All. */
   view: string
@@ -76,6 +78,7 @@ export const useHomeUploads = ({ groups, view, pressed, recommended, isEarly, en
     return lastPlaces
   })
   const [last] = useState(() => groupStore.lastUploads('home'))
+  const { ready } = useSession()
   const [shown, setShown] = useState(PAGE_SIZE)
   // what follows YouTube's last video stays while "Load more" looks for others, until a filter changes, which may have hidden them
   const endedViews = useMemo(() => new Set<string>(), [settings])
@@ -144,9 +147,10 @@ export const useHomeUploads = ({ groups, view, pressed, recommended, isEarly, en
     if (!alone || !waits) askLengths(videos.filter(isOwn))
   })
 
+  // the followed channels are among the groups only once the session is known, and what is left out here is forgotten
   useEffect(() => {
-    if (!view) groupStore.keepLastUploads('home', groups.map(group => lastUploadsOf(group.channels, feeds, durationOf)))
-  }, [view, groups, feeds.uploads, durations])
+    if (!view && ready) groupStore.keepLastUploads('home', groups.map(group => lastUploadsOf(group.channels, feeds, durationOf)))
+  }, [view, ready, groups, feeds.uploads, durations])
 
   const cards = videos.flatMap((video): (VideoCardData | undefined)[] => {
     if (!isOwn(video)) return [video]

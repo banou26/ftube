@@ -15,6 +15,7 @@ import { Fashion, Gaming, Learning, Live, Music, News, Sports, Technology, Trend
 import { pillStyle, tabStyle } from '../components/ui/choice-styles'
 import { FeedSentinel } from '../components/use-infinite-feed'
 import { VideoCard, VideoCardSkeleton } from '../components/video-card'
+import { lineIsBusy } from '../engine/slow-start'
 import { matchesBlockedChannels, matchesBlockedKeywords, matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { ChannelViewDocument, HashtagPageDocument } from '../generated/graphql'
@@ -26,20 +27,19 @@ const icons = { Trending, Music, Gaming, Live, Sports, News, Learning, 'Fashion 
 type TopicName = keyof typeof EXPLORE_CHANNELS
 type SectionName = keyof typeof icons
 
-const style = css`
+const pageStyle = css`
   width: 100%;
   max-width: 160rem;
   margin-inline: auto;
   padding: 2rem 2.4rem 4rem;
-  container-type: inline-size;
 
-  h1 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+  @media (max-width: 792px) {
+    padding: 1.2rem 0.8rem 2.4rem;
   }
+`
+
+const style = css`
+  container-type: inline-size;
 
   .explore-section {
     --columns: 4;
@@ -167,10 +167,6 @@ const style = css`
     .explore-tabs { gap: 1.8rem; }
     .explore-all { padding: 0 1.2rem; }
   }
-
-  @media (max-width: 792px) {
-    padding: 1.2rem 0.8rem 2.4rem;
-  }
 `
 
 const renderCard = (item: ExploreCard) => {
@@ -280,9 +276,8 @@ const Preview = ({ name, href, items = [], tabs = [], loading, failure, empty }:
   )
 }
 
-const useTopic = (name: TopicName, pause = false) => {
+const useTopic = (name: TopicName, hideShorts: boolean, pause = false) => {
   const settings = useFeedViewSettings()
-  const hideShorts = useSetting('hideShorts')
   const id = EXPLORE_CHANNELS[name]
   const [{ data, fetching, error }, retry] = useQuery({ query: ChannelViewDocument, variables: { id }, pause })
   const home = data?.channel?.home
@@ -306,21 +301,37 @@ const useTopic = (name: TopicName, pause = false) => {
   }
 }
 
-const Topic = ({ name }: { name: TopicName }) => {
-  const [ready, setReady] = useState(false)
-  const topic = useTopic(name, !ready)
+/** The lower rows that were close once. Going back draws them at once, so that the page is as high as it was. */
+const reached = new Set<string>()
+
+/**
+ * Whether to ask for a lower row, and what waits until it is close. Over a busy slow line it waits until the row is on the
+ * screen: asked for ahead, Live and News bring 180 KB beside the first pictures, which on 2 Mbit/s come 1.5 s later then on a
+ * desktop's screen, and 0.4 s on a phone's (measured 2026-12-25).
+ */
+const useReached = (name: SectionName) => {
+  const [ready, setReady] = useState(reached.has(name))
+  const onVisible = () => {
+    reached.add(name)
+    setReady(true)
+  }
+  return [ready, !ready && <FeedSentinel onVisible={onVisible} rootMargin={lineIsBusy() ? '0px' : undefined} />] as const
+}
+
+const Topic = ({ name, hideShorts }: { name: TopicName, hideShorts: boolean }) => {
+  const [ready, sentinel] = useReached(name)
+  const topic = useTopic(name, hideShorts, !ready)
   return (
     <>
-      {!ready && <FeedSentinel onVisible={() => setReady(true)} />}
+      {sentinel}
       <Preview {...topic} items={categoryCards(topic.shelves)} />
     </>
   )
 }
 
-const TechTopic = () => {
-  const [ready, setReady] = useState(false)
+const TechTopic = ({ hideShorts }: { hideShorts: boolean }) => {
+  const [ready, sentinel] = useReached('Technology')
   const settings = useFeedViewSettings()
-  const hideShorts = useSetting('hideShorts')
   const [{ data, fetching, error }, retry] = useQuery({
     query: HashtagPageDocument, variables: { tag: 'technology', tab: 'ALL' }, pause: !ready,
   })
@@ -329,7 +340,7 @@ const TechTopic = () => {
     .map(video => ({ video }))
   return (
     <>
-      {!ready && <FeedSentinel onVisible={() => setReady(true)} />}
+      {sentinel}
       <Preview
         name='Technology'
         href='/hashtag/technology'
@@ -342,25 +353,34 @@ const TechTopic = () => {
 }
 
 /** Browse each topic independently so a region-limited channel cannot block the other rows. */
-export const ExplorePage = () => {
-  useDocumentTitle('Explore')
-  const music = useTopic('Music')
-  const gaming = useTopic('Gaming')
-  const sports = useTopic('Sports')
+export const ExploreRows = ({ hideShorts }: { hideShorts: boolean }) => {
+  const music = useTopic('Music', hideShorts)
+  const gaming = useTopic('Gaming', hideShorts)
+  const sports = useTopic('Sports', hideShorts)
   const tabs = trendingTabs({ Music: music.shelves, Gaming: gaming.shelves, Sports: sports.shelves })
 
   return (
-    <main css={style} aria-label='Explore'>
-      <h1>Explore</h1>
+    <div css={style}>
       <Preview name='Trending' tabs={tabs} loading={music.loading || gaming.loading || sports.loading} />
       <Preview {...music} tabs={musicTabs(music.shelves)} items={categoryCards(music.shelves)} />
       <Preview {...gaming} items={categoryCards(gaming.shelves)} />
-      <Topic name='Live' />
-      <Topic name='News' />
+      <Topic name='Live' hideShorts={hideShorts} />
+      <Topic name='News' hideShorts={hideShorts} />
       <Preview {...sports} items={categoryCards(sports.shelves)} />
-      <Topic name='Learning' />
-      <Topic name='Fashion & Beauty' />
-      <TechTopic />
+      <Topic name='Learning' hideShorts={hideShorts} />
+      <Topic name='Fashion & Beauty' hideShorts={hideShorts} />
+      <TechTopic hideShorts={hideShorts} />
+    </div>
+  )
+}
+
+export const ExplorePage = () => {
+  useDocumentTitle('Explore')
+  const hideShorts = useSetting('hideShorts')
+  return (
+    <main css={pageStyle} aria-label='Explore'>
+      <h1 className='sr-only'>Explore</h1>
+      <ExploreRows hideShorts={hideShorts} />
     </main>
   )
 }

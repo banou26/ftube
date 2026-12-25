@@ -236,7 +236,8 @@ type PostSource = {
   shelf?: { track: HTMLElement, left: number }
 }
 
-const PageLoading = () => {
+/** In place of a page, or of a part of one, whose code is on its way. */
+export const PageLoading = () => {
   useEffect(awaitAnswer, [])
   return <div className='route-loading' />
 }

@@ -218,7 +218,7 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
         if (gone.length > 0) forgetLastUploads(storage, page, gone)
       }
       forget('subscriptions', ({ follows }) => follows)
-      forget('home', ({ groups }) => groups.flatMap(({ channels }) => channels))
+      forget('home', ({ groups, follows }) => [...groups.flatMap(({ channels }) => channels), ...follows])
     },
   }, storage, events)
   const { get, latest, edit } = kept
@@ -299,8 +299,8 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
         : { follows: others, deleted: { ...deleted, ...at } })
     },
     /**
-     * The uploads of followed channels as Subscriptions last knew them, and those of the groups on Home as Home did. A
-     * channel's go once it is unfollowed, or in no group.
+     * The uploads of followed channels as Subscriptions last knew them, and those of them and of the groups on Home as Home
+     * did. A channel's go once it is unfollowed, and for Home in no group either.
      */
     lastUploads: (page: UploadsPage) => readLastUploads(storage, page),
     keepLastUploads: (page: UploadsPage, lists: readonly LastUploads[]) => keepLastUploads(storage, page, lists),

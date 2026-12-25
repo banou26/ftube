@@ -7,21 +7,24 @@ import { css } from '@emotion/react'
 import { lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
+import { Link } from 'wouter'
 
-import { chipStyle } from '../components/ui/choice-styles'
+import { chipStyle, pillStyle } from '../components/ui/choice-styles'
 import { ChevronLeft, ChevronRight, Filter, Search } from '../components/symbols'
 import { PlaylistCard } from '../components/playlist-card'
 import { HomeTopicRow } from '../components/home-topic-row'
 import { HomeNewsShelf } from '../components/news-shelf'
 import { bindTopicScroll } from '../components/topic-scroll'
 import { HomeMissedShelf } from '../components/missed-shelf'
-import { useDocumentTitle } from '../app'
+import { PageLoading, useDocumentTitle } from '../app'
 import { cameBack } from '../back-navigation'
 import { requestHomeRefresh, subscribeHomeRefresh } from '../home-refresh'
 import { DataFailure } from '../components/data-failure'
 import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
 import { FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
+import { ImportFollows } from '../components/import-follows'
+import { lazyRoute } from '../components/lazy-route'
 import { focusHeaderSearch } from '../components/mobile-search'
 import { PAGE_BACKDROP_CHROME_BG, PAGE_BACKDROP_GUIDE_BG } from '../components/page-backdrop'
 import { useHomeUploads } from '../components/use-home-uploads'
@@ -34,8 +37,9 @@ import { groupChannelsWithDescendants, useGroups } from '../groups/store'
 import { channelKey, useSession } from '../session'
 import { getFeedViewSettings, updateFeedHide, updateFeedViewSettings, useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
-import { markStartup } from '../perf'
+import { markStartup, onStartupMilestone } from '../perf'
 import { useSetting } from '../settings'
+import { useFollows } from '../subscriptions/follows'
 import { showUndoableToast } from '../undo'
 import { homeFeedFilters, homeFeedPages } from './home-feed'
 
@@ -83,6 +87,7 @@ const collectHomeNews = (pages: readonly HomeFeedPage[]) => {
 
 const HomeEditor = lazy(() => import('../components/home-editor'))
 const Subscriptions = lazy(() => import('./feed-subscriptions').then(module => ({ default: module.HomeSubscriptionsFeed })))
+const ExploreRows = lazyRoute(() => import('./explore').then(module => ({ default: module.ExploreRows })))
 
 const HOME_FEED_QUERY = gql(`
   query HomeFeed($chip: ID, $cursor: String) {
@@ -319,62 +324,51 @@ const style = css`
     border-color: transparent;
   }
 
-  .empty {
-    max-width: 60rem;
-    margin: 4.8rem auto 0;
-    padding: 2.4rem 3.2rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: 1.2rem;
-    background: var(--bg-subtle);
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-    text-align: center;
+  .start {
+    max-width: 160rem;
+    margin-inline: auto;
   }
 
-  .empty h2 {
-    margin: 0;
+  .start-head, .start-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.8rem;
+  }
+
+  .start-head {
+    justify-content: space-between;
+    padding-block: 1.6rem;
+  }
+
+  .start-head a {
+    display: flex;
+    align-items: center;
+    min-height: var(--action-height, 3.6rem);
     font-size: 2.4rem;
     font-weight: 700;
-    line-height: 3.2rem;
-    color: var(--text-primary);
   }
 
-  .empty p {
-    margin: 1.2rem 0 0;
-    font-size: 1.4rem;
-    line-height: 2rem;
-    color: var(--text-secondary);
+  .start-head button {
+    ${pillStyle}
   }
 
-  .empty-action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.8rem;
-    min-height: 3.6rem;
-    margin-top: 2rem;
-    padding: 0.6rem 1.8rem;
-    border: none;
-    border-radius: 1.8rem;
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
-    font-size: 1.4rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .empty-action:hover {
-    background: var(--bg-inverse-hover);
-  }
-
-  .empty-action:focus-visible {
-    outline: 2px solid var(--accent-focus, var(--accent));
+  .start-head :is(a, button):focus-visible {
+    outline: 2px solid var(--accent-focus);
     outline-offset: 2px;
+  }
+
+  /* a topic that YouTube does not have in this country */
+  .start .explore-section:has(.explore-empty) { display: none; }
+
+  @media (max-width: 792px) {
+    .start-head { --action-height: 4.4rem; }
   }
 `
 
 const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, forceNetwork?: boolean }) => {
   const groups = useGroups()
+  const follows = useFollows()
   const feedSettings = useFeedViewSettings()
   const { home } = feedSettings
   const [subscriptions, setSubscriptions] = useState(false)
@@ -392,9 +386,10 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   const groupsShown = useMemo(() => {
     // a channel's public feed has its videos alone: no Shorts, no streams
     if (chip !== undefined || showSubscriptions || (format && format !== 'Videos')) return []
-    return (groupPressed ? active : home.tags).filter(tag => tag.kind === 'group')
+    const shown = (groupPressed ? active : home.tags).filter(tag => tag.kind === 'group')
       .map(({ value }) => ({ id: value, channels: groupChannelsWithDescendants(groups, value) }))
-  }, [chip, showSubscriptions, format, groupPressed, active, home.tags, groups])
+    return follows?.length && !groupPressed ? [...shown, { id: 'follows', channels: follows }] : shown
+  }, [chip, showSubscriptions, format, groupPressed, active, home.tags, groups, follows])
   const [loaded, setLoaded] = useState<{ chip?: string, pages: HomeFeedPage[] }>({ pages: [] })
   // continuations come back with an empty chips list, so the rail is kept in state rather than read off the current page
   const [rail, setRail] = useState<{ chips: RailChip[], allId?: string }>({ chips: [] })
@@ -466,7 +461,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   const hasFeedContent = items.some(video => !allNewsIds.has(video.id))
     || newsShelves.some(shelf => shelf.videos.length > 0) || shorts.length > 0 || playlists.length > 0
   const all = chip === undefined && !showSubscriptions && !active.length
-  const showDisplayControls = hasFeedContent || chips.length > 0 || signedIn || home.tags.length > 0
+  const showDisplayControls = hasFeedContent || chips.length > 0 || signedIn || Boolean(follows?.length) || home.tags.length > 0
     || home.excluded.length > 0 || !all || editing || panelOpen
   const labels = new Set(home.tags.filter(tag => tag.kind === 'keyword').map(tag => tag.value.toLowerCase()))
   const topics = chips.filter(entry => !labels.has(entry.label.toLowerCase()) && !home.excluded.some(tag =>
@@ -493,6 +488,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   const hasVisibleContent = uploads.videos.length > 0 || visibleItems.length > 0 || visibleNewsShelves.length > 0
     || visibleShorts.length > 0 || visibleLists.length > 0
   const empty = !fetching && !error && !hasVisibleContent && !uploads.waiting && !uploads.more && (stalled || !cursor)
+  const isStart = empty && all && !hasFeedContent && !uploads.hasUploads
   const selectTopic = (id?: string) => {
     if (id === undefined && all) {
       requestHomeRefresh()
@@ -555,8 +551,11 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   }
 
   useEffect(() => {
-    if (!fetching && (page !== undefined || Boolean(error))) markStartup('feed-ready')
-  }, [fetching, page, error])
+    if (fetching || (page === undefined && !error)) return
+    // the rest of the app comes after this, and would take the line from Explore's rows
+    if (isStart) return onStartupMilestone('answered', () => markStartup('feed-ready'))
+    markStartup('feed-ready')
+  }, [fetching, page, error, isStart])
 
   useEffect(() => {
     const scroller = scrollerRef.current
@@ -717,21 +716,31 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
           )
         : (
           <>
-            {empty
-              ? (hasFeedContent || uploads.hasUploads) && !playlistsOnly
-                ? <p className='notice'>Filters hide everything on this page.</p>
-                : all && !hasFeedContent
-                ? (
-                  <div className='empty'>
-                    <h2>Try searching to get started</h2>
-                    <p>Start watching videos to help us build a feed of videos you'll love.</p>
-                    <button type='button' className='empty-action' onClick={focusHeaderSearch}>
-                      <Search size={18} />
-                      Search videos
-                    </button>
+            {isStart
+              ? (
+                <section className='start'>
+                  <div className='start-head'>
+                    <h1><Link href='/feed/explore'>Explore<ChevronRight size={28} /></Link></h1>
+                    <div className='start-actions'>
+                      <button type='button' onClick={focusHeaderSearch}>
+                        <Search size={18} />
+                        Search videos
+                      </button>
+                      {follows && <ImportFollows />}
+                    </div>
                   </div>
-                )
-                : <p className='notice'>{playlistsOnly ? 'No playlists under this filter.' : 'No videos under this filter.'}</p>
+                  <Suspense fallback={<PageLoading />}>
+                    <ExploreRows hideShorts={hideShorts || feedSettings.hide.homeShorts} />
+                  </Suspense>
+                </section>
+              )
+              : empty
+              ? (
+                <p className='notice'>
+                  {playlistsOnly ? 'No playlists under this filter.'
+                    : hasFeedContent || uploads.hasUploads ? 'Filters hide everything on this page.' : 'No videos under this filter.'}
+                </p>
+              )
               : playlistsOnly
                 ? (
                   <FeedGrid layout={layout} cardStyle={cardStyle}>

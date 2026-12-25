@@ -26,11 +26,7 @@ const watchYoutube = (page: Page, path = '/youtubei/v1/') => {
   return { direct: () => Promise.all(direct) }
 }
 
-const homeSettled = (page: Page) => expect.poll(
-  () => page.evaluate(() =>
-    document.querySelectorAll('a[href^="/watch"]').length > 0 || /Try searching to get started/i.test(document.body.innerText)),
-  { timeout: 90_000 },
-).toBe(true)
+const homeSettled = (page: Page) => expect(page.locator('a[href^="/watch"]').first()).toBeVisible({ timeout: 90_000 })
 
 const searchShown = async (page: Page) => {
   await expect(page.locator('a[href^="/watch"]').first()).toBeVisible({ timeout: 90_000 })

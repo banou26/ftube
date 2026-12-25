@@ -185,11 +185,11 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
     expect(page).toContain('<link rel="preconnect" href="https://www.youtube.com" crossorigin')
   })
 
-  it('a page starts without the player and without the reader of YouTube\'s answers, and a video\'s page loads the player at once (APP-2011)', () => {
+  it('a page starts without the player, Explore and the reader of YouTube\'s answers, and a video\'s page loads the player at once (APP-2011)', () => {
     const page = files.get('index.html') ?? ''
     const start = comesWith([/<script type="module" crossorigin src="([^"]+)"/.exec(page)![1]!])
     expect(holds(start, 'routes/home.tsx')).toBe(true)
-    const late = ['player/persistent-player.tsx', 'player/video-player.tsx', 'player/controls.tsx', 'sources/youtube/normalize.ts']
+    const late = ['player/persistent-player.tsx', 'player/video-player.tsx', 'player/controls.tsx', 'routes/explore.tsx', 'sources/youtube/normalize.ts']
     expect(late.filter(source => holds(start, source))).toEqual([])
 
     const routePreload = JSON.parse(/<script type="application\/json" id="route-preload">([^<]*)<\/script>/.exec(page)?.[1] ?? '{}') as Record<string, string[]>

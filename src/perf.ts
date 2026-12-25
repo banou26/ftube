@@ -10,7 +10,7 @@ export type Milestone =
   | 'engine-ready'
   /** The page has its code and every answer it asked for (`awaitAnswer`). */
   | 'answered'
-  /** The Home feed's initial query settled (cards, empty state, or error rendered). */
+  /** Home has its cards, an error, or where YouTube has nothing for it the answers of Explore's rows. */
   | 'feed-ready'
   /** Shaka is attached to the media element and owns the stream. */
   | 'player-attached'

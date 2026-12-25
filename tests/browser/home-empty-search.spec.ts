@@ -38,7 +38,7 @@ test('empty guest Home hides display controls and Search videos focuses search f
       await page.setViewportSize(viewport)
       const root = await mountHarnessState(page, false)
 
-      await expect(root.getByRole('heading', { name: 'Try searching to get started', exact: true })).toBeVisible()
+      await expect(root.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible()
       await expect(root.getByRole('group', { name: 'Feed view controls' })).toHaveCount(0)
 
       const searchAction = root.getByRole('button', { name: 'Search videos', exact: true })

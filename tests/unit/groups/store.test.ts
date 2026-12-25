@@ -68,7 +68,7 @@ describe('group store', () => {
     }
   })
 
-  it('keeps as many uploads of each group on Home, and none of a channel that is in no group any more', () => {
+  it('keeps as many uploads of each group on Home, and none of a channel that is neither in a group any more nor followed', () => {
     const { data, storage } = memoryStorage()
     const store = createGroupStore(storage)
     const uploads = (name: string, year: number) => ({ videos: Array.from({ length: 40 }, (_, index) => ({
@@ -86,7 +86,10 @@ describe('group store', () => {
     expect(Object.keys(store.lastUploads('home'))).toEqual([ALPHA.id, BETA.id])
     store.setChannel(both.id, ALPHA, false)
     expect(Object.keys(store.lastUploads('home'))).toEqual([BETA.id])
+    store.setFollows([BETA], true)
     store.deleteGroup(both.id)
+    expect(Object.keys(store.lastUploads('home'))).toEqual([BETA.id])
+    store.setFollows([BETA], false)
     expect(data.has(LAST_UPLOADS_KEYS.home)).toBe(false)
   })
 

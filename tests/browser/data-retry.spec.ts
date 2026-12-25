@@ -101,7 +101,7 @@ test('Home whose data failed loads by itself once the browser is back online', a
 
   await restore(page, 'browse')
   await backOnline(page, context)
-  await expect(page.getByRole('heading', { name: 'Try searching to get started' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Explore' })).toBeVisible({ timeout: 60_000 })
   await noFailure(page)
 })
 

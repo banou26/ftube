@@ -48,7 +48,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Channel groups',
-    what: 'Each group\'s name and emoji, when each group was last changed, and the name, ID and picture address of each channel in it, plus your customized group icon list (kept until you remove icons or clear site data). Groups are kept until you delete them on the Groups page or, for groups from your FKN account, until you sign out of FKN. The ID of each group you delete, with when, stays until you sign out of FKN, so that a copy of the group on your FKN account does not bring it back. The newest 60 videos of the groups you show on Home (ID, title, start of the description, thumbnail address, view count, upload time and length) stay in this browser as well, so Home starts with them, and go once their channel is in no group.',
+    what: 'Each group\'s name and emoji, when each group was last changed, and the name, ID and picture address of each channel in it, plus your customized group icon list (kept until you remove icons or clear site data). Groups are kept until you delete them on the Groups page or, for groups from your FKN account, until you sign out of FKN. The ID of each group you delete, with when, stays until you sign out of FKN, so that a copy of the group on your FKN account does not bring it back. The newest 60 videos of the groups you show on Home and of the channels you follow (ID, title, start of the description, thumbnail address, view count, upload time and length) stay in this browser as well, so Home starts with them, and go once their channel is in no group and you do not follow it.',
   },
   {
     title: 'Followed channels',
