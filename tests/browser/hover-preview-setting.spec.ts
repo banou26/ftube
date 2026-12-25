@@ -75,16 +75,18 @@ test('disabling Video preview on hover stops mouse previews across all 5 card su
     await expect(harness.locator('img.moving')).toHaveCount(0)
   }
 
-  // Re-enabling Video preview on hover restores mouse hover previews and moving thumbnails.
+  // Re-enabling Video preview on hover restores mouse hover previews, also where YouTube gives no inline params.
   await page.evaluate(async (path) => {
     const { updateSettings } = await import(path) as typeof import('../../src/settings')
     updateSettings({ hoverPreview: true })
   }, '/src/settings.ts')
 
-  const compactThumb = harness.locator('[data-hover-surface="compact-card"] a.thumb').first()
   await page.mouse.move(0, 0)
-  await compactThumb.hover()
-  await expect(harness.locator('[data-hover-surface="compact-card"] img.moving')).toBeVisible()
+  for (const [surface, thumb] of [['compact-card', 'a.thumb'], ['channel-featured', '.featured-thumb-wrap']]) {
+    const card = harness.locator(`[data-hover-surface="${surface}"]`)
+    await card.locator(thumb!).first().hover()
+    await expect(card.locator('[data-painted]')).toBeVisible({ timeout: 20_000 })
+  }
 
   await page.goto('/results?search_query=mock')
   const restoredRow = page.locator('article.result').first()

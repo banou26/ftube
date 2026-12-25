@@ -138,7 +138,7 @@ export const ChannelSearchResults = ({ channel, query, available, native, playli
           if (match.kind === 'Videos') {
             const video = match.video
             return <VideoCard key={`video:${video.id}`} video={video} variant='channel' layout={layout}
-              highlight={query} showDuration={settings.showDuration} inlinePreview thumbnailPosition={cardStyle.thumbPosition}
+              highlight={query} showDuration={settings.showDuration} thumbnailPosition={cardStyle.thumbPosition}
               showDescription={cardStyle.descriptionLines > 0} descriptionLines={cardStyle.descriptionLines} />
           }
           if (match.kind === 'Playlists') {

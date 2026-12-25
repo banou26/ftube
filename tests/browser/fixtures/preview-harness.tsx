@@ -64,12 +64,13 @@ const homeCard = { id: 'home-0', title: 'A Home card', durationSeconds: 600, inl
 const movingCard = { id: 'moving-0', title: 'A channel upload', durationSeconds: 300, animatedThumbnail: MOVING }
 const stillCard = { id: 'still-0', title: 'An older channel upload', durationSeconds: 420 }
 
+const plainRow = { ...searchRow, id: 'search-1', title: 'Guitar Lesson 2', inlinePlayerParams: null }
 const liveRow = { ...searchRow, id: 'live-0', title: 'A live stream', inlinePlayerParams: LIVE_PARAMS, durationSeconds: null, isLive: true }
 const liveCard = { id: 'live-1', title: 'A live Home card', inlinePlayerParams: LIVE_PARAMS, isLive: true, channel }
 
-const answerSearch = (row: object) => async (_url: RequestInfo | URL, init?: RequestInit) => {
+const answerSearch = (rows: object[]) => async (_url: RequestInfo | URL, init?: RequestInit) => {
   const { operationName } = JSON.parse(init?.body as string) as { operationName: string }
-  const data = operationName === 'SearchResults' ? { search: { results: [row], refinements: [], cursor: null, unwatchedChip: false } } : null
+  const data = operationName === 'SearchResults' ? { search: { results: rows, refinements: [], cursor: null, unwatchedChip: false } } : null
   return new Response(JSON.stringify({ data }), { headers: { 'content-type': 'application/json' } })
 }
 
@@ -81,7 +82,7 @@ export const mountPreviews = (live = false) => {
   host.setAttribute('data-preview-harness', '')
   host.style.width = '1200px'
   document.body.append(host)
-  const fetch = answerSearch(live ? liveRow : searchRow)
+  const fetch = answerSearch(live ? [liveRow] : [searchRow, plainRow])
   const client = new Client({ url: '/preview-harness', exchanges: [fetchExchange], fetch, preferGetMethod: false })
   render(
     <Provider value={client}>
@@ -510,7 +511,6 @@ export const mountHoverSettingSurfaces = () => {
     id: 'featured-0',
     title: 'Featured channel video',
     durationSeconds: 420,
-    inlinePlayerParams: CARD_PARAMS,
     descriptionSnippet: 'Featured channel description',
     badges: [],
     channel,

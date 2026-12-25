@@ -223,7 +223,7 @@ const answerPlaybackHere = (page: Page) => installEngineHook(page, () => {
   }
 })
 
-test('a row or card with inline params opens its preview with them, and one without plays its moving thumbnail', async ({ page }) => {
+test('a row or card opens its preview with its inline params, and just the same without any', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
   await answerPlaybackHere(page)
@@ -238,38 +238,35 @@ test('a row or card with inline params opens its preview with them, and one with
   const harness = page.locator('[data-preview-harness]')
   const cards = harness.locator('[data-previews="cards"] article')
   const [home, moving, still] = [cards.nth(0), cards.nth(1), cards.nth(2)]
-  const row = harness.locator('article.result')
+  const rows = harness.locator('article.result')
   const opened = () => page.evaluate(() =>
-    (window as unknown as Asked).asked.filter(({ method }) => method === 'openPlayback').map(({ args }) => [args[0], args[2]]))
+    (window as unknown as Asked).asked.filter(({ method }) => method === 'openPlayback').map(({ args }) => [args[0], args[2] ?? null]))
 
-  await expect(row.locator('a.thumb')).toBeVisible({ timeout: 60_000 })
-  await row.locator('a.thumb').hover()
-  await expect(row.locator('video')).toHaveCount(1)
-  await expect.poll(opened, { timeout: 120_000 }).toEqual([['search-0', known.rowParams]])
-  await page.mouse.move(0, 0)
-  await expect(row.locator('video')).toHaveCount(0)
+  const expected: [string, string | null][] = []
+  for (const [card, id, params] of [
+    [rows.nth(0), 'search-0', known.rowParams],
+    [rows.nth(1), 'search-1', null],
+    [home, 'home-0', known.cardParams],
+    [still, 'still-0', null],
+  ] as const) {
+    await expect(card.locator('a.thumb')).toBeVisible({ timeout: 60_000 })
+    await card.locator('a.thumb').hover()
+    await expect(card.locator('video')).toHaveCount(1)
+    expected.push([id, params])
+    await expect.poll(opened, { timeout: 120_000 }).toEqual(expected)
+    await page.mouse.move(0, 0)
+    await expect(card.locator('video')).toHaveCount(0)
+  }
 
-  await home.locator('a.thumb').hover()
-  await expect(home.locator('video')).toHaveCount(1)
-  await expect.poll(opened, { timeout: 60_000 }).toEqual([['search-0', known.rowParams], ['home-0', known.cardParams]])
-  await page.mouse.move(0, 0)
-
+  // the spec refuses every playback, and a card that has a moving thumbnail shows that then
   await expect(moving.locator('.badge')).toHaveCount(1)
   await moving.locator('a.thumb').hover()
+  await expect.poll(opened).toEqual([...expected, ['moving-0', null]])
   await expect(moving.locator('img.moving')).toHaveAttribute('src', known.moving)
   await expect(moving.locator('.badge')).toHaveCount(0)
-  // past the preview's 700 ms dwell, when a player would have been asked for
-  await page.waitForTimeout(1_500)
-  await expect(moving.locator('video')).toHaveCount(0)
   await page.mouse.move(0, 0)
   await expect(moving.locator('img.moving')).toHaveCount(0)
   await expect(moving.locator('.badge')).toHaveCount(1)
-
-  await still.locator('a.thumb').hover()
-  await page.waitForTimeout(1_500)
-  await expect(still.locator('video')).toHaveCount(0)
-  await expect(still.locator('img.moving')).toHaveCount(0)
-  expect(await opened(), 'a card without params asked for a playback').toHaveLength(2)
 })
 
 // the harness's videos are made up: their details are never answered, so the watch page cannot close the player as unavailable
@@ -292,7 +289,7 @@ test('a click on a row or card with inline params opens its video with them, and
   })
   const harness = page.locator('[data-preview-harness]')
   const home = harness.locator('[data-previews="cards"] article').nth(0)
-  const row = harness.locator('article.result')
+  const row = harness.locator('article.result').first()
   // every open the player asks for, its retries included; the links are followed by keyboard, so no preview opens
   const opened = (videoId: string) => page.evaluate((videoId) =>
     (window as unknown as Asked).asked
@@ -351,7 +348,7 @@ test('a live row or card opens its preview with its inline params', async ({ pag
 })
 
 for (const tab of ['HOME', 'VIDEOS'] as const) {
-  test(`a channel's ${tab === 'HOME' ? 'Home row' : 'Videos tab'} plays its moving thumbnail on hover and opens no preview`, async ({ page }) => {
+  test(`a channel's ${tab === 'HOME' ? 'Home row' : 'Videos tab'} opens a preview on hover, and plays its moving thumbnail where that fails`, async ({ page }) => {
     test.setTimeout(240_000)
     await hideFknNotice(page)
     await answerPlaybackHere(page)
@@ -376,10 +373,9 @@ for (const tab of ['HOME', 'VIDEOS'] as const) {
       await expect.poll(() => card.evaluate((el) => getComputedStyle(el, '::before').backgroundColor))
         .not.toBe('rgba(0, 0, 0, 0)')
     }
+    await expect.poll(() => page.evaluate(() => (window as unknown as Asked).asked.filter(({ method }) => method === 'openPlayback').map(({ args }) => args[0])))
+      .toEqual(['moving-0'])
     await expect(card.locator('img.moving')).toHaveAttribute('src', moving)
-    await page.waitForTimeout(1_500)
-    await expect(card.locator('video')).toHaveCount(0)
-    expect(await page.evaluate(() => (window as unknown as Asked).asked.filter(({ method }) => method === 'openPlayback'))).toEqual([])
   })
 }
 

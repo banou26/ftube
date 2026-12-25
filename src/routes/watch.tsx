@@ -2035,7 +2035,6 @@ const WatchPage = () => {
                               key={item.id}
                               video={item.isShort ? { ...item, isShort: undefined } : item}
                               variant='shelf'
-                              inlinePreview
                               recommendable
                             />
                           ))
@@ -2045,7 +2044,7 @@ const WatchPage = () => {
                     : (
                       <div className='watch-side-content' ref={suggestionsListRef}>
                         {sidebarRelated
-                          ? sidebarRelated.map(item => <VideoCardCompact key={item.id} video={item} inlinePreview recommendable />)
+                          ? sidebarRelated.map(item => <VideoCardCompact key={item.id} video={item} recommendable />)
                           : RELATED_SKELETON_KEYS.map(key => <VideoCardCompactSkeleton key={key} />)}
                       </div>
                     )}
@@ -2112,7 +2111,6 @@ const WatchPage = () => {
                       key={item.id}
                       video={item.isShort ? { ...item, isShort: undefined } : item}
                       variant='shelf'
-                      inlinePreview
                       recommendable
                     />
                   ))

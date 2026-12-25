@@ -176,7 +176,7 @@ const style = css`
 const renderCard = (item: ExploreCard) => {
   if ('playlist' in item) return <PlaylistCard key={item.playlist.id} {...item.playlist} />
   if ('post' in item) return <PostCard key={item.post.id} post={item.post} variant='shelf' readMore={false} showCommentLink />
-  return <VideoCard key={item.video.id} video={item.video} variant='carousel' inlinePreview />
+  return <VideoCard key={item.video.id} video={item.video} variant='carousel' />
 }
 
 const Preview = ({ name, href, items = [], tabs = [], loading, failure, empty }: {

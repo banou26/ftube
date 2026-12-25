@@ -189,7 +189,7 @@ const HypeShelfRow = ({ shelf }: { shelf: HypeShelf }) => (
       <Rail label={shelf.title} count={shelf.entries.length}>
         {shelf.entries.map((entry) => (
           <div className='shelf-card' key={entry.video.id}>
-            <VideoCard video={entry.video} variant='shelf' inlinePreview />
+            <VideoCard video={entry.video} variant='shelf' />
             {entry.rankBadge
               ? (
                 <div className='hype-rank-row'>

@@ -797,10 +797,9 @@ const interceptOpen = (
 
 /** Grid and compact cards share the same playback, keyboard preview, links and thumbnail fallback. */
 export const useVideoCardThumbnail = (video: VideoCardData, {
-  context, inlinePreview, compact, carouselShort, showDuration = true, onOpen,
+  context, compact, carouselShort, showDuration = true, onOpen,
 }: {
   context?: WatchContext
-  inlinePreview?: boolean
   compact?: boolean
   carouselShort?: boolean
   showDuration?: boolean
@@ -816,9 +815,8 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
   })
   const duration = showDuration ? formatDuration(video.durationSeconds) : undefined
   const progress = resumePercent(video.progressPercent ?? watchedPercent(video.id))
-  // Only Watch opts compact cards into playback. History, playlists and post attachments keep their animated thumbnails.
-  const playerParams = (!compact || inlinePreview) && !video.isUpcoming ? video.inlinePlayerParams ?? undefined : undefined
-  const canPreview = video.isUpcoming !== true && (Boolean(playerParams) || Boolean(inlinePreview) || Boolean(carouselShort))
+  const canPreview = video.isUpcoming !== true
+  const playerParams = canPreview ? video.inlinePlayerParams ?? undefined : undefined
   const hover = useCardHover({
     id: video.id,
     thumbnail: video.thumbnail,
@@ -899,7 +897,6 @@ export const VideoCard = (
     variant,
     context,
     recommendable,
-    inlinePreview,
     layout = 'grid',
     thumbnailPosition = 'start',
     showDuration = true,
@@ -912,7 +909,6 @@ export const VideoCard = (
     variant?: 'channel' | 'shelf' | 'carousel'
     context?: WatchContext
     recommendable?: boolean
-    inlinePreview?: boolean
     layout?: FeedLayoutMode
     thumbnailPosition?: ThumbnailPosition
     showDuration?: boolean
@@ -924,7 +920,7 @@ export const VideoCard = (
   // youtube.com's search carousel keeps a Short's 16:9 card, marks it and opens it in the Shorts player
   const carouselShort = variant === 'carousel' && video.isShort === true
   const { articleRef, watchHref, state, deArrow, hover, thumbnail, cover } = useVideoCardThumbnail(video, {
-    context, inlinePreview, carouselShort, showDuration, onOpen,
+    context, carouselShort, showDuration, onOpen,
   })
   const titleId = useId()
   const channelHref = video.channel ? `/channel/${video.channel.id}` : undefined

@@ -92,7 +92,6 @@ export const VideoGrid = (
     context,
     shelf,
     recommendable,
-    inlinePreview,
     layout = 'grid',
     cardStyle,
     showDuration = true,
@@ -106,7 +105,6 @@ export const VideoGrid = (
     context?: WatchContext
     shelf?: ComponentChildren
     recommendable?: boolean
-    inlinePreview?: boolean
     layout?: FeedLayoutMode
     cardStyle?: FeedCardStyle
     showDuration?: boolean
@@ -126,7 +124,6 @@ export const VideoGrid = (
             variant={variant}
             context={context}
             recommendable={recommendable}
-            inlinePreview={inlinePreview}
             layout={layout}
             thumbnailPosition={cardStyle?.thumbPosition}
             showDuration={showDuration}
