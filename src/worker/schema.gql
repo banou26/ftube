@@ -513,6 +513,7 @@ type ChannelLink {
 # made once per channel rather than once per tab.
 type ChannelAbout {
   description: String
+  biography: String
   country: String
   joinedDateText: String
   viewCountText: String

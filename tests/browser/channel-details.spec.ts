@@ -52,7 +52,8 @@ test('keeps the channel ID About route and shares a link without inferring priva
   const panel = page.getByRole('region', { name: 'About', exact: true })
   await expect(panel.getByRole('heading', { name: 'Links' })).toBeVisible({ timeout: 30_000 })
   await expect(page).toHaveURL('/channel/UC-demo/about')
-  await expect(panel.locator('.about-description')).toContainText('About the studio')
+  await expect(panel.getByRole('heading', { level: 2 })).toHaveText(['Description', 'Biography', 'Links', 'Channel details'])
+  await expect(panel.locator('.about-description')).toHaveText([/^About the studio/, 'The studio was founded in Hamburg.'])
   await expect(panel.locator('.about-links a')).toHaveCount(6)
   await expect(panel.locator('.about-details li')).toHaveText([
     '1.234.567 Aufrufe', 'Seit März 2021', 'Deutschland', '311 Abonnenten', '54 Videos', 'https://www.youtube.com/@demo',

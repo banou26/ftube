@@ -369,6 +369,7 @@ export type SourceChannelLink = {
 
 export type SourceChannelAbout = {
   description?: string
+  biography?: string
   country?: string
   joinedDateText?: string
   viewCountText?: string

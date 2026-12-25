@@ -1106,6 +1106,7 @@ export const normalizeChannelAbout = (input: unknown): SourceChannelAbout | unde
   const node = input as {
     metadata?: {
       description?: string
+      artist_bio?: string
       country?: string
       joined_date?: Text
       view_count?: string
@@ -1126,6 +1127,7 @@ export const normalizeChannelAbout = (input: unknown): SourceChannelAbout | unde
   if (view) {
     return {
       description: presentText(view.description),
+      biography: presentText(view.artist_bio),
       country: presentText(view.country),
       joinedDateText: presentText(view.joined_date),
       viewCountText: presentText(view.view_count),

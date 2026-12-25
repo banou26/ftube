@@ -35,6 +35,7 @@ export const startLocalEngine = async () => {
             if (sparse) return { metadata: { view_count: '0 vues', canonical_channel_url: 'javascript:alert(1)' } }
             return { metadata: {
               description: 'About the studio\n' + 'A'.repeat(200),
+              artist_bio: 'The studio was founded in Hamburg.',
               view_count: '1.234.567 Aufrufe',
               joined_date: 'Seit März 2021',
               country: 'Deutschland',

@@ -150,6 +150,14 @@ describe('youtube normalization', () => {
     })
   })
 
+  // through the class itself, which has the field from the patch in patches/
+  it('reads the biography of an artist beside the description', () => {
+    const about = (data: object) => normalizeChannelAbout({ metadata: new YTNodes.AboutChannelView(data) })
+    expect(about({ description: 'Welcome!', artistBio: { content: 'A band from Oslo.' }, artistBioLabel: { content: 'Biography' } }))
+      .toMatchObject({ description: 'Welcome!', biography: 'A band from Oslo.' })
+    expect(about({ description: 'Welcome!' })?.biography).toBeUndefined()
+  })
+
   it('links an About entry to its destination rather than to upstream\'s redirect page', () => {
     const link = (shown: string, url: string) => ({
       title: { text: 'Tickets' },

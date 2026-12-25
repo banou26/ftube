@@ -33,6 +33,26 @@ index 59b66ab..3643f4c 100644
          const sequence_response = actions.execute('/reel/reel_watch_sequence', { sequenceParams: params });
          const response = await Promise.all([reel_watch_response, sequence_response]);
          const cpn = generateRandomString(16);
+diff --git a/node_modules/youtubei.js/dist/src/parser/classes/AboutChannelView.js b/node_modules/youtubei.js/dist/src/parser/classes/AboutChannelView.js
+index 1d79503..d713b96 100644
+--- a/node_modules/youtubei.js/dist/src/parser/classes/AboutChannelView.js
++++ b/node_modules/youtubei.js/dist/src/parser/classes/AboutChannelView.js
+@@ -7,6 +7,7 @@ export default class AboutChannelView extends YTNode {
+     static type = 'AboutChannelView';
+     description;
+     description_label;
++    artist_bio;
+     country;
+     custom_links_label;
+     subscriber_count;
+@@ -27,6 +28,7 @@ export default class AboutChannelView extends YTNode {
+         if (Reflect.has(data, 'descriptionLabel')) {
+             this.description_label = Text.fromAttributed(data.descriptionLabel);
+         }
++        this.artist_bio = data.artistBio?.content;
+         if (Reflect.has(data, 'country')) {
+             this.country = data.country;
+         }
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/AvatarStackView.js b/node_modules/youtubei.js/dist/src/parser/classes/AvatarStackView.js
 index 1b33bc6..73a1cfc 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/AvatarStackView.js

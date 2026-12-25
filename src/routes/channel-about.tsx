@@ -16,6 +16,7 @@ export const CHANNEL_ABOUT_QUERY = gql(`
   query ChannelAbout($id: ID!) {
     channelAbout(id: $id) {
       description
+      biography
       country
       joinedDateText
       viewCountText
@@ -145,7 +146,7 @@ export const ChannelAbout = ({ channel, about, pending }: { channel: Channel, ab
     { key: 'subscribers', icon: Groups, value: about?.subscriberCountText ?? channel.subscriberCountText },
     { key: 'videos', icon: Videos, value: about?.videoCountText ?? channel.videoCountText },
   ].filter(detail => detail.value)
-  const hasDescription = Boolean(text || links.length)
+  const hasDescription = Boolean(text || about?.biography || links.length)
   return (
     <section css={style} className={hasDescription ? 'columns' : undefined} aria-label='About' aria-busy={pending}>
       {hasDescription && (
@@ -154,6 +155,12 @@ export const ChannelAbout = ({ channel, about, pending }: { channel: Channel, ab
             <>
               <h2>Description</h2>
               <p className='about-description'>{text}</p>
+            </>
+          )}
+          {about?.biography && (
+            <>
+              <h2>Biography</h2>
+              <p className='about-description'>{about.biography}</p>
             </>
           )}
           {links.length > 0 && (
