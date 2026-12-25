@@ -151,6 +151,7 @@ test('draws a podcast, the people mentioned and a course beside their covers, an
       moreDetails: [
         { label: 'Artist', runs: [{ text: 'The Singer', url: '/channel/UC-singer' }] },
         { label: 'Provider', runs: [{ text: 'The Label' }] },
+        { label: 'Audio', runs: [{ text: 'Czech, English, French, German, Hindi, Hungarian, Italian, Japanese' }] },
       ],
     })
   }, [HARNESS] as const)
@@ -167,15 +168,17 @@ test('draws a podcast, the people mentioned and a course beside their covers, an
   await expect(text.getByRole('link', { name: /10 lessons\s*Neural networks\s*The Teacher/ })).toHaveAttribute('href', '/playlist?list=PLcourse')
 
   const details = text.getByRole('region', { name: 'Video details' })
-  await expect(details.locator('.detail-row')).toHaveText(['DateNov 26, 2026', 'ArtistThe Singer', 'ProviderThe Label'])
+  await expect(details.locator('.detail-row')).toHaveText(['DateNov 26, 2026', 'ArtistThe Singer', 'ProviderThe Label', /^AudioCzech, /])
   await expect(details.getByRole('link', { name: 'The Singer' })).toHaveAttribute('href', '/channel/UC-singer')
-  // a row without an icon begins where the words of the others do
-  const starts = await details.locator('.detail-label').evaluateAll(labels => labels.map((label) => {
+  const labels = await details.locator('.detail-label').evaluateAll(all => all.map((label) => {
     const words = document.createRange()
     words.selectNodeContents(label.querySelector('span') ?? label)
-    return Math.round(words.getBoundingClientRect().left)
+    const { left, right } = words.getBoundingClientRect()
+    return { left: Math.round(left), right, value: label.nextElementSibling!.getBoundingClientRect().left }
   }))
-  expect(new Set(starts).size).toBe(1)
+  // a row without an icon begins where the words of the others do, and a long list stands beside its label
+  expect(new Set(labels.map(label => label.left)).size).toBe(1)
+  for (const label of labels) expect(label.right).toBeLessThan(label.value)
 })
 
 test('a podcast and a place in a chart stand beside the hashtags, each with its own page', async ({ page }) => {

@@ -273,6 +273,10 @@ const style = css`
     --rail-arrow-top: 6.2rem;
   }
 
+  .chapters-heading + .songs {
+    margin-top: 1.2rem;
+  }
+
   .song {
     display: block;
     width: 16.4rem;
@@ -340,6 +344,10 @@ const style = css`
 
   .songs.single .song-details {
     padding-top: 0;
+  }
+
+  .songs.single .song-line {
+    white-space: normal;
   }
 
   .music-channel {
@@ -482,9 +490,9 @@ const style = css`
 
   .detail-label {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 1.4rem;
-    min-width: 0;
     color: var(--text-secondary);
   }
 
@@ -501,6 +509,7 @@ const style = css`
     color: var(--text-primary);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 `
 

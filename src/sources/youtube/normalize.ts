@@ -2518,16 +2518,15 @@ const metadataRows = (rows: MetadataRowNode[] | undefined): SourceDetailRow[] =>
     return label && runs.length > 0 ? [{ label, runs }] : []
   })
 
-// FTube fills these from elsewhere, since YouTube's rows of the counts come without a number
-const OWN_DETAILS = ['Date', 'Views', 'Viewers', 'Waiting', 'Likes']
+// drawn from elsewhere: YouTube's rows of the counts come without a number, and the last two have a section here
+const OWN_DETAILS = ['Date', 'Views', 'Viewers', 'Waiting', 'Likes', 'Music', 'How this was made']
 
 const normalizeDetails = (input: unknown, shelves: SourceDescriptionShelf[]): SourceDetailRow[] =>
   detailsRows(input).flatMap((row) => {
     const label = presentText(row.title)
     const value = presentText(row.trailing_label)
-    // a row with a sheet is a section of its own here, and one that repeats a box says nothing new
-    const shown = sheetItems(row).length > 0 || shelves.some((shelf) => shelf.cards.some((card) => card.title === value))
-    return label && value && !shown && !OWN_DETAILS.includes(label)
+    const repeatsBox = shelves.some((shelf) => shelf.cards.some((card) => card.title === value))
+    return label && value && !repeatsBox && !OWN_DETAILS.includes(label)
       ? [{ label, runs: [{ text: value, url: safeRunUrl(row.renderer_context?.command_context?.on_tap?.metadata?.url) }] }]
       : []
   })
