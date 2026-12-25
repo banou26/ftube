@@ -41,9 +41,10 @@ const advance = async (ms: number) => {
   }
 }
 
-// the engine's chunk loads in real time; its 30 s read starts at the 'session' stage
+// the 30 s read starts at the 'session' stage, and the engine's chunk before it loads in real time
 const sessionStage = async () => {
-  for (let i = 0; i < 2_000 && document.documentElement.dataset.stage !== 'session'; i++) await flush()
+  await import('../../../__yt_engine__/local')
+  for (let i = 0; i < 100 && document.documentElement.dataset.stage !== 'session'; i++) await flush()
   expect(document.documentElement.dataset.stage).toBe('session')
 }
 
