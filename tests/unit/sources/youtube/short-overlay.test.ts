@@ -36,7 +36,7 @@ describe('the pills under a Short', () => {
         reelCarouselViewModel: {
           buttonViewModels: [
             button({ iconName: 'INFO', title: 'AI', accessibilityText: 'AI: Content was made with AI' }),
-            button({ titleFormatted: { content: 'Watch Music Video' } }, opens('/watch?v=rTga41r3a4s')),
+            button({ titleFormatted: { content: 'Watch Music Video' } }, opens('/watch?v=rTga41r3a4s&pp=0gcJCWYDYPUE7EpB')),
             sound('Never Gonna Give You Up (Pianoforte) · Rick Astley'),
           ],
         },

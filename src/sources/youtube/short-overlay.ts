@@ -37,8 +37,8 @@ const buttonPill = (button: Button | undefined) => {
   return {
     // a creator's own sound with a song in it
     text: (button?.titleFormatted?.content ?? button?.title)?.replace(/^Original Sound \(Contains music from: (.+)\)$/, '$1'),
-    // a series names the Short it stands on, and its episodes are a playlist
-    url: playlistId ? `/playlist?list=${playlistId}` : url && /^\/(watch\?|shorts\/)/.test(url) ? url : undefined,
+    // a series names the Short it stands on, and its episodes are a playlist; one video in eight has a `pp` of YouTube's own after its id (2026-12-26)
+    url: playlistId ? `/playlist?list=${playlistId}` : url?.match(/^\/(?:watch\?v=|shorts\/)[\w-]{11}/)?.[0],
     isSound: command?.showEngagementPanelEndpoint?.identifier?.tag === 'engagement-panel-shorts-audio-pivot' || undefined,
   }
 }
