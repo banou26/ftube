@@ -173,7 +173,7 @@ export const Menu = (
   }, [])
 
   const onClose = useCallback(() => change(false), [change])
-  useDismiss({ open: open && !suspendDismiss, onClose, rootRef, panelRef, triggerRef })
+  useDismiss({ open, suspended: suspendDismiss, onClose, rootRef, panelRef, triggerRef })
 
   const close = useCallback(() => {
     change(false)

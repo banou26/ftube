@@ -10,6 +10,7 @@ import { Link } from 'wouter'
 import { consumeCardMenuReturnTarget, restoreFocusToCardStop } from '../../navigation/spatial'
 import { getFullscreenElement } from '../../player/fullscreen'
 import { fknInsetTop, subscribeFknInsetTop } from '../../player/miniplayer-size'
+import { useBackCloses } from './back-closes'
 
 const dialogPanel = (element: HTMLElement | null | undefined) => element?.closest<HTMLElement>('[data-dialog-panel]')
 
@@ -18,8 +19,10 @@ const dialogPanel = (element: HTMLElement | null | undefined) => element?.closes
  * listeners are in place as the panel is drawn, so an Escape or a press that comes before the next paint closes it too.
  */
 export const useDismiss = (
-  { open, onClose, rootRef, panelRef, triggerRef, targetDocument }: {
+  { open, suspended, onClose, rootRef, panelRef, triggerRef, targetDocument }: {
     open: boolean
+    /** While something opened out of the panel lies over it. */
+    suspended?: boolean
     onClose: () => void
     rootRef: RefObject<HTMLElement | null>
     panelRef?: RefObject<HTMLElement | null>
@@ -27,8 +30,9 @@ export const useDismiss = (
     targetDocument?: Document
   },
 ) => {
+  useBackCloses(open, onClose)
   useLayoutEffect(() => {
-    if (!open) return
+    if (!open || suspended) return
     const doc = rootRef.current?.ownerDocument ?? panelRef?.current?.ownerDocument ?? targetDocument ?? document
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null
@@ -56,7 +60,7 @@ export const useDismiss = (
       doc.removeEventListener('pointerdown', onPointerDown)
       keyTarget.removeEventListener('keydown', onKeyDown)
     }
-  }, [open, onClose, rootRef, panelRef, triggerRef, targetDocument])
+  }, [open, suspended, onClose, rootRef, panelRef, triggerRef, targetDocument])
 }
 
 const popupStyle = css`

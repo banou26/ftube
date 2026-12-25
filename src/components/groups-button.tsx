@@ -14,6 +14,7 @@ import { groupStore, useGroups } from '../groups/store'
 import { suggestGroups } from '../groups/suggest'
 import { showUndoableToast } from '../undo'
 import { lazyRoute } from './lazy-route'
+import { useBackCloses } from './ui/back-closes'
 import Dialog from './ui/dialog'
 import { Menu, MenuItem, MenuSection, MenuSeparator } from './ui/menu'
 
@@ -341,6 +342,7 @@ export const GroupsDialog = (
     active: open,
   })
   const isFiltering = filter.trim().length > 0
+  useBackCloses(Boolean(draft), () => setDraft(undefined))
 
   if (!open) return null
 

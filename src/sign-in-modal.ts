@@ -1,3 +1,5 @@
+import { backCloses } from './components/ui/back-closes'
+
 const MODAL_ID = 'yt-sign-in-modal'
 const STYLE_ID = 'yt-sign-in-modal-style'
 
@@ -172,6 +174,7 @@ export const mountSignInModal = (title = 'Sign in to YouTube'): SignInModal => {
   const close = () => {
     if (done) return
     done = true
+    stopBack()
     document.removeEventListener('keydown', onKeyDown)
     document.body.style.overflow = previousOverflow
     overlay.remove()
@@ -179,6 +182,7 @@ export const mountSignInModal = (title = 'Sign in to YouTube'): SignInModal => {
     resolveClosed()
   }
 
+  const stopBack = backCloses(close)
   scrim.addEventListener('click', close)
   closeButton.addEventListener('click', close)
   document.addEventListener('keydown', onKeyDown)

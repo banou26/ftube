@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks'
 
 import { KB_CARD_ATTR, restoreFocusToCardStop } from '../../navigation/spatial'
 import { syncDocumentPipStyles } from '../../player/session'
+import { useBackCloses } from './back-closes'
 
 const style = css`
   position: fixed;
@@ -133,6 +134,7 @@ export const Dialog = (
   // often a new function at each draw, for which the effect below must not run again and take the focus
   const escape = useRef(onEscape)
   escape.current = onEscape
+  useBackCloses(true, onClose)
 
   // a layout effect, so Escape and the focus trap are live before the dialog first paints
   useLayoutEffect(() => {

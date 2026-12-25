@@ -4,7 +4,7 @@ import { exitFullscreen, requestFullscreen } from '@banou/ponyfill/fullscreen'
 import { css } from '@emotion/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
-import { Link, useRoute } from 'wouter'
+import { Link, useLocation, useRoute } from 'wouter'
 
 import { Check, Comments as MessageCircle, ExpandLess, ExpandMore, More, Music, Play, Share as Share2 } from '../components/symbols'
 import { useDocumentTitle, useMediaQuery } from '../app'
@@ -19,6 +19,7 @@ import { SaveDialog } from '../components/save-menu'
 import ShareDialog from '../components/share-dialog'
 import { shortsSequenceIn } from '../components/shorts-tile'
 import SubscribeButton, { subscribeStyle } from '../components/subscribe-button'
+import { useBackCloses } from '../components/ui/back-closes'
 import useInfiniteFeed from '../components/use-infinite-feed'
 import { useQuickShare } from '../components/use-quick-share'
 import { VerifiedBadge } from '../components/verified-badge'
@@ -1068,6 +1069,7 @@ export const ShortsPage = () => {
 }
 
 const ShortsPager = ({ named, shown }: { named: string | undefined, shown: { current: string | undefined } }) => {
+  const [, navigate] = useLocation()
   // frozen at mount: re-reading it would refetch the whole sequence on every path rewrite the pager makes
   const [seed] = useState(named)
   const [sequence] = useState(() => shortsSequenceIn(history.state))
@@ -1113,6 +1115,7 @@ const ShortsPager = ({ named, shown }: { named: string | undefined, shown: { cur
   const [showComments, setShowComments] = useState(false)
   const narrowViewport = useMediaQuery('(max-width: 900px)')
   const closeComments = useCallback(() => setShowComments(false), [])
+  useBackCloses(showComments && narrowViewport, closeComments)
   const [activeTitle, setActiveTitle] = useState<Pick<ActiveShortMeta, 'id' | 'title'>>()
   const [sharing, setSharing] = useState<string | undefined>(undefined)
   const [saving, setSaving] = useState<string | undefined>(undefined)
@@ -1461,7 +1464,7 @@ const ShortsPager = ({ named, shown }: { named: string | undefined, shown: { cur
     if (!activeId) return
     const next = shortsHrefFor(activeId)
     shown.current = activeId
-    if (location.pathname.replace(/\/+$/, '') !== next) history.replaceState(null, '', next)
+    if (location.pathname.replace(/\/+$/, '') !== next) navigate(next, { replace: true })
   }, [activeId])
 
   const activeIndex = items.findIndex(short => short.id === activeId)
@@ -1606,6 +1609,7 @@ const ShortsPager = ({ named, shown }: { named: string | undefined, shown: { cur
   }
 
   const descriptionOpen = Boolean(activeId && descriptionFor === activeId)
+  useBackCloses(descriptionOpen, () => setDescriptionFor(undefined))
   const overlayOpen = Boolean(sharing || saving || descriptionOpen || openMenuCount > 0 || inDocumentPip)
   const latest = useRef({ step, overlayOpen })
   latest.current = { step, overlayOpen }

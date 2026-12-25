@@ -39,6 +39,7 @@ import {
 import { PAGE_BACKDROP_GUIDE_BG } from './page-backdrop'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from './playlist'
 import { PlaylistShortcuts } from './playlist-shortcuts'
+import { useBackCloses } from './ui/back-closes'
 
 const GUIDE_SUBSCRIPTIONS_QUERY = gql(`
   query GuideSubscriptions {
@@ -1030,6 +1031,7 @@ export const Guide = (
   const panelRef = useRef<HTMLElement>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  useBackCloses(variant === 'drawer', () => onClose?.())
 
   // Move focus into the modal drawer before paint, trap Tab/Shift+Tab, block background AT/keyboard, and restore opener focus on close.
   useLayoutEffect(() => {

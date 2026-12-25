@@ -16,6 +16,7 @@ import { playlistPolicy, playlistViewer } from '../player/playlist-data'
 import { useSession } from '../session'
 import { DataFailure, lineFor, MenuDataFailure } from './data-failure'
 import { privacyIcon, WATCH_LATER_ID } from './playlist'
+import { useBackCloses } from './ui/back-closes'
 import Dialog from './ui/dialog'
 import { Menu, MenuItem, MenuSection, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
@@ -412,6 +413,7 @@ export const SaveDialog = (
   },
 ) => {
   const state = useSavePlaylists(videoId, open)
+  useBackCloses(state.creating, () => state.setCreating(false))
 
   useEffect(() => {
     if (!open || !state.signedOut) return

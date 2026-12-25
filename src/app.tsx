@@ -14,6 +14,7 @@ import { PHONE_VIEWPORT, PhoneNavigation, useExploreSwipe } from './components/p
 import { RESUMED_INVITE } from './party/store'
 import { useParty } from './party/use-party'
 import { useTruncatedTooltips } from './components/truncated-title'
+import { leaveFromPage } from './components/ui/back-closes'
 import ErrorBoundary from './components/ui/error-boundary'
 import { KeyboardNavigationHost } from './navigation/keyboard-nav'
 import { InboxPreferences } from './notifications/preferences'
@@ -423,7 +424,7 @@ const MainApp = () => {
         <div ref={source ? undefined : pageRef} className={pageClass} hidden={!!source} inert={!!source}>
           <ErrorBoundary key={source?.key ?? contentKey}>
             <Suspense fallback={<PageLoading />}>
-            <Router hook={usePageLocation} searchHook={usePageSearch}>
+            <Router hook={usePageLocation} searchHook={usePageSearch} aroundNav={leaveFromPage}>
             <Switch>
               <Route path='/' component={HomePage} />
               <Route path='/results' component={SearchPage} />

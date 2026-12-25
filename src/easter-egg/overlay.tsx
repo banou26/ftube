@@ -23,6 +23,7 @@ import {
   pickRandomTrackIndex,
   TURRET_MODULES,
 } from './tracks'
+import { useBackCloses } from '../components/ui/back-closes'
 import { SeekKnob } from '../player/seek-knob'
 import { getPlayerSession, playerHost } from '../player/session'
 import VideoPlayer from '../player/video-player'
@@ -1166,6 +1167,7 @@ export const EasterEggStage = ({
 
 export const ConnectedEasterEggOverlay = () => {
   const { initialClipId } = useEasterEggOverlay()
+  useBackCloses(true, closeEasterEggOverlay)
   return <EasterEggStage initialClipId={initialClipId} onClose={closeEasterEggOverlay} />
 }
 

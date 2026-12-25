@@ -4,9 +4,11 @@ import { css, Global } from '@emotion/react'
 import { render } from 'preact'
 import { lazy, Suspense } from 'preact/compat'
 import { Provider } from 'urql'
+import { Router } from 'wouter'
 
 import App from './app'
 import { storageFull } from './account/kept'
+import { leaveFromPage, startBackCloses } from './components/ui/back-closes'
 import Toasts, { showToast } from './components/ui/toast'
 import { getDownloads, isDownloadActive, useDownloadDialogTarget } from './downloads/store'
 import { client } from './graphql'
@@ -328,6 +330,7 @@ setShellUpdateTakenHandler(() => {
 })
 if (!bootEmbedSurface) {
   bindUndoShortcut()
+  startBackCloses()
 }
 
 const root = document.createElement('div')
@@ -475,9 +478,11 @@ if (bootPath === '/watch') {
 render(
   <Provider value={client}>
     <Global styles={globalStyles} />
-    <App />
-    {!bootEmbedSurface ? <DownloadDialogGate /> : undefined}
-    {!bootEmbedConfig?.chromeless && !bootMountedPackage ? <Toasts /> : undefined}
+    <Router aroundNav={leaveFromPage}>
+      <App />
+      {!bootEmbedSurface ? <DownloadDialogGate /> : undefined}
+      {!bootEmbedConfig?.chromeless && !bootMountedPackage ? <Toasts /> : undefined}
+    </Router>
   </Provider>,
   root,
 )

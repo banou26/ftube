@@ -17,6 +17,7 @@ import { useSession } from '../session'
 import { updateSettings, useSetting } from '../settings'
 import { signIn } from '../sign-in'
 import { useExtensionExposed } from './extension-notice'
+import { useBackCloses } from './ui/back-closes'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
 
@@ -86,6 +87,7 @@ const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
 
 const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcuts: () => void }) => {
   const [view, setView] = useState<'root' | 'appearance'>('root')
+  useBackCloses(view === 'appearance', () => setView('root'))
   const theme = useSetting('theme')
   const kbNav = useSetting('keyboardNavigation')
   const settingsChord = chordForRoute('/settings')

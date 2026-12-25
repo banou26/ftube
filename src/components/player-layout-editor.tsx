@@ -23,6 +23,7 @@ import {
 import { PlayerActionCanvas } from './player-action-canvas'
 import { PlayerToolbarCanvas } from './player-toolbar-canvas'
 import { PlayerMenuCanvas, type MenuDetails } from './player-menu-canvas'
+import { useBackCloses } from './ui/back-closes'
 
 // The mobile gear sheet releases its inline lock after the editor mounts.
 // Use an independent rule so that close never restores a stale sheet lock.
@@ -271,6 +272,12 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
     setAction(mode)
   }
 
+  const goBack = () => {
+    if (action) edit()
+    else onClose()
+  }
+  useBackCloses(action ? 2 : 1, goBack)
+
   const applyLayout = (patch: Partial<PlayerCustomization>) => setDraft(previous => ({ ...previous, ...patch }))
 
   const selectPanel = (next: typeof view) => {
@@ -328,8 +335,7 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
       aria-describedby={compact ? undefined : 'layout-editor-hint'}
       onCancel={(event: Event) => {
         event.preventDefault()
-        if (action) edit()
-        else onClose()
+        goBack()
       }}
     >
       <Global styles={lockScroll} />

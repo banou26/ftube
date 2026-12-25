@@ -27,6 +27,7 @@ import { captionControlCopy, captionLabel } from '../frame/captions'
 import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
 
 import { CONTROL_ICONS, MENU_ICONS, MENU_LABELS, QUALITY_ICONS } from '../components/player-control-icons'
+import { useBackCloses } from '../components/ui/back-closes'
 import { MenuItem, Popup, useDismiss } from '../components/ui/popup'
 import { DEFAULT_SETTINGS, getSettings, updateSettings, useSettings } from '../settings'
 import { liveActivityBroadcastLabel } from '../social/live-activity'
@@ -1911,6 +1912,7 @@ export const PlayerControls = (
     setFilmstrip(false)
     setPreview(undefined)
   }, [])
+  useBackCloses(filmstrip && !scrubbing, cancelFilmstrip)
 
   useEffect(() => {
     if (!visible) {
@@ -2402,6 +2404,15 @@ export const PlayerControls = (
     if (directMenu) closeDirectMenu()
     else setMenu(menuParent(menuRows, id))
   }
+  const pageAbove = (panel?: Panel): Panel | undefined => {
+    if (!panel || panel === 'root' || (directControl && panel === BAR_PANELS[directControl])) return
+    if (typeof panel === 'object') return 'caption-options'
+    if (panel === 'caption-options' || panel === 'caption-translate') return 'captions'
+    return menuParent(menuRows, MENU_ENTRIES[panel] as PlayerSettingsMenuItemId)
+  }
+  let pagesDeep = 0
+  for (let page = pageAbove(menu); page; page = pageAbove(page)) pagesDeep++
+  useBackCloses(pagesDeep, () => setMenu(pageAbove(menu)))
   const pickerAvailable = (id: BarPicker) => id === 'profile' ? !!profile
     : id === 'speed' || (id === 'subtitles' ? captionTracks.length > 0 : supported(id))
 

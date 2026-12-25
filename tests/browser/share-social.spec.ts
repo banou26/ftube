@@ -144,6 +144,6 @@ test.describe('on a touch phone', () => {
     await shareError(undefined)
     await more.tap()
     await expect(dialog).toHaveCount(0)
-    await expect.poll(() => page.evaluate(() => (history.state as { open?: string } | null)?.open)).toBeUndefined()
+    await expect.poll(() => page.evaluate(() => (history.state as { layers?: number } | null)?.layers)).toBeUndefined()
   })
 })

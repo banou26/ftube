@@ -493,8 +493,7 @@ export const ShareDialog = (
     onCloseRef.current()
   }, [restoreWatchStateRef])
 
-  // where the device's own sheet, which Back closes, used to open
-  useBackCloses(deviceSheet, handleClose)
+  useBackCloses(view === 'embed', () => setView('share'))
 
   const effectiveLive = isLive || videoLive
   const canClip = !short && !effectiveLive && durationMs >= 2_000

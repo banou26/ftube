@@ -19,6 +19,7 @@ import { NotificationsMenu } from './notifications-menu'
 import { PartyWidget } from './party-widget'
 import { readSavedSearchFilters, searchQueryHref } from './search-filters'
 import { splitSuggestion } from './suggestion'
+import { useBackCloses } from './ui/back-closes'
 import Keycaps from '../navigation/keycaps'
 import { chordForRoute, GLOBAL_SHORTCUTS, spokenShortcut } from '../navigation/spatial'
 import { isPlainHomeClick, requestHomeRefresh } from '../home-refresh'
@@ -757,8 +758,10 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
   }, [easterEggActive])
 
   useEffect(() => {
-    if (isAmbientRoute) setMobileSearchOpen(false)
-  }, [isAmbientRoute])
+    if (location !== '/results') setMobileSearchOpen(false)
+  }, [location])
+  // over its results it is a part of the page, until it is written in again
+  useBackCloses(searchOpen && (suggestOpen || location !== '/results'), () => setMobileSearchOpen(false))
 
   useEffect(() => () => {
     setMobileSearchOpen(false)

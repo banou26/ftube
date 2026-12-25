@@ -14,6 +14,7 @@ import {
   hasActiveSearchFilters, LEGACY_DURATIONS, removable, writeSavedSearchFilters,
 } from './search-filters'
 import { Check, Close, ExpandMore, Filter } from './symbols'
+import { useBackCloses } from './ui/back-closes'
 import { chipStyle, pillStyle } from './ui/choice-styles'
 import { Dialog, openDialogFromButton } from './ui/dialog'
 import { Menu, MenuItem } from './ui/menu'
@@ -202,6 +203,7 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
   const close = useCallback(() => setOpen(false), [])
   const [editingDates, setEditingDates] = useState(false)
   const closeDates = useCallback(() => setEditingDates(false), [])
+  useBackCloses(mobile && open && editingDates, closeDates)
   const dates = searchDates(params)
   const dateLabel = dates && (dates.from === dates.to ? dates.from : `${dates.from} to ${dates.to}`)
   useEffect(() => {

@@ -119,3 +119,24 @@ test('pins filmstrip after tap pull-up, closes without seeking on X, and seeks v
   await expect(strip).toHaveCount(0)
   expect(await currentTime(page)).toBeGreaterThan(33)
 })
+
+test.describe('on a touch screen', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('Back closes the filmstrip that was pulled up, and seeks nowhere', async ({ page }) => {
+    const root = await openHarness(page)
+    const box = (await root.locator('.scrubber').boundingBox())!
+    const x = box.x + box.width * 0.25
+    const y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y - 44, { steps: 6 })
+    await page.mouse.up()
+    await expect(root.locator('[data-filmstrip="true"]')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => (history.state as { layers?: number } | null)?.layers)).toBe(1)
+    await page.goBack()
+    await expect(root.locator('[data-filmstrip="true"]')).toHaveCount(0)
+    await expect(page).toHaveURL(/\/privacy$/)
+    expect(await currentTime(page)).toBe(30)
+  })
+})

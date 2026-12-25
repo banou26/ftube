@@ -10,7 +10,7 @@ import { createRelayRoom, RELAY_INVITE } from './relay-room'
 import { answerLookups, expect, hideFknNotice, test } from './test'
 import { installTwoMinutes } from './two-minutes'
 
-type Options = { settings?: object, loaded?: number, social?: MockAccess, rosterAfter?: number, clock?: boolean }
+type Options = { settings?: object, loaded?: number, social?: MockAccess, rosterAfter?: number, clock?: boolean, phone?: boolean }
 
 /** What a page showed since it was loaded, also for a moment, and what it asked YouTube for. */
 type Seen = { toasts: string[], pages: string[], asked: unknown[], keys: Record<string, () => void> }
@@ -47,8 +47,10 @@ const see = async (page: Page) => {
   })
 }
 
-const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayRoom>, id: string, { settings = {}, loaded, social, rosterAfter, clock }: Options = {}) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayRoom>, id: string, { settings = {}, loaded, social, rosterAfter, clock, phone }: Options = {}) => {
+  const context = await browser.newContext(phone
+    ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+    : { viewport: { width: 1280, height: 800 } })
   await answerLookups(context)
   const page = await context.newPage()
   if (clock) await page.clock.install()
@@ -370,6 +372,29 @@ test.describe('watching together', () => {
     await expect.poll(async () => (await guest.now()).time, { timeout: 30_000 }).toBeGreaterThan(1)
     await expect.poll(apart).toBeLessThan(1)
     expect(await undone(guest)).toBe(0)
+    await close()
+  })
+
+  test('a guest on a phone goes along with a window open, and Back there closes only what is open', async ({ browser }) => {
+    const { host, guest, apart, close } = await meet(browser, { guest: { phone: true } })
+    const presses = () => guest.page.evaluate(() => navigation.currentEntry!.index)
+    const before = await presses()
+    const share = guest.page.getByRole('dialog', { name: 'Share', exact: true })
+    await guest.page.getByRole('button', { name: 'Share', exact: true }).tap()
+    await expect.poll(presses).toBe(before + 1)
+    await guest.page.goBack()
+    await expect(share).toHaveCount(0)
+    await expect(guest.page).toHaveURL(/v=dockvid0001$/)
+    await expect.poll(apart).toBeLessThan(1)
+
+    await guest.page.getByRole('button', { name: 'Share', exact: true }).tap()
+    await expect.poll(presses).toBe(before + 1)
+    await nextVideo(host.page)
+    await expect(guest.page).toHaveURL(/v=prevvid0002$/)
+    await expect(share).toHaveCount(0)
+    await expect.poll(presses).toBe(before + 1)
+    await expect.poll(async () => (await guest.now()).time, { timeout: 30_000 }).toBeGreaterThan(1)
+    await expect.poll(apart).toBeLessThan(1)
     await close()
   })
 

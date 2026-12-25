@@ -28,6 +28,7 @@ import { Link } from 'wouter'
 
 import { PlaybackSpeedIcon } from '../components/player-control-icons'
 import { hashtagHrefFor, RichText } from '../components/rich-text'
+import { useBackCloses } from '../components/ui/back-closes'
 import { MenuDivider, MenuItem, Popup, useDismiss } from '../components/ui/popup'
 import { VerifiedBadge } from '../components/verified-badge'
 import { captionLabel } from '../frame/captions'
@@ -208,6 +209,7 @@ export const ShortsOptionsMenu = ({
 
   const close = useCallback(() => changeOpen(false), [changeOpen])
   useDismiss({ open, onClose: close, rootRef, panelRef, triggerRef })
+  useBackCloses(panel === 'root' ? 0 : panel === 'caption-translate' ? 2 : 1, () => setPanel(panel === 'caption-translate' ? 'captions' : 'root'))
 
   const onSpeedKey = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return

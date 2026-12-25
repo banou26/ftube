@@ -18,6 +18,7 @@ import { FollowButton } from './follow-button'
 import { useToggleSubscription } from './subscribe-button'
 import { More, Playlists, Share, Videos } from './symbols'
 import { Thumbnail } from './thumbnail'
+import { useBackCloses } from './ui/back-closes'
 import { floatingTopInset } from './ui/popup'
 import { showToast } from './ui/toast'
 import { VerifiedBadge } from './verified-badge'
@@ -354,6 +355,7 @@ export const CommentProfileCard = (
   const moreId = useId()
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  useBackCloses(true, onClose)
   const { fetching: subscribing, toggle } = useToggleSubscription()
   const [subscribedOverride, setSubscribedOverride] = useState<boolean | undefined>(undefined)
 
