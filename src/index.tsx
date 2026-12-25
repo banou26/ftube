@@ -533,6 +533,8 @@ if (!bootEmbedSurface) {
     followSignIn()
     subscribeSettings(followSignIn)
     document.addEventListener('visibilitychange', followSignIn)
+    // a YouTube link of theirs may have brought them over FTube's old address (src/move)
+    if (document.referrer === 'https://youtube.fkn.app/') void import('./move/old-links').then(({ offerNewAddress }) => offerNewAddress()).catch(() => {})
   })
 }
 

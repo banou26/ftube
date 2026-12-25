@@ -59,7 +59,7 @@
   },
   "type": "module",
   "scripts": {
-    "build": "npm run build:agent && npm run generate && vp build",
+    "build": "npm run build:agent && npm run generate && vp build && vp build -c vite.move.config.ts",
     "build:agent": "vp build -c vite.agent.config.ts",
     "build:npm": "npm run build:agent && npm run generate && vp build -c vite.npm.config.ts && node scripts/write-npm-manifest.mjs && node scripts/check-npm-package.mjs",
     "dev": "npm run build:agent && npm run generate && vp dev --port 4561",

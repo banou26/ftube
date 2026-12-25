@@ -280,6 +280,10 @@ const mergePreferences = (remote: Preferences, base: Preferences, current: Prefe
   return { ...values, settings: { ...values.settings, ...draft } }
 }
 
+/** The settings of two devices without an account as one: `theirs`, with what was changed on this one. */
+export const joinPreferences = (theirs: Preferences, ours: Preferences): Preferences =>
+  mergePreferences(asRead(theirs), asRead(defaultPreferences()), asRead(ours))
+
 const toBytes = (raw: Uint8Array | string): Uint8Array =>
   typeof raw === 'string' ? new TextEncoder().encode(raw) : new Uint8Array(raw)
 

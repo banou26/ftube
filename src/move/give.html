@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>FTube</title>
+    <style>
+      :root { color-scheme: light dark; font: 16px sans-serif }
+      body { min-height: 100vh; margin: 0; display: grid; place-content: center; text-align: center }
+      a { padding: 12px 24px; border: 1px solid; border-radius: 24px; color: inherit; text-decoration: none }
+      /* a browser that needs no press is gone before that */
+      body:not(.press) * { animation: appear 0s 1s backwards }
+      @keyframes appear { from { visibility: hidden } }
+    </style>
+  </head>
+  <body>
+    <p>FTube is now at</p>
+    <a href="https://ftube.fkn.app">ftube.fkn.app</a>
+    <script type="module" src="./give.ts"></script>
+  </body>
+</html>

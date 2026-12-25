@@ -289,6 +289,22 @@ test('a choice that still opens the old address shows as one to update, and a pr
   expect(asked).toEqual([{ action: 'request', input: { hosts: ['www.youtube.com'], destination: DESTINATION, reason: REASON }, userActivation: true }])
 })
 
+test('whoever a YouTube link brings over the old address can have their links open here with one press', async ({ page }) => {
+  await blockExternal(page)
+  await installUrlHandlerBridge(page, { hosts: { 'www.youtube.com': 'enabled' }, destination: 'https://youtube.fkn.app' })
+  const update = page.getByRole('button', { name: 'Update', exact: true })
+  await page.goto('/privacy', { referer: 'https://www.google.com/' })
+  await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 60_000 })
+  await expect(update).toHaveCount(0)
+
+  await page.goto('/privacy', { referer: 'https://youtube.fkn.app/' })
+  await expect(page.getByText('YouTube links open FTube\'s old address')).toBeVisible({ timeout: 60_000 })
+  await update.click()
+  await expect(page.getByText('YouTube links now open in FTube.')).toBeVisible()
+  const asked = await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.calls.filter(call => call.action === 'request'))
+  expect(asked).toEqual([{ action: 'request', input: { hosts: ['www.youtube.com'], destination: DESTINATION, reason: REASON }, userActivation: true }])
+})
+
 test('preserves YouTube routes, encoded query, duplicate params, lc, start, and fragment', async ({ page }) => {
   await blockExternal(page)
 

@@ -3,6 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- youtube.fkn.app, FTube's other address until December 2026, only leads here, and hands over what the browser kept
+         there (src/move). In a frame it goes on as it is: a page that shows a video from there listens to that address. -->
+    <script>
+      if (location.hostname === 'youtube.fkn.app' && top === self) {
+        const path = location.pathname + location.search + location.hash
+        let kept
+        try { kept = localStorage.length } catch {}
+        location.replace(kept ? '/__yt_engine__/give#' + path : 'https://ftube.fkn.app' + path)
+      }
+    </script>
     <!-- The FKN broker, relay and egress worker are owned by THIS document now
          (src/engine/platform.ts), so the connection hints live here rather
          than on the engine frame that used to mount them. -->
