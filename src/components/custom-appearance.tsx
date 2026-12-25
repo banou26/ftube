@@ -1100,6 +1100,7 @@ const style = css`
   .color-fields {
     display: inline-flex;
     align-items: center;
+    min-width: 0;
     gap: 0.6rem;
   }
 

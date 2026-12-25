@@ -135,7 +135,7 @@ export const settingsStyle = css`
   .setting-row + .setting-row { padding-top: 2.3rem; border-top: 1px solid var(--border-subtle); }
   .group-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 0.8rem; }
   .group-heading, .setting-row > .group-label { margin: 0 0 0.85rem; }
-  .group-label { font-size: 1.7rem; line-height: 2.4rem; font-weight: 600; margin: 0; }
+  .group-label { font-size: 1.7rem; line-height: 2.4rem; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
   .group-controls { min-width: 0; }
   .group-controls .row, .settings-disclosure > summary, .settings-action {
     display: flex;

@@ -646,7 +646,6 @@ const style = css`
   }
 
   .channel-actions {
-    flex: none;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

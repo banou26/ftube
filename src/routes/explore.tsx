@@ -59,6 +59,7 @@ const style = css`
 
   .explore-heading {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 1.2rem;
     margin-bottom: 1.6rem;

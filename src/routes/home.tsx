@@ -351,6 +351,9 @@ const style = css`
 
   .start-head button {
     ${pillStyle}
+    height: auto;
+    min-height: var(--action-height, 3.6rem);
+    white-space: normal;
   }
 
   .start-head :is(a, button):focus-visible {
