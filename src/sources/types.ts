@@ -346,7 +346,7 @@ export type SourcePostPoll = {
 }
 
 /** The part of a video that a clip made on youtube.com plays, in seconds. */
-export type SourceClip = { videoId: string, start: number, end: number }
+export type SourceClip = { videoId: string, start: number, end: number, title?: string, author?: string }
 
 export type SourcePost = {
   id: string

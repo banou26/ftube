@@ -1270,6 +1270,9 @@ type Clip {
   videoId: ID!
   start: Float!
   end: Float!
+  # What the clip is called and who made it.
+  title: String
+  author: String
 }
 
 type Query {

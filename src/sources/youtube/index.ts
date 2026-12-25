@@ -2927,9 +2927,21 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
       const { videoId, params } = endpoint.payload ?? {}
       // a clip that is gone leads to youtube.com's Home
       if (!videoId) return undefined
+      const clip = base64Bytes(params ?? '')
       // in milliseconds, and a clip from the very start has no start
-      const seconds = (field: number) => Number(protoField(base64Bytes(params ?? ''), [50, field]) ?? 0) / 1000
-      return { videoId, start: seconds(2), end: seconds(3) }
+      const seconds = (field: number) => Number(protoField(clip, [50, field]) ?? 0) / 1000
+      const line = (field: number) => {
+        const bytes = protoField(clip, [50, field])
+        return bytes instanceof Uint8Array ? new TextDecoder().decode(bytes) : ''
+      }
+      return {
+        videoId,
+        start: seconds(2),
+        end: seconds(3),
+        title: line(4).replace(/^✂️ /u, '') || undefined,
+        // '25 seconds · Clipped by A viewer · Original video "Its title" by Its channel' (measured 2026-12-25)
+        author: line(5).match(/ · Clipped by (.+?) · Original video "/)?.[1],
+      }
     },
     watch: async (id, playlistId, playlistIndex) => {
       const response = await (await client).actions.execute('/next', {

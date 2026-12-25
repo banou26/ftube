@@ -30,6 +30,7 @@ import { EMBED_ERROR_CODE } from './embed-api'
 import { css } from '@emotion/react'
 import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useHistoryState } from 'wouter/use-browser-location'
 
 import { resetEngine, startEngine } from '../engine/client'
 import { freeLine, lineIsBusy } from '../engine/slow-start'
@@ -296,9 +297,25 @@ export const playerStyle = css`
     display: inline-flex;
     align-items: center;
     gap: 0.6rem;
+    min-width: 0;
+    max-width: 40rem;
     font-weight: 500;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
+  }
+
+  .clip-badge svg {
+    flex: none;
+  }
+
+  .clip-label {
+    display: grid;
+    min-width: 0;
+  }
+
+  .clip-label > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .clip-exit {
@@ -446,6 +463,20 @@ const timesUpStyle = css`
 const captionBase = (video: HTMLVideoElement) => {
   const picture = pictureOf(video)
   return 0.05 * Math.min(picture.width, picture.height)
+}
+
+/** The seconds that play. A clip made on youtube.com has its title and its maker in the history entry (../routes/clip). */
+const ClipLabel = ({ clip }: { clip: ClipRange }) => {
+  const made = useHistoryState<{ clip?: { title?: string | null, author?: string | null } } | null>()?.clip
+  return (
+    <span className='clip-badge'>
+      <Scissors size={14} strokeWidth={1.75} aria-hidden='true' />
+      <span className='clip-label'>
+        {made?.title ? <span>{made.title}</span> : undefined}
+        <span>Clip: {formatClipRangeLabel(clip)}{made?.author ? ` by ${made.author}` : ''}</span>
+      </span>
+    </span>
+  )
 }
 
 export type EmbedControllerHandle = {
@@ -2586,10 +2617,7 @@ const VideoPlayer = (
             onPointerDown={(event: PointerEvent) => event.stopPropagation()}
             onClick={(event: MouseEvent) => event.stopPropagation()}
           >
-            <span className='clip-badge'>
-              <Scissors size={14} strokeWidth={1.75} aria-hidden='true' />
-              <span>Clip: {formatClipRangeLabel(displayClip)}</span>
-            </span>
+            <ClipLabel clip={displayClip} />
             <button
               type='button'
               className='clip-exit'

@@ -236,7 +236,7 @@ const createPlaybackHook = ({ thumbUrl, useFrame }: { thumbUrl: string, useFrame
         case 'video':
           return results.find(({ id }) => id === args[0]) ?? next(...args)
         case 'clip':
-          return args[0] === 'UgkxGone' ? null : { videoId: 'dockvid0001', start: 10, end: 20 }
+          return args[0] === 'UgkxGone' ? null : { videoId: 'dockvid0001', start: 10, end: 20, title: 'The one part of it that everybody comes back to', author: 'A viewer' }
         case 'comments':
           return { items: [], hidden: true }
         case 'openPlayback':

@@ -44,6 +44,25 @@ test('a clip made on YouTube plays its part of the video, and Back does not lead
   await expect(page).toHaveURL(/\/privacy$/)
 })
 
+test('a clip made on YouTube says its title and who made it beside its seconds', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto('/clip/UgkxClip')
+  const bar = page.getByRole('region', { name: 'Clip playback' })
+  const title = bar.getByText('The one part of it that everybody comes back to', { exact: true })
+  const maker = bar.getByText('Clip: 0:10 - 0:20 by A viewer', { exact: true })
+  await expect(title).toBeVisible({ timeout: 60_000 })
+  await expect(maker).toBeVisible()
+  // the title gives way, and neither the seconds nor the button do
+  expect(await title.evaluate(line => line.scrollWidth > line.clientWidth)).toBe(true)
+  expect(await maker.evaluate(line => line.scrollWidth > line.clientWidth)).toBe(false)
+  expect(await bar.evaluate(box => box.getBoundingClientRect().right)).toBeLessThanOrEqual(320)
+  await page.reload()
+  await expect(title).toBeVisible({ timeout: 60_000 })
+  await bar.getByRole('button', { name: 'Watch full video' }).click()
+  await expect(bar).toHaveCount(0)
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001$/)
+})
+
 test('a clip that is gone is a page that is not there (APP-2286)', async ({ page }) => {
   await page.goto('/clip/UgkxGone')
   await expect(page.getByText("This page isn't available")).toBeVisible({ timeout: 60_000 })

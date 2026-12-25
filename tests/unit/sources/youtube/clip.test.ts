@@ -1,3 +1,4 @@
+import { BinaryWriter, WireType } from '@bufbuild/protobuf/wire'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { createYoutubeSource } from '../../../../src/sources/youtube'
@@ -28,6 +29,19 @@ describe('a clip by its id (APP-2286)', () => {
     // field 50, and in it field 3: 30 seconds
     expect((await clipOf({ videoId: 'v', params: 'kgMEGLDqAQ%3D%3D' })).clip).toEqual({ videoId: 'v', start: 0, end: 30 })
     expect((await clipOf({ videoId: 'v' })).clip).toEqual({ videoId: 'v', start: 0, end: 0 })
+  })
+
+  it('has its title and who made it, which come with the same answer', async () => {
+    // the two lines as they were for that clip on 2026-12-25, with another title and another name
+    const params = (title: string, line: string) => encodeURIComponent(btoa(String.fromCharCode(...new BinaryWriter()
+      .tag(50, WireType.LengthDelimited).fork()
+      .tag(4, WireType.LengthDelimited).string(title)
+      .tag(5, WireType.LengthDelimited).string(line)
+      .join().finish())))
+    const line = '25 seconds · Clipped by Ännchen · A. · Original video "Inside The Navy\'s Indoor Ocean" by Veritasium'
+    expect((await clipOf({ videoId: 'v', params: params('✂️ Waves that stand still ✂️', line) })).clip)
+      .toMatchObject({ title: 'Waves that stand still ✂️', author: 'Ännchen · A.' })
+    expect((await clipOf({ videoId: 'v', params: params('', 'Something else') })).clip).toEqual({ videoId: 'v', start: 0, end: 0 })
   })
 
   it('is none where the address leads to Home, as for one that is gone', async () => {
