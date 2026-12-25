@@ -193,6 +193,7 @@ test('continues an active Short in a vertical 9:16 miniplayer on leave, supports
   await expect(prevBtn).toBeDisabled()
   await expect(nextBtn).toBeEnabled()
   await expect(autoplaySwitch).toHaveAttribute('aria-checked', 'true')
+  await expect(mini.locator('.time')).toHaveText(/ \/ 3:01$/)
 
   await pauseBtn.click()
   await expect.poll(() => miniVideo.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)

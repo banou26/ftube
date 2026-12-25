@@ -11,6 +11,7 @@ import { keptVideos } from './store'
 export type KeptAbout = {
   entry: KeptVideo
   durationMs: number
+  lengthSeconds?: number
   /** Not there for a video kept with its sound alone. */
   video?: PlaybackFormat
   audio: PlaybackFormat

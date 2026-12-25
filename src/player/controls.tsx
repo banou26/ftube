@@ -47,7 +47,7 @@ import { useFrame } from './player-frame'
 import { qualityBadgeLabel, resolveQualityBadgeHeight, resolveQualityDisplay, formatQualityLabel } from './quality'
 import { MAX_RATE, rateDetail, toRate } from './rates'
 import { nextRepeatOnPrimaryClick, parseRepeatStartInput, repeatButtonTitle, repeatStateForStart, repeatSummaryLabel } from './repeat'
-import { clampToWindow, liveBarClock, liveBarState } from './seek-window'
+import { clampToWindow, clockLength, liveBarClock, liveBarState } from './seek-window'
 import { SeekKnob } from './seek-knob'
 import { layoutSeekPreview } from './seek-preview'
 import { setSleepTimer, SLEEP_MINUTES, sleepDetail, sleepDuration } from './sleep-timer'
@@ -1576,6 +1576,8 @@ type ControlsProps = {
   qualityOptions?: readonly QualityOption[]
   playingHdr?: boolean
   storyboards: Storyboard[]
+  /** YouTube's own length of the video, where it said one. */
+  lengthSeconds?: number
   quality: 'auto' | number
   onQuality: (value: 'auto' | number) => void
   soundOnly?: boolean
@@ -1655,7 +1657,7 @@ type ControlsProps = {
 
 export const PlayerControls = (
   {
-    video, state, heights, qualityOptions, playingHdr, storyboards, quality, onQuality, soundOnly = false, onSoundOnly, kept, onKept, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
+    video, state, heights, qualityOptions, playingHdr, storyboards, lengthSeconds, quality, onQuality, soundOnly = false, onSoundOnly, kept, onKept, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
     audioLayouts = [], audioChannelCount, onAudioChannelCount,
     ambientMode = true, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
@@ -3294,7 +3296,7 @@ export const PlayerControls = (
           )
           : (
             <span key={id} className='group time' data-control-id={id}>
-              <span className='current'>{formatClockSeconds(position)}</span><span className='separator'> / </span>{formatClockSeconds(duration)}
+              <span className='current'>{formatClockSeconds(position)}</span><span className='separator'> / </span>{formatClockSeconds(clockLength(duration, clip ? undefined : lengthSeconds))}
             </span>
           )
       case 'chapter':

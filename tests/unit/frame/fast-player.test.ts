@@ -640,6 +640,16 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(state.egressCalls).toHaveLength(3)
   })
 
+  it('reads YouTube\'s own length of a video beside the one of its stream', async () => {
+    writeLastPlayer(PLAYER_ID, 20788, true)
+    const microformat = { playerMicroformatRenderer: { lengthSeconds: '121' } }
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    state.fetchResponder = () => Response.json({ ...okPlayerPayload(VIDEO), microformat })
+    expect(await getSabrSource(VIDEO)).toMatchObject({ durationMs: 120_000, lengthSeconds: 121 })
+    state.fetchResponder = () => Response.json(okPlayerPayload(SECOND_VIDEO))
+    expect((await getSabrSource(SECOND_VIDEO)).lengthSeconds).toBeUndefined()
+  })
+
   it.each([[302, true], [404, false]])('keeps the watch page\'s own error (%i) when /player gives nothing that plays either (APP-2260)', async (status, asks) => {
     state.extExposed = false
     state.fetchResponder = (url) => new Response(null, { status: url.includes('/watch') ? status : 200 })

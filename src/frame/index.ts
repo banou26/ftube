@@ -249,6 +249,7 @@ const buildApi = (): FrameApi => {
       return {
         id,
         durationMs: player.durationMs,
+        lengthSeconds: source.lengthSeconds,
         manifest,
         videoFormats: player.videoFormats,
         audioFormats: player.audioFormats,

@@ -110,6 +110,8 @@ export type PlaybackSnapshot = {
 export type PlaybackSession = {
   id: string
   durationMs: number
+  /** YouTube's own length of the video, the one its cards show. Unset while it is live. */
+  lengthSeconds?: number
   manifest: string
   videoFormats: PlaybackFormat[]
   audioFormats: PlaybackFormat[]

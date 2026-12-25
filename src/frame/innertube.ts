@@ -1153,6 +1153,7 @@ export type SabrSource = {
   videoId: string
   isLive: boolean
   durationMs: number
+  lengthSeconds?: number
   manifest: string
   streamingUrl: string
   ustreamerConfig: string
@@ -1391,6 +1392,7 @@ export const getSabrSource = async (
   }, 0)
   const rawDurationMs = Number(info.basic_info?.duration ?? 0) * 1_000
   const durationMs = Number.isFinite(rawDurationMs) && rawDurationMs > 0 ? rawDurationMs : approxDurationMs
+  const { microformat } = raw as { microformat?: { playerMicroformatRenderer?: { lengthSeconds?: string } } }
   // The manifest must advertise EXACTLY the formats the SABR session can serve, so it is filtered by format KEY rather than by itag: a DRC or dubbed audio track shares itag 251 with the plain one and differs only in xtags.
   // Only the best audio per track goes in the manifest (see manifestFormats); SABR and downloads keep every format.
   let allowedKeys = new Set(manifestFormats(playbackFormats).map((format) => format.key))
@@ -1474,6 +1476,7 @@ export const getSabrSource = async (
     videoId,
     isLive,
     durationMs,
+    lengthSeconds: isLive ? undefined : Number(microformat?.playerMicroformatRenderer?.lengthSeconds) || undefined,
     manifest,
     streamingUrl: url.toString(),
     ustreamerConfig,
