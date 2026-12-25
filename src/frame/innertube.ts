@@ -5,7 +5,7 @@ import { buildURL } from 'bgutils-js'
 import { buildSabrFormat, FormatKeyUtils } from 'googlevideo/utils'
 import { Constants, Innertube, Platform, Player, Types, UniversalCache, Utils, YT } from 'youtubei.js/web'
 
-import type { PlaybackFormat } from './protocol'
+import type { PlaybackFormat, PlaybackRefusal } from './protocol'
 
 import { INTERFACE_ACCEPT_LANGUAGE, INTERFACE_LANGUAGE } from '../engine/accept-language'
 import { clearLastPlayer, fastPlayerRequestBody, lastPlayerClearRevision, PLAYER_ENDPOINT, readLastPlayer, writeLastPlayer } from '../engine/last-player'
@@ -26,7 +26,7 @@ import { egressFetch } from './egress'
 import { parseEndScreen } from './end-screen'
 import { manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
 import { buildVodManifest } from './live-manifest'
-import { COLD_START_MAX_MS, isWatchPageNotFound, PLAYBACK_REFUSED } from './protocol'
+import { COLD_START_MAX_MS, isComing, isWatchPageNotFound, PLAYBACK_REFUSED } from './protocol'
 import { readRefusal } from './refusal'
 import { parseStoryboards } from './storyboard'
 import { catalogContextKey, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
@@ -786,20 +786,23 @@ const fetchSignedOutPlayerJson = async (
   } catch {
     return {}
   }
-  return playsWithParams(raw) ? { raw } : {}
+  return isAnswered(raw) ? { raw } : {}
+}
+
+const askPlayerSignedIn = async (client: Innertube, videoId: string, signatureTimestamp: number | undefined) => {
+  const { data } = await client.actions.execute('/player', {
+    videoId,
+    racyCheckOk: true,
+    contentCheckOk: true,
+    playbackContext: { contentPlaybackContext: { signatureTimestamp } },
+  })
+  return data as Record<string, unknown>
 }
 
 const fetchSignedInPlayerJson = async (videoId: string, signatureTimestamp: number) => {
   try {
-    const client = resolvedCatalog ?? await catalogInnertube()
-    const { data } = await client.actions.execute('/player', {
-      videoId,
-      racyCheckOk: true,
-      contentCheckOk: true,
-      playbackContext: { contentPlaybackContext: { signatureTimestamp } },
-    })
-    const raw = data as Record<string, unknown>
-    return playsWithParams(raw) ? raw : undefined
+    const raw = await askPlayerSignedIn(resolvedCatalog ?? await catalogInnertube(), videoId, signatureTimestamp)
+    return isAnswered(raw) ? raw : undefined
   } catch {
     return undefined
   }
@@ -1088,13 +1091,7 @@ const trackingAnswer = async (
     return raw
   }
   if (readChannel() === undefined && readAuthUser() === undefined) return raw
-  const { data } = await client.actions.execute('/player', {
-    videoId,
-    racyCheckOk: true,
-    contentCheckOk: true,
-    playbackContext: { contentPlaybackContext: { signatureTimestamp: await signatureTimestamp() } },
-  })
-  return data as Record<string, unknown>
+  return askPlayerSignedIn(client, videoId, await signatureTimestamp())
 }
 
 const beaconFormats = (raw: Record<string, unknown>): BeaconFormat[] => {
@@ -1178,6 +1175,22 @@ const plays = (raw: Record<string, unknown>) => (raw.playabilityStatus as { stat
 // a card's params work for their own video only: on another, the answer was unplayable with no formats (2026-11-10)
 const playsWithParams = (raw: Record<string, unknown>) =>
   plays(raw) && Boolean((raw.streamingData as { serverAbrStreamingUrl?: string } | undefined)?.serverAbrStreamingUrl)
+
+// the watch page says nothing more of a stream that has not begun
+const isAnswered = (raw: Record<string, unknown>) =>
+  playsWithParams(raw) || isComing(raw.playabilityStatus as { status?: string } | undefined)
+
+/**
+ * Why YouTube does not play a video, in 150 to 750 bytes, or undefined when it does. Asked the way the video itself
+ * comes, since YouTube can refuse at one address, or to one account, what it plays at another.
+ */
+export const askRefusal = async (videoId: string): Promise<PlaybackRefusal | undefined> => {
+  const signatureTimestamp = playerHint()?.signatureTimestamp ?? 0
+  const raw = hasSessionCookie()
+    ? await askPlayerSignedIn(resolvedCatalog ?? await catalogInnertube(), videoId, signatureTimestamp)
+    : await (await askPlayer(fastPlayerRequestBody(videoId, signatureTimestamp), '&$fields=playabilityStatus')).json() as Record<string, unknown>
+  return plays(raw) ? undefined : readRefusal(raw)
+}
 
 const fetchPreviewPlayerResponse = async (
   videoId: string,

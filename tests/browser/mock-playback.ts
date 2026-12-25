@@ -22,6 +22,8 @@ export type MockVideo = {
   picture?: string
   /** How long the open player has no frame to show, in milliseconds. */
   firstFrameAfter?: number
+  /** It waits for what `openPlayback` answers and fails with it, as the real player does. */
+  waitsForEngine?: boolean
 }
 
 const SHAKA_MOCK_JS = `
@@ -148,6 +150,7 @@ const installVideoController = (video, options) => {
 }
 
 export const startShakaPlayback = async (options) => {
+  if (given.waitsForEngine) await options.sessionPromise
   return installVideoController(options.video, options)
 }
 `
@@ -244,6 +247,8 @@ const createPlaybackHook = ({ thumbUrl, useFrame }: { thumbUrl: string, useFrame
           return { id: `session-${typeof args[0] === 'string' ? args[0] : 'v'}` }
         case 'endScreen':
           return []
+        case 'askRefusal':
+          return undefined
         case 'closePlayback':
         case 'prefetchPlayback':
         case 'warmPlayback':
