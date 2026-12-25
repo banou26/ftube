@@ -2605,7 +2605,10 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
             poster: [...(details.thumbnail ?? [])].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url,
           }
         : undefined
-      return shortsPage(info, seeded)
+      const page = shortsPage(info, seeded)
+      // YouTube answers the list that a tile came with often with none, and a Short's own list always (measured 2026-12-26)
+      const alone = !page.cursor && page.items.every(({ id }) => id === from)
+      return sequence && alone ? shortsPage(await active.getShortsVideoInfo(from), seeded) : page
     },
     shortOverlay: async (id) => {
       const { data } = await (await client).actions.execute(SHORT_OVERLAY, { playerRequest: { videoId: id }, disablePlayerResponse: true })

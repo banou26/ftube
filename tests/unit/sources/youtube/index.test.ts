@@ -2425,6 +2425,18 @@ describe('youtube source', () => {
     expect(page.items.map((item) => item.id)).toContain('next-in-channel')
   })
 
+  it('goes on with a Short\'s own list where the one of its tile comes empty', async () => {
+    const client = createFakeClient()
+    const own = client.getShortsVideoInfo!
+    client.getShortsVideoInfo = async (id: string, _client?: unknown, sequence?: string) =>
+      sequence ? { basic_info: { id }, watch_next_feed: [], wn_has_continuation: false } as never : own(id)
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    const [plain, opened] = [await source.shorts('abc'), await source.shorts('abc', undefined, 'tile-sequence')]
+    expect(plain.items.length).toBeGreaterThan(1)
+    expect(opened.items.map(({ id }) => id)).toEqual(plain.items.map(({ id }) => id))
+    expect(opened.cursor).toBeTruthy()
+  })
+
   it('seeds a shorts feed with no id from the home shelf', async () => {
     const source = createYoutubeSource({
       fetch: globalThis.fetch,
