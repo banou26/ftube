@@ -1,6 +1,6 @@
-// The pages a party can be on. Pure, so it can be tested alone.
+// The pages a party can be on, and the link to it. Pure, so it can be tested alone.
 
-import { DEFAULT_PARTY_PATH as PARTY_PATH } from '@banou/watch-together/invite'
+import { DEFAULT_PARTY_PATH as PARTY_PATH, partyLink } from '@banou/watch-together/invite'
 
 const MAX_PATH_LENGTH = 1024
 
@@ -38,3 +38,10 @@ export const videoIdOfPath = (path: string | undefined): string | undefined => {
   const id = new URLSearchParams(path.slice(queryStart + 1)).get('v')
   return id || undefined
 }
+
+/**
+ * The link that invites to a party. The video in it is only for the card that chat apps make of the link, as the invite
+ * behind the # never reaches the server that they ask. Whoever opens the link goes where the party is.
+ */
+export const inviteLink = (origin: string, invite: string, videoId?: string): string =>
+  partyLink(origin, invite, videoId ? `${PARTY_PATH}?v=${encodeURIComponent(videoId)}` : undefined)

@@ -157,6 +157,7 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
       if (!party.isLeader()) return
       send({ t: 'nav', path } satisfies Told)
       if (ownPlayerHere()) tell()
+      changed()
     },
     /** This tab's player of a video, told while it leads. Without a state it has nothing to tell any more, which lets the others go. */
     setPlayer: (videoId: string, state?: PlaybackState) => {
@@ -172,6 +173,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     player: (videoId: string) => leads(videoId) && player && Date.now() - player.at < SILENT_MS
       ? advance(player, player.at, Date.now())
       : undefined,
+    /** The video that the leader is on, for everybody, the leader too. */
+    videoId: () => videoIdOfPath(party.isLeader() ? ownPage : page),
     isOn,
     leads,
     following: () => following,

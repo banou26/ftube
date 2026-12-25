@@ -7,7 +7,8 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 import { defaultName } from '@banou/social/names'
 
-import { party, PARTY_PATH, partyLink } from '../party'
+import { party, PARTY_PATH } from '../party'
+import { inviteLink } from '../party/path'
 import { useFollowing, useParty, usePartyPresence, useSuggestions } from '../party/use-party'
 import { usePlayerSession } from '../player/session'
 import { formatCount } from './format'
@@ -304,7 +305,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   const lastInvite = useRef(invite)
   lastInvite.current = invite ?? lastInvite.current
   // on the origin that opened the room, the one whose rooms are FTube's own there: Social proves nobody in another's
-  const link = invite ? partyLink(partyOrigin(window.location), invite) : ''
+  const link = invite ? inviteLink(partyOrigin(window.location), invite, store.follow.videoId()) : ''
 
   const copy = async () => {
     if (!link) return

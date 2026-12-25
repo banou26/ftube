@@ -14,7 +14,8 @@ import { PartyHostButton } from '../components/party-host-button'
 import { PartySuggestions } from '../components/party-suggestions'
 import { endMessage, failMessage, hostFirst } from '../components/party-widget'
 import { showToast } from '../components/ui/toast'
-import { inviteFromHash, party, partyLink } from '../party'
+import { inviteFromHash, party } from '../party'
+import { inviteLink } from '../party/path'
 import { useFollowing, useParty, usePartyPresence, useSuggestions } from '../party/use-party'
 import { partyOrigin } from '../origins'
 
@@ -230,7 +231,7 @@ const PartyPage = () => {
   const members = active ? hostFirst(party.roster()) : []
 
   // on the origin that opened the room, the one whose rooms are FTube's own there: Social proves nobody in another's
-  const link = active ? partyLink(partyOrigin(window.location), state.invite) : ''
+  const link = active ? inviteLink(partyOrigin(window.location), state.invite, party.follow.videoId()) : ''
 
   const copy = async () => {
     if (!link) return

@@ -1,6 +1,7 @@
+import { inviteFromHash } from '@banou/watch-together/invite'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { normalizePartyPath, sanitizePath, videoIdOfPath } from '../../../src/party/path'
+import { inviteLink, normalizePartyPath, sanitizePath, videoIdOfPath } from '../../../src/party/path'
 
 describe('the pages a party can be on', () => {
   it('sanitizes route paths and rejects external URLs, control chars, and /party', () => {
@@ -23,5 +24,23 @@ describe('the pages a party can be on', () => {
     expect(videoIdOfPath('/watch?v=abc&list=PL1')).toBe('abc')
     expect(videoIdOfPath('/results?v=abc')).toBeUndefined()
     expect(videoIdOfPath(undefined)).toBeUndefined()
+  })
+})
+
+describe('the link that invites to a party', () => {
+  const ORIGIN = 'https://ftube.fkn.app'
+  const KEY = 'k'.repeat(43)
+
+  it('names the video for a server, and keeps the invite from it', () => {
+    const link = new URL(inviteLink(ORIGIN, `${KEY}.${ORIGIN}/room-1`, 'dQw4w9WgXcQ'))
+    expect(`${link.pathname}${link.search}`).toBe('/party?v=dQw4w9WgXcQ')
+    expect(link.hash).toBe(`#${KEY}.room-1`)
+    expect(inviteFromHash(link.hash, ORIGIN)).toBe(`${KEY}.${ORIGIN}/room-1`)
+    // nowhere for a party to go, so whoever opens it waits for the host's page
+    expect(normalizePartyPath(link.pathname, link.search)).toBeUndefined()
+  })
+
+  it('is as it always was without a video', () => {
+    expect(inviteLink(ORIGIN, `${KEY}.${ORIGIN}/room-1`)).toBe(`${ORIGIN}/party#${KEY}.room-1`)
   })
 })

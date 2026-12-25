@@ -143,6 +143,22 @@ describe('following whoever leads', () => {
     expect(room.sent.slice(before).filter(({ text }) => text.includes('"follow"')).map(({ text }) => JSON.parse(text).d)).toContain(null)
   })
 
+  it('names the video that the host is on, to the host too, as it goes on', async () => {
+    const { host, guest } = await pair()
+    const named = () => [host, guest].map(({ follow }) => follow.videoId())
+    expect(named()).toEqual([undefined, undefined])
+    const heard: (string | undefined)[] = []
+    host.follow.subscribe(() => heard.push(host.follow.videoId()))
+    for (const page of [WATCH, '/watch?v=next', '/results?search_query=cats']) host.follow.setPage(page)
+    expect(heard).toEqual(['abc', 'next', undefined])
+    host.follow.setPage(WATCH)
+    // on the party page, which is no place to go
+    host.follow.setPage(undefined)
+    await pass()
+    guest.follow.setPage('/watch?v=own')
+    expect(named()).toEqual(['abc', 'abc'])
+  })
+
   it('knows which video is the host’s to start, for one that goes on where it was left (APP-2137)', async () => {
     const { host, guest } = await pair(WATCH)
     expect([guest.follow.leads('abc'), guest.follow.leads('other'), host.follow.leads('abc')]).toEqual([true, false, false])

@@ -40,6 +40,10 @@ const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayR
   }
 }
 
+/** The link it shows for others has its video in it, for the card that a chat app makes of the link. */
+const namesItsVideo = (page: Page) =>
+  expect(page.getByRole('textbox', { name: 'Invite link' })).toHaveValue(new RegExp(`/party\\?v=dockvid0001#${RELAY_INVITE}$`))
+
 /** Opens a room on a video that plays. */
 const startRoom = async ({ page, now }: Awaited<ReturnType<typeof openViewer>>) => {
   await page.goto('/watch?v=dockvid0001')
@@ -47,6 +51,7 @@ const startRoom = async ({ page, now }: Awaited<ReturnType<typeof openViewer>>) 
   await page.getByRole('button', { name: /Watch together/ }).click()
   await page.getByRole('button', { name: 'Start a room', exact: true }).click()
   await expect(page.getByRole('button', { name: /Hosting/ })).toBeVisible()
+  await namesItsVideo(page)
   await page.keyboard.press('Escape')
 }
 
@@ -73,6 +78,7 @@ const openPartyPage = async (page: Page) => {
   await page.getByRole('button', { name: /Hosting/ }).click()
   await page.getByRole('link', { name: /Manage/ }).click()
   await expect(page).toHaveURL(/\/party$/)
+  await namesItsVideo(page)
 }
 
 test.describe('watching together', () => {
@@ -175,7 +181,8 @@ test.describe('watching together', () => {
   test('the party stays on its video as whoever leads leaves, and the next one comes back to it', async ({ browser }) => {
     const { room, host, guest, close } = await meet(browser)
     const third = await openViewer(browser, room, 'third')
-    await third.page.goto(`/party#${RELAY_INVITE}`)
+    // from before the host went on to this video
+    await third.page.goto(`/party?v=prevvid0002#${RELAY_INVITE}`)
     await expect(third.page).toHaveURL(/\/watch\?v=dockvid0001$/, { timeout: 60_000 })
     await host.seek(60)
     await expect.poll(async () => (await third.now()).time).toBeGreaterThan(59)

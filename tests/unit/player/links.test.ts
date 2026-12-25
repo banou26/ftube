@@ -132,6 +132,7 @@ describe('pathOfLink', () => {
     expect(pathOfLink('https://youtube.com/playlist?list=PL1&si=who')).toBe('/playlist?list=PL1')
     // the invite to a party stands behind the #
     expect(pathOfLink('https://ftube.fkn.app/party#v1.abc')).toBe('/party#v1.abc')
+    expect(pathOfLink(`https://ftube.fkn.app/party?v=${VIDEO}#v1.abc`)).toBe(`/party?v=${VIDEO}#v1.abc`)
   })
 
   it('opens a mix with the video it is named after, and any other list on its page', () => {

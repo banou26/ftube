@@ -353,10 +353,11 @@ export const PrivacyPage = () => {
         </p>
         <p>
           Watch together: The others in your party see the name you typed and the videos you suggest. While you host it,
-          they also see each page you open, with the words of a search, where you are in a video, and your queue. You host
-          the party you start, and can come to host another one when its host hands it to you or leaves. When you are signed
-          in to Social, they see your Social name, display name and picture too, and you see theirs. Social tells FTube which
-          of them are your friends only after you press Show friends from Social and allow it there.
+          they also see each page you open, with the words of a search, where you are in a video, and your queue, and the
+          invite link holds the ID of the video you are on. You host the party you start, and can come to host another one
+          when its host hands it to you or leaves. When you are signed in to Social, they see your Social name, display name
+          and picture too, and you see theirs. Social tells FTube which of them are your friends only after you press Show
+          friends from Social and allow it there.
         </p>
         <p>
           Finished videos (off by default): Once you allow it on Social, from Settings or in Social itself, FTube posts
