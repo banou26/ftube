@@ -204,11 +204,11 @@ describe("the card of a party's link", () => {
       const { status, text, asked } = await ask(path, READERS.Discord, () => new Response('', { status: 429 }))
       expect(status, path).toBe(200)
       expect(tagOf(text, 'og:title'), path).toBe('Watch together')
-      expect(tagOf(text, 'og:image'), path).toBe('https://ftube.fkn.app/icons/icon-512.png')
+      expect(tagOf(text, 'og:image'), path).toBe('https://ftube.fkn.app/icons/ftube-512.png')
       expect(tagOf(text, 'og:image:width'), path).toBe('512')
       expect(asked, path).toHaveLength(requests)
     }
-    expect(manifest).toContain('/icons/icon-512.png')
+    expect(manifest).toContain('/icons/ftube-512.png')
   })
 })
 

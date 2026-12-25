@@ -468,7 +468,7 @@ const fetchYoutubeOembedMeta = async (
 
 /** The card of a party's link: the video it names, or FTube's own picture without one, or where YouTube does not answer. */
 const partyMeta = (video: EmbedMeta | undefined, siteOrigin: string): EmbedMeta => ({
-  ...video ?? { image: `${siteOrigin}/icons/icon-512.png`, imageWidth: '512', imageHeight: '512', ogType: 'website', twitterCard: 'summary' },
+  ...video ?? { image: `${siteOrigin}/icons/ftube-512.png`, imageWidth: '512', imageHeight: '512', ogType: 'website', twitterCard: 'summary' },
   title: video ? `Watch together: ${video.title}` : 'Watch together',
   description: 'Join the party on FTube.',
 })
