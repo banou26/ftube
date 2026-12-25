@@ -21,6 +21,7 @@ import { EmojiButton } from './emoji-button'
 import { insertAtCursor } from './insert-at-cursor'
 import { overScreenFormStyles, OverScreenSettingsForm } from './over-screen-settings-form'
 import { PartyAvatar } from './party-avatar'
+import { useBackCloses } from './ui/back-closes'
 import { tokenizeCustomEmojis } from './youtube-emojis'
 
 const style = css`
@@ -527,6 +528,8 @@ export const PartyChat = ({
   useEffect(() => {
     if (!open || !settingsOpen) settingsStore.setPreviewActive(false)
   }, [open, settingsOpen, settingsStore])
+
+  useBackCloses(open && settingsOpen, () => setSettingsOpen(false))
 
   // Bubble-phase listener ensures PreviewSelect's capture-phase Escape closes only its listbox first.
   useEffect(() => {

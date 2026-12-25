@@ -456,6 +456,35 @@ test.describe('on a touch screen', () => {
     expect(await first!.evaluate(slide => slide.isConnected)).toBe(true)
   })
 
+  test('Back closes a panel of a chat, and the chat stays', async ({ page }) => {
+    await hideFknNotice(page)
+    const closes = async (chat: string, opener: string, panel: string) => {
+      const region = page.getByRole('region', { name: chat, exact: true })
+      await region.getByRole('button', { name: opener, exact: true }).tap()
+      await expect(dialog(page, panel)).toBeVisible()
+      await settled(page, 1)
+      await page.goBack()
+      await expect(dialog(page, panel)).toHaveCount(0)
+      await expect(region).toBeVisible()
+      await settled(page, 0)
+    }
+    await page.goto('/privacy')
+    await page.evaluate(async (path) => {
+      const { mountLiveChatHarness } = await import(path) as typeof import('./fixtures/live-chat-harness')
+      mountLiveChatHarness()
+    }, '/tests/browser/fixtures/live-chat-harness.tsx')
+    await closes('Live chat', 'Top fans', 'Top fans')
+    await closes('Live chat', 'Customize over-screen messages', 'Over-screen chat messages')
+
+    await page.goto('/privacy')
+    await page.evaluate(async (path) => {
+      const { mountPartyOverScreenHarness } = await import(path) as typeof import('./fixtures/party-over-screen-harness')
+      await mountPartyOverScreenHarness()
+    }, '/tests/browser/fixtures/party-over-screen-harness.tsx')
+    await button(page, 'Party chat').tap()
+    await closes('Party chat', 'Chat settings', 'Chat settings')
+  })
+
   test('what opens by itself after Back gets its step at the next touch', async ({ page }) => {
     await openVideo(page)
     await button(page, 'Share').tap()

@@ -45,6 +45,7 @@ import {
 import { OverScreenOverlay } from './over-screen-overlay'
 import { overScreenFormStyles, OverScreenSettingsForm } from './over-screen-settings-form'
 import { RichText } from './rich-text'
+import { useBackCloses } from './ui/back-closes'
 import { Menu, MenuItem } from './ui/menu'
 import {
   LIVE_CHAT_VIEWS,
@@ -1557,6 +1558,8 @@ export const LiveChat = ({
       previous?.focus()
     }
   }, [overScreenOpen])
+  useBackCloses(overScreenOpen, () => setOverScreenOpen(false))
+  useBackCloses(leaderboardOpen, () => setLeaderboardOpen(false))
 
   useEffect(() => {
     onCustomEmojisRef.current?.(customEmojis)
