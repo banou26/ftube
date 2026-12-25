@@ -116,9 +116,9 @@ export const ChatReplay = ({
 }) => {
   const client = useClient()
   const [view, setView] = useState<ChatReplayView>('TOP')
-  const [messages, setMessages] = useState<ReplayLine[]>([])
+  const [arrived, setArrived] = useState<ReplayLine[]>([])
   const hidden = panelContainer === null
-  const { logRef, onScroll, pinned, setPinned } = usePinnedLog(messages, hidden, scrollKey ?? panelContainer)
+  const { lines, logRef, onScroll, pinned, setPinned } = usePinnedLog(arrived, hidden, scrollKey ?? panelContainer)
 
   useEffect(() => followChatReplay({
     playhead: () => playheadAt(videoId),
@@ -128,7 +128,7 @@ export const ChatReplay = ({
         .toPromise()
       return result.data?.liveChatReplay
     },
-    show: setMessages,
+    show: setArrived,
     onRestart: () => setPinned(true),
     limit: TRANSCRIPT_LIMIT,
   }), [client, videoId, view])
@@ -163,9 +163,9 @@ export const ChatReplay = ({
       </div>
       <div className='log-wrap'>
         <div className='log' ref={logRef} onScroll={onScroll}>
-          {messages.map((message) => <ChatLine key={message.id} message={message} />)}
+          {lines.map((message) => <ChatLine key={message.id} message={message} />)}
         </div>
-        {!pinned && messages.length > 0
+        {!pinned && lines.length > 0
           ? <button type='button' className='resume' onClick={() => setPinned(true)}>Jump to latest</button>
           : undefined}
       </div>

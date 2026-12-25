@@ -274,8 +274,39 @@ export const resolveChatScrollAnchorTop = (log: HTMLElement, anchor: ChatScrollA
   return clampScroll(anchor.scrollTop)
 }
 
+/**
+ * Keeps the lines as they are drawn from a press anywhere on the page until its click has come, a second at most. In a busy chat the
+ * line moves away between pressing and releasing. And on an iPhone a tap anywhere on the page brings no click when something that can
+ * be pressed appears meanwhile, as the face on a new line does (measured in Tally, iOS 26.5).
+ */
+const useStill = <Lines>(lines: Lines) => {
+  const [pressed, setPressed] = useState(false)
+  const drawn = useRef(lines)
+  if (!pressed) drawn.current = lines
+  useLayoutEffect(() => {
+    const stop = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const release = (ms: number) => {
+      clearTimeout(timer)
+      timer = setTimeout(setPressed, ms, false)
+    }
+    window.addEventListener('pointerdown', () => {
+      setPressed(true)
+      // Safari waits for a timer of up to 400 ms that a touch sets, and for what it draws
+      release(1_000)
+    }, { capture: true, signal: stop.signal })
+    window.addEventListener('click', () => release(0), { capture: true, signal: stop.signal })
+    return () => {
+      stop.abort()
+      clearTimeout(timer)
+    }
+  }, [])
+  return drawn.current
+}
+
 /** Keeps a chat log on its newest line until the reader scrolls up, preserving their reading anchor across layout moves. */
-export const usePinnedLog = (lines: unknown, hidden = false, scrollKey?: unknown) => {
+export const usePinnedLog = <Lines>(arrived: Lines, hidden = false, scrollKey?: unknown) => {
+  const lines = useStill(arrived)
   const [pinned, setPinnedState] = useState(true)
   const logRef = useRef<HTMLDivElement>(null)
   const pinnedRef = useRef(true)
@@ -366,7 +397,7 @@ export const usePinnedLog = (lines: unknown, hidden = false, scrollKey?: unknown
     anchorRef.current = atBottom ? undefined : captureChatScrollAnchor(log)
   }
 
-  return { logRef, onScroll, pinned, setPinned }
+  return { lines, logRef, onScroll, pinned, setPinned }
 }
 
 export type OverlayChatEvent = {
@@ -428,7 +459,7 @@ export const useLiveChatSession = ({
   const [reactions, setReactions] = useState<{ id: number, emoji: string, leftPx: number }[]>([])
   const [overlayEvent, setOverlayEvent] = useState<OverlayChatEvent | undefined>(undefined)
   const [overlayResetSeq, setOverlayResetSeq] = useState(0)
-  const { logRef, onScroll, pinned, setPinned } = usePinnedLog(messages, hidden, scrollKey)
+  const { lines, logRef, onScroll, pinned, setPinned } = usePinnedLog(messages, hidden, scrollKey)
   const client = useClient()
   const [, send] = useMutation(SEND_LIVE_CHAT)
   const [, votePoll] = useMutation(VOTE_LIVE_CHAT_POLL)
@@ -977,7 +1008,7 @@ export const useLiveChatSession = ({
     currentView,
     error,
     page,
-    messages,
+    messages: lines,
     activePinned,
     pinExpanded,
     setPinExpanded,

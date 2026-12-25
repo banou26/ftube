@@ -192,6 +192,40 @@ test('makes avatars in live chat messages and pinned banner clickable channel li
   await expect(chat.getByPlaceholder('Chat…')).toHaveValue('@alice ')
 })
 
+test('a press reaches the line under it while new lines come in', async ({ page }) => {
+  await page.goto('/privacy')
+  const harness = page.locator('[data-live-chat-harness]')
+  await expect(async () => {
+    if (await harness.count() === 0) {
+      await page.evaluate(async (path) => {
+        const mod = await import(path) as typeof import('./fixtures/live-chat-harness')
+        mod.mountLiveChatHarness()
+      }, HARNESS)
+    }
+    await expect(harness).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  const say = (words: string) => page.evaluate((words) => {
+    window.__liveChatHarness?.pushPage({
+      items: Array.from({ length: 6 }, (_, index) => ({ id: `${words}-${index}`, kind: 'TEXT', text: `${words} ${index}`, runs: [{ text: `${words} ${index}` }], author: { id: 'UCdave', name: 'Dave', handle: '@dave' } })),
+    })
+  }, words)
+
+  await chat.getByRole('button', { name: 'Mention Payer' }).hover()
+  await page.mouse.down()
+  await say('Hello')
+  await page.waitForTimeout(300)
+  await page.mouse.up()
+  await expect(chat.getByPlaceholder('Chat…')).toHaveValue('@payer ')
+  await expect(chat.getByText('Hello 5')).toBeVisible()
+
+  // a press that lasts does not hold the chat back
+  await page.mouse.down()
+  await say('Bye')
+  await expect(chat.getByText('Bye 5')).toBeVisible({ timeout: 3_000 })
+  await page.mouse.up()
+})
+
 test('opens reactions tray vertically above trigger on hover, collapses on leave, and toggles pin on click', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
