@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { watchBroker } from '../../../src/engine/broker-watch'
 import { CANNOT_START } from '../../../src/frame/protocol'
 
 const start = vi.hoisted(() => ({ slow: false }))
@@ -14,8 +13,11 @@ describe('waiting for FKN\'s page', () => {
   const reload = vi.fn()
   const asked = vi.fn((url: string) => { void url })
   let line: { broker: Line, own: Line }
+  let watchBroker: typeof import('../../../src/engine/broker-watch').watchBroker
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.resetModules()
+    ;({ watchBroker } = await import('../../../src/engine/broker-watch'))
     vi.useFakeTimers()
     start.slow = false
     line = { broker: 'answers', own: 'answers' }
@@ -42,9 +44,11 @@ describe('waiting for FKN\'s page', () => {
     vi.unstubAllGlobals()
   })
 
-  const speak = (origin = 'https://fkn.app') => window.dispatchEvent(new MessageEvent('message', { origin }))
+  const contentWindow = { location: { replace: reload } }
+  const speak = (from: { origin?: string, source?: object } = {}) =>
+    window.dispatchEvent(Object.assign(new Event('message'), { origin: 'https://fkn.app', source: contentWindow, ...from }))
   const watch = () => {
-    const frame = Object.assign(new EventTarget(), { src: BROKER_URL, contentWindow: { location: { replace: reload } } })
+    const frame = Object.assign(new EventTarget(), { src: BROKER_URL, contentWindow })
     return { comes: watchBroker(frame as unknown as HTMLIFrameElement), load: () => frame.dispatchEvent(new Event('load')) }
   }
   // the second in which it ends, and how
@@ -59,7 +63,9 @@ describe('waiting for FKN\'s page', () => {
   it('ends with its first word, and asks nothing where that comes soon', async () => {
     const { comes, load } = watch()
     load()
-    setTimeout(() => speak('https://www.youtube.com'), 1_000)
+    setTimeout(() => speak({ origin: 'https://www.youtube.com' }), 1_000)
+    // another frame of FKN's
+    setTimeout(() => speak({ source: {} }), 1_500)
     setTimeout(speak, 2_000)
     expect(await ending(comes())).toBe('goes on after 2 s')
     await vi.advanceTimersByTimeAsync(60_000)
@@ -96,6 +102,7 @@ describe('waiting for FKN\'s page', () => {
 
     const unasked = watch()
     unasked.load()
+    await vi.advanceTimersByTimeAsync(5_500)
     unasked.load()
     await vi.advanceTimersByTimeAsync(5_000)
     expect(await ending(unasked.comes())).toBe(`${CANNOT_START} after 0 s`)
@@ -103,14 +110,16 @@ describe('waiting for FKN\'s page', () => {
 
   it('loads it anew when asked again, and goes on once it speaks', async () => {
     line.broker = 'refused'
-    const { comes } = watch()
+    const { comes, load } = watch()
+    // as Chromium does for a page that is kept away
+    load()
     await ending(comes())
     expect(reload).not.toHaveBeenCalled()
     expect(await ending(comes())).toBe(`${CANNOT_START} after 0 s`)
     expect(reload).toHaveBeenCalledExactlyOnceWith(BROKER_URL)
     line.broker = 'answers'
-    setTimeout(speak, 1_000)
-    expect(await ending(comes())).toBe('goes on after 1 s')
+    setTimeout(speak, 4_000)
+    expect(await ending(comes())).toBe('goes on after 4 s')
     expect(reload).toHaveBeenCalledTimes(2)
     await comes()
     expect(reload).toHaveBeenCalledTimes(2)

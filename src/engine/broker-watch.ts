@@ -28,18 +28,21 @@ export const watchBroker = (frame: HTMLIFrameElement) => {
   let heard = false
   let failed = false
   let silentLoads = 0
+  let silence: ReturnType<typeof setTimeout> | undefined
   let waiting: Promise<boolean> | undefined
   let settle = (_never: boolean) => {}
 
   const listen = (event: MessageEvent) => {
-    if (event.origin !== origin) return
+    // FKN has other frames in the page, which can speak where this one cannot
+    if (event.source !== frame.contentWindow || event.origin !== origin) return
     window.removeEventListener('message', listen)
     heard = true
     settle(false)
   }
   window.addEventListener('message', listen)
   frame.addEventListener('load', () => {
-    setTimeout(() => {
+    clearTimeout(silence)
+    silence = setTimeout(() => {
       silentLoads += 1
       if (silentLoads > 1) settle(true)
     }, SILENT_LOAD_MS)
@@ -62,6 +65,7 @@ export const watchBroker = (frame: HTMLIFrameElement) => {
     if (heard) return
     if (failed) {
       failed = false
+      clearTimeout(silence)
       silentLoads = 1
       frame.contentWindow?.location.replace(src)
     }
