@@ -23,7 +23,7 @@ import type { startShakaPlayback } from './shaka'
 
 import { Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
-import { playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { EMBED_ERROR_CODE } from './embed-api'
 
@@ -36,6 +36,7 @@ import { resetEngine, startEngine } from '../engine/client'
 import { freeLine, lineIsBusy } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
+import { followRefusal } from './coming'
 import { warmShaka } from './prefetch'
 import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
 import { repeatRestartTarget, repeatStateForStart, shouldPreemptCustomRepeatEnd } from './repeat'
@@ -622,6 +623,11 @@ const VideoPlayer = (
   const [posterTier, setPosterTier] = useState<'maxres' | 'hq' | 'none'>(() => lineIsBusy() ? 'hq' : 'maxres')
   const [status, setStatus] = useState('')
   const [refusal, setRefusal] = useState<PlaybackRefusal | undefined>(undefined)
+  const coming = isComing(refusal)
+  // a stream that has not begun plays by itself once it does
+  useEffect(() => coming
+    ? followRefusal(videoId, answer => isComing(answer) ? setRefusal(answer) : setAttempt(value => value + 1), refusal)
+    : undefined, [refusal])
   // what waited for the video on a slow line waits for nothing then
   useEffect(() => {
     if (status || refusal) freeLine()
@@ -1196,6 +1202,11 @@ const VideoPlayer = (
         ? liveResumeTime(controller.player.seekRange(), video.currentTime)
         : video.currentTime || resumeAt.current
     }
+    const giveUp = (refused?: PlaybackRefusal) => {
+      setLoading(false)
+      setRefusal(refused)
+      setStatus(refused ? '' : UNPLAYABLE)
+    }
     const restart = (error: unknown) => {
       if (abort.signal.aborted || restarting || retryTimer !== undefined) return
       restarting = true
@@ -1213,8 +1224,7 @@ const VideoPlayer = (
         abort.abort()
         const wait = restarts.refused()
         if (wait === undefined) {
-          setLoading(false)
-          setStatus(UNPLAYABLE)
+          giveUp()
           embedRef.current?.onFatalError?.(EMBED_ERROR_CODE.NOT_EMBEDDABLE, UNPLAYABLE)
           logPlayerFailure(error)
           return
@@ -1225,20 +1235,18 @@ const VideoPlayer = (
         return
       }
       const refused = playbackRefusal(error)
-      if (refused?.final === true || !restarts.spend()) {
+      const waits = isComing(refused)
+      if (waits || refused?.final === true || !restarts.spend()) {
         abort.abort()
         closeOwnedSession()
         void controller?.destroy()
-        setLoading(false)
-        if (refused?.final !== true) logPlayerFailure(error)
-        const message = refused ? refused.title : error instanceof Error ? error.message : String(error)
-        embedRef.current?.onFatalError?.(classifyEmbedError(error, refused), message)
-        if (refused) {
-          setStatus('')
-          setRefusal(refused)
-          return
+        giveUp(refused)
+        if (!waits && refused?.final !== true) logPlayerFailure(error)
+        // a player without anything to read leaves it to its host what to show until a stream begins
+        if (!waits || isChromeless) {
+          const message = refused ? refused.title : error instanceof Error ? error.message : String(error)
+          embedRef.current?.onFatalError?.(classifyEmbedError(error, refused), message)
         }
-        setStatus(UNPLAYABLE)
         return
       }
       const engineFailure = resetsEngine(error)
@@ -1382,6 +1390,7 @@ const VideoPlayer = (
       }
       setLoading(false)
       setStatus('')
+      setRefusal(undefined)
       if (!isEmbed) {
         registerSeek(
           videoId,
@@ -2090,7 +2099,7 @@ const VideoPlayer = (
   const video = videoElement
   const showSpinner = !status && !refusal && (loading || (Boolean(player) && (state.buffering || state.seeking)))
   const hasPicture = hasFrame && !soundOnly
-  const posterUrl = !hasPicture && !status && !refusal && (keptThumbnail || posterTier !== 'none')
+  const posterUrl = !hasPicture && !status && (!refusal || coming) && (keptThumbnail || posterTier !== 'none')
     ? keptThumbnail ?? poster ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
     : undefined
   const { fullPageBackdrop, seamlessSurface } = useWatchAmbientSurface({

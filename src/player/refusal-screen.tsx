@@ -2,7 +2,9 @@ import type { PlaybackRefusal } from '../frame/protocol'
 
 import { css } from '@emotion/react'
 
+import { isComing } from '../frame/protocol'
 import { signIn } from '../sign-in'
+import { startText } from './coming'
 
 // youtube.com's two screens, measured in its 880 px player on 2026-11-10
 const style = css`
@@ -108,6 +110,41 @@ const style = css`
     line-height: 1.68rem;
   }
 
+  /* a stream that has not begun, in the corner of its picture */
+  &.slate {
+    display: flex;
+    align-items: flex-end;
+    padding: 1.2rem;
+  }
+
+  .refusal-slate {
+    padding: 0.8rem 1.2rem;
+    border-radius: 0.8rem;
+    background: rgba(0, 0, 0, 0.8);
+  }
+
+  &.slate .refusal-title {
+    font-size: 1.5rem;
+    font-weight: 400;
+    line-height: 2rem;
+  }
+
+  &.slate .refusal-text {
+    display: block;
+    margin: 0;
+    color: inherit;
+    font-size: 1.2rem;
+    font-weight: 500;
+    line-height: 1.6rem;
+  }
+
+  /* the dock of a phone has room for the picture alone */
+  @container player (max-width: 160px) {
+    &.slate {
+      display: none;
+    }
+  }
+
   @container player (max-width: 600px) {
     &.notice {
       padding: 0 2.4rem;
@@ -140,6 +177,18 @@ const style = css`
 
 /** What the player shows in place of a video upstream refused, laid out as youtube.com does. */
 export const RefusalScreen = ({ refusal }: { refusal: PlaybackRefusal }) => {
+  if (isComing(refusal)) {
+    return (
+      <div css={style} className='slate' data-refusal data-playability-status={refusal.status}>
+        <div className='refusal-slate'>
+          <p className='refusal-title'>{refusal.title}</p>
+          {refusal.startsAt
+            ? <time className='refusal-text' dateTime={new Date(refusal.startsAt).toISOString()}>{startText(refusal.startsAt)}</time>
+            : undefined}
+        </div>
+      </div>
+    )
+  }
   const description = refusal.description ? <p className='refusal-text'>{refusal.description}</p> : undefined
   if (refusal.avatar !== undefined || refusal.thumbnail !== undefined) {
     return (
