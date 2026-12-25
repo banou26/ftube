@@ -129,6 +129,18 @@ describe('playlists and stations in a row', () => {
   })
 })
 
+it('starts a row\'s playlist where youtube.com has Play all, and offers none for a row of joint videos', () => {
+  const playAll = (url: string, watchEndpoint: object) => ({ playAllButton: { buttonRenderer: {
+    text: { runs: [{ text: 'Play all' }] },
+    navigationEndpoint: { commandMetadata: { webCommandMetadata: { url } }, watchEndpoint },
+  } } })
+  const videos = [own('39n5BNubF8k', 'Nightly News')]
+  expect(row(videos, playAll('/watch?v=39n5BNubF8k&list=PLnightly&pp=gAQB', { videoId: '39n5BNubF8k', playlistId: 'PLnightly' }))?.playAllUrl)
+    .toBe('/watch?v=39n5BNubF8k&list=PLnightly')
+  expect(row(videos, playAll('/watch_videos?video_ids=39n5BNubF8k%2CB4htzGNMqNA&title=Collaborations', { videoId: '39n5BNubF8k' }))?.playAllUrl).toBeUndefined()
+  expect(row(videos)?.playAllUrl).toBeUndefined()
+})
+
 it('names the makers of a joint video that come without a link', () => {
   const [joint] = row([lockup('VIDEO', 'jointvideo1', 'Christmas ideas', [
     [{ text: { content: 'A Potter and 2 more' } }, { text: { content: '263' } }, { text: { content: '5mo ago' } }],

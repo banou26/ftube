@@ -1762,6 +1762,7 @@ export const normalizeChannelShelf = (
     subtitle?: Text
     header?: { title?: Text, subtitle?: Text }
     endpoint?: { metadata?: { url?: string } }
+    play_all_button?: { endpoint?: { payload?: { videoId?: string, playlistId?: string } } }
     content?: { items?: unknown[], contents?: unknown[] }
     items?: unknown[]
     contents?: unknown[]
@@ -1772,11 +1773,14 @@ export const normalizeChannelShelf = (
   const title = lead ? 'Featured' : presentText(node?.title) ?? presentText(node?.header?.title)
   if (!title) return undefined
   const url = node?.endpoint?.metadata?.url
+  const start = node?.play_all_button?.endpoint?.payload
   const rich = node?.type === 'RichShelf'
   const shelf: SourceChannelShelf = {
     title,
     subtitle: presentText(node?.subtitle) ?? presentText(node?.header?.subtitle),
     url: url?.startsWith('/') && !url.startsWith('//') && !UNROUTED_ROW.test(url) ? url : undefined,
+    // a row of joint videos plays a list without an id (/watch_videos?video_ids=), which no route here opens
+    playAllUrl: start?.videoId && start.playlistId ? `/watch?v=${start.videoId}&list=${start.playlistId}` : undefined,
     expandable: rich ? true : undefined,
     lead: lead ? true : undefined,
     videos: [],

@@ -598,6 +598,8 @@ type ChannelShelf {
   # Upstream's own path for the row's title (a playlist, or one of the
   # channel's tabs), which the app's routes accept as they are.
   url: String
+  # Starts the playlist that the row shows, at its first video.
+  playAllUrl: String
   # A row of full-size cards that "Show more" opens to all of them, as
   # youtube.com draws a topic channel's rows. Otherwise the row scrolls.
   expandable: Boolean

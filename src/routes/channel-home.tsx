@@ -18,11 +18,13 @@ import { RichText } from '../components/rich-text'
 import { MusicNote } from '../components/row-marks'
 import { ShortsShelf } from '../components/shorts-shelf'
 import { ShortsTile } from '../components/shorts-tile'
+import { Play } from '../components/symbols'
 import { Thumbnail } from '../components/thumbnail'
 import { VideoCard, watchHrefFor } from '../components/video-card'
 import { cardState } from '../player/card-params'
 import { HoverPreview } from '../player/hover-preview'
 import { usePrefetchOnIntent } from '../player/prefetch'
+import { queueMode } from '../player/up-next'
 import { useSetting } from '../settings'
 import { ChannelTile } from './channel-featured'
 import { isRichRow } from './channel-rows'
@@ -148,6 +150,31 @@ const style = css`
     --feed-list-thumb-width: 24.6rem;
     --feed-list-max-width: 86.2rem;
     --feed-title-size: 1.6rem;
+  }
+
+  .shelf-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.8rem;
+  }
+
+  /* youtube.com's 40px button, whose margins keep the head as high as the title */
+  .play-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    height: 4rem;
+    margin: -0.6rem 0;
+    padding: 0 1.6rem;
+    border-radius: 2rem;
+    font-size: 1.4rem;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .play-row:hover {
+    background: var(--bg-hover);
   }
 
   .shelf-title {
@@ -287,7 +314,22 @@ const style = css`
 
 const ShelfHeading = ({ shelf }: { shelf: Shelf }) => (
   <>
-    <h2 className='shelf-title'>{shelf.url ? <Link href={shelf.url}>{shelf.title}</Link> : shelf.title}</h2>
+    <div className='shelf-head'>
+      <h2 className='shelf-title'>{shelf.url ? <Link href={shelf.url}>{shelf.title}</Link> : shelf.title}</h2>
+      {shelf.playAllUrl
+        ? (
+          <Link
+            className='play-row'
+            href={shelf.playAllUrl}
+            aria-label={`Play all in ${shelf.title}`}
+            onClick={() => { queueMode.shuffle = false }}
+          >
+            <Play size={24} filled />
+            Play all
+          </Link>
+        )
+        : undefined}
+    </div>
     {shelf.subtitle ? <p className='shelf-subtitle'>{shelf.subtitle}</p> : undefined}
   </>
 )

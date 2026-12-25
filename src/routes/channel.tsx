@@ -151,6 +151,7 @@ const CHANNEL_VIEW_QUERY = gql(`
           title
           subtitle
           url
+          playAllUrl
           expandable
           uploads
           lead

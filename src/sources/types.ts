@@ -449,6 +449,8 @@ export type SourceChannelShelf = {
   subtitle?: string
   // upstream's own path, which the app's routes take as they are
   url?: string
+  // starts the playlist that the row shows, at its first video
+  playAllUrl?: string
   // a row of full-size cards that opens to all of them, as youtube.com draws a topic channel's rows; otherwise it scrolls
   expandable?: boolean
   // the channel's own uploads, whose rows youtube.com prints without the channel's name
