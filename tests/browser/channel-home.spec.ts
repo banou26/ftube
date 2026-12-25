@@ -141,17 +141,26 @@ test('Play all beside a row\'s title starts the row\'s playlist in order', async
   await page.setViewportSize({ width: 1280, height: 900 })
   await installMockChannel(page, { tabs: { HOME: { home: { shelves: [
     shelf('Nightly news', { uploads: true, videos: mockVideos(2), url: '/playlist?list=PLnightly', playAllUrl: '/watch?v=demovid0001&list=PLnightly' }),
+    shelf('Nightly news with a title as long as a phone', { uploads: true, videos: mockVideos(2), playAllUrl: '/watch?v=demovid0001&list=PLlong' }),
     shelf('Collaborations', { videos: mockVideos(2) }),
   ] } } } })
   await page.goto('/@demo')
 
-  const row = page.getByRole('region', { name: 'Nightly news' })
-  const play = row.getByRole('link', { name: 'Play all in Nightly news' })
+  const row = page.getByRole('region', { name: 'Nightly news', exact: true })
+  const play = row.getByRole('link', { name: 'Play all in Nightly news', exact: true })
   await expect(play).toHaveText('Play all', { timeout: 60_000 })
   await expect(page.getByRole('link', { name: 'Play all in Collaborations' })).toHaveCount(0)
   const [title, button] = [(await row.getByRole('heading', { level: 2 }).boundingBox())!, (await play.boundingBox())!]
   expect(button.x).toBeGreaterThanOrEqual(title.x + title.width)
   expect(button.y + button.height / 2).toBeCloseTo(title.y + title.height / 2, 0)
+
+  // under a title that fills the line, it starts where the title does
+  await page.setViewportSize({ width: 320, height: 640 })
+  const long = page.getByRole('region', { name: 'Nightly news with a title as long as a phone' })
+  const [words, icon] = [(await long.getByRole('heading', { level: 2 }).boundingBox())!, (await long.locator('.play-row svg').boundingBox())!]
+  expect(icon.y).toBeGreaterThanOrEqual(words.y + words.height)
+  expect(icon.x).toBe(words.x)
+  await page.setViewportSize({ width: 1280, height: 900 })
 
   const shuffle = (value?: boolean) => page.evaluate(async ([path, on]) => {
     const { queueMode } = await import(path as string) as typeof import('../../src/player/up-next')

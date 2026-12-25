@@ -157,16 +157,17 @@ const style = css`
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    column-gap: 0.8rem;
+    column-gap: 2.4rem;
   }
 
-  /* youtube.com's 40px button, whose margins keep the head as high as the title */
+  /* youtube.com's 40px button, whose margins keep the head as high as the title, and its icon under the title where the
+     line is too short for both */
   .play-row {
     display: flex;
     align-items: center;
     gap: 0.6rem;
     height: 4rem;
-    margin: -0.6rem 0;
+    margin: -0.6rem 0 -0.6rem -1.6rem;
     padding: 0 1.6rem;
     border-radius: 2rem;
     font-size: 1.4rem;
