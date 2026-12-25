@@ -1,3 +1,5 @@
+import type { Locator } from '@playwright/test'
+
 import { execFileSync } from 'node:child_process'
 
 import { expect, test } from './test'
@@ -23,6 +25,8 @@ test('shows the FTube short commit hash beside copyright in both desktop guide a
   await expect(desktopVersion).toHaveAttribute('data-app-commit', EXPECTED_COMMIT_HASH)
   await expect(desktopVersion).toHaveText(EXPECTED_COMMIT_HASH)
   expect(await desktopCopy.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  const colour = (part: Locator) => part.evaluate(node => getComputedStyle(node).color)
+  expect(await colour(desktopCopy), 'no paler than the links above it').toBe(await colour(guide.getByRole('link', { name: 'Privacy' })))
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Guide', exact: true }).click()

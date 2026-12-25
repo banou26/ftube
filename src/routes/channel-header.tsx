@@ -54,7 +54,7 @@ const style = css`
   }
 
   .avatar-wrap.live {
-    box-shadow: 0 0 0 0.25rem #e1002d, 0 0 0 0.55rem var(--bg-base);
+    box-shadow: 0 0 0 0.25rem var(--live), 0 0 0 0.55rem var(--bg-base);
   }
 
   .avatar-live-badge {
@@ -65,7 +65,7 @@ const style = css`
     padding: 0.15rem 0.6rem;
     border: 0.2rem solid var(--bg-base);
     border-radius: 0.4rem;
-    background: #e1002d;
+    background: var(--live);
     color: #fff;
     font-size: 1.1rem;
     font-weight: 700;

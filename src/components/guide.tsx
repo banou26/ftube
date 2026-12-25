@@ -689,7 +689,6 @@ const sectionsStyle = css`
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0.2rem 0.8rem;
-    color: var(--text-tertiary);
   }
 
   .version {
