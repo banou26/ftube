@@ -47,37 +47,7 @@ const COMMUNITY_POSTS_QUERY = gql(`
   query CommunityPosts($channelId: ID!, $cursor: String) {
     communityPosts(channelId: $channelId, cursor: $cursor) {
       items {
-        id
-        text
-        runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
-        publishedText
-        voteCountText
-        likeStatus
-        actionsToken
-        isCreator
-        isMembersOnly
-        membersOnlyLabel
-        commentCountText
-        commentCountLabel
-        attachedImage
-        attachedImages
-        author { id name avatar isVerified isVerifiedArtist }
-        attachedVideo {
-          id
-          title
-          isShort
-          descriptionSnippet
-          thumbnail
-          thumbnailSrcset
-          durationSeconds
-          viewCount
-          publishedText
-          channel { id name isVerified isVerifiedArtist }
-        }
-        poll {
-          totalVotesText
-          choices { text votePercentage image }
-        }
+        ...PostRow
       }
       cursor
     }
@@ -234,37 +204,7 @@ const CHANNEL_VIEW_QUERY = gql(`
             viewersText
           }
           posts {
-            id
-            text
-            runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
-            publishedText
-            voteCountText
-            likeStatus
-            actionsToken
-            isCreator
-            isMembersOnly
-            membersOnlyLabel
-            commentCountText
-            commentCountLabel
-            attachedImage
-            attachedImages
-            author { id name avatar isVerified isVerifiedArtist }
-            attachedVideo {
-              id
-              title
-              isShort
-              descriptionSnippet
-              thumbnail
-              thumbnailSrcset
-              durationSeconds
-              viewCount
-              publishedText
-              channel { id name isVerified isVerifiedArtist }
-            }
-            poll {
-              totalVotesText
-              choices { text votePercentage image }
-            }
+            ...PostRow
           }
         }
         message
@@ -276,37 +216,7 @@ const CHANNEL_VIEW_QUERY = gql(`
       }
       posts {
         items {
-          id
-          text
-          runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
-          publishedText
-          voteCountText
-          likeStatus
-          actionsToken
-          isCreator
-          isMembersOnly
-          membersOnlyLabel
-          commentCountText
-          commentCountLabel
-          attachedImage
-          attachedImages
-          author { id name avatar isVerified isVerifiedArtist }
-          attachedVideo {
-            id
-            title
-            isShort
-            descriptionSnippet
-            thumbnail
-            thumbnailSrcset
-            durationSeconds
-            viewCount
-            publishedText
-            channel { id name isVerified isVerifiedArtist }
-          }
-          poll {
-            totalVotesText
-            choices { text votePercentage image }
-          }
+          ...PostRow
         }
         cursor
       }

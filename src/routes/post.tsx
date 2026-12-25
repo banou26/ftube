@@ -15,34 +15,7 @@ import { gql } from '../generated'
 const POST_QUERY = gql(`
   query PostView($id: ID!) {
     post(id: $id) {
-      id
-      text
-      runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
-      publishedText
-      voteCountText
-      likeStatus
-      actionsToken
-      isCreator
-      isMembersOnly
-      membersOnlyLabel
-      attachedImage
-      attachedImages
-      author { id name avatar isVerified isVerifiedArtist }
-      attachedVideo {
-        id
-        title
-        descriptionSnippet
-        thumbnail
-        thumbnailSrcset
-        durationSeconds
-        viewCount
-        publishedText
-        channel { id name isVerified isVerifiedArtist }
-      }
-      poll {
-        totalVotesText
-        choices { text votePercentage image }
-      }
+      ...PostCore
     }
   }
 `)

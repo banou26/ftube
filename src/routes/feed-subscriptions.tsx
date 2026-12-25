@@ -60,37 +60,7 @@ const SUBSCRIPTIONS_FEED_QUERY = gql(`
         collaborators { id name avatar handle subscriberCountText isVerified isVerifiedArtist }
       }
       posts {
-        id
-        text
-        runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
-        publishedText
-        voteCountText
-        likeStatus
-        actionsToken
-        isCreator
-        isMembersOnly
-        membersOnlyLabel
-        commentCountText
-        commentCountLabel
-        attachedImage
-        attachedImages
-        author { id name avatar isVerified isVerifiedArtist }
-        attachedVideo {
-          id
-          title
-          descriptionSnippet
-          thumbnail
-          thumbnailSrcset
-          durationSeconds
-          viewCount
-          publishedText
-          isShort
-          channel { id name isVerified isVerifiedArtist }
-        }
-        poll {
-          totalVotesText
-          choices { text votePercentage image }
-        }
+        ...PostRow
       }
       cursor
     }

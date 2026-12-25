@@ -23,36 +23,7 @@ const CHANNEL_COMMUNITY_QUERY = gql(`
       appliedSort
       posts {
         items {
-          id
-          text
-          runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
-          publishedText
-          voteCountText
-          likeStatus
-          actionsToken
-          isCreator
-          isMembersOnly
-          membersOnlyLabel
-          commentCountText
-          commentCountLabel
-          attachedImage
-          attachedImages
-          author { id name avatar isVerified isVerifiedArtist }
-          attachedVideo {
-            id
-            title
-            descriptionSnippet
-            thumbnail
-            thumbnailSrcset
-            durationSeconds
-            viewCount
-            publishedText
-            channel { id name isVerified isVerifiedArtist }
-          }
-          poll {
-            totalVotesText
-            choices { text votePercentage image }
-          }
+          ...PostRow
         }
         cursor
       }
