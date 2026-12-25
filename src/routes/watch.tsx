@@ -488,6 +488,9 @@ const style = css`
 
   .title-row:has(.dearrow-toggle) .title { display: inline; }
 
+  /* the light of the video behind it can be as blue as a link */
+  .title a { color: color-mix(in srgb, var(--accent), var(--text-primary)); }
+
   .labels {
     display: flex;
     flex-wrap: wrap;
@@ -523,6 +526,8 @@ const style = css`
   }
 
   html[data-page-backdrop='true'] & .title,
+  html[data-page-backdrop='true'] & .labels,
+  html[data-page-backdrop='true'] & .publisher-note,
   html[data-page-backdrop='true'] & .owner-text {
     text-shadow: var(--ambient-glass-text-shadow);
   }

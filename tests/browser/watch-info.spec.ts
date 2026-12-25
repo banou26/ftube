@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { WatchHarnessOptions } from './fixtures/watch-harness'
 
+import { contrastRatio } from '../../src/theme/palette'
 import { expect, test } from './test'
 
 const watch = async (page: Page, options: WatchHarnessOptions) => {
@@ -47,7 +48,18 @@ test('a video without a description still opens and closes its details', async (
 test('a hashtag in a title leads to its page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 })
   const host = await watch(page, { title: 'A talk #333', titleRuns: [{ text: 'A talk ' }, { text: '#333', url: '/hashtag/333' }] })
-  await expect(host.getByRole('heading', { level: 1, name: 'A talk #333', exact: true }).getByRole('link', { name: '#333' })).toHaveAttribute('href', '/hashtag/333')
+  const link = host.getByRole('heading', { level: 1, name: 'A talk #333', exact: true }).getByRole('link', { name: '#333' })
+  await expect(link).toHaveAttribute('href', '/hashtag/333')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const color = await link.evaluate((element) => {
+    const canvas = document.createElement('canvas').getContext('2d')!
+    canvas.fillStyle = getComputedStyle(element).color
+    canvas.fillRect(0, 0, 1, 1)
+    return `#${Array.from(canvas.getImageData(0, 0, 1, 1).data.slice(0, 3), value => value.toString(16).padStart(2, '0')).join('')}`
+  })
+  // the light that a blue picture threw behind a real title
+  expect(contrastRatio(color, '#076b8c')).toBeGreaterThan(3)
 })
 
 test('the labels of a video stand under its title, and nothing when it has none', async ({ page }) => {
@@ -72,6 +84,12 @@ test('the line on a broadcaster stands above the description, with its source in
   const line = host.getByText('PBS is an American public broadcast service. Wikipedia')
   await expect(line.getByRole('link', { name: 'Wikipedia' })).toHaveAttribute('target', '_blank')
   expect((await line.boundingBox())!.y).toBeLessThan((await host.locator('.about').boundingBox())!.y)
+})
+
+test('the labels and the line on a broadcaster have a shadow over a page background, as the title has', async ({ page }) => {
+  const host = await watch(page, { badges: ['AI'], publisherNote: [{ text: 'PBS is an American public broadcast service.' }] })
+  await page.evaluate(() => { document.documentElement.dataset.pageBackdrop = 'true' })
+  for (const part of ['.title', '.labels', '.publisher-note']) await expect(host.locator(part)).toHaveCSS('text-shadow', /rgba/)
 })
 
 test('views and date use white text and icons on dark Watch and dark ink in light mode', async ({ page }) => {
