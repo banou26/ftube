@@ -14,16 +14,16 @@ export type EmbedWords = {
   channel?: { id: string, name: string } | null
 }
 
+type Text = { runs?: { text: string }[] }
+
 type NextAnswer = {
   contents?: {
     twoColumnWatchNextResults?: {
       results?: {
         results?: {
           contents?: {
-            videoPrimaryInfoRenderer?: {
-              title?: { runs?: { text: string }[] }
-              badges?: { metadataBadgeRenderer?: { style?: string, label?: string } }[]
-            }
+            videoPrimaryInfoRenderer?: { title?: Text, badges?: { metadataBadgeRenderer?: { style?: string, label?: string } }[] }
+            videoSecondaryInfoRenderer?: { owner?: { videoOwnerRenderer?: { title?: Text, navigationEndpoint?: { browseEndpoint?: { browseId?: string } } } } }
           }[]
         }
       }
@@ -33,7 +33,9 @@ type NextAnswer = {
   currentVideoEndpoint?: { watchEndpoint?: { videoId?: string } }
 }
 
-const NEXT_FIELDS = 'contents/twoColumnWatchNextResults(results/results/contents/videoPrimaryInfoRenderer(title/runs/text,badges/metadataBadgeRenderer(style,label)),playlist/playlist/contents/playlistPanelVideoRenderer/videoId),currentVideoEndpoint/watchEndpoint/videoId'
+const NEXT_FIELDS = 'contents/twoColumnWatchNextResults(results/results/contents(videoPrimaryInfoRenderer(title/runs/text,badges/metadataBadgeRenderer(style,label)),videoSecondaryInfoRenderer/owner/videoOwnerRenderer(title/runs/text,navigationEndpoint/browseEndpoint/browseId)),playlist/playlist/contents/playlistPanelVideoRenderer/videoId),currentVideoEndpoint/watchEndpoint/videoId'
+
+const textOf = (text: Text | undefined) => text?.runs?.map(run => run.text).join('')
 
 type PlayerAnswer = { videoDetails?: { author?: string, channelId?: string } }
 
@@ -81,16 +83,20 @@ export const askEmbedWords = async ({ videoId, listId, index }: { videoId?: stri
   if (!id) throw new Error('youtube: a list without a video')
   const [{ contents }, player] = await Promise.all([next, askPlayer(id)])
   const page = contents?.twoColumnWatchNextResults
-  const primary = page?.results?.results?.contents?.find(content => content.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer
-  const title = primary?.title?.runs?.map(run => run.text).join('')
+  const parts = page?.results?.results?.contents ?? []
+  const primary = parts.find(part => part.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer
+  const title = textOf(primary?.title)
   const refusal = refusalIn(player)
   if (!title && !refusal) throw new Error('youtube: a video without a title')
-  const { author, channelId } = player.videoDetails ?? {}
+  // of a video by several channels only the player's answer names one, and that says nothing to a browser it takes for a robot
+  const owner = parts.find(part => part.videoSecondaryInfoRenderer)?.videoSecondaryInfoRenderer?.owner?.videoOwnerRenderer
+  const channelId = owner?.navigationEndpoint?.browseEndpoint?.browseId ?? player.videoDetails?.channelId
+  const channelName = textOf(owner?.title) ?? player.videoDetails?.author
   const words: EmbedWords = {
     id,
     title,
     offerText: primary?.badges?.find(badge => badge.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_YPC')?.metadataBadgeRenderer?.label,
-    channel: author && channelId ? { id: channelId, name: author } : undefined,
+    channel: channelId && channelName ? { id: channelId, name: channelName } : undefined,
   }
   const videoIds = page?.playlist?.playlist?.contents?.flatMap(entry => entry.playlistPanelVideoRenderer?.videoId ?? []) ?? []
   return { words, refusal, videoIds }

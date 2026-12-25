@@ -40,10 +40,19 @@ const COMING = {
   },
 }
 
-const nextOf = (videoId: string | undefined, title?: string, { badges, list }: { badges?: object[], list?: string[] } = {}) => ({
+const BLENDER = { id: 'UCSMOQeBJ2RAnuFungnQOxLg', name: 'Blender' }
+const OWNER = { title: { runs: [{ text: BLENDER.name }] }, navigationEndpoint: { browseEndpoint: { browseId: BLENDER.id } } }
+
+const nextOf = (videoId: string | undefined, title?: string, { badges, list, owner = OWNER }: { badges?: object[], list?: string[], owner?: object } = {}) => ({
   contents: {
     twoColumnWatchNextResults: {
-      results: { results: { contents: title ? [{ videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] }, badges } }, {}, {}] : [{}] } },
+      results: {
+        results: {
+          contents: title
+            ? [{ videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] }, badges } }, { videoSecondaryInfoRenderer: { owner: { videoOwnerRenderer: owner } } }, {}]
+            : [{}],
+        },
+      },
       ...(list && { playlist: { playlist: { contents: list.map(id => ({ playlistPanelVideoRenderer: { videoId: id } })) } } }),
     },
   },
@@ -58,8 +67,6 @@ const FILM_BADGES = [
 const answer = (next: object, playabilityStatus: object, videoDetails?: object) => askThroughFrame.mockImplementation(async url =>
   Response.json(url.includes('/v1/next?') ? next : { playabilityStatus, videoDetails }))
 
-const BLENDER = { author: 'Blender', channelId: 'UCSMOQeBJ2RAnuFungnQOxLg' }
-
 const asked = () => askThroughFrame.mock.calls.map(([url, init]) => ({
   endpoint: new URL(url).pathname.replace('/youtubei/v1/', ''),
   ...JSON.parse(init.body as string) as { context: { client: object } } & Record<string, unknown>,
@@ -72,9 +79,9 @@ beforeEach(() => {
 
 describe('askEmbedWords', () => {
   it('reads what an embed shows out of two small answers, the title in the browser\'s language', async () => {
-    answer(nextOf('aqz-KE-bpKQ', 'Big Buck Bunny 60fps 4K'), PLAYS, BLENDER)
+    answer(nextOf('aqz-KE-bpKQ', 'Big Buck Bunny 60fps 4K'), PLAYS)
     expect(await askEmbedWords({ videoId: 'aqz-KE-bpKQ' })).toEqual({
-      words: { id: 'aqz-KE-bpKQ', title: 'Big Buck Bunny 60fps 4K', offerText: undefined, channel: { id: BLENDER.channelId, name: 'Blender' } },
+      words: { id: 'aqz-KE-bpKQ', title: 'Big Buck Bunny 60fps 4K', offerText: undefined, channel: BLENDER },
       refusal: undefined,
       videoIds: [],
     })
@@ -90,11 +97,19 @@ describe('askEmbedWords', () => {
   })
 
   it('says why a film does not play and what it takes to watch it', async () => {
-    answer(nextOf('YF0lpFHGO-M', 'A film', { badges: FILM_BADGES }), FILM, { author: 'YouTube Movies', channelId: 'UCB-SkWJhfUohQJgjHRdKIRw' })
+    answer(nextOf('YF0lpFHGO-M', 'A film', { badges: FILM_BADGES }), FILM)
     expect(await askEmbedWords({ videoId: 'YF0lpFHGO-M' })).toMatchObject({
       words: { title: 'A film', offerText: 'Free with ads' },
       refusal: { status: 'UNPLAYABLE', title: 'Video unavailable', final: true },
     })
+  })
+
+  it('names the first channel of a video by two, and goes without where YouTube takes the browser for a robot', async () => {
+    const next = nextOf('e3fz3dqhN44', 'Quantum Computers', { owner: {} })
+    answer(next, PLAYS, { author: 'Cleo Abram', channelId: 'UC415bOPUcGSamy543abLmRA' })
+    expect((await askEmbedWords({ videoId: 'e3fz3dqhN44' })).words.channel).toEqual({ id: 'UC415bOPUcGSamy543abLmRA', name: 'Cleo Abram' })
+    answer(next, ROBOT)
+    expect(await askEmbedWords({ videoId: 'e3fz3dqhN44' })).toMatchObject({ words: { title: 'Quantum Computers', channel: undefined }, refusal: undefined })
   })
 
   it('has no title for a video that is gone, and says so', async () => {
@@ -106,7 +121,7 @@ describe('askEmbedWords', () => {
   })
 
   it('finds the video of a list, and the others in it', async () => {
-    answer(nextOf('pFWvGjPg9Us', 'The fourth', { list: ['_ZUqEla8nko', 'eWpr7qU8hJs', 'hUYP14z7zOQ', 'pFWvGjPg9Us'] }), PLAYS, BLENDER)
+    answer(nextOf('pFWvGjPg9Us', 'The fourth', { list: ['_ZUqEla8nko', 'eWpr7qU8hJs', 'hUYP14z7zOQ', 'pFWvGjPg9Us'] }), PLAYS)
     expect(await askEmbedWords({ listId: 'PLTEST1', index: 3 })).toMatchObject({
       words: { id: 'pFWvGjPg9Us', title: 'The fourth' },
       videoIds: ['_ZUqEla8nko', 'eWpr7qU8hJs', 'hUYP14z7zOQ', 'pFWvGjPg9Us'],
