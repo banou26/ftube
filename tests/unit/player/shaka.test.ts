@@ -253,6 +253,12 @@ describe('a Shaka player whose stream the frame refused', () => {
     expect(onError).toHaveBeenCalledOnce()
   })
 
+  it('hands on YouTube\'s own length of a video with its session', async () => {
+    const { controller } = await start({ lengthSeconds: 214 })
+    expect(controller.lengthSeconds).toBe(214)
+    await controller.destroy()
+  })
+
   it('disables Shaka silent MediaSource recoveries so MSE failures surface to restart recovery', async () => {
     const { controller, player } = await start()
     expect(player.configs[0]).toMatchObject({

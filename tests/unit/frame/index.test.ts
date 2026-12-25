@@ -17,6 +17,7 @@ import endScreens from '../fixtures/end-screens.json'
 vi.mock('../../../src/frame/innertube', () => ({
   GVS_ORIGIN_KEY: 'gvs-origin',
   anonymousCueTracks: vi.fn(),
+  askRefusal: vi.fn(),
   catalogInnertube: vi.fn(),
   getSabrSource: vi.fn(),
   hasSessionCookie: () => false,
@@ -168,6 +169,12 @@ it('opens a hover preview on a watch page read with its card\'s params, and a cl
   await call('openPlayback', 'video-1', 360, 'params-1')
   await call('openPlayback', 'video-2')
   expect(vi.mocked(getSabrSource).mock.calls).toEqual([['video-1', 'params-1'], ['video-2', undefined]])
+})
+
+it('gives the player YouTube\'s own length of a video beside its stream\'s', async () => {
+  vi.mocked(getSabrSource).mockReset().mockResolvedValue({ isLive: false, lengthSeconds: 214, captions: [], storyboards: [] } as unknown as SabrSource)
+  vi.mocked(createSabrSession).mockImplementation(() => sessionOf(untilCancelled))
+  expect((await call('openPlayback', 'video-1')).result).toMatchObject({ durationMs: 213_000, lengthSeconds: 214 })
 })
 
 it('keeps a live manifest\'s DVR window across a session refresh, before the new session names one', async () => {
