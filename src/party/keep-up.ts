@@ -4,6 +4,7 @@ import type { PartyStore } from './store'
 import { advance, linkMedia } from '@banou/watch-together/playback'
 
 import { waitsForPreview } from '../player/audio-coordinator'
+import { getPlayerSession } from '../player/session'
 import { paced, patient } from './pacing'
 
 /** How long the leader's video buffers before the others wait with it. */
@@ -13,6 +14,9 @@ const OWN_MOVES_MS = 1_000
 /** A gap past this is jumped, since a video that had to load for 2 s would need most of a minute to close it by speed. */
 const JUMP_PAST_S = 1.5
 
+/** Whether this tab's video is elsewhere for now: a card's preview has the sound, or a clip is cut out of it. */
+const isAway = (video: HTMLVideoElement) => waitsForPreview(video) || Boolean(getPlayerSession().clipSuspended)
+
 const isLoaded = ({ buffered }: HTMLVideoElement, time: number) =>
   Array.from({ length: buffered.length }, (_, index) => buffered.start(index) <= time && time < buffered.end(index)).includes(true)
 
@@ -20,13 +24,13 @@ const isLoaded = ({ buffered }: HTMLVideoElement, time: number) =>
 export const lead = (video: HTMLVideoElement, videoId: string, follow: Pick<PartyStore['follow'], 'onPlace' | 'setPlayer'>) => {
   const link = linkMedia(video)
   let told: PlaybackState | undefined
-  let waited = false
+  let wasAway = false
   const tell = patient(video, (state) => {
-    const waits = waitsForPreview(video)
-    // the others play on while a card's preview has the sound here
-    if (waited && !waits && told) link.follow(advance(told, told.at, Date.now()), true)
-    else if (!waits) follow.setPlayer(videoId, told = state)
-    waited = waits
+    const away = isAway(video)
+    // the others play on meanwhile
+    if (wasAway && !away && told) link.follow(advance(told, told.at, Date.now()), true)
+    else if (!away) follow.setPlayer(videoId, told = state)
+    wasAway = away
   }, HOLD_MS)
   link.onReport(tell)
   const off = follow.onPlace(place => link.follow(place, true))
@@ -54,7 +58,7 @@ export const keepUp = (video: HTMLVideoElement, videoId: string, follow: Pick<Pa
     const there = follow.player(videoId)
     if (!there) return letGo()
     led = true
-    if (waitsForPreview(video)) return
+    if (isAway(video)) return
     // The leader's video is over. A pause just before the end would leave this one without its end screen, so it goes there as it plays.
     if (there.paused && !video.paused && there.time > video.duration - 0.1) {
       video.currentTime = video.duration

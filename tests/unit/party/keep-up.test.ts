@@ -5,11 +5,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 
 import { keepUp, lead } from '../../../src/party/keep-up'
 import { claimPreviewAudio, registerPrimaryPlayer, releasePreviewAudio, resetAudioCoordinator } from '../../../src/player/audio-coordinator'
+import { setClipPlaybackSuspended } from '../../../src/player/session'
 
 beforeEach(() => { vi.useFakeTimers({ now: 1_700_000_000_000 }) })
 afterEach(() => {
   vi.useRealTimers()
   resetAudioCoordinator()
+  setClipPlaybackSuspended(false)
 })
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -196,4 +198,26 @@ it('does not stop the others while a card’s preview has the sound of the leade
   expect(others()).toMatchObject({ paused: true, time: expect.closeTo(21, 0) })
   stop()
   expect(setPlayer).toHaveBeenLastCalledWith('abc')
+})
+
+it('takes nobody along to a clip that somebody cuts, who is with the others again afterwards', async () => {
+  const video = new FakeVideo(20)
+  const setPlayer = vi.fn<(videoId: string, state?: PlaybackState) => void>()
+  lead(video as unknown as HTMLVideoElement, 'abc', { setPlayer, onPlace: () => () => {} })
+  const guests = new FakeVideo(20)
+  const { behind } = guest(guests, 100)
+  await pass(12_000)
+  setClipPlaybackSuspended(true)
+  video.currentTime = guests.currentTime = 300
+  await pass(8_000)
+  const state = setPlayer.mock.lastCall![1]!
+  expect(advance(state, state.at, Date.now())).toMatchObject({ paused: false, time: expect.closeTo(20, 0) })
+  expect(guests.currentTime).toBeCloseTo(308, 0)
+  // the Share window puts it back to where the clip was begun
+  video.currentTime = 12
+  guests.currentTime = 112
+  setClipPlaybackSuspended(false)
+  await pass(1_000)
+  expect(video.currentTime).toBeCloseTo(21, 0)
+  expect(Math.abs(behind())).toBeLessThan(0.5)
 })
