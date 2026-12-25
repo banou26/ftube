@@ -1422,8 +1422,8 @@ export const normalizeFeedVideo = (input: unknown): SourceVideo | undefined => {
   return {
     id,
     title,
-    description: video.description ?? text(video.description_snippet),
-    descriptionSnippet: text(video.description_snippet),
+    description: presentText(video.description ?? video.description_snippet),
+    descriptionSnippet: presentText(video.description_snippet),
     snippetRuns: snippetRuns?.length ? snippetRuns : undefined,
     thumbnail: video.best_thumbnail?.url ?? thumbnail(video.thumbnails, STILL_WIDTH),
     thumbnailSrcset: srcset(video.thumbnails),

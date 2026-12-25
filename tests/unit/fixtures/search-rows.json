@@ -601,5 +601,153 @@
         "simpleText": "Show more of this album"
       }
     }
+  },
+  "premiere": {
+    "shelfRenderer": {
+      "title": {
+        "simpleText": "Top news"
+      },
+      "content": {
+        "horizontalListRenderer": {
+          "items": [
+            {
+              "gridVideoRenderer": {
+                "videoId": "V4AjtPev4-0",
+                "thumbnail": {
+                  "thumbnails": [
+                    {
+                      "url": "https://i.ytimg.com/vi/V4AjtPev4-0/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLAetWLDiKBJi4svgpCqZ1IJmvJxog",
+                      "width": 360,
+                      "height": 202
+                    }
+                  ]
+                },
+                "title": {
+                  "runs": [
+                    {
+                      "text": "A premiere"
+                    }
+                  ]
+                },
+                "upcomingEventData": {
+                  "startTime": "1798480800",
+                  "isReminderSet": false,
+                  "upcomingEventText": {
+                    "runs": [
+                      {
+                        "text": "Premieres "
+                      },
+                      {
+                        "text": "DATE_PLACEHOLDER"
+                      }
+                    ]
+                  }
+                },
+                "badges": [
+                  {
+                    "metadataBadgeRenderer": {
+                      "style": "BADGE_STYLE_TYPE_SIMPLE",
+                      "label": "New"
+                    }
+                  }
+                ],
+                "thumbnailOverlays": [
+                  {
+                    "thumbnailOverlayTimeStatusRenderer": {
+                      "text": {
+                        "simpleText": "Upcoming"
+                      },
+                      "style": "UPCOMING"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "collapsedItemCount": 2,
+          "visibleItemCount": 2
+        }
+      }
+    }
+  },
+  "undescribed": {
+    "videoRenderer": {
+      "videoId": "4VFoJP1AsJU",
+      "thumbnail": {
+        "thumbnails": [
+          {
+            "url": "https://i.ytimg.com/vi/4VFoJP1AsJU/hq720.jpg?sqp=-oaymwEgCOgCEMoBSFXyq4qpAxIIARUAAIhCGAFwAcABBrgC9xg=&rs=AOn4CLBW1L17ngkgBzupTj7rOtAHdz6x3Q",
+            "width": 360,
+            "height": 202
+          }
+        ]
+      },
+      "title": {
+        "runs": [
+          {
+            "text": "FRIDAY 05"
+          }
+        ]
+      },
+      "publishedTimeText": {
+        "simpleText": "14h ago"
+      },
+      "lengthText": {
+        "simpleText": "1:19:17"
+      },
+      "viewCountText": {
+        "simpleText": "49,338 views"
+      },
+      "badges": [
+        {
+          "metadataBadgeRenderer": {
+            "style": "BADGE_STYLE_TYPE_SIMPLE",
+            "label": "New"
+          }
+        }
+      ],
+      "ownerText": {
+        "runs": [
+          {
+            "text": "Devotional Junction",
+            "navigationEndpoint": {
+              "browseEndpoint": {
+                "browseId": "UCAgAgFekw2F6lyuwAicxXUw",
+                "canonicalBaseUrl": "/@DevotionalJunction-b2q"
+              }
+            }
+          }
+        ]
+      },
+      "shortViewCountText": {
+        "simpleText": "49K"
+      },
+      "thumbnailOverlays": [
+        {
+          "thumbnailOverlayTimeStatusRenderer": {
+            "text": {
+              "simpleText": "1:19:17"
+            },
+            "style": "DEFAULT",
+            "icon": {
+              "iconType": "MUSIC"
+            }
+          }
+        }
+      ],
+      "detailedMetadataSnippets": [
+        {
+          "snippetText": {},
+          "snippetHoverText": {
+            "runs": [
+              {
+                "text": "From the video description"
+              }
+            ]
+          },
+          "maxOneLine": false
+        }
+      ]
+    }
   }
 }

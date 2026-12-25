@@ -31,6 +31,12 @@ const page = async (names: Row[], card?: Row) => {
 const search = async (...names: Row[]) => (await page(names)).results
 
 describe('the rows of a search', () => {
+  it('says nothing where YouTube has no views or no words about a video', async () => {
+    const [premiere, undescribed] = await search('premiere', 'undescribed')
+    expect(premiere).toMatchObject({ kind: 'shelf', videos: [{ title: 'A premiere', viewCount: undefined }] })
+    expect(undescribed).toMatchObject({ viewCount: '49K', publishedText: '14h ago', description: undefined })
+  })
+
   it('lists a course and a podcast as playlists, with their own count and name for the page', async () => {
     expect(await search('course', 'podcast')).toEqual([
       {
