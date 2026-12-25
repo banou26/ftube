@@ -59,7 +59,7 @@ class FakeVideo extends EventTarget {
 /** A guest whose player follows a leader that is at `time`. */
 const guest = (video: FakeVideo, time: number) => {
   const listeners = new Set<(exact: boolean) => void>()
-  const paused = vi.fn()
+  const [paused, setPlayer] = [vi.fn(), vi.fn()]
   let leader: PlaybackState = { paused: false, time, rate: 1, at: Date.now() }
   const now = () => advance(leader, leader.at, Date.now())
   keepUp(video as unknown as HTMLVideoElement, 'abc', {
@@ -68,9 +68,11 @@ const guest = (video: FakeVideo, time: number) => {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
+    setPlayer,
   }, paused)
   return {
     paused,
+    setPlayer,
     behind: () => now().time - video.currentTime,
     leaderEnds: (at: number) => {
       leader = { paused: true, time: at, rate: 1, at: Date.now() }
@@ -93,8 +95,10 @@ it('puts a video that had to load for two seconds where the leader is, with one 
 
 it('puts a video that stopped to load for two seconds where the leader is', async () => {
   const video = new FakeVideo(200)
-  const { behind } = guest(video, 100)
+  const { behind, setPlayer } = guest(video, 100)
   await pass(20_000)
+  // for a leader that has to ask where the others are
+  expect(setPlayer).toHaveBeenLastCalledWith('abc', expect.objectContaining({ paused: false, time: expect.closeTo(video.currentTime, -1) }))
   video.seeking = true
   await pass(2_000)
   video.seeking = false

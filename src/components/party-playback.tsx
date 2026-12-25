@@ -43,7 +43,9 @@ export const PartyPlayback = ({ video, videoId, isLive, docked, onUserPause }: {
     const link = linkMedia(video)
     const tell = patient(video, state => follow.setPlayer(videoId, state), HOLD_MS)
     link.onReport(tell)
+    const off = follow.onPlace(place => link.follow(place, true))
     return () => {
+      off()
       tell.stop()
       link.dispose()
       follow.setPlayer(videoId)

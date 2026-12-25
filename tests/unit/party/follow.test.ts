@@ -2,13 +2,13 @@ import { createParty } from '@banou/watch-together'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { followFeature } from '../../../src/party/follow'
-import { fakeRoom } from './fake-room'
+import { fakeLine, fakeRoom } from './fake-room'
 
 const WATCH = '/watch?v=abc'
 
 /** One tab in the party: it goes where it is told, and can look around on its own. */
-const tab = (room: ReturnType<typeof fakeRoom>, id: string) => {
-  const party = createParty({ rooms: room.rooms(id), storage: null })
+const tab = (room: ReturnType<typeof fakeRoom>, id: string, rooms = room.rooms(id)) => {
+  const party = createParty({ rooms, storage: null })
   const follow = party.use(followFeature).api
   const went: string[] = []
   const heard: { at: number | undefined, exact: boolean }[] = []
@@ -25,7 +25,10 @@ const pass = (ms = 1_000) => vi.advanceTimersByTimeAsync(ms)
 
 describe('following whoever leads', () => {
   beforeEach(() => { vi.useFakeTimers({ now: 1_700_000_000_000 }) })
-  afterEach(() => { vi.useRealTimers() })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
 
   const pair = async (page = '/') => {
     const room = fakeRoom()
@@ -209,6 +212,140 @@ describe('following whoever leads', () => {
     // and back with its next word
     await pass(10_000)
     expect(guest.follow.player('abc')!.time).toBeCloseTo(141, 0)
+  })
+
+  /**
+   * A host and a guest at 0:10 of a video. Then the host's computer sleeps for `ms`, and the guest is at `later` by the time it
+   * wakes up. With `locked`, somebody whose phone stands still at that time is there too.
+   */
+  const slept = async ({ ms = 60_000, later = 70, paused = false, loads = [] as number[], locked = 0 }) => {
+    const room = fakeRoom()
+    const line = fakeLine(room, 'host')
+    const [host, phone, guest] = [tab(room, 'host', line.rooms), tab(room, 'phone'), tab(room, 'guest')]
+    const at = (time: number, paused = false) => ({ paused, time, rate: 1, at: Date.now() })
+    const places: number[] = []
+    host.follow.onPlace(({ time, paused }) => {
+      places.push(Math.round(time))
+      const ms = loads.shift()
+      if (!ms) return host.follow.setPlayer('abc', at(time, paused))
+      // told as paused after a second
+      setTimeout(() => host.follow.setPlayer('abc', at(time, true)), 1_000)
+      setTimeout(() => host.follow.setPlayer('abc', at(time, paused)), ms)
+    })
+    host.follow.setPage(WATCH)
+    await host.party.create()
+    if (locked) await phone.party.join(room.invite)
+    await guest.party.join(room.invite)
+    host.follow.setPlayer('abc', at(10, paused))
+    guest.follow.setPlayer('abc', at(10, paused))
+    await pass()
+    guest.heard.length = 0
+    vi.setSystemTime(Date.now() + ms)
+    guest.follow.setPlayer('abc', at(later))
+    if (locked) phone.follow.setPlayer('abc', at(locked, true))
+    return { room, host, guest, phone, line, places, wakes: () => host.follow.setPlayer('abc', at(11, paused)), told: () => guest.heard.flatMap(({ at }) => at === undefined ? [] : [Math.round(at)]) }
+  }
+
+  it('joins the others once its computer slept, rather than taking them back to where it fell asleep', async () => {
+    const { guest, places, wakes, told } = await slept({})
+    wakes()
+    await pass()
+    expect(places).toEqual([70])
+    expect(told()).toEqual([70])
+    expect(guest.follow.player('abc')!.time).toBeCloseTo(71, 0)
+  })
+
+  it('says nothing while its video loads there, and goes on to where they are by then', async () => {
+    const { guest, places, wakes, told } = await slept({ loads: [4_000] })
+    wakes()
+    await pass(3_900)
+    expect([places, told(), guest.follow.player('abc')]).toEqual([[70], [], undefined])
+    await pass(200)
+    expect(places).toEqual([70, 74])
+    expect(told()).toEqual([74])
+  })
+
+  it('goes on from its own place when its video does not play there in ten seconds', async () => {
+    const { host, guest, places, wakes, told } = await slept({ loads: [60_000] })
+    wakes()
+    await pass(9_900)
+    expect([places, told()]).toEqual([[70], []])
+    await pass(200)
+    expect(told()).toEqual([70])
+    expect(guest.follow.player('abc')).toMatchObject({ paused: true })
+    host.follow.setPlayer('abc', { paused: false, time: 70, rate: 1, at: Date.now() })
+    await pass(0)
+    expect(guest.follow.player('abc')).toMatchObject({ paused: false })
+  })
+
+  it('joins them too where it had left the video paused, once they were free to go on', async () => {
+    const { places, told } = await slept({ ms: 300_000, later: 200, paused: true })
+    // its next repeat, which comes every ten seconds, and the party is a second old
+    await pass(9_000)
+    expect(places).toEqual([209])
+    expect(told()).toEqual([209])
+  })
+
+  it('joins one that plays rather than one that stands still, and that one only when nobody plays', async () => {
+    const both = await slept({ locked: 30 })
+    both.wakes()
+    await pass()
+    expect(both.places).toEqual([70])
+
+    const { guest, phone, places, wakes } = await slept({ locked: 30 })
+    guest.follow.set(false)
+    wakes()
+    await pass(900)
+    expect(places).toEqual([])
+    await pass(200)
+    expect(places).toEqual([30])
+    expect(phone.follow.player('abc')).toMatchObject({ paused: true, time: 30 })
+  })
+
+  it('asks them again once its connection is back', async () => {
+    const { line, places, wakes, told } = await slept({})
+    line.drop()
+    wakes()
+    await pass(3_000)
+    expect([places, told()]).toEqual([[], []])
+    line.back()
+    await pass()
+    expect(places).toEqual([73])
+    expect(told()).toEqual([73])
+  })
+
+  it.each<[string, (guest: ReturnType<typeof tab>['follow']) => void]>([
+    ['left the video', guest => guest.setPlayer('abc')],
+    ['is in another one', (guest) => {
+      guest.setPage('/watch?v=own')
+      guest.setPlayer('own', { paused: false, time: 500, rate: 1, at: Date.now() })
+    }],
+    ['does not follow', guest => guest.set(false)],
+  ])('goes on from its own place where the other one %s', async (_, goes) => {
+    const { guest, places, wakes } = await slept({})
+    goes(guest.follow)
+    wakes()
+    await pass(900)
+    guest.follow.set(true)
+    expect(guest.follow.player('abc')).toBeUndefined()
+    await pass(200)
+    expect(places).toEqual([])
+    expect(guest.follow.player('abc')!.time).toBeCloseTo(12, 0)
+  })
+
+  it('takes a host for awake that goes back after a long pause, or speaks once a minute from the background', async () => {
+    const { host, guest } = await pair(WATCH)
+    const goes = async (time: number, paused: boolean) => {
+      host.follow.setPlayer('abc', { paused, time, rate: 1, at: Date.now() })
+      await pass(0)
+      expect(guest.follow.player('abc')?.time).toBeCloseTo(time, 0)
+    }
+    await goes(100, true)
+    await pass(60_000)
+    await goes(20, true)
+    vi.stubGlobal('document', { hidden: true })
+    vi.setSystemTime(Date.now() + 60_000)
+    await goes(80, false)
   })
 
   it('tells a player with the page of its video, whichever comes first', async () => {

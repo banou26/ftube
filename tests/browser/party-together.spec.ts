@@ -10,7 +10,7 @@ import { createRelayRoom, RELAY_INVITE } from './relay-room'
 import { answerLookups, expect, hideFknNotice, test } from './test'
 import { installTwoMinutes } from './two-minutes'
 
-type Options = { settings?: object, loaded?: number, social?: MockAccess, rosterAfter?: number }
+type Options = { settings?: object, loaded?: number, social?: MockAccess, rosterAfter?: number, clock?: boolean }
 
 /** What a page showed since it was loaded, also for a moment, and what it asked YouTube for. */
 type Seen = { toasts: string[], pages: string[], asked: unknown[], keys: Record<string, () => void> }
@@ -47,10 +47,11 @@ const see = async (page: Page) => {
   })
 }
 
-const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayRoom>, id: string, { settings = {}, loaded, social, rosterAfter }: Options = {}) => {
+const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayRoom>, id: string, { settings = {}, loaded, social, rosterAfter, clock }: Options = {}) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   await answerLookups(context)
   const page = await context.newPage()
+  if (clock) await page.clock.install()
   await hideFknNotice(page)
   await page.addInitScript(([settings, loaded]) => {
     if (window !== top) return
@@ -294,6 +295,34 @@ test.describe('watching together', () => {
     await expect.poll(guest.now, { timeout: 4_000 }).toMatchObject({ paused: false })
     await expect.poll(apart).toBeLessThan(1)
     expect(await undone(guest)).toBe(0)
+    await close()
+  })
+
+  test('a host whose computer slept comes to where the others are, who play on meanwhile', async ({ browser }) => {
+    const { host, guest, apart, close } = await meet(browser, { host: { clock: true, loaded: 40 }, guest: { clock: true } })
+    // where the guest stood still or went back by more than a second
+    const held = await guest.video.evaluateHandle((video: HTMLVideoElement) => {
+      const held: number[] = []
+      let last = 0
+      video.addEventListener('pause', () => { held.push(video.currentTime) })
+      video.addEventListener('timeupdate', () => {
+        if (video.currentTime < last - 1) held.push(video.currentTime)
+        last = video.currentTime
+      })
+      return held
+    })
+    // a minute for the guest, who goes on with a host that says nothing, and the same minute for the host, who slept through it
+    await guest.page.clock.fastForward(60_000)
+    await expect.poll(apart, { timeout: 10_000 }).toBeGreaterThan(55)
+    await host.page.clock.fastForward(60_000)
+    await expect.poll(async () => (await host.now()).time, { timeout: 10_000 }).toBeGreaterThan(55)
+    // its video loads there for a while
+    await host.page.waitForTimeout(3_000)
+    await host.page.evaluate(() => (window as unknown as { __load: (seconds: number) => Promise<void> }).__load(120))
+    await expect.poll(apart, { timeout: 10_000 }).toBeLessThan(1)
+    await guest.page.waitForTimeout(6_000)
+    expect(await apart()).toBeLessThan(1)
+    expect(await held.jsonValue()).toEqual([])
     await close()
   })
 

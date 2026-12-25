@@ -14,7 +14,7 @@ const JUMP_PAST_S = 1.5
  * Keeps a guest's `<video>` where the leader's player is, while there is one to follow, and gives it its own speed back
  * afterwards. `paused` is told each time the party pauses it.
  */
-export const keepUp = (video: HTMLVideoElement, videoId: string, follow: Pick<PartyStore['follow'], 'player' | 'onPlayer'>, paused: () => void) => {
+export const keepUp = (video: HTMLVideoElement, videoId: string, follow: Pick<PartyStore['follow'], 'player' | 'onPlayer' | 'setPlayer'>, paused: () => void) => {
   const link = linkMedia(video, { tuning: { catchUpLimitS: JUMP_PAST_S } })
   let led = false
   const letGo = () => {
@@ -36,11 +36,15 @@ export const keepUp = (video: HTMLVideoElement, videoId: string, follow: Pick<Pa
   // a clip or a repeat of the viewer's own moves the video again after each correction
   const own = paced(() => go(), OWN_MOVES_MS)
   const off = follow.onPlayer(go)
-  link.onReport(own)
+  link.onReport((state) => {
+    follow.setPlayer(videoId, state)
+    own()
+  })
   return () => {
     off()
     own.stop()
     link.dispose()
+    follow.setPlayer(videoId)
     letGo()
   }
 }

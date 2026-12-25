@@ -1,12 +1,11 @@
 import type { RoomLike, RoomsApi } from '@banou/watch-together'
 
 import { startPlatform } from '../engine/platform'
-import { read, write } from './legacy-wire'
+import { read } from './legacy-wire'
 
-/** The room, speaking to tabs from before the shared library as well. */
+/** The room, with the messages of tabs from before December 26 as the library knows them. */
 const bridged = (room: RoomLike): RoomLike => new Proxy(room, {
   get: (target, key) => {
-    if (key === 'send') return (text: string) => target.send(write(text))
     if (key === 'on') {
       return (listener: Parameters<RoomLike['on']>[0]) => target.on(event =>
         listener('message' in event && event.type === 'message' ? { ...event, message: { ...event.message, text: read(event.message.text) } } : event))
