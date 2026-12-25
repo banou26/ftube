@@ -74,9 +74,20 @@ export const answerLookups = async (context: BrowserContext) => {
     route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: [] }))
 }
 
+/**
+ * A scrollbar takes no room, as on a phone. Playwright hides them all, but where a page keeps their room free, Chrome still
+ * takes it away (10 of 390 px, measured 2026-12-26). Every fixture context gets it, as above.
+ */
+export const freeScrollbarRoom = (context: BrowserContext) => context.addInitScript(() => {
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync('html { scrollbar-gutter: auto !important }')
+  document.adoptedStyleSheets.push(sheet)
+})
+
 export const test = base.extend({
   context: async ({ context }, use) => {
     await answerLookups(context)
+    await freeScrollbarRoom(context)
     await use(context)
   },
   page: async ({ page }, use) => {

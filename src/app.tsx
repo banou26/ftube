@@ -81,6 +81,13 @@ const style = css`
   isolation: isolate;
   min-height: calc(100vh - var(--fkn-inset-top, 0px));
 
+  /* On Windows a scrollbar takes room, which the page would move into as a window opens over it and takes the scrollbar
+     away. Its room is kept free all the time, since Chrome takes it off vw as long as it is kept, but not from what fills
+     the screen. */
+  html:has(&):not(:has(:fullscreen)) {
+    scrollbar-gutter: stable;
+  }
+
   .content {
     padding-top: var(--header-height);
     padding-bottom: var(--phone-bottom-inset);

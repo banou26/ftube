@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { holdEnginePlayback } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
-import { expect, hideFknNotice, test } from './test'
+import { expect, freeScrollbarRoom, hideFknNotice, test } from './test'
 
 const SHORTS_HARNESS = '/tests/browser/fixtures/shorts-menu-harness.tsx'
 
@@ -169,6 +169,7 @@ const expectedTipPattern = (browserName: string) =>
 
 test('mobile Watch (390x844, 390x220 player) keeps prompt compact, clears subject and captions, toggles Help + Escape, and unmutes or dismisses without pausing', async ({ browser, browserName }) => {
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } })
+  await freeScrollbarRoom(context)
   const page = await context.newPage()
   const pageErrors: Error[] = []
   page.on('pageerror', error => pageErrors.push(error))
