@@ -32,9 +32,17 @@ const unique = (items: ExploreCard[]) => {
   })
 }
 
+// YouTube writes views and age in another form on each topic's page, and here the topics stand in one row
+const inOneForm = <Video extends { viewCount?: string | null }>(video: Video) => ({
+  ...video,
+  viewCount: video.viewCount?.replace(/ views?$/, ''),
+  viewCountIcon: undefined,
+  metaDelimiter: undefined,
+})
+
 const videos = (shelf: Shelf): ExploreCard[] => [
-  ...shelf.videos.map(video => ({ video })),
-  ...shelf.shorts.map(short => ({ video: { ...short, isShort: true } })),
+  ...shelf.videos.map(video => ({ video: inOneForm(video) })),
+  ...shelf.shorts.map(short => ({ video: { ...inOneForm(short), isShort: true } })),
 ]
 
 const playlists = (shelf: Shelf): ExploreCard[] => shelf.playlists.map(playlist => ({ playlist }))
