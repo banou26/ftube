@@ -5,3 +5,8 @@
 # second rule matching /assets/ would join its value onto this one.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# A browser that used FTube at youtube.fkn.app has its service worker, which asks for `/` whatever the page is. Once that
+# address leads here, it has to be able to read this answer, or it shows its own old copy for good.
+/
+  Access-Control-Allow-Origin: *

@@ -18,10 +18,11 @@ const rules = headers.split('\n').map(line => line.trim()).filter(line => line &
   }, [])
 
 // a splat matches anything and a :placeholder one segment, and every matching rule's value is joined with a comma
-const cacheControl = (path: string) => rules
+const headerOf = (header: string, path: string) => rules
   .filter(rule => new RegExp(`^${rule.path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/:\w+/g, '[^/]+')}$`).test(path))
-  .flatMap(rule => rule.headers.filter(([name]) => name === 'cache-control').map(([, value]) => value))
+  .flatMap(rule => rule.headers.filter(([name]) => name === header).map(([, value]) => value))
   .join(', ') || undefined
+const cacheControl = (path: string) => headerOf('cache-control', path)
 
 const YEAR = 'public, max-age=31536000, immutable'
 
@@ -234,6 +235,10 @@ describe('repeat visits take the build\'s hashed files from the browser cache', 
     const others = publicFiles.filter(path => path !== '/_headers' && !path.startsWith('/assets/'))
     const paths = ['/', '/watch', ...pages, ...others]
     expect(paths.filter(path => cacheControl(path) !== undefined)).toEqual([])
+  })
+
+  it('the service worker of FTube\'s old address can read the page here, once that address leads to this one', () => {
+    expect(headerOf('access-control-allow-origin', '/')).toBe('*')
   })
 
   it('a missing assets/ file finds assets/404.html before the app\'s index.html, and that page is the only unhashed file there', () => {
