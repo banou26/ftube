@@ -72,6 +72,7 @@ export type WatchHarnessOptions = {
   initialChatReplayMessages?: Array<WatchHarnessLiveChatPage['items'][number] & { offsetMs?: number }>
   theater?: TheaterMode | boolean
   longDescription?: boolean
+  noDescription?: boolean
   withChips?: boolean
   longTopics?: boolean
   chipDelays?: Record<string, number>
@@ -241,8 +242,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       hashtags: [],
       likeCount: 'likeCount' in options ? options.likeCount : 3746,
       likeCountText: 'likeCountText' in options ? options.likeCountText : '1.2K',
-      description: descriptionText,
-      descriptionRuns: [{ text: descriptionText }],
+      ...(options.noDescription ? { descriptionRuns: [] } : { description: descriptionText, descriptionRuns: [{ text: descriptionText }] }),
       channel: {
         id: 'UC-harness',
         name: options.channelName ?? 'Harness Creator Studio',

@@ -139,6 +139,7 @@ const style = css`
 
   .snippet {
     position: relative;
+    min-height: 2rem;
   }
 
   .text {
@@ -531,9 +532,10 @@ const placeMore = (snippet: HTMLElement, limit: number) => {
     .filter(rect => rect.width > 0 && rect.top + rect.height / 2 >= lineTop && rect.top + rect.height / 2 < lineTop + lineHeight)
     .map(rect => rect.right - box.left))
   const last = box.width - more.offsetWidth
-  const left = Math.min(end + MORE_GAP, last)
+  const after = end && end + MORE_GAP
+  const left = Math.min(after, last)
   snippet.style.setProperty('--more-left', `${left}px`)
-  snippet.style.setProperty('--fade-from', `${left < end + MORE_GAP ? left - FADE : left}px`)
+  snippet.style.setProperty('--fade-from', `${left < after ? left - FADE : left}px`)
   return total > limit
 }
 
@@ -703,7 +705,7 @@ export const DescriptionBox = (
           </div>
         )
         : undefined}
-      {description
+      {description || (onWatch && !expanded)
         ? (
           <div className={clamped ? 'snippet clamped' : 'snippet'} ref={snippetRef} onClick={open && clamped ? expand : undefined}>
             {runs && runs.length > 0
@@ -872,7 +874,7 @@ export const DescriptionBox = (
           </section>
         )
         : undefined}
-      {(description || details.length > 0 || Boolean(summary) || Boolean(howThisWasMade)) && expanded && !open ? less : undefined}
+      {expanded && !open ? less : undefined}
     </div>
   )
 }

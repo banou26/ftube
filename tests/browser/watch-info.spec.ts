@@ -35,6 +35,15 @@ test('a video has one creator row and exact date with keyboard-accessible detail
   await expect(about.getByRole('link', { name: 'Creator site' })).toHaveCount(0)
 })
 
+test('a video without a description still opens and closes its details', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const about = (await watch(page, { noDescription: true })).locator('.about')
+  await about.getByRole('button', { name: 'Show more', exact: true }).press('Enter')
+  await expect(about.getByRole('region', { name: 'Video details' })).toBeVisible()
+  await about.getByRole('button', { name: 'Show less', exact: true }).click()
+  await expect(about.getByRole('region')).toHaveCount(0)
+})
+
 test('a hashtag in a title leads to its page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 })
   const host = await watch(page, { title: 'A talk #333', titleRuns: [{ text: 'A talk ' }, { text: '#333', url: '/hashtag/333' }] })
