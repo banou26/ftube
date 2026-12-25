@@ -7,9 +7,9 @@ import { createYoutubeSource } from '../../../../src/sources/youtube'
 import fixture from '../../fixtures/topic-channels.json'
 
 /* topic-channels.json holds the signed-out browses of youtube.com's topic channels captured on 2026-11-10 (English,
-   United States; News also as Hong Kong and Czechia answer it) and of the first game Gaming lists, cut to one item per
-   row and stripped of tracking fields. They run through the real upstream parser as this repo patches it. The Channel
-   has no actions, so a tab looked up rather than read as it landed throws. */
+   United States; News also as Hong Kong and Czechia answer it, and on 2026-12-25 South Korea) and of the first game
+   Gaming lists, cut to one item per row and stripped of tracking fields. They run through the real upstream parser as
+   this repo patches it. The Channel has no actions, so a tab looked up rather than read as it landed throws. */
 
 const sourceFor = (answer: unknown) => createYoutubeSource({
   fetch: globalThis.fetch,
@@ -94,14 +94,17 @@ describe('topic channels', () => {
     expect(page.home?.shelves).toMatchObject([{ title: 'Trending', expandable: true, videos: [{ id: 'R-0lV62Xs40' }] }])
   })
 
-  it('reads News as each region answers it: posts in Hong Kong, upstream\'s own line in Czechia', async () => {
+  it('reads News as each region answers it: posts in Hong Kong, upstream\'s own line in Czechia and South Korea', async () => {
     const hongKong = await sourceFor(fixture.newsHongKong).channel('UCYfdidRxbB8Qhf0Nx7ioOYw')
     expect(hongKong.channel.name).toBe('News')
     expect(hongKong.home?.shelves).toMatchObject([{
       title: 'Latest news posts',
       posts: [{ id: 'UgkxVbNyGruvVOBe9ImiED0LNY0l3xRyYgNN', author: { id: 'UCqUhYNPzxfRwD73W84xMUSQ' }, text: expect.stringContaining('Nvidia') }],
     }])
-    const czechia = await sourceFor(fixture.newsCzechia).channel('UCYfdidRxbB8Qhf0Nx7ioOYw')
-    expect(czechia.home).toEqual({ shelves: [], message: 'This page is not available.' })
+    for (const answer of [fixture.newsCzechia, fixture.newsKorea]) {
+      const page = await sourceFor(answer).channel('UCYfdidRxbB8Qhf0Nx7ioOYw')
+      expect(page.channel.name).toBe('News')
+      expect(page.home).toEqual({ shelves: [], message: 'This page is not available.' })
+    }
   })
 })

@@ -2436,6 +2436,70 @@
       }
     }
   },
+  "newsKorea": {
+    "contents": {
+      "twoColumnBrowseResultsRenderer": {
+        "tabs": [
+          {
+            "tabRenderer": {
+              "endpoint": {
+                "commandMetadata": {
+                  "webCommandMetadata": {
+                    "url": "/feed/news_destination"
+                  }
+                },
+                "browseEndpoint": {
+                  "browseId": "FEnews_destination"
+                }
+              },
+              "selected": true,
+              "content": {
+                "richGridRenderer": {
+                  "contents": [
+                    {
+                      "richSectionRenderer": {
+                        "content": {
+                          "backgroundPromoRenderer": {
+                            "bodyText": {
+                              "runs": [
+                                {
+                                  "text": "This page is not available."
+                                }
+                              ]
+                            },
+                            "style": {
+                              "value": "BACKGROUND_PROMO_STYLE_TYPE_FULL_HEIGHT"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "targetId": "browse-feedUCYfdidRxbB8Qhf0Nx7ioOYw",
+                  "reflowOptions": {
+                    "minimumRowsOfVideosAtStart": 0,
+                    "minimumRowsOfVideosBetweenSections": 2
+                  }
+                }
+              },
+              "tabIdentifier": "FEnews_destination"
+            }
+          }
+        ]
+      }
+    },
+    "header": {
+      "feedTabbedHeaderRenderer": {
+        "title": {
+          "runs": [
+            {
+              "text": "News"
+            }
+          ]
+        }
+      }
+    }
+  },
   "game": {
     "contents": {
       "twoColumnBrowseResultsRenderer": {

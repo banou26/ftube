@@ -1174,6 +1174,8 @@ export const installPostMembersOnlyParsers = () => {
 }
 
 installPostMembersOnlyParsers()
+// the header of the News topic where YouTube does not have it, as in South Korea, which youtubei.js takes for no channel's
+Parser.addRuntimeParser('FeedTabbedHeader', YTNodes.InteractiveTabbedHeader as never)
 
 export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, onShortsSeed }: YoutubeSourceOptions): Source => {
   installPostMembersOnlyParsers()
