@@ -41,7 +41,7 @@ const forget = async () => {
   localStorage.clear()
 }
 
-const knownToFkn = () => hasSettingsLink(localStorage) || ['locked', 'synced', 'error'].includes(getGroupSyncStatus().state)
+const knownToFkn = () => hasSettingsLink() || ['locked', 'synced', 'error'].includes(getGroupSyncStatus().state)
 
 /** Whether somebody is signed in to YouTube or FKN, as far as this page knows. */
 export const signedInAnywhere = () => readSignedIn() || knownToFkn()

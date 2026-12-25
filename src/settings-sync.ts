@@ -86,9 +86,9 @@ const parse = (text: string): SettingsFile => {
 }
 
 /** Whether a settings link of an account is stored in this browser. */
-export const hasSettingsLink = (storage: Storage) => {
+export const hasSettingsLink = () => {
   try {
-    return storage.getItem(SETTINGS_LINK) !== null
+    return localStorage.getItem(SETTINGS_LINK) !== null
   } catch {
     return false
   }

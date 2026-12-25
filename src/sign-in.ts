@@ -924,6 +924,6 @@ export const forgetInEveryTab = async (forget: () => Promise<void>) => {
     sessionSync.post(FORGET)
     forgetTab()
     await forget()
-  })
+  }).catch(() => {}) // a browser that refuses a site its storage refuses the lock too
   startAgain()
 }

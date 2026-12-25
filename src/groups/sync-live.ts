@@ -105,7 +105,7 @@ export const startGroupSync = () => started ??= (() => {
   let bootLinked = false
   try {
     bootPreferences = structuredClone(preferences())
-    bootLinked = hasSettingsLink(localStorage)
+    bootLinked = hasSettingsLink()
   } catch {
     // Storage may be restricted; createSettingsSync falls back to reading when ready.
   }
@@ -155,7 +155,7 @@ export const startGroupSync = () => started ??= (() => {
       settings = createSettingsSync({
         fs, accountId, storage: localStorage, read: preferences, apply: applyPreferences, forget: dropUnsavedPreferences,
         // an account's settings, once it signed out before this started, are nothing to measure edits from
-        initial: bootLinked && !hasSettingsLink(localStorage) ? undefined : bootPreferences,
+        initial: bootLinked && !hasSettingsLink() ? undefined : bootPreferences,
         backgroundImages: {
           read: readBackgroundImageBytes,
           save: saveSyncedBackgroundImage,

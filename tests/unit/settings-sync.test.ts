@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { createPlayerProfile, switchPlayerProfile } from '../../src/player/control-profiles'
 import { preferences } from '../../src/preferences'
-import { BACKGROUND_DIR, backgroundImagePath, createSettingsSync, SETTINGS_PATH, type BackgroundImageSyncStore } from '../../src/settings-sync'
+import { BACKGROUND_DIR, backgroundImagePath, createSettingsSync, hasSettingsLink, SETTINGS_PATH, type BackgroundImageSyncStore } from '../../src/settings-sync'
 import { resetFeedViewSettings, updateFeedViewSettings } from '../../src/feeds/settings'
 
 const memory = (): Storage => {
@@ -120,6 +120,18 @@ afterEach(() => {
 })
 
 describe('FKN settings', () => {
+  it('knows of no account where the browser refuses a site its storage', () => {
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    // already to name it throws
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new DOMException('Denied', 'SecurityError') } })
+    try {
+      expect(hasSettingsLink()).toBe(false)
+    } finally {
+      if (own) Object.defineProperty(globalThis, 'localStorage', own)
+      else Reflect.deleteProperty(globalThis, 'localStorage')
+    }
+  })
+
   it('keeps edits with the profile they belonged to when another device switches', async () => {
     const server = cloud()
     const one = client(server)

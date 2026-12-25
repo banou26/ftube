@@ -182,7 +182,7 @@ describe('startGroupSync', () => {
     groupStore.createGroup({ name: 'Music' })
     watchedStore.add({ id: 'one', title: 'One' })
     await check()
-    const kept = () => [groupStore.getGroups().length, watchedStore.videos().length, hasSettingsLink(localStorage)]
+    const kept = () => [groupStore.getGroups().length, watchedStore.videos().length, hasSettingsLink()]
     expect(kept()).toEqual([1, 1, true])
 
     // locked, so no file says whose they are

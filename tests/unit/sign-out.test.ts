@@ -290,6 +290,13 @@ describe('deleting what FTube keeps', () => {
     expect(reload).toHaveBeenCalledOnce()
   })
 
+  it('loads again too where the browser refuses a site its storage, and so the lock', async () => {
+    const { assign, open } = tabs()
+    vi.stubGlobal('navigator', { locks: { request: () => Promise.reject(new DOMException('Denied', 'SecurityError')) } })
+    await (await open()).forgetInEveryTab(async () => {})
+    expect(assign).toHaveBeenCalledExactlyOnceWith('/')
+  })
+
   // that it keeps nothing more: tests/browser/own-data.spec.ts, as here all tabs have one storage class
   it('a player that another app shows plays on', async () => {
     const { reload, open } = tabs()
