@@ -106,7 +106,7 @@ const labelsStyle = css`
   }
 `
 
-/** What youtube.com says under a row's date in small labels: Premium, Free with ads, Fundraiser. What has a mark of its own is left out. */
+/** What youtube.com says under a row's date in small labels: Free with ads, PG-13, Auto-dubbed, Fundraiser. What has a mark of its own is left out. */
 export const RowLabels = ({ badges }: { badges?: readonly string[] | null }) => {
   const labels = badges?.filter(badge => !/^(members only|premiere)/i.test(badge)) ?? []
   return labels.length > 0 ? <div css={labelsStyle}>{labels.map(label => <span key={label}>{label}</span>)}</div> : null

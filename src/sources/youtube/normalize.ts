@@ -1612,7 +1612,7 @@ export const normalizeLockupVideo = (input: unknown, { own = false }: { own?: bo
     isMembersOnly: hasBadgeStyle([...badges.map((badge) => ({ style: badge.badge_style })), ...rowBadges], 'MEMBERS_ONLY')
       ? true
       : undefined,
-    badges: [...lockupBadges, ...badgeTexts(rowBadges.filter((badge) => /COMMERCE|PREMIUM/.test(badge.style ?? '')))],
+    badges: [...lockupBadges, ...badgeTexts(rowBadges.filter((badge) => /COMMERCE|PREMIUM|MEDIA|DEFAULT/.test(badge.style ?? '')))],
     inlinePlayerParams: inlinePlayerParams(lockup.inline_player_params),
     ...lockupByline(lockup, byline),
     ...lockupMenuFeedback(lockup),

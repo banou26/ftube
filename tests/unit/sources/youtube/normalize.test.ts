@@ -672,9 +672,9 @@ describe('youtube normalization', () => {
       content_type: 'VIDEO',
       metadata: metadata([
         { metadata_parts: [{ text: { text: 'Channel' } }] },
-        { badges: [{ text: 'Free with ads', style: 'BADGE_COMMERCE' }, { text: 'Premium', style: 'BADGE_PREMIUM' }, { text: 'Members only', style: 'BADGE_MEMBERS_ONLY' }] },
+        { badges: [{ text: 'Free with ads', style: 'BADGE_COMMERCE' }, { text: 'PG-13', style: 'BADGE_MEDIA' }, { text: 'Auto-dubbed', style: 'BADGE_DEFAULT' }, { text: 'Premium', style: 'BADGE_PREMIUM' }, { text: 'Members only', style: 'BADGE_MEMBERS_ONLY' }, { text: 'HBO Max', style: 'BADGE_SIMPLE_BLUE_ICON' }] },
       ]),
-    })).toMatchObject({ badges: ['Free with ads', 'Premium'], isMembersOnly: true })
+    })).toMatchObject({ badges: ['Free with ads', 'PG-13', 'Auto-dubbed', 'Premium'], isMembersOnly: true })
     expect(normalizePlaylistLockup({
       content_id: 'PL123',
       content_type: 'PLAYLIST',
