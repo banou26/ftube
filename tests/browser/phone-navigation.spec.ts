@@ -110,6 +110,8 @@ test('in a party the chat has a place of its own in the bar, and opens above it'
   await chat.tap()
   const message = page.getByRole('textbox', { name: 'Party message' })
   await expect(message).toBeVisible()
+  // Safari on an iPhone enlarges the page for a field with smaller letters
+  await expect(message).toHaveCSS('font-size', '16px')
   const box = (await message.boundingBox())!
   expect(box.y + box.height).toBeLessThan((await bar.boundingBox())!.y)
   await bar.getByRole('link', { name: 'Home' }).tap()

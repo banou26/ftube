@@ -131,10 +131,6 @@ const style = css`
   @container (max-width: 28rem) {
     .comment-tabs .view-choice { flex-basis: 30%; }
   }
-
-  @media (max-width: 656px) {
-    .comment-find input { font-size: 1.6rem; }
-  }
 `
 
 /** The search field is independent of the composer. Loading beyond the visible conversation requires submission. */

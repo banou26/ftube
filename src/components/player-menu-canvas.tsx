@@ -143,7 +143,6 @@ const style = css`
   }
   @media (max-width: 999px) {
     .menu-list { max-height: clamp(18rem, 42dvh, 36rem); }
-    input { font-size: 1.6rem; }
     button { min-height: 3.8rem; }
   }
 `

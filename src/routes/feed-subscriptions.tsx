@@ -245,7 +245,6 @@ const style = css`
     padding: 1.6rem 1.2rem;
 
     .browse input[type='search'] { max-width: none; }
-    .browse input { font-size: 1.6rem; }
     .day { padding-left: 1.2rem; }
 
     .filters {

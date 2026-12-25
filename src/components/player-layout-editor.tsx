@@ -208,9 +208,9 @@ const style = css`
     .editor-views .editor-btn { flex: 1 1 auto; padding-inline: 0.6rem; min-height: 3.8rem; }
     .profile-row label { flex-basis: 100%; }
     .profile-row label[for=layout-editor-profile] { position: absolute; clip-path: inset(50%); }
-    .profile-select { flex: 1 1 8rem; width: 0; font-size: 1.6rem; }
+    .profile-select { flex: 1 1 8rem; width: 0; }
     .profile-select + button { padding-inline: 0.6rem; }
-    .profile-name { flex-basis: 100%; font-size: 1.6rem; }
+    .profile-name { flex-basis: 100%; }
     .editor-btn { padding-inline: 1rem; font-size: 1.3rem; min-height: 4rem; }
     .editor-btn.save { min-width: 5.6rem; }
     .editor-btn.reset { padding-inline: 0.6rem; }

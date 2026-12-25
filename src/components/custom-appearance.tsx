@@ -1343,7 +1343,6 @@ const style = css`
     .color-picker,
     .text-input {
       height: 4.4rem;
-      font-size: 1.6rem;
     }
 
     .color-picker {

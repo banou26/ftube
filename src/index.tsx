@@ -216,6 +216,13 @@ const globalStyles = css`
   html {
     font-size: 62.5%;
     min-height: calc(100% - var(--fkn-inset-top, 0px));
+    /* Safari on an iPhone otherwise enlarges long texts when the phone is turned on its side */
+    text-size-adjust: 100%;
+  }
+
+  /* Safari on an iPhone enlarges the page for a field with smaller letters, and leaves it so */
+  @media (pointer: coarse) {
+    input, textarea, select { font-size: 1.6rem !important; }
   }
 
   body,
