@@ -546,7 +546,7 @@ const DETAIL_ICON = {
 
 export const DescriptionBox = (
   {
-    viewCountText, publishedDateText, shortViewCountText, relativeDateText, likeCount, likeCountText, hashtags = [],
+    viewCountText, publishedDateText, shortViewCountText, relativeDateText, likeCount, likeCountText, hashtags = [], superTitle,
     hypePointsText, hypeExactPointsText, hypeRankText, hypeLeaderboardUrl, onOpenHype,
     description, runs, videoId, thumbnail, chapters = [], currentChapter = -1, onViewChapters, onShowTranscript, summary, howThisWasMade, music, shelves, moreDetails, channelCard, open = false, onWatch = false, ownerId,
   }: {
@@ -557,6 +557,7 @@ export const DescriptionBox = (
     likeCount?: number | null
     likeCountText?: string | null
     hashtags?: readonly string[]
+    superTitle?: Watch['superTitle']
     hypePointsText?: string | null
     hypeExactPointsText?: string | null
     hypeRankText?: string | null
@@ -641,7 +642,7 @@ export const DescriptionBox = (
       onFocusCapture={full ? undefined : () => setTintRequested(true)}
       onClick={full ? undefined : expand}
     >
-      {counts || hypeSummary || hashtags.length > 0
+      {counts || hypeSummary || hashtags.length > 0 || superTitle?.length
         ? (
           <div className='meta'>
             {counts
@@ -698,6 +699,7 @@ export const DescriptionBox = (
                 ? <Link key={tag} className='hashtag' href={href}>{tag}</Link>
                 : <span key={tag} className='hashtag'>{tag}</span>
             })}
+            {superTitle?.map(({ text, url }) => url && <OutLink key={text} className='hashtag' href={url}>{text}</OutLink>)}
           </div>
         )
         : undefined}

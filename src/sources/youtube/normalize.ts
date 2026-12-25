@@ -35,6 +35,7 @@ type RunNode = {
       startTimeSeconds?: number
       browseId?: string
     }
+    metadata?: { url?: string }
   }
 }
 
@@ -1283,6 +1284,10 @@ export const normalizeRuns = (value: string | Text | undefined): SourceTextRun[]
     }]
   })
 }
+
+// each run with the address youtube.com gives it, whatever kind of page that is
+const linkedRuns = (runs: RunNode[] | undefined): SourceTextRun[] =>
+  (runs ?? []).flatMap((run) => run.text ? [{ text: run.text, url: safeRunUrl(run.endpoint?.metadata?.url) }] : [])
 
 export const normalizeNotification = (input: unknown, known?: ReadonlyMap<string, NotificationIdentity>): SourceNotification | undefined => {
   const node = input as {
@@ -2833,11 +2838,9 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
         ),
       }
     : undefined
-  const superTitleRuns = primary?.super_title_link?.runs
-  const keptSuperTitleRuns = superTitleRuns?.filter((run) => !isHypeSuperTitleRun(run))
-  const nonHypeSuperTitle = superTitleRuns
-    ? (keptSuperTitleRuns && keptSuperTitleRuns.length > 0 ? { runs: keptSuperTitleRuns } : undefined)
-    : primary?.super_title_link
+  const superTitleRuns = (primary?.super_title_link?.runs ?? []).filter((run) => !isHypeSuperTitleRun(run))
+  // a place in a chart begins with a # too
+  const isHashtag = (run: RunNode) => run.endpoint?.payload?.browseId === 'FEhashtag'
   const { hype } = extractWatchHype(input, id, resolvedChannel?.id ?? author?.id)
   const summary = normalizeVideoSummary(input)
   const howThisWasMade = normalizeHowThisWasMade(input)
@@ -2861,9 +2864,8 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
       ? undefined
       : presentText(views?.short_view_count) ?? (extraShort ? `${extraShort} views` : undefined),
     relativeDateText: presentText(primary?.relative_date),
-    hashtags: normalizeRuns(nonHypeSuperTitle)
-      .map(run => run.text.trim())
-      .filter(tag => tag.startsWith('#')),
+    hashtags: superTitleRuns.filter(isHashtag).flatMap((run) => run.text?.trim() || []),
+    superTitle: linkedRuns(superTitleRuns.filter((run) => !isHashtag(run))).filter((run) => run.url),
     likeCount: exactLikeCount,
     likeCountText: likeCount,
     commentCountText: text(commentsHeader?.comment_count) ?? text(commentsPanel?.header?.contextual_info),

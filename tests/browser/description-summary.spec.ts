@@ -177,3 +177,24 @@ test('draws a podcast, the people mentioned and a course beside their covers, an
   }))
   expect(new Set(starts).size).toBe(1)
 })
+
+test('a podcast and a place in a chart stand beside the hashtags, each with its own page', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.goto('/privacy')
+  await page.evaluate(async ([path]) => {
+    const mod = await import(path!) as typeof import('./fixtures/description-harness')
+    mod.mountPanelDescription(1, {
+      hashtags: ['#one'],
+      superTitle: [
+        { text: 'The Podcast', url: '/playlist?list=PLpodcast' },
+        { text: '#2 on music Trending chart', url: 'https://charts.youtube.com/charts/TrendingVideos' },
+      ],
+    })
+  }, [HARNESS] as const)
+  const links = page.locator('[data-description-harness] .meta').getByRole('link')
+  expect(await links.evaluateAll(all => all.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('target')]))).toEqual([
+    ['#one', '/hashtag/one', null],
+    ['The Podcast', '/playlist?list=PLpodcast', null],
+    ['#2 on music Trending chart', 'https://charts.youtube.com/charts/TrendingVideos', '_blank'],
+  ])
+})

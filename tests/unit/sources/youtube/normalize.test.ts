@@ -1131,6 +1131,7 @@ describe('youtube normalization', () => {
       ],
       chapters: [],
       heatmap: [],
+      superTitle: [],
       shelves: [],
       details: [],
       cardTeasers: [],
@@ -1193,6 +1194,38 @@ describe('youtube normalization', () => {
       }
       const owner = { videoSecondaryInfoRenderer: { owner: { videoOwnerRenderer: { title: { runs: [{ text: 'The Witcher' }] } } } } }
       expect(normalizeWatchMeta(watchNext(bare, owner), 'HtVdAasjOgU')).toMatchObject({ description: undefined, descriptionRuns: [] })
+    })
+
+    it('takes a place in a chart, a podcast and a place on the map beside the counts for what they are, not for hashtags', () => {
+      const beside = (...runs: { text: string, url?: string, browseId?: string }[]) => normalizeWatchMeta(watchNext({
+        videoPrimaryInfoRenderer: {
+          title: { runs: [{ text: 'A video' }] },
+          superTitleLink: {
+            runs: runs.map(({ text, url, browseId }) => ({
+              text,
+              ...(url ? { navigationEndpoint: { commandMetadata: { webCommandMetadata: { url } }, ...(browseId ? { browseEndpoint: { browseId } } : { urlEndpoint: { url } }) } } : {}),
+            })),
+          },
+        },
+      }), 'a')
+      expect(beside({ text: '#53 global top music video', url: '/playlist?list=PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM', browseId: 'VLPL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM' })).toMatchObject({
+        hashtags: [],
+        superTitle: [{ text: '#53 global top music video', url: '/playlist?list=PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM' }],
+      })
+      expect(beside({ text: '#2 on music Trending chart', url: 'https://charts.youtube.com/charts/TrendingVideos' })).toMatchObject({
+        hashtags: [],
+        superTitle: [{ text: '#2 on music Trending chart', url: 'https://charts.youtube.com/charts/TrendingVideos' }],
+      })
+      expect(beside({ text: 'SAN DIEGO ZOO', url: '/results?search_query=San+Diego+Zoo&sp=EiG4AQHC' })?.superTitle).toEqual([
+        { text: 'SAN DIEGO ZOO', url: '/results?search_query=San+Diego+Zoo&sp=EiG4AQHC' },
+      ])
+      expect(beside(
+        { text: '#cocomelon', url: '/hashtag/cocomelon', browseId: 'FEhashtag' },
+        { text: ' ' },
+        { text: '#pbandj', url: '/hashtag/pbandj', browseId: 'FEhashtag' },
+      )).toMatchObject({ hashtags: ['#cocomelon', '#pbandj'], superTitle: [] })
+      // the number of products a video is tagged with leads nowhere
+      expect(normalizeWatchMeta(watchNext({ videoPrimaryInfoRenderer: { superTitleLink: { simpleText: '4 products' } } }), 'b')).toMatchObject({ hashtags: [], superTitle: [] })
     })
 
     it('tells comments that are on from comments turned off and from none at all', () => {

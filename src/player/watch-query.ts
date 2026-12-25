@@ -26,6 +26,7 @@ export const WATCH_META_QUERY = gql(`
       shortViewCountText
       relativeDateText
       hashtags
+      superTitle { text url }
       likeCount
       likeCountText
       commentCountText
@@ -130,6 +131,7 @@ export const descriptionOf = (watch: Watch) => ({
   likeCount: watch.likeCount,
   likeCountText: watch.likeCountText,
   hashtags: watch.hashtags,
+  superTitle: watch.superTitle,
   description: watch.description,
   runs: watch.descriptionRuns,
   summary: watch.summary,

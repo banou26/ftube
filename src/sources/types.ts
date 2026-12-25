@@ -557,6 +557,8 @@ export type SourceWatchMeta = {
   shortViewCountText?: string
   relativeDateText?: string
   hashtags: string[]
+  /** What else upstream names beside the counts, each with its address: a podcast, a place, a rank in a chart. */
+  superTitle?: SourceTextRun[]
   likeCount?: number
   likeCountText?: string
   commentCountText?: string

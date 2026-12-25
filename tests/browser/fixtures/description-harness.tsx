@@ -10,6 +10,8 @@ type PanelDescriptionOptions = Pick<
   | 'publishedDateText'
   | 'likeCount'
   | 'likeCountText'
+  | 'hashtags'
+  | 'superTitle'
   | 'videoId'
   | 'runs'
   | 'chapters'

@@ -732,6 +732,9 @@ type WatchMeta {
   relativeDateText: String
   # The hashtags upstream lists beside the counts, each with its '#'.
   hashtags: [String!]!
+  # What else upstream names there, each with its address: a podcast, a place, a
+  # rank in a chart. Null on a page stored with a kept video.
+  superTitle: [TextRun!]
   likeCount: Int
   likeCountText: String
   commentCountText: String
