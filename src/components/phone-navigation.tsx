@@ -37,7 +37,7 @@ const style = css`
     background: none;
     color: inherit;
     border: 0;
-    font-size: 1.1rem;
+    font-size: min(1.1rem, 5.6vw);
     font-weight: 500;
     line-height: 1.4rem;
     cursor: pointer;

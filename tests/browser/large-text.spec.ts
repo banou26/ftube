@@ -37,6 +37,15 @@ for (const width of [320, 390]) {
     const fits = async () => {
       await expect(page.locator('html')).toHaveCSS('font-size', '20px')
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      const words = await page.locator('[data-phone-bar] :is(a, button)').evaluateAll(all => all.map((one) => {
+        const range = document.createRange()
+        range.selectNodeContents(one.lastChild!)
+        const { left, right } = range.getBoundingClientRect()
+        return { text: range.toString(), left, right }
+      }))
+      expect(words.map(({ text }) => text)).toEqual(['Home', 'Shorts', 'Search', 'Subs', 'Library'])
+      for (const [index, { left }] of words.entries()) expect(left).toBeGreaterThan(words[index - 1]?.right ?? 0)
+      expect(words.at(-1)!.right).toBeLessThan(width)
     }
 
     await page.goto('/')
@@ -53,6 +62,10 @@ for (const width of [320, 390]) {
 
     await page.goto('/settings?section=appearance')
     await expect(page.getByRole('textbox', { name: 'Custom primary color hex' })).toBeVisible({ timeout: 30_000 })
+    for (const name of ['Crimson', 'Emerald', 'Cobalt']) {
+      const { needs, has } = await page.getByRole('group', { name: 'Palette' }).getByText(name, { exact: true }).evaluate(text => ({ needs: text.scrollWidth, has: text.clientWidth }))
+      expect(needs, name).toBeLessThanOrEqual(has)
+    }
     await fits()
     await page.goto('/settings?section=feed')
     await expect(page.getByRole('heading', { name: 'Recommendations' })).toBeVisible({ timeout: 30_000 })
