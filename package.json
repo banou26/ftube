@@ -1,7 +1,7 @@
 {
   "name": "@banou/ftube",
   "version": "0.0.87",
-  "description": "Fast, private YouTube client running in your browser over FKN.",
+  "description": "Fast, private and customizable YouTube client.",
   "license": "MIT",
   "homepage": "https://ftube.fkn.app",
   "repository": {

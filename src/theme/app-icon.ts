@@ -115,7 +115,7 @@ const updateManifestLink = (manifestLink: HTMLLinkElement | null, bgColor: strin
   const manifest = {
     name: 'FTube',
     short_name: 'FTube',
-    description: 'Fast, private YouTube client running in your browser over FKN.',
+    description: 'Fast, private and customizable YouTube client.',
     id: base,
     start_url: base,
     scope: base,

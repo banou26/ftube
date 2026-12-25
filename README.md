@@ -1,20 +1,30 @@
 # FTube
 
-Fast, private YouTube client running in your browser over FKN.
+Fast, private and customizable YouTube client.
 
-Live app: [ftube.fkn.app](https://ftube.fkn.app)
+Open it at **[ftube.fkn.app](https://ftube.fkn.app)**. There is nothing to install.
+
+<p>
+  <img src="store/watch.webp" width="76%" alt="A video in FTube on a computer">
+  <img src="store/subscriptions.webp" width="22%" alt="The newest videos of the channels you follow, on a phone">
+</p>
+
+## What it does
+
+- **Follow channels without a Google account.** Their new videos, streams and Shorts are in one list. Sort the channels into groups, or bring your subscriptions along from YouTube.
+- **Make it yours.** Choose what Home shows, move the buttons of the player, change the colors, hide Shorts.
+- **Watch with friends.** Send them a link, and everybody sees the same moment of the video, with a chat beside it.
+- **Skip what you did not come for.** Parts with a sponsor are skipped, and better titles and thumbnails can take the place of clickbait.
+- **Keep it for later.** Save a video on your device for when you are offline. Your history and playlists stay in your browser, and with an FKN account they are on your other devices too, encrypted.
+
+## What it doesn't do
+
+- **It doesn't replace YouTube.** The videos still come from there, and what YouTube takes down is gone here too. The [privacy page](https://ftube.fkn.app/privacy) says who gets to see what.
+- **It can't promise to work every day.** When YouTube changes something, FTube can break until it is repaired.
 
 FTube is not affiliated with YouTube or Google.
 
 AI wrote most of the code. I decide what it does.
-
-## Features
-
-- Home, subscriptions, channels, playlists, hashtags, posts, shorts, and live streams
-- SABR playback via Shaka Player with multi-audio tracks, stable volume, ambient mode, chapters, transcripts, downloadable subtitles, SponsorBlock segments, and Return YouTube Dislike counts
-- A customizable player bar with saved profiles, adjustable control positions and optional jump buttons
-- Watch history, playlists, Watch later and channels to follow without a YouTube account, and custom channel groups (all with optional encrypted FKN account sync), offline VOD/audio MP4 downloads, and encrypted Watch Together rooms with Social names and avatars
-- Direct FKN relay / WebVPN / FKN extension egress with no analytics or tracking
 
 ## Find something to watch
 
@@ -46,7 +56,19 @@ Open **SponsorBlock segment types** in Playback and performance or under Player 
 
 Enable **Use DeArrow** in Feed settings or General > Feeds. When a community alternative is available, the arrows beside a card’s menu switch that video between its original and replacement title and thumbnail. That choice follows the video across cards and Watch for the current session. Playback and performance lets you choose whether to replace titles, thumbnails or both.
 
-## Development
+## Privacy
+
+FTube runs in your browser. Sign in to FKN and unlock storage to sync encrypted settings, background images, channel groups, followed channels, and what you watch and the playlists you make while signed out of YouTube across devices. Signing out restores this browser's previous preferences. Downloads stay on this device. See the [privacy policy](https://ftube.fkn.app/privacy).
+
+## For developers
+
+- Home, subscriptions, channels, playlists, hashtags, posts, shorts, and live streams
+- SABR playback via Shaka Player with multi-audio tracks, stable volume, ambient mode, chapters, transcripts, downloadable subtitles, SponsorBlock segments, and Return YouTube Dislike counts
+- A customizable player bar with saved profiles, adjustable control positions and optional jump buttons
+- Watch history, playlists, Watch later and channels to follow without a YouTube account, and custom channel groups (all with optional encrypted FKN account sync), offline VOD/audio MP4 downloads, and encrypted Watch Together rooms with Social names and avatars
+- Direct FKN relay / WebVPN / FKN extension egress with no analytics or tracking
+
+### Development
 
 Requires Node.js 24 and npm.
 
@@ -71,14 +93,10 @@ A push to `main` that raises the version publishes it to npm (`publish-lib.yml`)
 
 Ambient rendering comes from the [`@banou/media-player/ambient` entry](https://github.com/banou26/media-player#ambient-lighting-for-other-players). FTube controls Watch and Shorts placement, scroll behavior, settings and previews. Run `npm run test:browser -- ambient` for the browser checks.
 
-## Store artwork
+### Store artwork
 
 ```sh
 npm run build && npm run store-art
 ```
 
-Generates `public/favicon.svg`, `public/favicon.ico` and `public/icons/*.png` from the icon in `src/theme/app-icon.ts`, and the `store/*.webp` listing assets, using headless Chromium and `ffmpeg`. `--only icons` needs no build.
-
-## Privacy
-
-FTube runs in your browser. Sign in to FKN and unlock storage to sync encrypted settings, background images, channel groups, followed channels, and what you watch and the playlists you make while signed out of YouTube across devices. Signing out restores this browser's previous preferences. Downloads stay on this device. See the [privacy policy](https://ftube.fkn.app/privacy).
+Generates `public/favicon.svg`, `public/favicon.ico` and `public/icons/*.png` from the icon in `src/theme/app-icon.ts`, and the `store/*.webp` listing assets with the phone's picture at the top of this page, using headless Chromium and `ffmpeg`. `--only icons` needs no build, and `--only subscriptions` or another picture's name makes that one alone.

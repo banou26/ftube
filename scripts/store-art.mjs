@@ -18,6 +18,14 @@ const STORE_DIR = join(ROOT, 'store')
 const ICONS_DIR = join(ROOT, 'public/icons')
 const CHROME = process.env.FTUBE_CHROME ?? '/etc/profiles/per-user/banou/bin/google-chrome'
 
+/** The channels that somebody without an account follows in the picture of their Subscriptions. */
+const FOLLOWS = [
+  { id: 'UCz75RVbH8q2jdBJ4SnwuZZQ', name: 'Blender Studio' },
+  { id: 'UCIBaDdAbGlFDeS33shmlD0A', name: 'European Space Agency, ESA' },
+  { id: 'UCrHXK2A9JtiexqwHuWGeSMg', name: 'CERN' },
+  { id: 'UCUHW94eEFW7hkUMVaZz4eDg', name: 'minutephysics' },
+]
+
 const onlyArg = (() => {
   const index = process.argv.indexOf('--only')
   return index === -1 ? undefined : process.argv[index + 1]
@@ -180,7 +188,7 @@ const waitImagesLoaded = (page, count = 4) =>
     { timeout: 90_000 },
   )
 
-const openAppPage = async (browser, origin, userAgent, device, path) => {
+const openAppPage = async (browser, origin, userAgent, device, path, follows) => {
   const context = await browser.newContext({ ...device, userAgent, locale: 'en-US' })
   await context.route('https://returnyoutubedislikeapi.com/**', (route) =>
     route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { likes: 48200, dislikes: 310 } }))
@@ -188,6 +196,9 @@ const openAppPage = async (browser, origin, userAgent, device, path) => {
     route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: [] }))
   const page = await context.newPage()
   await page.addInitScript(hideFrames, 'iframe[title="FKN"]')
+  await page.addInitScript((follows) => {
+    if (window === top) localStorage.setItem('yt-client:follows', JSON.stringify({ follows }))
+  }, follows.map((channel) => ({ ...channel, updatedAt: 1 })))
   await page.goto(`${origin}${path}`)
   await page.waitForFunction(() => document.documentElement.dataset.engine === 'ready', null, { timeout: 90_000 })
   return { context, page }
@@ -203,9 +214,10 @@ const captureShots = async (browser, work) => {
   const desktop = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5 }
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 
-  const capture = async (name, device, path, ready) => {
+  const capture = async (name, device, path, ready, follows = []) => {
+    if (onlyArg && onlyArg !== 'shots' && onlyArg !== name) return
     console.log(`capturing ${name} (${path})...`)
-    const { context, page } = await openAppPage(browser, origin, userAgent, device, path)
+    const { context, page } = await openAppPage(browser, origin, userAgent, device, path, follows)
     await ready(page)
     await page.waitForTimeout(500)
     const png = join(work, `${name}.png`)
@@ -252,6 +264,14 @@ const captureShots = async (browser, work) => {
       await page.locator('article.result').first().waitFor({ timeout: 90_000 })
       await waitImagesLoaded(page, 2)
     })
+    // for README.md alone
+    await capture('subscriptions', phone, '/feed/subscriptions', async (page) => {
+      await waitImagesLoaded(page, 4)
+      // streams and Shorts join after the videos
+      await page.waitForTimeout(10_000)
+      await page.locator('main article').first().evaluate((card) => scrollBy(0, card.getBoundingClientRect().top - 72))
+      await waitImagesLoaded(page, 4)
+    }, FOLLOWS)
   } finally {
     await new Promise((done) => server.close(done))
   }
@@ -268,7 +288,7 @@ const browser = await chromium.launch({
 try {
   if (!onlyArg || onlyArg === 'icons') await generateIcons(browser)
   if (!onlyArg || onlyArg === 'art') await generateBrandArt(browser, work)
-  if (!onlyArg || onlyArg === 'shots') await captureShots(browser, work)
+  if (onlyArg !== 'icons' && onlyArg !== 'art') await captureShots(browser, work)
 } finally {
   await browser.close()
   rmSync(work, { recursive: true, force: true })

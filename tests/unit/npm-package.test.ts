@@ -11,7 +11,7 @@ const repoPkg = {
   name: '@banou/ftube',
   version: '0.0.1',
   type: 'module',
-  description: 'Fast, private YouTube client running in your browser over FKN.',
+  description: 'Fast, private and customizable YouTube client.',
   license: 'MIT',
   homepage: 'https://ftube.fkn.app',
   repository: { type: 'git', url: 'git+https://github.com/banou26/ftube.git' },
