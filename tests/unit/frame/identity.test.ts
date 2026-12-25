@@ -71,7 +71,7 @@ describe('resetIdentity', () => {
     storage.setItem(VISITOR_DATA_KEY, 'visitor')
     storage.setItem(GVS_ORIGIN_KEY, 'https://gvs.example')
     for (const signedIn of [true, false]) storage.setItem(catalogContextKey(signedIn), JSON.stringify({ v: 1 }))
-    storage.setItem(LAST_PLAYER_KEY, JSON.stringify({ playerId: 'abc12345', signatureTimestamp: 20788, savedAt: Date.now() }))
+    storage.setItem(LAST_PLAYER_KEY, JSON.stringify({ playerId: 'abc12345', signatureTimestamp: 20788 }))
     storage.setItem('yt-client:unrelated', 'keep')
     vi.stubGlobal('localStorage', storage)
     const idb = createFakeIndexedDb()

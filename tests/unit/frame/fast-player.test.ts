@@ -10,8 +10,8 @@ const state = vi.hoisted(() => ({
   playerCreates: [] as string[],
   baseJsBody: undefined as string | undefined,
   baseJsFetchBarrier: undefined as (() => Promise<void>) | undefined,
-  fromCacheCalls: [] as string[],
-  cachedPlayer: undefined as { player_id: string, signature_timestamp: number, decipher: (url: string) => Promise<string> } | null | undefined,
+  knownPlayer: undefined as { playerId: string, signatureTimestamp: number } | undefined,
+  knownPlayerParts: undefined as ((id: string) => Promise<unknown>) | undefined,
   egressCalls: [] as { url: string, init: RequestInit }[],
   egressResponder: undefined as ((url: string, init: RequestInit) => Response | Promise<Response>) | undefined,
   fetchCalls: [] as { url: string, init?: RequestInit }[],
@@ -27,6 +27,11 @@ vi.mock('../../../src/engine/platform', async (importOriginal) => {
     loadedLib: () => ({ isExtensionExposed: () => state.extExposed }) as never,
   }
 })
+
+vi.mock('../../../src/frame/known-player', () => ({
+  knownPlayer: () => state.knownPlayer,
+  loadKnownPlayer: async (id: string) => state.knownPlayerParts?.(id),
+}))
 
 vi.mock('../../../src/frame/egress', () => ({
   egressFetch: vi.fn((url: string, init: RequestInit) => {
@@ -82,10 +87,6 @@ vi.mock('youtubei.js/web', async (importOriginal) => {
         }
         if (state.baseJsFetchBarrier) await state.baseJsFetchBarrier()
         return makePlayer(id)
-      },
-      fromCache: async (_cache: unknown, id: string) => {
-        state.fromCacheCalls.push(id)
-        return state.cachedPlayer === undefined ? makePlayer(id) : state.cachedPlayer
       },
     },
   }
@@ -187,13 +188,15 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
 
   beforeEach(() => {
     vi.resetModules()
+    // a player is good for three weeks from its own day
+    vi.setSystemTime(new Date('2026-12-05'))
     state.extExposed = true
     state.hasLiveSession = false
     state.playerCreates = []
     state.baseJsBody = undefined
     state.baseJsFetchBarrier = undefined
-    state.fromCacheCalls = []
-    state.cachedPlayer = undefined
+    state.knownPlayer = undefined
+    state.knownPlayerParts = undefined
     state.egressCalls = []
     state.egressResponder = undefined
     state.fetchCalls = []
@@ -218,6 +221,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -280,7 +284,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(sent.playbackContext.contentPlaybackContext.signatureTimestamp).toBe(20788)
   })
 
-  it('reuses armEarlyPlayerPrefetch and Player.fromCache on warm reload, and warms BotGuard off critical path when needed', async () => {
+  it('reuses armEarlyPlayerPrefetch on warm reload, and warms BotGuard off critical path when needed', async () => {
     writeLastPlayer(PLAYER_ID, 20788, true)
     const { armEarlyPlayerPrefetch } = await import('../../../src/engine/platform')
     armEarlyPlayerPrefetch(VIDEO, 20788)
@@ -293,8 +297,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     const source = await getSabrSource(VIDEO)
 
     expect(source.streamingUrl).toContain(`player=${PLAYER_ID}`)
-    expect(state.fromCacheCalls).toEqual([PLAYER_ID])
-    expect(state.playerCreates).toEqual([])
+    expect(state.playerCreates).toEqual([PLAYER_ID])
     // Only the single armed /player request ran, no second /player or /watch playback read!
     expect(state.fetchCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(1)
     expect(state.fetchCalls.some((c) => c.url.includes('/watch'))).toBe(false)
@@ -378,28 +381,19 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     await vi.waitFor(() => expect(earlyCancelled).toBe(true))
   })
 
-  it('falls back to /watch when Player.fromCache misses, /player errors or refuses, clearLastPlayer runs, or forceWatchPage is set', async () => {
+  it('falls back to /watch when /player errors or refuses, clearLastPlayer runs, or forceWatchPage is set', async () => {
     state.extExposed = false
-    writeLastPlayer(PLAYER_ID, 20788, true)
-
-    // 1. IndexedDB cache miss clears LAST_PLAYER_KEY and falls back to /watch.
-    state.cachedPlayer = null
     const { getSabrSource } = await import('../../../src/frame/innertube')
     state.fetchResponder = () => new Response(okWatchHtml(VIDEO, false))
-    await getSabrSource(VIDEO)
-    expect(state.fetchCalls.filter((c) => c.url.includes('/watch'))).toHaveLength(1)
-    expect(readLastPlayer()).toBeUndefined()
 
-    // 2. HTTP 400 on /player clears stale hint and falls back to /watch.
+    // 1. HTTP 400 on /player clears stale hint and falls back to /watch.
     writeLastPlayer(PLAYER_ID, 20788, true)
-    state.fetchCalls.length = 0
-    state.cachedPlayer = undefined
     state.egressResponder = (url) => url === PLAYER_ENDPOINT ? new Response('bad request', { status: 400 }) : new Response(null)
     await getSabrSource(SECOND_VIDEO)
     expect(state.fetchCalls.filter((c) => c.url.includes(`/watch?v=${SECOND_VIDEO}`))).toHaveLength(1)
     expect(readLastPlayer()).toBeUndefined()
 
-    // 3. HTTP 200 UNPLAYABLE keeps LAST_PLAYER_KEY and falls back to /watch.
+    // 2. HTTP 200 UNPLAYABLE keeps LAST_PLAYER_KEY and falls back to /watch.
     writeLastPlayer(PLAYER_ID, 20788, true)
     state.fetchCalls.length = 0
     state.fetchResponder = () => new Response(okWatchHtml(VIDEO, true))
@@ -410,7 +404,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(readLastPlayer()).toBeDefined()
     expect(state.fetchCalls.filter((c) => c.url.includes(`/watch?v=${VIDEO}`))).toHaveLength(1)
 
-    // 4. forceWatchPage = true bypasses fast /player completely even with memory + storage hint present.
+    // 3. forceWatchPage = true bypasses fast /player completely even with memory + storage hint present.
     state.egressCalls.length = 0
     state.fetchCalls.length = 0
     state.egressResponder = (url) => url === PLAYER_ENDPOINT
@@ -420,13 +414,132 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
     expect(state.fetchCalls.filter((c) => c.url.includes(`v=${VIDEO}`))).toHaveLength(1)
 
-    // 5. clearLastPlayer() clears both disk and in-memory hint (used by playback.ts refreshSession).
+    // 4. clearLastPlayer() clears both disk and in-memory hint (used by playback.ts refreshSession).
     clearLastPlayer()
     state.egressCalls.length = 0
     state.fetchCalls.length = 0
     await getSabrSource(SECOND_VIDEO)
     expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
     expect(state.fetchCalls.filter((c) => c.url.includes(`v=${SECOND_VIDEO}`))).toHaveLength(1)
+  })
+
+  describe('with the player that FTube came with', () => {
+    const SHIPPED = { playerId: '4c4e7363', signatureTimestamp: 20790 }
+    const shipped = { player_id: SHIPPED.playerId, signature_timestamp: SHIPPED.signatureTimestamp, decipher: async (url: string) => `${url}&player=${SHIPPED.playerId}` }
+    const askedFor = () => state.egressCalls.filter(({ url }) => url === PLAYER_ENDPOINT).map(({ init }) =>
+      (JSON.parse(new TextDecoder().decode(init.body as ArrayBuffer)) as { playbackContext: { contentPlaybackContext: { signatureTimestamp: number } } }).playbackContext.contentPlaybackContext.signatureTimestamp)
+    const pagesRead = () => state.fetchCalls.map(({ url }) => url).filter(url => url.startsWith('https://www.youtube.com/watch'))
+
+    beforeEach(() => {
+      state.extExposed = false
+      state.knownPlayer = SHIPPED
+      state.knownPlayerParts = async (id) => id === SHIPPED.playerId ? shipped : undefined
+      state.egressResponder = url => url === PLAYER_ENDPOINT ? Response.json(okPlayerPayload(VIDEO)) : new Response(null)
+    })
+
+    it('asks for a first video while that player is on its way, and loads no other for the next', async () => {
+      const { promise: parts, resolve: arrive } = Promise.withResolvers<unknown>()
+      state.knownPlayerParts = () => parts
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      const source = getSabrSource(VIDEO)
+      await vi.waitFor(() => expect(askedFor()).toEqual([SHIPPED.signatureTimestamp]))
+      arrive(shipped)
+      expect((await source).streamingUrl).toContain(`player=${SHIPPED.playerId}`)
+
+      await vi.waitFor(() => expect(state.fetchCalls.map(({ url }) => url)).toContain('https://www.youtube.com/?app=desktop'))
+      expect((await getSabrSource(SECOND_VIDEO)).streamingUrl).toContain(`player=${SHIPPED.playerId}`)
+      expect(pagesRead()).toEqual([])
+      expect(state.playerCreates).toEqual([])
+    })
+
+    it('loads the whole of that player where YouTube does not give its parts', async () => {
+      state.knownPlayerParts = async () => { throw new Error('no part') }
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      expect((await getSabrSource(VIDEO)).streamingUrl).toContain(`player=${SHIPPED.playerId}`)
+      expect(state.playerCreates).toEqual([SHIPPED.playerId])
+      expect(pagesRead()).toEqual([])
+    })
+
+    it('loads it again with the press where it did not come while the pointer rested on the card', async () => {
+      state.knownPlayerParts = undefined
+      state.baseJsFetchBarrier = async () => { throw new Error('the connection is gone') }
+      const { getSabrSource, prefetchInitialPlayerResponse } = await import('../../../src/frame/innertube')
+      expect(await prefetchInitialPlayerResponse(VIDEO, 'card', false, { fastOnly: true })).toBeDefined()
+      await new Promise(resolve => setTimeout(resolve, 10))
+      state.baseJsFetchBarrier = undefined
+      expect((await getSabrSource(VIDEO, 'card')).streamingUrl).toContain(`player=${SHIPPED.playerId}`)
+      expect(askedFor()).toEqual([SHIPPED.signatureTimestamp])
+    })
+
+    it('uses no answer that comes after YouTube refused its player for another video', async () => {
+      const { promise: answer, resolve: arrive } = Promise.withResolvers<Response>()
+      state.egressResponder = url => url === PLAYER_ENDPOINT ? answer : new Response(null)
+      const { prefetchInitialPlayerResponse } = await import('../../../src/frame/innertube')
+      const { clearLastPlayer: refuse } = await import('../../../src/engine/last-player')
+      const pending = prefetchInitialPlayerResponse(VIDEO, 'card', false, { fastOnly: true })
+      await vi.waitFor(() => expect(askedFor()).toHaveLength(1))
+      refuse()
+      arrive(Response.json(okPlayerPayload(VIDEO)))
+      expect(await pending).toBeUndefined()
+      expect(readLastPlayer()).toBeUndefined()
+    })
+
+    it("reads YouTube's Home with the first video also while a check from before an engine restart still counts", async () => {
+      state.hasLiveSession = true
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      await getSabrSource(VIDEO)
+      await vi.waitFor(() => expect(state.fetchCalls.map(({ url }) => url)).toContain('https://www.youtube.com/?app=desktop'))
+    })
+
+    it("takes the watch page's player once YouTube refused that one, also where it arrives only then", async () => {
+      const { promise: parts, resolve: arrive } = Promise.withResolvers<unknown>()
+      state.knownPlayerParts = async (id) => id === SHIPPED.playerId ? parts : undefined
+      state.fetchResponder = () => new Response(okWatchHtml(VIDEO, true))
+      state.egressResponder = url => new Response(null, { status: url === PLAYER_ENDPOINT ? 400 : 200 })
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      expect((await getSabrSource(VIDEO)).streamingUrl).toContain(`player=${PLAYER_ID}`)
+      expect(askedFor()).toEqual([SHIPPED.signatureTimestamp])
+      expect(pagesRead()).toHaveLength(1)
+      arrive(shipped)
+      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(readLastPlayer()).toMatchObject({ playerId: PLAYER_ID })
+    })
+
+    it.each([
+      ['that player', SHIPPED, SHIPPED.playerId],
+      ["YouTube's own once that one is too old", undefined, PLAYER_ID],
+    ])('has %s ready while a visitor looks for a video', async (_, known, playerId) => {
+      state.knownPlayer = known
+      const { warmPlaybackResources } = await import('../../../src/frame/innertube')
+      warmPlaybackResources()
+      await vi.waitFor(() => expect(readLastPlayer()).toMatchObject({ playerId }))
+      expect(state.playerCreates).toEqual(known ? [] : [PLAYER_ID])
+    })
+
+    it("leaves YouTube's Home for later while a slow line is busy with the video", async () => {
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      const { noteStart } = await import('../../../src/engine/slow-start')
+      noteStart(3_400)
+      await getSabrSource(VIDEO)
+      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(state.fetchCalls.map(({ url }) => url)).not.toContain('https://www.youtube.com/?app=desktop')
+    })
+
+    it('asks with it when the pointer rests on a card', async () => {
+      const { prefetchInitialPlayerResponse } = await import('../../../src/frame/innertube')
+      expect(await prefetchInitialPlayerResponse(VIDEO, 'card', false, { fastOnly: true })).toBeDefined()
+      expect(askedFor()).toEqual([SHIPPED.signatureTimestamp])
+    })
+
+    it("builds the player that this browser has at the engine's start, and loads none", async () => {
+      const { initInnertube } = await import('../../../src/frame/innertube')
+      initInnertube()
+      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(readLastPlayer()).toBeUndefined()
+      writeLastPlayer(PLAYER_ID, 20788, true)
+      initInnertube()
+      await vi.waitFor(() => expect(state.playerCreates).toEqual([PLAYER_ID]))
+    })
   })
 
   it('starts a first video from /player when YouTube refuses its watch page, and the next one with no page at all (APP-2260)', async () => {
@@ -458,7 +571,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(state.egressCalls.some(({ url }) => url === PLAYER_ENDPOINT)).toBe(asks)
   })
 
-  it('uses fast /player without visitorData or params on warm card clicks, while cold card clicks keep GET /watch with pp and X-Goog-Visitor-Id', async () => {
+  it('asks /player without visitorData or params for a clicked card, and GET /watch with its pp and X-Goog-Visitor-Id where no player is at hand', async () => {
     await wireDirectRealmFetch()
     const { prefetchInitialPlayerResponse, getSabrSource } = await import('../../../src/frame/innertube')
 

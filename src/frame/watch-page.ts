@@ -372,16 +372,17 @@ export const fetchPlayerResponse = (
 /**
  * Reads youtube.com's home HTML once before any watch page has been opened to feed its `window.ytAtN` challenge and
  * `PLAYER_JS_URL` to BotGuard and the player cache while the viewer is browsing non-watch pages. Returns false if a
- * watch read or warmup has already started.
+ * watch read or warmup has already started. With `later` it is read once the check asks for it (`takePageChallenge`).
  */
 export const warmChallengePage = (
   visitorData?: Promise<string>,
   onPlayerId?: (playerId: string, jsUrl: string) => void,
+  later = false,
 ) => {
   if (hasStartedRead) return false
   hasStartedRead = true
   lastWarm = { visitorData }
-  unusedChallenge = readHome(visitorData, onPlayerId)
+  if (!later) unusedChallenge = readHome(visitorData, onPlayerId)
   firstRead.resolve()
   return true
 }

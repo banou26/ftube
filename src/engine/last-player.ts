@@ -4,7 +4,8 @@ import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 export const LAST_PLAYER_KEY = 'yt-client:last-player'
 export const PLAYER_ENDPOINT = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false'
 
-const LAST_PLAYER_TTL_MS = 7 * 24 * 60 * 60 * 1_000
+// YouTube played with players of up to 32 days, and with none of 51 or more (measured 2026-12-25)
+const PLAYER_DAYS = 21
 const PLAYER_ID_RE = /^[\w-]+$/
 
 export type StoredLastPlayer = {
@@ -13,19 +14,18 @@ export type StoredLastPlayer = {
   directSafe: boolean
 }
 
-/** Reads the last resolved player id and signature timestamp from localStorage, or undefined if missing or expired. */
+/** Whether YouTube is sure to take a player still. It numbers them by the day since 1970. */
+export const isYoung = (signatureTimestamp: number, now = Date.now) =>
+  Math.abs(now() / 86_400_000 - signatureTimestamp) < PLAYER_DAYS
+
+/** Reads the last resolved player id and signature timestamp from localStorage, or undefined if missing or too old. */
 export const readLastPlayer = (now = Date.now): StoredLastPlayer | undefined => {
   try {
     const raw = localStorage.getItem(LAST_PLAYER_KEY)
     if (!raw) return undefined
-    const parsed = JSON.parse(raw) as Partial<StoredLastPlayer> & { savedAt?: unknown }
+    const parsed = JSON.parse(raw) as Partial<StoredLastPlayer>
     if (typeof parsed.playerId !== 'string' || !PLAYER_ID_RE.test(parsed.playerId)) return undefined
-    if (typeof parsed.signatureTimestamp !== 'number' || !Number.isFinite(parsed.signatureTimestamp) || parsed.signatureTimestamp <= 0) {
-      return undefined
-    }
-    if (typeof parsed.savedAt !== 'number' || !Number.isFinite(parsed.savedAt) || now() - parsed.savedAt >= LAST_PLAYER_TTL_MS) {
-      return undefined
-    }
+    if (typeof parsed.signatureTimestamp !== 'number' || !isYoung(parsed.signatureTimestamp, now)) return undefined
     return {
       playerId: parsed.playerId,
       signatureTimestamp: parsed.signatureTimestamp,
@@ -37,15 +37,10 @@ export const readLastPlayer = (now = Date.now): StoredLastPlayer | undefined => 
 }
 
 /** Persists the last resolved player id and signature timestamp for fast warm-reload and SPA /player opens. */
-export const writeLastPlayer = (playerId: string, signatureTimestamp: number, directSafe: boolean, now = Date.now) => {
+export const writeLastPlayer = (playerId: string, signatureTimestamp: number, directSafe: boolean) => {
   if (!PLAYER_ID_RE.test(playerId) || !Number.isFinite(signatureTimestamp) || signatureTimestamp <= 0) return false
   try {
-    localStorage.setItem(LAST_PLAYER_KEY, JSON.stringify({
-      playerId,
-      signatureTimestamp,
-      savedAt: now(),
-      directSafe,
-    }))
+    localStorage.setItem(LAST_PLAYER_KEY, JSON.stringify({ playerId, signatureTimestamp, directSafe }))
     return true
   } catch {
     return false

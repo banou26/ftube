@@ -1,3 +1,4 @@
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
@@ -7,6 +8,16 @@ test('disabling Video preview on hover stops mouse previews across all 5 card su
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await hideFknNotice(page)
   await installMockPlayback(page)
+  await installEngineHook(page, () => {
+    const asked: unknown[][] = []
+    Object.assign(window, { asked })
+    return {
+      call: ({ method, args, next }) => {
+        if (method === 'prefetchPlayback') asked.push(args)
+        return next(...args)
+      },
+    }
+  })
 
   // Turn hover preview off through Settings UI.
   await page.goto('/settings?section=home')
@@ -25,6 +36,9 @@ test('disabling Video preview on hover stops mouse previews across all 5 card su
   await page.waitForTimeout(100)
   await expect(searchRow.locator('video')).toHaveCount(0)
   await expect(searchRow.locator('[data-painted]')).toHaveCount(0)
+  // the video under the pointer is asked for ahead instead, in a browser that never played one too
+  expect(await page.evaluate(() => localStorage.getItem('yt-client:last-player'))).toBeNull()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { asked: unknown[][] }).asked)).toContainEqual(['dockvid0001', 'params-dockvid0001', { fastOnly: true }])
 
   const trigger = searchRow.locator('button[aria-label^="Preview "]')
   await trigger.focus()

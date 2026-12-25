@@ -23,7 +23,7 @@ test('a returning visitor\'s early request for the video goes to YouTube only fr
     early.push(new URL(route.request().headers().origin!).hostname)
     return route.abort()
   })
-  await page.addInitScript(() => localStorage.setItem('yt-client:last-player', JSON.stringify({ playerId: '05692067', signatureTimestamp: 20788, savedAt: Date.now(), directSafe: true })))
+  await page.addInitScript(() => localStorage.setItem('yt-client:last-player', JSON.stringify({ playerId: '05692067', signatureTimestamp: Math.floor(Date.now() / 86_400_000), directSafe: true })))
   for (const site of [origin, laneOrigin(origin)]) {
     await page.goto(`${site}/watch?v=aqz-KE-bpKQ`)
     await expect(page.locator('header')).toBeVisible()

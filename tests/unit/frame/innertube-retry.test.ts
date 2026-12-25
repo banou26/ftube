@@ -94,6 +94,8 @@ vi.mock('../../../src/frame/botguard', () => ({
 
 vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn() }))
 
+vi.mock('../../../src/frame/known-player', () => ({ knownPlayer: () => undefined, loadKnownPlayer: async () => undefined }))
+
 const VIDEO = 'dQw4w9WgXcQ'
 
 // lets the builds the module starts on load settle, failures included

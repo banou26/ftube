@@ -15,7 +15,7 @@ import { markStartup, onStartupMilestone } from './perf'
 import { startEngine } from './engine/client'
 import { warmAgentHost } from './engine/agent-host'
 import { readLastPlayer } from './engine/last-player'
-import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch, hasActiveVideoPlayback, setShellUpdateTakenHandler } from './engine/platform'
+import { armEarlyPlayerPrefetch, hasActiveVideoPlayback, setShellUpdateTakenHandler } from './engine/platform'
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { looksForSavedSignIn } from './engine/saved-sign-in'
 import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
@@ -357,9 +357,8 @@ const bootVideoId = bootPath === '/watch' && !cardParamsIn(history.state)
       : undefined
 if (bootVideoId && !readSignedIn()) {
   const lastPlayer = readLastPlayer()
-  if (!lastPlayer?.directSafe) armEarlyWatchPrefetch(bootVideoId)
-  // elsewhere the engine asks for the same through the extension, and needs no watch page either
-  else if (stepEnabled('direct') && innertubeAnswers(location.hostname)) armEarlyPlayerPrefetch(bootVideoId, lastPlayer.signatureTimestamp)
+  // elsewhere the engine asks for the same through the extension
+  if (lastPlayer?.directSafe && stepEnabled('direct') && innertubeAnswers(location.hostname)) armEarlyPlayerPrefetch(bootVideoId, lastPlayer.signatureTimestamp)
 }
 
 let readySource: Awaited<ReturnType<typeof startEngine>> | undefined

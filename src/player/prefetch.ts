@@ -3,7 +3,6 @@ import type { PrefetchPlaybackOptions } from '../frame/protocol'
 import { useRef } from 'preact/hooks'
 
 import { startEngine } from '../engine/client'
-import { readLastPlayer } from '../engine/last-player'
 import { keptVideos } from '../offline/store'
 import { getSettings } from '../settings'
 import { placeOf } from './places'
@@ -76,7 +75,6 @@ export const usePrefetchOnIntent = (videoId: string, playerParams?: string) => {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   return {
     onPointerEnter: () => {
-      if (playerParams && !readLastPlayer()) return
       clearTimeout(timer.current)
       timer.current = setTimeout(
         () => (playerParams

@@ -335,6 +335,16 @@ describe('reading a watch page', () => {
     expect(fetched).toEqual(['https://www.youtube.com/?app=desktop', 'https://www.youtube.com/watch?v=video-2&app=desktop'])
   })
 
+  it("reads Home's page for later only once YouTube's check asks for it", async () => {
+    const { takePageChallenge, warmChallengePage } = await import('../../../src/frame/watch-page')
+    pages.push(watchPage())
+    expect(warmChallengePage(undefined, undefined, true)).toBe(true)
+    await immediate()
+    expect(fetched).toEqual([])
+    expect(await takePageChallenge()).toEqual(CHALLENGE)
+    expect(fetched).toEqual([HOME])
+  })
+
   it('skips null and script assignments before the real ytInitialPlayerResponse across streamed chunks', async () => {
     const realPage = watchPage()
     const prMarker = 'var ytInitialPlayerResponse = '

@@ -13,6 +13,7 @@ import { base64ToU8, FormatKeyUtils } from 'googlevideo/utils'
 
 import { MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_ERROR, toStandaloneBuffer } from '../downloads/bytes'
 import { estimateTrimmedBytes, normalizeTrimRange } from '../downloads/trim'
+import { clearLastPlayer } from '../engine/last-player'
 import { egressFetch } from './egress'
 import { codecLabel } from './formats'
 import { getSabrSource } from './innertube'
@@ -278,6 +279,7 @@ const createDownloadFetch = (
         redirect: 'manual',
       }, signal)
       if (response.status === 403 && attempt === 0) {
+        clearLastPlayer()
         await response.body?.cancel().catch(() => {})
         const refreshed = await recoverPoToken()
         return perform(input, init, attempt + 1, refreshed ? base64ToU8(refreshed) : undefined)

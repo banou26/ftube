@@ -336,8 +336,7 @@ describe('starting the platform', () => {
       },
     })
 
-    const { armEarlyWatchPrefetch, startPlatform } = await import('../../../src/engine/platform')
-    armEarlyWatchPrefetch('01HtjRF8I7E')
+    const { startPlatform } = await import('../../../src/engine/platform')
     let started = false
     const startPromise = startPlatform().then((api) => {
       started = true
@@ -346,7 +345,6 @@ describe('starting the platform', () => {
 
     await vi.waitFor(() => expect(docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY')?.size).toBe(1))
     expect(started).toBe(false)
-    expect(extensionFetch).not.toHaveBeenCalled()
 
     exposed = true
     for (const listener of docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY') ?? []) listener()
@@ -355,11 +353,7 @@ describe('starting the platform', () => {
     expect(relayWorker).not.toHaveBeenCalled()
     expect(observedCallback).toBeUndefined()
     expect(docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY')?.size).toBe(0)
-    expect(extensionFetch).toHaveBeenCalledTimes(1)
-    expect(extensionFetch.mock.calls[0]![0]).toBe('https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop')
-
-    const matchReply = await platform.extFetch('https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', { method: 'GET' })
-    expect(matchReply?.status).toBe(200)
+    expect((await platform.extFetch('https://www.youtube.com/watch?v=01HtjRF8I7E', { method: 'GET' }))?.status).toBe(200)
     expect(extensionFetch).toHaveBeenCalledTimes(1)
 
     triggerBrokerLoad()
@@ -367,241 +361,55 @@ describe('starting the platform', () => {
     expect(relayWorker).not.toHaveBeenCalled()
   })
 
-  it('skips consuming armed watch prefetch on visitor-header or non-GET requests and forwards abort', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    isExtensionExposed.mockReturnValue(true)
-    relayWorker.mockResolvedValue(undefined)
-    let prefetchSignal!: AbortSignal
-    extensionFetch
-      .mockImplementationOnce((_url: string, init: RequestInit) => {
-        prefetchSignal = init.signal!
-        return new Promise((_resolve, reject) => {
-          prefetchSignal.addEventListener('abort', () => reject(prefetchSignal.reason), { once: true })
-        })
-      })
-      .mockImplementation(async () => new Response('fresh', { status: 200 }))
-
-    const { armEarlyWatchPrefetch, startPlatform } = await import('../../../src/engine/platform')
-    armEarlyWatchPrefetch('01HtjRF8I7E')
-    const platform = await startPlatform()
-    expect(extensionFetch).toHaveBeenCalledTimes(1)
-
-    const withVisitor = await platform.extFetch('https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', {
-      method: 'GET',
-      headers: { 'x-goog-visitor-id': 'VISITOR' },
-    })
-    expect(withVisitor?.status).toBe(200)
-    expect(extensionFetch).toHaveBeenCalledTimes(2)
-    expect(prefetchSignal.aborted).toBe(false)
-
-    const abort = new AbortController()
-    const cancelPromise = platform.extFetch(
-      'https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop',
-      { method: 'GET' },
-      abort.signal,
-    )
-    abort.abort(new DOMException('Aborted', 'AbortError'))
-    await expect(cancelPromise).rejects.toThrow()
-    expect(prefetchSignal.aborted).toBe(true)
-
-    armEarlyWatchPrefetch('dQw4w9WgXcQ')
-    expect(extensionFetch).toHaveBeenCalledTimes(3)
-    await vi.advanceTimersByTimeAsync(15_000)
-    const afterExpiry = await platform.extFetch('https://www.youtube.com/watch?v=dQw4w9WgXcQ&app=desktop', { method: 'GET' })
-    expect(afterExpiry?.status).toBe(200)
-    expect(extensionFetch).toHaveBeenCalledTimes(4)
-
-    vi.useRealTimers()
-  })
-
-  it('aborts the consumed earlyWatch signal once its response body finishes or is cancelled', async () => {
-    isExtensionExposed.mockReturnValue(true)
-    relayWorker.mockResolvedValue(undefined)
-    const signals: AbortSignal[] = []
-    const controllers: ReadableStreamDefaultController<Uint8Array>[] = []
-    extensionFetch.mockImplementation(async (_url: string, init: RequestInit) => {
-      signals.push(init.signal!)
-      return new Response(new ReadableStream<Uint8Array>({
-        start(controller) {
-          controllers.push(controller)
-          controller.enqueue(new TextEncoder().encode('watch-body'))
-        },
-      }), { status: 200 })
-    })
-
-    const { armEarlyWatchPrefetch, startPlatform } = await import('../../../src/engine/platform')
-    armEarlyWatchPrefetch('01HtjRF8I7E')
-    const platform = await startPlatform()
-
-    const eofReply = await platform.extFetch('https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', { method: 'GET' })
-    expect(signals[0]!.aborted).toBe(false)
-    controllers[0]!.close()
-    expect(await new Response(eofReply?.body).text()).toBe('watch-body')
-    await vi.waitFor(() => expect(signals[0]!.aborted).toBe(true))
-
-    armEarlyWatchPrefetch('dQw4w9WgXcQ')
-    const cancelReply = await platform.extFetch('https://www.youtube.com/watch?v=dQw4w9WgXcQ&app=desktop', { method: 'GET' })
-    expect(signals[1]!.aborted).toBe(false)
-    await cancelReply?.body?.cancel()
-    await vi.waitFor(() => expect(signals[1]!.aborted).toBe(true))
-  })
-
-  it('clears armed earlyWatch prefetch on pagehide and abortEgress, and takes an extension that shows after the relay or with it', async () => {
-    let exposed = false
-    isExtensionExposed.mockImplementation(() => exposed)
-    const signals: AbortSignal[] = []
-    extensionFetch.mockImplementation(async (_url: string, init: RequestInit) => {
-      signals.push(init.signal!)
-      return new Response('watch-late', { status: 200 })
-    })
-
-    let brokerTrigger!: () => void
-    const docListeners = new Map<string, Set<() => void>>()
-    const pageListeners = new Map<string, Set<(event: { persisted?: boolean }) => void>>()
-    vi.stubGlobal('MutationObserver', class {
-      observe() {}
-      disconnect() {}
-    })
-    vi.stubGlobal('window', {
-      addEventListener: (type: string, listener: (event: { persisted?: boolean }) => void) => {
-        const set = pageListeners.get(type) ?? new Set()
-        set.add(listener)
-        pageListeners.set(type, set)
-      },
-      removeEventListener: (type: string, listener: (event: { persisted?: boolean }) => void) => {
-        pageListeners.get(type)?.delete(listener)
-      },
-    })
+  it('needs no relay where the extension is there by the time the broker loads', async () => {
+    let load!: () => void
+    vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
     vi.stubGlobal('document', {
       documentElement: {},
-      addEventListener: (type: string, listener: () => void) => {
-        const set = docListeners.get(type) ?? new Set()
-        set.add(listener)
-        docListeners.set(type, set)
-      },
-      removeEventListener: (type: string, listener: () => void) => {
-        docListeners.get(type)?.delete(listener)
-      },
-      createElement: () => {
-        const listeners = new Map<string, () => void>()
-        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
-      },
-      body: {
-        appendChild: (element: { listeners: Map<string, () => void> }) => {
-          brokerTrigger = () => element.listeners.get('load')?.()
-        },
-      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      createElement: () => ({ addEventListener: (type: string, listener: () => void) => { if (type === 'load') load = listener } }),
+      body: { appendChild: () => {} },
     })
-
-    relayWorker.mockResolvedValue(undefined)
-    const mod1 = await import('../../../src/engine/platform')
-    mod1.armEarlyWatchPrefetch('relay-wins')
-    const platform1Promise = mod1.startPlatform()
-    brokerTrigger()
-    const platform1 = await platform1Promise
-    expect(extensionFetch).not.toHaveBeenCalled()
-
-    // Late exposure after relay won still starts the armed prefetch.
-    exposed = true
-    for (const listener of docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY') ?? []) listener()
-    await vi.waitFor(() => expect(extensionFetch).toHaveBeenCalledTimes(1))
-    expect(signals[0]!.aborted).toBe(false)
-
-    // abortEgress aborts active prefetch and clears any pending armed URL.
-    mod1.abortPlatformEgress()
-    await vi.waitFor(() => expect(signals[0]!.aborted).toBe(true))
-    mod1.armEarlyWatchPrefetch('after-abort')
-    for (const listener of pageListeners.get('pagehide') ?? []) listener({ persisted: false })
-    expect(extensionFetch).toHaveBeenCalledTimes(2)
-    expect(signals[1]!.aborted).toBe(true)
-    void platform1
-
-    // Fresh module: an extension that is there by the time the broker loads needs no relay.
-    vi.resetModules()
-    extensionFetch.mockClear()
-    exposed = false
-    docListeners.clear()
-    pageListeners.clear()
-    vi.stubGlobal('document', {
-      documentElement: {},
-      addEventListener: (type: string, listener: () => void) => {
-        const set = docListeners.get(type) ?? new Set()
-        set.add(listener)
-        docListeners.set(type, set)
-      },
-      removeEventListener: (type: string, listener: () => void) => {
-        docListeners.get(type)?.delete(listener)
-      },
-      createElement: () => {
-        const listeners = new Map<string, () => void>()
-        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
-      },
-      body: {
-        appendChild: (element: { listeners: Map<string, () => void> }) => {
-          brokerTrigger = () => element.listeners.get('load')?.()
-        },
-      },
-    })
-    relayWorker.mockClear()
-    const mod2 = await import('../../../src/engine/platform')
-    mod2.armEarlyWatchPrefetch('with-the-load')
-    const platform2Promise = mod2.startPlatform()
-    exposed = true
-    brokerTrigger()
-    await platform2Promise
-    expect(extensionFetch).toHaveBeenCalledTimes(1)
-    expect(extensionFetch.mock.calls[0]![0]).toBe('https://www.youtube.com/watch?v=with-the-load&app=desktop')
+    const { startPlatform } = await import('../../../src/engine/platform')
+    const started = startPlatform()
+    isExtensionExposed.mockReturnValue(true)
+    load()
+    await started
     expect(relayWorker).not.toHaveBeenCalled()
   })
 
-  it('clears armed earlyWatch prefetch before tunnel fallback when /watch arrives prior to late exposure', async () => {
-    let exposed = false
-    isExtensionExposed.mockImplementation(() => exposed)
-    extensionFetch.mockImplementation(async () => new Response('unexpected', { status: 200 }))
-
-    let brokerTrigger!: () => void
-    const docListeners = new Map<string, Set<() => void>>()
-    vi.stubGlobal('MutationObserver', class {
-      observe() {}
-      disconnect() {}
-    })
-    vi.stubGlobal('document', {
-      documentElement: {},
-      addEventListener: (type: string, listener: () => void) => {
-        const set = docListeners.get(type) ?? new Set()
-        set.add(listener)
-        docListeners.set(type, set)
-      },
-      removeEventListener: (type: string, listener: () => void) => {
-        docListeners.get(type)?.delete(listener)
-      },
-      createElement: () => {
-        const listeners = new Map<string, () => void>()
-        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
-      },
-      body: {
-        appendChild: (element: { listeners: Map<string, () => void> }) => {
-          brokerTrigger = () => element.listeners.get('load')?.()
-        },
-      },
-    })
-
+  it("ends an early /player request with the engine's own requests, when the page goes, and after 15 s", async () => {
+    vi.useFakeTimers()
     relayWorker.mockResolvedValue(undefined)
-    const { armEarlyWatchPrefetch, startPlatform } = await import('../../../src/engine/platform')
-    armEarlyWatchPrefetch('tunnel-first')
-    const startPromise = startPlatform()
-    brokerTrigger()
-    const platform = await startPromise
-
-    const tunnelReply = await platform.extFetch('https://www.youtube.com/watch?v=tunnel-first&app=desktop', { method: 'GET' })
-    expect(tunnelReply).toBeNull()
-
-    // Exposure arrives afterwards: late watcher was stopped, so no duplicate /watch prefetch fires.
-    exposed = true
-    for (const listener of docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY') ?? []) listener()
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(extensionFetch).not.toHaveBeenCalled()
+    let leave!: (event: { persisted: boolean }) => void
+    vi.stubGlobal('window', {
+      addEventListener: (type: string, listener: typeof leave) => { if (type === 'pagehide') leave = listener },
+      removeEventListener: () => {},
+    })
+    const signals: AbortSignal[] = []
+    vi.stubGlobal('fetch', (_url: string, { signal }: RequestInit) => {
+      signals.push(signal!)
+      return new Promise(() => {})
+    })
+    const { abortPlatformEgress, armEarlyPlayerPrefetch, startPlatform } = await import('../../../src/engine/platform')
+    await startPlatform()
+    const ended = () => signals.map(({ aborted }) => aborted)
+    armEarlyPlayerPrefetch('video-1', 20788)
+    abortPlatformEgress()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(ended()).toEqual([true])
+    armEarlyPlayerPrefetch('video-2', 20788)
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(ended()).toEqual([true, false])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(ended()).toEqual([true, true])
+    armEarlyPlayerPrefetch('video-3', 20788)
+    leave({ persisted: true })
+    expect(ended()).toEqual([true, true, false])
+    leave({ persisted: false })
+    expect(ended()).toEqual([true, true, true])
+    vi.useRealTimers()
   })
 
   it('pageFetch strips Cookie, injects youtube.com origin/referer, retries safe calls on BackgroundStoppedError, and releases signal', async () => {
