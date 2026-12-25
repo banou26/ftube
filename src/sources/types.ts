@@ -584,6 +584,8 @@ export type SourceWatchMeta = {
   byline?: SourceBylinePart[]
   collaborators?: SourceChannel[]
   related: SourceVideo[]
+  /** The mixes, playlists, albums and courses that youtube.com has among them. */
+  relatedPlaylists?: SourcePlaylist[]
   relatedCursor?: string
   relatedChips: SourceFeedChip[]
   /** The video youtube.com's own autoplay moves on to, often not the first related one. */

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import type { WatchTab } from '../components/watch-side-tabs'
 import type { WatchActionId } from '../components/watch-actions-layout'
 import type { PlaylistPanelData } from '../components/playlist-panel'
@@ -37,6 +38,7 @@ import { actionTooltipStyle, LikePill } from '../components/like-pill'
 import LiveChat, { LiveChatTeaser } from '../components/live-chat'
 import { useOverScreenSettings } from '../components/over-screen-messages'
 import { openDownloadDialog } from '../downloads/store'
+import { PlaylistCard } from '../components/playlist-card'
 import PlaylistPanel from '../components/playlist-panel'
 import { QueuePanel } from '../components/queue-panel'
 import { Rail } from '../components/rail'
@@ -1179,6 +1181,9 @@ const RELATED_MORE_QUERY = gql(`
 
 type RelatedPage = RelatedVideosQuery['relatedVideos']
 
+/** youtube.com has a list at about the fourth place of its suggestions (measured 2026-12-25). Here they stand there together. */
+const VIDEOS_BEFORE_LISTS = 3
+
 /* youtube.com's page for a video that no longer exists, measured at 1280 px on 2026-11-10: its heading sits 32.5rem
    under the masthead at any height, below a 16.1rem picture this page leaves out, since www.youtube.com serves it */
 const unavailableStyle = css`
@@ -1433,6 +1438,13 @@ const WatchPage = () => {
       .filter((video, index, all) => all.findIndex(other => other.id === video.id) === index)
       .filter(video => matchesGlobalFeedRules(video, feedSettings, hideShorts, { ignoreWatched: true }) && !isDismissedVideo(dismissed, video))
     : undefined
+
+  const suggestionCards = (videos: readonly VideoCardData[], card: (video: VideoCardData) => ComponentChildren, compact?: boolean) => [
+    ...videos.slice(0, VIDEOS_BEFORE_LISTS).map(card),
+    ...(activeChipId === '' ? watch?.relatedPlaylists ?? [] : [])
+      .map(({ id, maker, ...list }) => <PlaylistCard key={id} id={id} {...list} channelName={maker} compact={compact} />),
+    ...videos.slice(VIDEOS_BEFORE_LISTS).map(card),
+  ]
 
   const selectChip = useCallback(async (chipId: string) => {
     if (chipId === activeChipId && !chipError) return
@@ -2058,7 +2070,7 @@ const WatchPage = () => {
                     ? (
                       <div className='related-grid'>
                         {related
-                          ? related.map(item => (
+                          ? suggestionCards(related, item => (
                             <VideoCard
                               key={item.id}
                               video={item.isShort ? { ...item, isShort: undefined } : item}
@@ -2072,7 +2084,7 @@ const WatchPage = () => {
                     : (
                       <div className='watch-side-content' ref={suggestionsListRef}>
                         {sidebarRelated
-                          ? sidebarRelated.map(item => <VideoCardCompact key={item.id} video={item} recommendable />)
+                          ? suggestionCards(sidebarRelated, item => <VideoCardCompact key={item.id} video={item} recommendable />, true)
                           : RELATED_SKELETON_KEYS.map(key => <VideoCardCompactSkeleton key={key} />)}
                       </div>
                     )}

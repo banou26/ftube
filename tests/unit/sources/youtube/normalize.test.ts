@@ -1110,6 +1110,16 @@ describe('youtube normalization', () => {
         content_id: 'rel2',
         content_type: 'VIDEO',
         metadata: { title: { text: 'Related two' } },
+      }, {
+        content_id: 'RDabc',
+        content_type: 'PLAYLIST',
+        content_image: { primary_thumbnail: { overlays: [{ badges: [{ icon_name: 'MIX', text: 'Mix' }] }] } },
+        metadata: { title: { text: 'Mix - Channel' }, metadata: { metadata_rows: [{ metadata_parts: [{ text: { text: 'Other, Third, and more' } }] }] } },
+        renderer_context: { command_context: { on_tap: { payload: { videoId: 'rel2' } } } },
+      }, {
+        content_id: 'UCseries',
+        content_type: 'SHOW',
+        metadata: { title: { text: 'A series that YouTube sells' } },
       }]],
     ])
     expect(normalizeWatchMeta({ contents_memo: memo }, 'abc')).toEqual({
@@ -1138,6 +1148,7 @@ describe('youtube normalization', () => {
         { id: 'rel1', title: 'Related one', durationSeconds: 60, badges: [], channel: { id: 'UC456', name: 'Other' } },
         { id: 'rel2', title: 'Related two', metaDelimiter: ' ', badges: [] },
       ],
+      relatedPlaylists: [{ id: 'RDabc', title: 'Mix - Channel', videoCountText: 'Mix', mixVideoId: 'rel2', mixNames: 'Other, Third, and more' }],
       chapters: [],
       heatmap: [],
       badges: [],

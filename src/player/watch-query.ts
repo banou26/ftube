@@ -96,6 +96,7 @@ export const WATCH_META_QUERY = gql(`
         notInterestedToken
         dontRecommendToken
       }
+      relatedPlaylists { id title thumbnail videoCountText maker pageLabel mixVideoId mixNames }
       playlist {
         id
         title

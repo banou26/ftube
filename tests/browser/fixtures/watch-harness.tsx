@@ -77,6 +77,7 @@ export type WatchHarnessOptions = {
   longTopics?: boolean
   chipDelays?: Record<string, number>
   relatedThumbnail?: string
+  relatedPlaylists?: { id: string, title: string, maker?: string, videoCountText?: string, mixVideoId?: string, mixNames?: string }[]
   hype?: {
     pointsText?: string
     exactPointsText?: string
@@ -252,6 +253,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
         isVerified: true,
       },
       related: baseRelated,
+      relatedPlaylists: options.relatedPlaylists,
       relatedCursor: withChips ? 'cursor:all:2' : undefined,
       relatedChips: topics,
       chapters: [],

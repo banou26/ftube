@@ -1648,7 +1648,8 @@ export const normalizePlaylistLockup = (input: unknown, { own = false }: { own?:
   if (!PLAYLIST_LOCKUPS.has(lockup.content_type ?? '') || isVideoLockup(lockup)) return undefined
   const id = lockup.content_id
   const title = presentText(lockup.metadata?.title)
-  if (!id || !title) return undefined
+  // a series that YouTube sells has a channel's id and no playlist (measured 2026-12-25)
+  if (!id || !title || id.startsWith('UC')) return undefined
   const image = lockup.content_image?.primary_thumbnail ?? lockup.content_image
   const badges = image?.overlays?.flatMap((overlay) => overlay.badges ?? []) ?? []
   // every playlist's press plays its first video, so that alone does not make a mix
@@ -2848,6 +2849,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     ...(memo.get('CompactVideo') ?? []).map(normalizeFeedVideo),
     ...(memo.get('LockupView') ?? []).map((node) => normalizeLockupVideo(node)),
   ].filter((video) => video !== undefined)
+  const relatedPlaylists = (memo.get('LockupView') ?? []).map((node) => normalizePlaylistLockup(node)).filter((list) => list !== undefined)
   const status = likeStatus(likeButtonView?.like_status_entity?.like_status ?? likeButtonView?.like_status)
     ?? (likeLegacy?.like_button?.is_toggled === true
       ? 'LIKE'
@@ -2917,6 +2919,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     byline: collaboration.byline,
     collaborators: collaboration.collaborators,
     related,
+    relatedPlaylists,
     relatedChips: [] as SourceFeedChip[],
     autoplayId: watchNext?.autoplay?.sets?.[0]?.autoplay_video?.payload?.videoId || undefined,
     playlist: normalizeWatchPlaylist(watchNext?.playlist),

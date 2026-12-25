@@ -76,6 +76,32 @@ test('a live stream whose chat is off has its suggestions beside it, and no chat
   expect(await page.evaluate(() => window.__watchHarness?.liveChatInitialCalls ?? 0)).toBe(0)
 })
 
+for (const [width, place] of [[1280, 'beside the player'], [390, 'under the video']] as const) {
+  test(`mixes and playlists come after the first videos ${place}, and only among all suggestions`, async ({ page }) => {
+    const host = await mount(page, {
+      withChips: true,
+      longDescription: true,
+      relatedPlaylists: [
+        { id: 'RDrel', title: 'Mix - Alpha Channel', videoCountText: 'Mix', mixVideoId: 'rel-all-1', mixNames: 'Alpha Channel, Beta Channel, and more' },
+        { id: 'PLrel', title: 'A long name of a playlist that needs a second line beside a small picture', maker: 'Gamma Channel', videoCountText: '24 videos' },
+      ],
+    })
+    await page.setViewportSize({ width, height: 780 })
+    const cards = host.locator('[data-kb-card="true"]')
+    await expect(cards.nth(3).getByRole('link').first()).toHaveAttribute('href', '/watch?v=rel-all-1&list=RDrel')
+    await expect(cards.nth(3).getByText('Alpha Channel, Beta Channel, and more')).toBeVisible()
+    await expect(cards.nth(4).getByRole('link').first()).toHaveAttribute('href', '/playlist?list=PLrel')
+    await expect(cards.nth(4).getByText('24 videos')).toBeVisible()
+    await expect(cards.nth(4).getByText('Gamma Channel')).toBeVisible()
+    await expect(cards.nth(5)).toContainText('Long Related Video 2')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+
+    await host.getByRole('button', { name: 'Music', exact: true }).first().click()
+    await expect(cards.first()).toContainText('Music Filtered Video 1')
+    await expect(cards.filter({ hasText: 'Mix - Alpha Channel' })).toHaveCount(0)
+  })
+}
+
 test('the tab row and transcript fit the player together and an explicit close releases the panel', async ({ page }) => {
   const host = await mount(page, { transcript: true })
   const aside = host.locator('aside.secondary')

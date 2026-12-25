@@ -178,10 +178,40 @@ export const playlistCardStyle = css`
   &:hover .card-meta {
     color: var(--text-primary);
   }
+
+  /* as a video's small card, with the picture beside the text */
+  &.compact .playlist-link {
+    display: grid;
+    grid-template: auto 1fr / var(--compact-thumb-width, 16.8rem) minmax(0, 1fr);
+    column-gap: 0.8rem;
+  }
+
+  &.compact .cover-stack {
+    grid-row: span 2;
+  }
+
+  &.compact .cover {
+    border-radius: 0.8rem;
+  }
+
+  &.compact .card-title {
+    margin-top: 0.6rem;
+    font-size: 1.4rem;
+    line-height: 2rem;
+  }
+
+  &.compact .card-meta {
+    align-items: flex-start;
+    font-size: 1.2rem;
+  }
+
+  &.compact .cover-actions {
+    display: none;
+  }
 `
 
 export const PlaylistCard = (
-  { id, title, highlight, thumbnail, videoCountText, updatedText, privacy, channelName, pageLabel, mixVideoId, mixNames, fallbackIcon: FallbackIcon }: {
+  { id, title, highlight, thumbnail, videoCountText, updatedText, privacy, channelName, pageLabel, mixVideoId, mixNames, compact, fallbackIcon: FallbackIcon }: {
     id: string
     highlight?: string
     title: string
@@ -193,6 +223,7 @@ export const PlaylistCard = (
     pageLabel?: string | null
     mixVideoId?: string | null
     mixNames?: string | null
+    compact?: boolean
     fallbackIcon?: PlaylistIcon
   },
 ) => {
@@ -202,7 +233,7 @@ export const PlaylistCard = (
   const square = thumbnail?.includes('.ytimg.com/s_p/')
   const meta = [channelName ?? mixNames, updatedText].filter(part => part !== undefined && part !== null && part !== '')
   return (
-    <div css={playlistCardStyle} className='card' data-kb-card='true' data-kb-card-key={`playlist:${id}`}>
+    <div css={playlistCardStyle} className={compact ? 'card compact' : 'card'} data-kb-card='true' data-kb-card-key={`playlist:${id}`}>
       <Link
         href={href}
         className='playlist-link'

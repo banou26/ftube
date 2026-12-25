@@ -276,6 +276,7 @@ const answers: Record<string, unknown> = {
       },
       byline: null,
       collaborators: null,
+      relatedPlaylists: null,
       relatedCursor: null,
       relatedChips: [],
       autoplayId: 'watch-related-video',
