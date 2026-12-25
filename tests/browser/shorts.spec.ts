@@ -45,7 +45,7 @@ const playing = (slide: Locator) =>
   expect.poll(() => slide.locator('video').evaluate(video => {
     const element = video as HTMLVideoElement
     return element.paused ? 0 : element.currentTime
-  }, undefined, { timeout: 1_000 }).catch(() => 0), { timeout: 120_000 }).toBeGreaterThan(0.3)
+  }, undefined, { timeout: 1_000 }).catch(() => 0), { timeout: 120_000, message: 'the Short did not play' }).toBeGreaterThan(0.3)
 
 const center = async (locator: Locator) => {
   const box = (await locator.boundingBox())!
@@ -280,6 +280,12 @@ test('YouTube still sends a channel\'s Shorts shelf, and that channel\'s next Sh
   await expect(later.nth(3)).toBeAttached({ timeout: 120_000 })
   const next = await later.evaluateAll(slides => slides.map(slide => (slide as HTMLElement).dataset.shortId!))
   expect(next.filter(id => ids.includes(id)), `none of the Shorts after it, ${next.join(' ')}, is the channel's`).not.toEqual([])
+})
+
+plainTest('a Short plays', { tag: ['@youtube', '@watchdog'] }, async ({ page }) => {
+  test.setTimeout(240_000)
+  await page.goto(`/shorts/${NAMED_SHORT}`)
+  await playing(page.locator(`[data-short-id="${NAMED_SHORT}"]`))
 })
 
 test('Shorts fills full viewport height and renders play, volume bar, fullscreen and counts', async ({ page }) => {

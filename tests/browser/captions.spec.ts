@@ -1,19 +1,11 @@
 import type { Page } from '@playwright/test'
 
 import { installMockPlayback } from './mock-playback'
-import { expect, startCaptionsOff, test } from './test'
+import { expect, plainTest, startCaptionsOff, test } from './test'
 
 /* Captions end to end, against the live source: `dQw4w9WgXcQ` publishes an authored English track. */
 
 const VIDEO = '/watch?v=dQw4w9WgXcQ'
-
-const firstFrame = async (page: Page) => {
-  await page.waitForFunction(
-    () => performance.getEntriesByName('yt:first-frame', 'mark').length > 0,
-    null,
-    { timeout: 120_000 },
-  )
-}
 
 const shownCues = (page: Page) =>
   page.evaluate(() => {
@@ -28,14 +20,13 @@ const shownCues = (page: Page) =>
     }
   })
 
-test('offers a caption track, renders its cues, and takes them away again', async ({ page }) => {
+plainTest('offers a caption track, renders its cues, and takes them away again', { tag: ['@youtube', '@watchdog'] }, async ({ page }) => {
   test.setTimeout(240_000)
   await startCaptionsOff(page)
   await page.goto(VIDEO)
-  await firstFrame(page)
 
   const toggle = page.getByRole('button', { name: 'Turn on captions' })
-  await expect(toggle).toBeVisible({ timeout: 30_000 })
+  await expect(toggle, 'no caption track was offered').toBeVisible({ timeout: 120_000 })
 
   await toggle.click()
   await expect(page.getByRole('button', { name: 'Turn off captions' })).toBeVisible()

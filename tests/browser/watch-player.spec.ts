@@ -3,7 +3,7 @@ import type { SourceWatchMeta } from '../../src/sources/types'
 
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
-import { expect, hideFknNotice, startCaptionsOff, test } from './test'
+import { expect, hideFknNotice, plainTest, startCaptionsOff, test } from './test'
 
 /* The watch page's player. One video's end and the keyboard run against the live source: `dQw4w9WgXcQ` is a 213 s static
    video with a related list. What FTube does after an end is checked on a made-up video. */
@@ -12,7 +12,7 @@ const VIDEO_ID = 'dQw4w9WgXcQ'
 
 const startPlayback = async (page: Page) => {
   const video = page.locator('video')
-  await expect(video).toBeVisible({ timeout: 60_000 })
+  await expect(video, 'no player came').toBeVisible({ timeout: 60_000 })
   await expect.poll(
     () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
     { timeout: 120_000, message: 'playback did not start' },
@@ -144,6 +144,18 @@ test('YouTube still gives the queue of a playlist beside its video', { tag: '@yo
   test.setTimeout(240_000)
   await page.goto(`/watch?v=${VIDEO_ID}&list=RD${VIDEO_ID}&index=1`)
   await expect(queueRows(page).nth(1).locator('a')).toHaveAttribute('href', new RegExp(`list=RD${VIDEO_ID}&index=2`), { timeout: 120_000 })
+})
+
+// YouTube lets a stream that it refuses play for its first minute, so the check jumps past that. It refuses none of VIDEO_ID's
+plainTest('a video plays, also past its first minute', { tag: ['@youtube', '@watchdog'] }, async ({ page }) => {
+  test.setTimeout(240_000)
+  await page.goto('/watch?v=aqz-KE-bpKQ')
+  const video = await startPlayback(page)
+  await video.evaluate((element) => { (element as HTMLVideoElement).currentTime = 150 })
+  await expect.poll(
+    () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
+    { timeout: 60_000, message: 'it did not play on from 2:30' },
+  ).toBeGreaterThan(152)
 })
 
 test('the miniplayer moves on in place, without leaving the page', async ({ page }) => {

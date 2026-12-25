@@ -2,7 +2,7 @@ import type { SourcePost } from '../../src/sources/types'
 
 import { holdAnswers, installMockChannel, mockVideos, releaseAnswer, still } from './mock-channel'
 import { installEngineHook } from './mock-engine'
-import { expect, test } from './test'
+import { expect, plainTest, test } from './test'
 
 const CHANNEL_ID = 'UCSMOQeBJ2RAnuFungnQOxLg'
 
@@ -69,19 +69,19 @@ test('names the tabs like youtube.com and sorts Videos by chips', async ({ page 
   await expect(first).toHaveAttribute('href', '/watch?v=oldvid00001')
 })
 
-test('YouTube still sorts a channel\'s videos, and gives its posts and its links', { tag: '@youtube' }, async ({ page }) => {
+plainTest('YouTube still sorts a channel\'s videos, and gives its posts and its links', { tag: ['@youtube', '@watchdog'] }, async ({ page }) => {
   await page.goto('/@RickAstleyYT/videos')
   const first = page.locator('main article a.thumb').first()
-  await expect(first).toHaveAttribute('href', /^\/watch\?v=/, { timeout: 60_000 })
+  await expect(first, 'no video came').toHaveAttribute('href', /^\/watch\?v=/, { timeout: 60_000 })
   const latest = (await first.getAttribute('href'))!
   await page.getByRole('button', { name: 'Oldest', exact: true }).click()
-  await expect(first).not.toHaveAttribute('href', latest, { timeout: 30_000 })
+  await expect(first, 'the oldest video did not come').not.toHaveAttribute('href', latest, { timeout: 30_000 })
   const tabs = page.getByRole('navigation', { name: 'Channel sections' })
   await tabs.getByRole('link', { name: 'Posts', exact: true }).click()
-  await expect(page.locator('main article.post').first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('main article.post').first(), 'no post came').toBeVisible({ timeout: 30_000 })
   await tabs.getByRole('link', { name: 'About', exact: true }).click()
   const about = page.getByRole('region', { name: 'About', exact: true })
-  await expect(about.locator('.about-links a').first()).toBeVisible({ timeout: 30_000 })
+  await expect(about.locator('.about-links a').first(), 'no link came').toBeVisible({ timeout: 30_000 })
   await expect(about.locator('.about-details li').first()).toBeVisible()
 })
 

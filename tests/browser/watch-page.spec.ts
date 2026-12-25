@@ -1,5 +1,5 @@
 import { installMockPlayback } from './mock-playback'
-import { expect, test } from './test'
+import { expect, plainTest, test } from './test'
 
 /* The watch page around the player, against the live source: `dQw4w9WgXcQ` has hashtags, a description whose second line is blank and whose third is short, and millions of comments. */
 
@@ -269,14 +269,14 @@ test('sizes the player, the sidebar and its thumbnails like youtube.com', async 
   }).toBeLessThanOrEqual(1)
 })
 
-test('YouTube still gives the full count of comments, and the replies to one', { tag: '@youtube' }, async ({ page }) => {
+plainTest('YouTube still gives the full count of comments, and the replies to one', { tag: ['@youtube', '@watchdog'] }, async ({ page }) => {
   test.setTimeout(240_000)
   await page.goto(VIDEO)
   const comments = page.locator('main section').filter({ has: page.locator('.heading') })
   // the comments read's own header; the rounded '2.4M' alone was the heading before
-  await expect(comments.locator('.heading')).toHaveText(/^\d{1,3}(,\d{3})+ Comments$/, { timeout: 120_000 })
+  await expect(comments.locator('.heading'), 'no full count came').toHaveText(/^\d{1,3}(,\d{3})+ Comments$/, { timeout: 120_000 })
   await comments.locator('button.replies').first().click()
-  await expect(comments.locator('.reply-row .comment-text').first()).toBeVisible({ timeout: 60_000 })
+  await expect(comments.locator('.reply-row .comment-text').first(), 'no reply came').toBeVisible({ timeout: 60_000 })
 })
 
 // a signed-out read says INDIFFERENT, as a signed-in one does, so the press used to send the rating and fail

@@ -2,7 +2,7 @@ import type { SourceSearchPage } from '../../src/sources/types'
 
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
-import { expect, test } from './test'
+import { expect, plainTest, test } from './test'
 
 test('centres the search box, clears it, and opens the header menu', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 900 })
@@ -154,6 +154,11 @@ test('an artist search opens on the artist card, and every row has a menu', asyn
 test('YouTube still opens an artist search on the artist card', { tag: '@youtube' }, async ({ page }) => {
   await page.goto('/results?search_query=rick+astley')
   await expect(page.getByRole('region', { name: 'Rick Astley', exact: true }).locator('article').first()).toBeVisible({ timeout: 60_000 })
+})
+
+plainTest('a search answers with videos', { tag: ['@youtube', '@watchdog'] }, async ({ page }) => {
+  await page.goto('/results?search_query=big+buck+bunny')
+  await expect(page.locator('article.result a[href^="/watch?v="]').first(), 'no video came').toBeVisible({ timeout: 60_000 })
 })
 
 test('badges verified and artist channels on the watch page, its related column and the channel', async ({ page }) => {
