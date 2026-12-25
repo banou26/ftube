@@ -6,9 +6,10 @@ import { createYoutubeSource } from '../../../../src/sources/youtube'
 import { normalizeRawCommunityPost } from '../../../../src/sources/youtube/community'
 import search from '../../fixtures/search-collaboration.json'
 
-/* What posts hold, as youtube.com sent it signed out on 2026-12-25: a quiz (UgkxU1OUYuRply6iQeiKBTYmjKXfXqFdcGHa) and a
-   video that was made private (UgkxZQewsqDC2geuOCPTvCnpHrwsk3VR7rs8), cut to what is read. A video of two channels has the
-   same videoRenderer there as in a search, whose Collaborators dialog search-collaboration.json has whole. */
+/* What posts hold, as youtube.com sent it signed out on 2026-12-25: a quiz (UgkxU1OUYuRply6iQeiKBTYmjKXfXqFdcGHa), a
+   playlist (UgkxfcOOhlmFIvxIFyxTxk9e2E85h0HQbpSl) and a video that was made private (UgkxZQewsqDC2geuOCPTvCnpHrwsk3VR7rs8),
+   cut to what is read. A video of two channels has the same videoRenderer there as in a search, whose Collaborators dialog
+   search-collaboration.json has whole. */
 
 const QUIZ = {
   quizRenderer: {
@@ -23,6 +24,23 @@ const PRIVATE = {
   videoRenderer: {
     thumbnail: { thumbnails: [{ url: 'https://i.ytimg.com/img/no_thumbnail.jpg' }] },
     title: { simpleText: 'This video isn\'t publicly available' },
+  },
+}
+const PLAYLIST = {
+  playlistRenderer: {
+    playlistId: 'PLUFqSoVs7Hmg',
+    title: { simpleText: 'All things "Odyssey"' },
+    thumbnails: [
+      { thumbnails: [{ url: 'https://i.ytimg.com/vi/8Z9FQxcCAZ0/hqdefault.jpg', width: 480, height: 270 }] },
+      { thumbnails: [{ url: 'https://i.ytimg.com/vi/_ZmTQIFA9fY/default.jpg', width: 43, height: 20 }] },
+    ],
+    thumbnailText: { runs: [{ text: '8', bold: true }, { text: ' videos' }] },
+    longBylineText: { runs: [
+      { text: 'TED-Ed', navigationEndpoint: { browseEndpoint: { browseId: 'UCsooa4yRKGN_zEE8iknghZA' } } },
+      { text: ' · ' },
+      { text: 'Playlist', navigationEndpoint: { browseEndpoint: { browseId: 'UCsooa4yRKGN_zEE8iknghZA' } } },
+    ] },
+    videos: [],
   },
 }
 const TWO_CHANNELS = search.contents.twoColumnSearchResultsRenderer.primaryContents.sectionListRenderer.contents[0]!.itemSectionRenderer.contents
@@ -71,6 +89,19 @@ for (const [where, read] of [['on its page', onItsPage], ['in a community', inAC
         channel: { name: 'Cleo Abram' },
         byline: [{ text: 'Cleo Abram' }, { text: 'and Marques Brownlee' }],
       })
+    })
+
+    it('is a playlist, whose maker keeps the name of the channel', async () => {
+      const read_ = await read(PLAYLIST)
+      expect(read_?.attachedPlaylist).toMatchObject({
+        id: 'PLUFqSoVs7Hmg',
+        title: 'All things "Odyssey"',
+        thumbnail: 'https://i.ytimg.com/vi/8Z9FQxcCAZ0/hqdefault.jpg',
+        videoCountText: '8 videos',
+        channel: { id: 'UCsooa4yRKGN_zEE8iknghZA', name: 'TED-Ed' },
+      })
+      expect(read_?.attachedVideo).toBeUndefined()
+      expect(read_?.attachedImage).toBeUndefined()
     })
 
     it('is YouTube\'s line where the video was made private, and no picture', async () => {

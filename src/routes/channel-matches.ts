@@ -65,7 +65,7 @@ export const channelMatches = (
   videoMatches(extra.videos, false)
   for (const post of posts) {
     if (post.author?.id && post.author.id !== channel.id) continue
-    const secondary = [post.attachedVideo?.title, ...post.poll?.choices.map(choice => choice.text) ?? []].join(' ')
+    const secondary = [post.attachedVideo?.title ?? post.attachedPlaylist?.title, ...post.poll?.choices.map(choice => choice.text) ?? []].join(' ')
     if (matchesBlockedKeywords({ title: post.text, description: secondary }, settings.blockedKeywords)) continue
     if (post.attachedVideo && !matchesGlobalFeedRules(post.attachedVideo, settings, hideShorts)) continue
     push({ kind: 'Posts', post }, post.id, post.text, secondary, post.publishedText)

@@ -125,7 +125,7 @@ test('renders channel Home Posts shelf cards matching YouTube compact horizontal
   const host = await mountVariant(page, 'shelf')
 
   const cards = host.locator('article.post')
-  await expect(cards).toHaveCount(3)
+  await expect(cards).toHaveCount(5)
 
   const card0 = cards.nth(0)
   const card0Metrics = await card0.evaluate((el) => {
@@ -205,6 +205,18 @@ test('renders channel Home Posts shelf cards matching YouTube compact horizontal
   await expect.poll(() => page.evaluate(() => (window as unknown as { __copiedPostUrls: string[] }).__copiedPostUrls)).toEqual([
     'https://ftube.fkn.app/post/post-shelf-text',
   ])
+})
+
+test('a post in a row says how many voted, between its text and the buttons, and opens its playlist', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const cards = (await mountVariant(page, 'shelf')).locator('article.post')
+  const poll = cards.nth(3)
+  await expect(poll.locator('.poll-total')).toHaveText('74K votes')
+  const [text, votes, footer] = await Promise.all(['.post-text', '.poll-total', '.post-footer'].map(part => poll.locator(part).boundingBox()))
+  expect(text!.height).toBe(100)
+  expect(votes!.y).toBeGreaterThanOrEqual(text!.y + text!.height)
+  expect(votes!.y + votes!.height).toBeLessThanOrEqual(footer!.y)
+  await expect(cards.nth(4).getByRole('link', { name: 'Every fight' })).toHaveAttribute('href', '/playlist?list=PLshelf')
 })
 
 test('browser Back closes a gallery in one step and Forward restores its last image', async ({ page }) => {

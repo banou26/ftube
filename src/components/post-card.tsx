@@ -18,6 +18,8 @@ import { useSession } from '../session'
 import { askToSignIn } from '../sign-in'
 import { CreatorLink } from './creator-link'
 import { lineFor } from './data-failure'
+import { playlistHrefFor } from './playlist'
+import { PlaylistCard } from './playlist-card'
 import { ReadMore } from './read-more'
 import { RichText } from './rich-text'
 import { MembersOnly } from './row-marks'
@@ -61,6 +63,13 @@ export type PostCardData = {
     isVerifiedArtist?: boolean | null
   } | null
   attachedVideo?: VideoCardData | null
+  attachedPlaylist?: {
+    id: string
+    title: string
+    thumbnail?: string | null
+    videoCountText?: string | null
+    channel?: { name: string } | null
+  } | null
   unavailableVideoText?: string | null
   poll?: PostCardPoll | null
   shared?: PostCardData | null
@@ -475,6 +484,10 @@ const style = css`
     object-fit: cover;
   }
 
+  &.post-shelf-card .poll-total {
+    line-height: 1.6rem;
+  }
+
   &.post-shelf-card .post-footer {
     margin-top: auto;
     gap: 0.4rem;
@@ -876,9 +889,14 @@ export const PostCard = (
   )
 
   const shelfThumbImage = allImages[0]
+  const attached = post.attachedVideo
+    ? { ...post.attachedVideo, href: watchHrefFor(post.attachedVideo.id) }
+    : post.attachedPlaylist
+      ? { ...post.attachedPlaylist, href: playlistHrefFor(post.attachedPlaylist.id) }
+      : undefined
   const shelfText = post.text
     ? body
-    : !shelfThumbImage && !post.attachedVideo && post.poll && post.poll.choices.length > 0
+    : !shelfThumbImage && !attached && post.poll && post.poll.choices.length > 0
       ? post.poll.choices.map((choice) => choice.text).join(' • ')
       : undefined
 
@@ -907,18 +925,15 @@ export const PostCard = (
                       <img className='post-image' loading='lazy' src={shelfThumbImage} alt='' />
                     </button>
                   )
-                  : post.attachedVideo?.thumbnail
+                  : attached?.thumbnail
                     ? (
-                      <Link
-                        href={watchHrefFor(post.attachedVideo.id)}
-                        className='post-shelf-thumb'
-                        aria-label={post.attachedVideo.title}
-                      >
-                        <img className='post-image' loading='lazy' src={post.attachedVideo.thumbnail} alt='' />
+                      <Link href={attached.href} className='post-shelf-thumb' aria-label={attached.title}>
+                        <img className='post-image' loading='lazy' src={attached.thumbnail} alt='' />
                       </Link>
                     )
                     : undefined}
               </div>
+              {post.poll?.totalVotesText ? <span className='poll-total'>{post.poll.totalVotesText}</span> : undefined}
               <div className='post-footer'>
                 {interactive
                   ? <PostActions post={post} />
@@ -1002,6 +1017,20 @@ export const PostCard = (
                 ? (
                   <div className='post-video'>
                     <VideoCardCompact video={post.attachedVideo} />
+                  </div>
+                )
+                : undefined}
+              {post.attachedPlaylist
+                ? (
+                  <div className='post-video'>
+                    <PlaylistCard
+                      id={post.attachedPlaylist.id}
+                      title={post.attachedPlaylist.title}
+                      thumbnail={post.attachedPlaylist.thumbnail}
+                      videoCountText={post.attachedPlaylist.videoCountText}
+                      channelName={post.attachedPlaylist.channel?.name}
+                      compact
+                    />
                   </div>
                 )
                 : undefined}

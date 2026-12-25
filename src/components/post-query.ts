@@ -31,6 +31,7 @@ gql(`
       channel { id name isVerified isVerifiedArtist }
       byline { text isVerified isVerifiedArtist }
     }
+    attachedPlaylist { id title thumbnail videoCountText channel { id name } }
     poll {
       totalVotesText
       choices { text votePercentage image }

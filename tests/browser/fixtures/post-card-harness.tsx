@@ -55,6 +55,20 @@ export const mountPostCardHarness = (variant: 'single' | 'multi' | 'text-only' |
         attachedImage: SINGLE_IMAGE_URL,
         author: { id: 'UC-cf', name: 'Cage Fiction', avatar: SINGLE_IMAGE_URL },
       },
+      {
+        id: 'post-shelf-poll',
+        text: 'Which one of these would you rather see next? '.repeat(9),
+        publishedText: '9 months ago',
+        poll: { totalVotesText: '74K votes', choices: [{ text: 'The first' }, { text: 'The second' }] },
+        author: { id: 'UC-cf', name: 'Cage Fiction', avatar: SINGLE_IMAGE_URL },
+      },
+      {
+        id: 'post-shelf-playlist',
+        text: 'All of them in one place',
+        publishedText: '9 months ago',
+        attachedPlaylist: { id: 'PLshelf', title: 'Every fight', thumbnail: VIDEO_THUMB_URL, videoCountText: '8 videos' },
+        author: { id: 'UC-cf', name: 'Cage Fiction', avatar: SINGLE_IMAGE_URL },
+      },
     ]
 
     const host = document.createElement('div')

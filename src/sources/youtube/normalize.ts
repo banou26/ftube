@@ -1224,10 +1224,11 @@ export const normalizeCommunityPost = (input: unknown): SourcePost | undefined =
     : undefined
   const isMembersOnly = node?.is_members_only === true
   const membersOnlyLabel = node?.members_only_label?.trim() || undefined
-  const attachedVideo = node?.attachment ? normalizeFeedVideo(node.attachment) : undefined
+  const attachedPlaylist = attachment?.type === 'Playlist' ? normalizeGridPlaylist(attachment) : undefined
+  const attachedVideo = attachment && !attachedPlaylist ? normalizeFeedVideo(attachment) : undefined
   // a video that is not public any more comes with a title that says so and no id (measured 2026-12-25)
   const unavailableVideoText = attachment?.type === 'Video' && !attachedVideo ? presentText(attachment.title) : undefined
-  const attachedImage = attachedVideo || unavailableVideoText || attachment?.type === 'Poll' || multiImages.length > 0
+  const attachedImage = attachedPlaylist || attachedVideo || unavailableVideoText || attachment?.type === 'Poll' || multiImages.length > 0
     ? undefined
     : thumbnail(attachment?.image ?? attachment?.thumbnails)
   return {
@@ -1242,6 +1243,7 @@ export const normalizeCommunityPost = (input: unknown): SourcePost | undefined =
     ...(commentCountText ? { commentCountText } : {}),
     ...(commentCountLabel ? { commentCountLabel } : {}),
     // guarded because normalizeFeedVideo takes a node rather than a maybe-node and throws on undefined
+    attachedPlaylist,
     attachedVideo,
     unavailableVideoText,
     attachedImage,
@@ -1675,6 +1677,7 @@ export const normalizeGridPlaylist = (input: unknown, { own = false }: { own?: b
   const id = node.id
   const title = presentText(node.title)
   if (!id || !title) return undefined
+  const maker = own ? undefined : bylineChannel(node.author)
   return {
     id,
     title,
@@ -1685,8 +1688,8 @@ export const normalizeGridPlaylist = (input: unknown, { own = false }: { own?: b
     // '3 songs' or '10 lessons' stands on the picture, '3 videos' in the plain field
     videoCountText: node.thumbnail_overlays?.map((overlay) => presentText(overlay.text)).find((value) => /^\d/.test(value ?? ''))
       ?? presentText(node.video_count) ?? presentText(node.video_count_short),
-    // on the channel's own tab the byline reads 'Taylor Swift · Album', which would become the channel's name
-    channel: own ? undefined : bylineChannel(node.author),
+    // in a post the byline reads 'TED-Ed · Playlist', which would become the channel's name
+    channel: maker && { ...maker, name: maker.name.replace(/ · (?:Playlist|Album)$/, '') },
   }
 }
 

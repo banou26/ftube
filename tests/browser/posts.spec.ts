@@ -82,7 +82,7 @@ test('opens a post from the Posts tab by its comment count, on the post and then
   await expect(comments.locator('.comment').first()).toContainText('The one written last')
 })
 
-test('shows a quiz\'s choices, everyone who made a post\'s video, and YouTube\'s line for a private one', async ({ page }) => {
+test('shows a quiz\'s choices, everyone who made a post\'s video, YouTube\'s line for a private one, and a playlist', async ({ page }) => {
   await hideFknNotice(page)
   await closeYouTube(page)
   await installEngineHook(page, () => {
@@ -93,6 +93,7 @@ test('shows a quiz\'s choices, everyone who made a post\'s video, and YouTube\'s
         id: 'dockvid0001', title: 'A film of two', badges: [], channel: { id: 'UCblue', name: 'Blue' }, byline: [{ text: 'Blue' }, { text: 'and Green' }],
       } },
       { id: 'gone', text: 'Watch this', author, unavailableVideoText: 'This video isn\'t publicly available' },
+      { id: 'list', text: 'All of it', author, attachedPlaylist: { id: 'PLall', title: 'Every film', videoCountText: '8 videos', channel: { id: 'UCblue', name: 'Blue' } } },
     ]
     return {
       call: ({ method, args, next }) => {
@@ -116,6 +117,9 @@ test('shows a quiz\'s choices, everyone who made a post\'s video, and YouTube\'s
   await expect(post('Which one never freezes?').locator('.poll-total')).toHaveText('107K answered')
   await expect(post('We made this').getByRole('link', { name: 'Blue and Green', exact: true })).toBeVisible()
   await expect(post('Watch this').getByText('This video isn\'t publicly available')).toBeVisible()
+  await expect(post('All of it').getByRole('link', { name: 'View playlist Every film' })).toHaveAttribute('href', '/playlist?list=PLall')
+  await expect(post('All of it').getByText('8 videos')).toBeVisible()
+  await expect(post('All of it').getByText('Blue', { exact: true })).toBeVisible()
   await page.goto('/post/video')
   await expect(post('We made this').getByRole('link', { name: 'Blue and Green', exact: true })).toBeVisible({ timeout: 30_000 })
 })

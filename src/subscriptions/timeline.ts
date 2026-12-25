@@ -72,7 +72,7 @@ export const subscriptionDayLabel = (day: string | undefined, now: number, local
 const postItem = (post: PostCardData) => ({
   id: post.id,
   title: post.text,
-  description: post.attachedVideo?.title,
+  description: post.attachedVideo?.title ?? post.attachedPlaylist?.title,
   descriptionSnippet: post.poll?.choices.map(choice => choice.text).join(' '),
   publishedText: post.publishedText,
   channel: post.author,

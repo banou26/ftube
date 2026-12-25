@@ -414,6 +414,7 @@ export type SourcePost = {
   // upstream's spoken form of the count ("1K comments")
   commentCountLabel?: string
   attachedVideo?: SourceVideo
+  attachedPlaylist?: SourcePlaylist
   attachedImage?: string
   attachedImages?: string[]
   // what stands in place of a video that is not public any more ("This video isn't publicly available")

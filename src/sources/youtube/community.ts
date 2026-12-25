@@ -8,7 +8,7 @@ import type {
 
 import { Parser } from 'youtubei.js/web'
 
-import { normalizeFeedVideo } from './normalize'
+import { normalizeFeedVideo, normalizeGridPlaylist } from './normalize'
 
 export type PostActionTokens = {
   like?: string
@@ -391,6 +391,7 @@ export const normalizeRawCommunityPost = (
       backstageImageRenderer?: { image?: { thumbnails?: RawThumbnail[] } }
       postMultiImageRenderer?: { images?: { backstageImageRenderer?: { image?: { thumbnails?: RawThumbnail[] } } }[] }
       videoRenderer?: { title?: RawText }
+      playlistRenderer?: unknown
       pollRenderer?: unknown
       quizRenderer?: unknown
     }
@@ -428,6 +429,9 @@ export const normalizeRawCommunityPost = (
   const video = videoRenderer && Parser.parseItem({ videoRenderer } as never)
   const attachedVideo = video ? normalizeFeedVideo(video) : undefined
   const unavailableVideoText = attachedVideo ? undefined : rawText(videoRenderer?.title)
+  const playlistRenderer = attachment?.playlistRenderer
+  const playlist = playlistRenderer && Parser.parseItem({ playlistRenderer } as never)
+  const attachedPlaylist = playlist ? normalizeGridPlaylist(playlist) : undefined
   const poll = rawPoll(attachment?.pollRenderer ?? attachment?.quizRenderer)
 
   const isCreator = Boolean(node.showPostAuthorBackgroundHighlight)
@@ -453,6 +457,7 @@ export const normalizeRawCommunityPost = (
     ...(commentCountText ? { commentCountText } : {}),
     ...(commentCountLabel ? { commentCountLabel } : {}),
     ...(attachedVideo ? { attachedVideo } : {}),
+    ...(attachedPlaylist ? { attachedPlaylist } : {}),
     ...(unavailableVideoText ? { unavailableVideoText } : {}),
     ...(attachedImage ? { attachedImage } : {}),
     ...(multiImages.length > 0 ? { attachedImages: multiImages } : {}),
