@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-import { expect, test } from './test'
+import { expect, exposeExtension, test, visitedBefore } from './test'
 
 /* exposure is simulated through the extension's own page-visible contract, `data-fkn-extension` on <html> plus the content script's event, which is what `@fkn/lib`'s `isExtensionExposed()` reads */
 
@@ -10,21 +10,18 @@ const pillOf = (page: Page) => page.getByRole('button', { name: 'Faster with the
 const toggleOf = (page: Page) => page.getByLabel('Offer the extension in the header')
 const settingsLinkOf = (page: Page) => page.getByRole('main').getByRole('link', { name: 'Get the extension' })
 
-// an init script can run before the parser has created <html> at all, so it cannot simply assign: `document.documentElement` is null and the assignment throws
-const exposeExtension = (page: Page) =>
-  page.addInitScript(() => {
-    const mark = () => {
-      document.documentElement.dataset.fknExtension = 'true'
-    }
-    if (document.documentElement) return mark()
-    new MutationObserver((_, observer) => {
-      if (!document.documentElement) return
-      mark()
-      observer.disconnect()
-    }).observe(document, { childList: true })
-  })
+test('is not offered on a first visit, also not in its second tab', async ({ page }) => {
+  await visitedBefore(page, 0)
+  // left by the first tab, a second after it opened
+  await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ extensionSeen: false })))
+  await page.goto('/settings?section=advanced')
+  // it stands there as soon as the page knows that there is no extension
+  await expect(settingsLinkOf(page)).toBeVisible()
+  await expect(pillOf(page)).toHaveCount(0)
+})
 
 test('hands installing over to the platform prompt directly', async ({ page }) => {
+  await visitedBefore(page)
   await page.goto('/settings')
   await pillOf(page).click()
 
@@ -46,9 +43,11 @@ test('hands installing over to the platform prompt directly', async ({ page }) =
   await expect(notNow).toBeHidden()
 })
 
-test('paints the offer on the first render once it has been seen before', async ({ page }) => {
+test('paints the offer on the first render once it has been seen before, for somebody signed in too', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({ extensionSeen: false }))
+    localStorage.setItem('yt-client:signed-in', '1')
+    localStorage.setItem('yt-client:auth-source', 'synced')
   })
   await page.goto('/settings')
   // deliberately under the grace period: only the remembered answer can put the pill on screen this early
@@ -56,6 +55,7 @@ test('paints the offer on the first render once it has been seen before', async 
 })
 
 test('offers the extension while it is absent and settings do not turn the offer off', async ({ page }) => {
+  await visitedBefore(page)
   await page.goto('/settings?section=advanced')
   await expect(pillOf(page)).toBeVisible()
   await expect(pillOf(page)).not.toHaveAttribute('aria-haspopup')
@@ -83,6 +83,7 @@ test('offers the extension while it is absent and settings do not turn the offer
 })
 
 test('says nothing at all when the extension is installed', async ({ page }) => {
+  await visitedBefore(page)
   await exposeExtension(page)
   await page.goto('/settings?section=advanced')
   await expect(page.getByText('FKN extension connected')).toBeVisible()
@@ -92,6 +93,7 @@ test('says nothing at all when the extension is installed', async ({ page }) => 
 })
 
 test('matches native YouTube header button sizing, monochrome icon contrast, and responsive collapse (APP-1123)', async ({ page }) => {
+  await visitedBefore(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   const trigger = pillOf(page)

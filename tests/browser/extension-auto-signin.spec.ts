@@ -1,23 +1,8 @@
-import type { Page } from '@playwright/test'
-
-import { expect, test } from './test'
+import { expect, exposeExtension, test, visitedBefore } from './test'
 
 const AUTH_SOURCE_KEY = 'yt-client:auth-source'
 const SIGNED_IN_KEY = 'yt-client:signed-in'
 const EXPOSURE_EVENT = 'FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY'
-
-const exposeExtension = (page: Page) =>
-  page.addInitScript(() => {
-    const mark = () => {
-      document.documentElement.dataset.fknExtension = 'true'
-    }
-    if (document.documentElement) return mark()
-    new MutationObserver((_, observer) => {
-      if (!document.documentElement) return
-      mark()
-      observer.disconnect()
-    }).observe(document, { childList: true })
-  })
 
 test('first visit stays signed out even when the FKN extension is exposed', async ({ page }) => {
   await exposeExtension(page)
@@ -45,6 +30,7 @@ test('Account page shows browser-session disconnect note when signed in via the 
 })
 
 test('offers a Sign in toast when the extension is installed mid-session while signed out', async ({ page }) => {
+  await visitedBefore(page)
   await page.goto('/settings')
   await page.getByRole('button', { name: 'Faster with the FKN extension' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-extension-prompt', 'open')
@@ -63,6 +49,7 @@ test('offers a Sign in toast when the extension is installed mid-session while s
 })
 
 test('does not offer a Sign in toast after mid-session extension install when already signed in', async ({ page }) => {
+  await visitedBefore(page)
   await page.goto('/settings')
   const trigger = page.getByRole('button', { name: 'Faster with the FKN extension' })
   await expect(trigger).toBeVisible()

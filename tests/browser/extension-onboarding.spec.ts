@@ -214,7 +214,6 @@ test.describe('extension onboarding and browser-session sign-in', () => {
         await waitForEngine(page)
         await expect(page.locator('html')).toHaveAttribute('data-yt-signed-in', 'false')
         await expect(page.locator('header button.sign-in')).toBeVisible()
-        await expect(page.getByRole('button', { name: 'Faster with the FKN extension' })).toHaveCount(0)
         expect(events.promptSheets).toBe(0)
         expect(await readAuthStorage(page)).toEqual({ signedIn: null, authSource: null, authUser: null, channel: null })
       })
@@ -239,6 +238,7 @@ test.describe('extension onboarding and browser-session sign-in', () => {
         await waitForEngine(page)
         await expect(page.locator('html')).toHaveAttribute('data-yt-signed-in', 'true')
         await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible({ timeout: 30_000 })
+        await expect(page.getByRole('button', { name: 'Faster with the FKN extension' })).toHaveCount(0)
         expect(events.promptSheets).toBe(sheetsBefore)
 
         const secondTab = await context!.newPage()

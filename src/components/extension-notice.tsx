@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { promptExtensionInstall } from '../engine/platform'
 import { readSignedIn } from '../engine/signed-in'
+import { watchedEarlier } from '../history/watched'
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
 import { signIn } from '../sign-in'
 import { showToast } from './ui/toast'
@@ -126,7 +127,7 @@ const style = css`
 
 /**
  * A one-line offer in the header for readers running without the extension, and
- * nothing at all for everyone else.
+ * nothing at all for everyone else, nor for somebody who is new here.
  *
  * Clicking the button hands off directly to `@fkn/lib`'s `promptInstall()` inside
  * the trusted fkn.app overlay instead of opening a local intermediate dialog.
@@ -141,6 +142,7 @@ const style = css`
 export const ExtensionNotice = () => {
   const extension = useExtensionExposed()
   const [suggest, setSuggest] = useState(() => getSettings().suggestExtension)
+  const [known] = useState(() => readSignedIn() || watchedEarlier())
   const pendingRef = useRef(false)
 
   useEffect(() => subscribeSettings(settings => setSuggest(settings.suggestExtension)), [])
@@ -170,7 +172,7 @@ export const ExtensionNotice = () => {
   }, [])
 
   // `undefined` is "not answered yet", and it renders as nothing
-  if (extension !== false || !suggest) return null
+  if (extension !== false || !suggest || !known) return null
 
   return (
     <div css={style}>

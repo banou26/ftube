@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { createWatchedStore, entryOf, HISTORY_FILE, HISTORY_KEY, type Watched } from '../../../src/history/watched'
+import { createWatchedStore, entryOf, HISTORY_FILE, HISTORY_KEY, type Watched, watchedEarlier, watchedStore } from '../../../src/history/watched'
 
 const memoryStorage = (initial: Record<string, string> = {}) => {
   const data = new Map(Object.entries(initial))
@@ -146,6 +146,17 @@ describe('the account\'s watch history', () => {
     expect(await unpack!(packed)).toBe(text)
     expect(parse(JSON.parse(text)).videos).toHaveLength(300)
   })
+})
+
+it('knows somebody who watched a video here on an earlier day', () => {
+  vi.setSystemTime(new Date(2026, 0, 15, 9))
+  expect(watchedEarlier()).toBe(false)
+  watchedStore.add({ id: 'one', title: 'One' })
+  vi.setSystemTime(new Date(2026, 0, 15, 23, 59))
+  expect(watchedEarlier()).toBe(false)
+  vi.setSystemTime(new Date(2026, 0, 16, 0, 1))
+  watchedStore.add({ id: 'two', title: 'Two' })
+  expect(watchedEarlier()).toBe(true)
 })
 
 it('lists a video under the day it was watched, with its picture and how much of it was seen', () => {

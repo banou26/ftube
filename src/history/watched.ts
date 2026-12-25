@@ -144,6 +144,12 @@ export const watchedPercent = (id: string) => {
   return video && percentOf(video)
 }
 
+/** Whether a video was watched here on an earlier day, so that this is no first visit. */
+export const watchedEarlier = () => {
+  const oldest = watchedStore.videos().at(-1)
+  return oldest !== undefined && isoDay(new Date(oldest.updatedAt)) < isoDay(new Date())
+}
+
 /** A kept video as the History page lists it. */
 export const entryOf = (video: Watched): HistoryEntry => ({
   id: video.id,

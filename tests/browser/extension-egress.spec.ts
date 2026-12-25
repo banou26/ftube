@@ -2,7 +2,7 @@ import { chromium } from '@playwright/test'
 
 import { extensionBuild } from './extension-build'
 import { extensionChromiumOptions } from './extension-launch'
-import { dismissFknNotice, expect, test } from './test'
+import { dismissFknNotice, expect, test, visitedBefore } from './test'
 
 test.describe('with the FKN extension installed', () => {
   test('serves egress itself, and stops the header offering itself', async ({ baseURL }) => {
@@ -25,6 +25,7 @@ test.describe('with the FKN extension installed', () => {
 
       const page = await context.newPage()
       await dismissFknNotice(page)
+      await visitedBefore(page)
       const egress: string[] = []
       page.on('console', message => {
         if (message.text().includes('egress →')) egress.push(message.text())

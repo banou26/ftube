@@ -2,10 +2,11 @@ import type { SourceSearchPage } from '../../src/sources/types'
 
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
-import { expect, plainTest, test } from './test'
+import { expect, plainTest, test, visitedBefore } from './test'
 
 test('centres the search box, clears it, and opens the header menu', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 900 })
+  await visitedBefore(page)
   await page.goto('/settings')
   // the extension offer is the widest thing at the header's end, and it lands a second after the page
   const offer = page.getByRole('button', { name: 'Faster with the FKN extension' })
