@@ -399,7 +399,7 @@ describe('speculative pointerdown prewarm', () => {
 
     await call('prefetchPlayback', 'video-spec', 'params-1', { prewarmSession: { maxHeight: 720, stableVolume: false } })
     await Promise.resolve()
-    expect(vi.mocked(getSabrSource)).toHaveBeenCalledWith('video-spec', 'params-1', false, undefined, false, true)
+    expect(vi.mocked(getSabrSource)).toHaveBeenCalledWith('video-spec', 'params-1')
     expect(registerPlayback).not.toHaveBeenCalled()
 
     // Non-prewarm prefetch while speculative prewarm is active is skipped without duplicate Innertube fetches.
@@ -435,5 +435,28 @@ describe('speculative pointerdown prewarm', () => {
     } as unknown as SabrSource)
     await call('prefetchPlayback', 'live-spec', undefined, { prewarmSession: { maxHeight: 720, stableVolume: false } })
     await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(closesBeforeTtl + 3))
+  })
+
+  it('tells YouTube of a video that is played, not of one that is kept or saved', async () => {
+    const registerPlayback = vi.fn()
+    vi.mocked(getSabrSource).mockResolvedValue({
+      isLive: false,
+      durationMs: 213_000,
+      formats: [],
+      playbackFormats: [],
+      captions: [],
+      storyboards: [],
+      translations: [],
+      endScreen: [],
+      registerPlayback,
+    } as unknown as SabrSource)
+    vi.mocked(createSabrSession).mockImplementation(() => ({ ...sessionOf(untilCancelled), prewarmStart: vi.fn() }))
+
+    expect((await call('downloadFormats', 'video-saved')).error).toBeUndefined()
+    expect((await call('openPlayback', 'video-kept', 720, undefined, false, { prewarm: false, unwatched: true })).error).toBeUndefined()
+    expect(registerPlayback).not.toHaveBeenCalled()
+
+    expect((await call('openPlayback', 'video-played', 720)).error).toBeUndefined()
+    expect(registerPlayback).toHaveBeenCalledOnce()
   })
 })

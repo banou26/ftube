@@ -744,6 +744,18 @@ const needsStsMatchedPlayer = (raw: Record<string, unknown>, player: Player, jsU
   return isMismatchedPlayerVariant(jsUrl ?? pageJsUrlOf(raw))
 }
 
+const askPlayer = (body: string, fields = '') => egressFetch(PLAYER_ENDPOINT + fields, {
+  method: 'POST',
+  headers: {
+    'accept-language': INTERFACE_ACCEPT_LANGUAGE,
+    'content-type': 'application/json',
+    origin: 'https://www.youtube.com',
+    referer: 'https://www.youtube.com/',
+  },
+  body: new TextEncoder().encode(body).buffer as ArrayBuffer,
+  redirect: 'follow',
+})
+
 const fetchSignedOutPlayerJson = async (
   videoId: string,
   signatureTimestamp: number,
@@ -762,17 +774,7 @@ const fetchSignedOutPlayerJson = async (
         headers: { 'content-type': 'application/json' },
         body,
       })).catch(() => undefined)
-    : Promise.resolve(egressFetch(PLAYER_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          'accept-language': INTERFACE_ACCEPT_LANGUAGE,
-          'content-type': 'application/json',
-          origin: 'https://www.youtube.com',
-          referer: 'https://www.youtube.com/',
-        },
-        body: new TextEncoder().encode(body).buffer as ArrayBuffer,
-        redirect: 'follow',
-      })).catch(() => undefined))
+    : Promise.resolve(askPlayer(body)).catch(() => undefined))
   if (!response) return {}
   if (!response.ok) {
     void response.body?.cancel().catch(() => {})
@@ -1058,18 +1060,34 @@ const registerPlayback = async (raw: Record<string, unknown>, nonce: string, for
   if (!response.ok) console.warn(`youtube: playback registration returned ${response.status}`)
 }
 
-/* A brand channel's playback is filed only from tracking addresses YouTube issued to that channel. The watch page is
-   the account's own channel's whatever X-Goog-PageId says, and a registration from it sent as the brand landed in
-   neither channel's history; one from a /player answer the session lane read as the brand landed in the brand's within
-   a minute (measured 2026-11-20). Without a signature timestamp, the account's own /player answer that day was "The
-   page needs to be reloaded", with no tracking. */
+/* A playback counts for whom YouTube issued its tracking addresses to.
+
+   Signed out, that is the visitor an answer was read as, and a playback's own is read as nobody (see
+   fastPlayerRequestBody), so the address is asked for once more by name, alone: 400 bytes. Without one counted playback
+   YouTube suggests nothing on Home. Asked from this browser itself, 1 video of 4 was answered (measured 2026-12-25).
+
+   Signed in, a brand channel's is filed only from addresses issued to that channel. The watch page is the account's own
+   channel's whatever X-Goog-PageId says, and a registration from it sent as the brand landed in neither channel's
+   history; one from a /player answer the session lane read as the brand landed in the brand's within a minute (measured
+   2026-11-20). Without a signature timestamp, the account's own /player answer that day was "The page needs to be
+   reloaded", with no tracking. */
 const trackingAnswer = async (
   videoId: string,
   raw: Record<string, unknown>,
+  visitorData: string,
   client: Innertube,
   signatureTimestamp: () => Promise<number | undefined>,
 ) => {
-  if (!hasSessionCookie() || (readChannel() === undefined && readAuthUser() === undefined)) return raw
+  if (!hasSessionCookie()) {
+    try {
+      const body = fastPlayerRequestBody(videoId, await signatureTimestamp() ?? 0, visitorData)
+      const response = await askPlayer(body, '&$fields=playbackTracking/videostatsPlaybackUrl')
+      const answer = await response.json() as Record<string, unknown>
+      if (answer.playbackTracking) return answer
+    } catch {}
+    return raw
+  }
+  if (readChannel() === undefined && readAuthUser() === undefined) return raw
   const { data } = await client.actions.execute('/player', {
     videoId,
     racyCheckOk: true,
@@ -1151,6 +1169,7 @@ export type SabrSource = {
   upgradeColdMint?(): Promise<boolean>
   recoverMint(): Promise<void>
   clearStoredToken?(): void
+  /** Tells YouTube that it starts to play, which whoever plays it does once: what is saved or kept is not watched. */
   registerPlayback?(): void
 }
 
@@ -1225,7 +1244,6 @@ export const getSabrSource = async (
   preview = false,
   previewMaxHeight?: number,
   forceWatchPage = false,
-  deferRegistration = false,
 ): Promise<SabrSource> => {
   let startedPlayer: Promise<Player> | undefined
   let catalogClient = resolvedCatalog
@@ -1288,7 +1306,7 @@ export const getSabrSource = async (
       // Try the same video without card context once. A plain URL has no
       // playerParams, so a second 404 reaches the normal retry UI.
       if (playerParams && isWatchPageNotFound(error)) {
-        return getSabrSource(videoId, undefined, preview, previewMaxHeight, forceWatchPage, deferRegistration)
+        return getSabrSource(videoId, undefined, preview, previewMaxHeight, forceWatchPage)
       }
       throw error
     }
@@ -1327,7 +1345,7 @@ export const getSabrSource = async (
   }
   const effectivePlayerParams = usedFastPath ? undefined : playerParams
   if (effectivePlayerParams && !playsWithParams(raw)) {
-    return getSabrSource(videoId, undefined, preview, previewMaxHeight, forceWatchPage, deferRegistration)
+    return getSabrSource(videoId, undefined, preview, previewMaxHeight, forceWatchPage)
   }
   const nonce = Utils.generateRandomString(16)
   const actions = catalogClient?.actions && 'session' in catalogClient.actions
@@ -1372,21 +1390,20 @@ export const getSabrSource = async (
       allowedKeys = new Set([selectedVideo.key, selectedAudio.key])
     }
   }
-  let registered = false
   const triggerRegistration = () => {
-    if (registered) return
-    registered = true
-    void Promise.resolve().then(async () => {
-      const client = catalogClient ?? await catalogReady
-      const clientContext = client.session.context as unknown as InnertubeContext
-      const answer = signedInFastPlayer
-        ? raw
-        : await trackingAnswer(videoId, raw, client, () => playerPromise.then((player) => player.signature_timestamp))
-      return registerPlayback(answer, nonce, beaconFormats(raw), clientContext.client.visitorData)
-    }).catch(() => {})
-  }
-  if (!deferRegistration && (!preview || playerParams)) {
-    triggerRegistration()
+    void (async () => {
+      const visitorData = await catalogVisitor()
+      // read by the name of whom it counts for already
+      const named = signedInFastPlayer || (!hasSessionCookie() && effectivePlayerParams)
+      const answer = named ? raw : await trackingAnswer(
+        videoId,
+        raw,
+        visitorData,
+        catalogClient ?? await catalogReady,
+        () => playerPromise.then((player) => player.signature_timestamp),
+      )
+      await registerPlayback(answer, nonce, beaconFormats(raw), visitorData)
+    })().catch(() => {})
   }
   const sequenceManifest = () => {
     const allowed = playbackFormats.filter((format) => allowedKeys.has(format.key))

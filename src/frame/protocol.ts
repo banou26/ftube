@@ -164,8 +164,8 @@ export type OpenPlaybackOptions = {
   cover?: { width: number, height: number }
   /** Exact height pinned by user settings so playback opens directly on it without a post-load switch. */
   pinnedHeight?: number
-  /** Delays YouTube history playback registration until a speculative prewarm is actually claimed by `openPlayback`. */
-  speculative?: boolean
+  /** Says nothing of it to YouTube, since what is opened is kept and not watched. */
+  unwatched?: boolean
   /** Asks YouTube for the sound alone. The session still lists its video formats. */
   soundOnly?: boolean
   /** The sound track to open on, such as a dub, where the video has it. Defaults to the original. */

@@ -39,7 +39,6 @@ export type PlaybackEntry = {
   mint(): Promise<string>
   recoverMint?: () => Promise<void>
   clearStoredToken?: () => void
-  registerPlayback?: () => void
   recoveredMintOn403?: boolean
   recovering403?: Promise<void>
 
@@ -101,15 +100,13 @@ export const openPlaybackEntry = async (
   stableVolume?: boolean,
   options?: boolean | OpenPlaybackOptions,
 ) => {
-  const { preview = false, prewarm = true, startTimeMs: rawStartTimeMs, cover, pinnedHeight, speculative = false, soundOnly, audioTrackId } = normalizeOpenOptions(options)
+  const { preview = false, prewarm = true, startTimeMs: rawStartTimeMs, cover, pinnedHeight, soundOnly, audioTrackId } = normalizeOpenOptions(options)
   const startTimeMs = typeof rawStartTimeMs === 'number' && Number.isFinite(rawStartTimeMs) && rawStartTimeMs > 0
     ? Math.round(rawStartTimeMs)
     : 0
   const source = preview
     ? await getSabrSource(videoId, playerParams, true, maxHeight)
-    : speculative
-      ? await getSabrSource(videoId, playerParams, false, undefined, false, true)
-      : await getSabrSource(videoId, playerParams)
+    : await getSabrSource(videoId, playerParams)
   if (!source.isLive && startTimeMs <= COLD_START_MAX_MS) source.enableColdStart?.()
   const videoSelection = cover || pinnedHeight !== undefined ? { cover, pinnedHeight } : undefined
   const ref: { entry?: PlaybackEntry, session?: SabrSession } = {}
@@ -143,7 +140,6 @@ export const openPlaybackEntry = async (
     mint: () => source.mint(),
     recoverMint: () => source.recoverMint(),
     clearStoredToken: () => source.clearStoredToken?.(),
-    registerPlayback: source.registerPlayback ? () => source.registerPlayback?.() : undefined,
   }
   ref.entry = entry
   ref.session = player

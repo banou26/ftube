@@ -102,7 +102,7 @@ export const keepVideo = ({ target, height, trackId, qualityLabel }: {
   }, async ({ signal, pull }) => {
     const { entry } = await keepFiles(id, async (create) => {
       const api = await engine()
-      const session = await api.openPlayback(id, height, undefined, false, { prewarm: false, speculative: true })
+      const session = await api.openPlayback(id, height, undefined, false, { prewarm: false, unwatched: true })
       // the player finds its way in a file by the index in it
       const indexed = <Format extends PlaybackSession['audioFormats'][number]>(formats: Format[]) =>
         formats.filter(({ mimeType, initRange, indexRange }) => initRange && indexRange && MediaSource.isTypeSupported(mimeType))

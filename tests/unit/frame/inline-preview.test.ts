@@ -148,6 +148,8 @@ it('reads the plain page without a visitor when the answer to a card\'s params d
     : page({ ...playerResponse, playbackTracking: tracking('plain') })
   const { getSabrSource } = await import('../../../src/frame/innertube')
   const source = await getSabrSource(VIDEO, PARAMS)
+  source.registerPlayback?.()
+  await vi.waitFor(() => expect(fetched.some(({ url }) => url.includes('/api/stats/'))).toBe(true))
   expect(source.streamingUrl).toMatch(/^https:\/\/rr1\.googlevideo\.com\/videoplayback\?id=1&/)
   expect(source.playerParams).toBeUndefined()
   expect(fetched.filter(({ url }) => !url.includes('/api/stats/'))).toEqual([
@@ -285,6 +287,7 @@ it('uses authenticated /player without params and skips playback stats for signe
 
   playerExecute.mockResolvedValueOnce({ data: trackedPlayerResponse })
   const fast = await getSabrSource(VIDEO, undefined, true)
+  fast.registerPlayback?.()
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(fast.streamingUrl).toMatch(/^https:\/\/rr1\.googlevideo\.com\/videoplayback\?id=1&/)
   expect(fast.streamingUrl).toContain('decipher=page_player')
@@ -302,6 +305,7 @@ it('uses authenticated /player without params and skips playback stats for signe
 
   playerExecute.mockResolvedValueOnce({ data: { playabilityStatus: { status: 'UNPLAYABLE' } } })
   const fallback = await getSabrSource(VIDEO, undefined, true)
+  fallback.registerPlayback?.()
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(fallback.streamingUrl).toMatch(/^https:\/\/rr1\.googlevideo\.com\/videoplayback\?id=1&/)
   expect(fetched.filter(({ url }) => url.includes('/watch'))).toEqual([{ url: plain, visitor: null }])
@@ -333,6 +337,7 @@ it('preserves preview manifest trimming and skips playback stats when card param
     : page(vodResponse)
   const { getSabrSource } = await import('../../../src/frame/innertube')
   const preview = await getSabrSource('vod-fallback', PARAMS, true, 360)
+  preview.registerPlayback?.()
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(preview.manifest).toContain('id="396"')
   expect(preview.manifest).not.toContain('id="399"')

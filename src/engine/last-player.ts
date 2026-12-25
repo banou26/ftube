@@ -61,15 +61,16 @@ export const clearLastPlayer = () => {
 export const lastPlayerClearRevision = () => clearRevision
 
 /**
- * Signed-out `/youtubei/v1/player` body without `visitorData`. Omitting `visitorData` and `X-Goog-Visitor-Id` eliminates
+ * Signed-out `/youtubei/v1/player` body. A playback leaves out `visitorData` and `X-Goog-Visitor-Id`, which eliminates
  * YouTube's pre-roll `CONTENT_ADS` hold (~4.8 s backoff on `rn=0`) while preserving full SABR playback with BotGuard tokens.
  */
-export const fastPlayerRequestBody = (videoId: string, signatureTimestamp: number) => JSON.stringify({
+export const fastPlayerRequestBody = (videoId: string, signatureTimestamp: number, visitorData?: string) => JSON.stringify({
   context: {
     client: {
       clientName: 'WEB',
       clientVersion: WEB_CLIENT_VERSION,
       hl: INTERFACE_LANGUAGE,
+      visitorData,
     },
   },
   videoId,

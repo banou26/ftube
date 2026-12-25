@@ -157,7 +157,6 @@ const buildApi = (): FrameApi => {
         speculativePrewarm = slot
         slot.promise = openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume, {
           prewarm: true,
-          speculative: true,
           ...(pinnedHeight !== undefined ? { pinnedHeight } : {}),
         }).then(
           (opened) => {
@@ -222,8 +221,6 @@ const buildApi = (): FrameApi => {
         if (claimed && !claimed.entry.closed) {
           if (!claimed.source.isLive || maxHeight === undefined || claimed.entry.maxHeight === maxHeight) {
             opened = claimed
-            opened.entry.registerPlayback?.()
-            opened.entry.registerPlayback = undefined
           } else {
             closePlaybackEntry(claimed.entry)
           }
@@ -234,6 +231,7 @@ const buildApi = (): FrameApi => {
       const { source, entry } = opened ?? (options !== undefined
         ? await openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume, options)
         : await openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume))
+      if (!normalized.unwatched) source.registerPlayback?.()
       let manifest: string
       try {
         if (engineEpoch !== openEpoch) throw new Error('youtube: engine sessions closed')

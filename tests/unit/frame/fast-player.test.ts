@@ -663,6 +663,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
 
     const { getSabrSource } = await import('../../../src/frame/innertube')
     const fast = await getSabrSource(VIDEO, 'card-pp-token')
+    fast.registerPlayback?.()
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(fast.streamingUrl).toContain(`player=${PLAYER_ID}`)
     expect(fast.playerParams).toBeUndefined()
@@ -1016,12 +1017,11 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(fastHit).toBeDefined()
     expect(state.fetchCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(1)
 
-    const deferredSource = await getSabrSource(SECOND_VIDEO, 'params-hover', false, undefined, false, true)
+    const deferredSource = await getSabrSource(SECOND_VIDEO, 'params-hover')
     expect(state.fetchCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(1)
     expect(state.fetchCalls.filter((c) => c.url.includes('/api/stats/playback'))).toHaveLength(0)
 
-    // 3. deferred registration fires exactly once when triggered explicitly.
-    deferredSource.registerPlayback?.()
+    // 3. a source is reported when it is played, not when it is read.
     deferredSource.registerPlayback?.()
     await vi.waitFor(() => {
       expect(state.fetchCalls.filter((c) => c.url.includes('/api/stats/playback'))).toHaveLength(1)

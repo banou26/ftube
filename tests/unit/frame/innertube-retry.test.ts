@@ -175,7 +175,15 @@ describe('the frame Innertube sessions', () => {
     expect(fetched).toEqual([`https://www.youtube.com/watch?v=${VIDEO}&app=desktop`])
   })
 
-  it('omits X-Goog-Visitor-Id on plain watch reads while keeping it on card reads and playback registrations, and sends no other report', async () => {
+  it('reads a plain watch page as nobody and reports its start to the address YouTube gives the visitor, a card\'s to its own, and sends no other report', async () => {
+    const { egressFetch } = await import('../../../src/frame/egress')
+    const asked = vi.fn((_body: string) => new Response(JSON.stringify({
+      playbackTracking: { videostatsPlaybackUrl: { baseUrl: `https://s.youtube.com/api/stats/playback?docid=${VIDEO}&ei=visitor-event` } },
+    })))
+    vi.mocked(egressFetch).mockImplementation(async (url, init) =>
+      url === 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false&$fields=playbackTracking/videostatsPlaybackUrl'
+        ? asked(new TextDecoder().decode(init!.body as ArrayBuffer))
+        : new Response(null))
     const sent: { url: string, method: string, visitor: string | null }[] = []
     vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
       const url = String(input)
@@ -186,16 +194,32 @@ describe('the frame Innertube sessions', () => {
       })])
     })
     const { getSabrSource } = await loadFrame()
-    await getSabrSource(VIDEO)
+    const reported = async (source: Awaited<ReturnType<typeof getSabrSource>>) => {
+      source.registerPlayback?.()
+      await vi.waitFor(() => expect(sent.at(-1)!.url).toContain('/api/stats/'))
+      await settle()
+      return Object.fromEntries(new URL(sent.at(-1)!.url).searchParams)
+    }
+    const plain = await getSabrSource(VIDEO)
     await settle()
-    expect(sent).toEqual([
-      { url: `https://www.youtube.com/watch?v=${VIDEO}&app=desktop`, method: 'GET', visitor: null },
+    expect(sent).toEqual([{ url: `https://www.youtube.com/watch?v=${VIDEO}&app=desktop`, method: 'GET', visitor: null }])
+    expect(await reported(plain)).toEqual({ docid: VIDEO, ei: 'visitor-event', ver: '2', cpn: 'nonce' })
+    expect(sent.slice(1)).toEqual([
       { url: expect.stringMatching(/^https:\/\/s\.youtube\.com\/api\/stats\/playback\?/), method: 'POST', visitor: 'visitor' },
     ])
-    const registration = new URL(sent[1]!.url).searchParams
-    expect(Object.fromEntries(registration)).toEqual({ docid: VIDEO, ei: 'event-1', ver: '2', cpn: 'nonce' })
+    expect(asked).toHaveBeenCalledOnce()
+    expect(JSON.parse(asked.mock.calls[0]![0])).toMatchObject({
+      videoId: VIDEO,
+      context: { client: { visitorData: 'visitor' } },
+      playbackContext: { contentPlaybackContext: { signatureTimestamp: 20774 } },
+    })
+
+    // YouTube has none for the visitor: the start still counts for the video
+    asked.mockReturnValueOnce(new Response(JSON.stringify({ playabilityStatus: { status: 'LOGIN_REQUIRED' } })))
+    expect(await reported(await getSabrSource(VIDEO))).toMatchObject({ ei: 'event-1' })
 
     sent.length = 0
+    asked.mockClear()
     const cardPage = JSON.stringify({
       playabilityStatus: { status: 'OK' },
       streamingData: { serverAbrStreamingUrl: 'https://rr1.googlevideo.com/videoplayback?id=1' },
@@ -207,12 +231,12 @@ describe('the frame Innertube sessions', () => {
       if (url.includes('/api/stats/')) return new Response(null, { status: 204 })
       return new Response(`<script>var ytInitialPlayerResponse = ${cardPage};</script>`)
     })
-    await getSabrSource(VIDEO, 'card-params')
-    await settle()
+    expect(await reported(await getSabrSource(VIDEO, 'card-params'))).toMatchObject({ ei: 'event-2' })
     expect(sent).toEqual([
       { url: `https://www.youtube.com/watch?v=${VIDEO}&pp=card-params&app=desktop`, method: 'GET', visitor: 'visitor' },
       { url: expect.stringMatching(/^https:\/\/s\.youtube\.com\/api\/stats\/playback\?/), method: 'POST', visitor: 'visitor' },
     ])
+    expect(asked).not.toHaveBeenCalled()
   })
 
   describe('the playback registration, signed in', () => {
@@ -259,7 +283,7 @@ describe('the frame Innertube sessions', () => {
     it('registers a brand channel\'s playback from a player answer read as that channel, sent as it through the FKN page', async () => {
       await signIn(PAGE_ID)
       const { getSabrSource } = await loadFrame()
-      await getSabrSource(VIDEO)
+      ;(await getSabrSource(VIDEO)).registerPlayback?.()
       const { url, method, headers } = await registration()
       expect(url).toMatch(/^https:\/\/www\.youtube\.com\/api\/stats\/playback\?/)
       expect(method).toBe('POST')
@@ -272,7 +296,7 @@ describe('the frame Innertube sessions', () => {
     it('registers the account\'s own channel\'s playback from its watch page, with no player read', async () => {
       await signIn()
       const { getSabrSource } = await loadFrame()
-      await getSabrSource(VIDEO)
+      ;(await getSabrSource(VIDEO)).registerPlayback?.()
       const { url, headers } = await registration()
       expect(url).toMatch(/^https:\/\/www\.youtube\.com\/api\/stats\/playback\?/)
       expect(headers['x-goog-pageid']).toBeUndefined()

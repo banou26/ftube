@@ -113,7 +113,7 @@ describe('keepVideo', () => {
     updateSettings({ captionsLanguage: 'pl' })
     const { api, start } = engine()
     expect(await keepVideo({ ...TARGET, height: 720, trackId: 'en' }, start)).toMatchObject({ status: 'completed', kept: 'FTube', sizeBytes: 7 })
-    expect(api.openPlayback).toHaveBeenCalledWith('a', 720, undefined, false, { prewarm: false, speculative: true })
+    expect(api.openPlayback).toHaveBeenCalledWith('a', 720, undefined, false, { prewarm: false, unwatched: true })
     expect(api.startDownload).toHaveBeenCalledWith({ videoId: 'a', mode: 'video', videoKey: '360', audioKey: 'en', toDisk: true })
     expect(api.closePlayback).toHaveBeenCalledWith('playback:1')
     const entry = { id: 'a', title: 'A video', channelName: 'Someone', quality: '360p', bytes: 7, keptAt: expect.any(Number) as number }
