@@ -439,7 +439,8 @@ export const AVATAR_WIDTH = 160
 const STILL_WIDTH = 720
 
 const durationSeconds = (value: string | undefined) => {
-  const parts = value?.split(':').map(Number)
+  // a stream that ran for years has "20,843:43:51"
+  const parts = value?.replaceAll(',', '').split(':').map(Number)
   if (!parts?.length || parts.some((part) => !Number.isFinite(part))) return undefined
   return parts.reduce((total, part) => total * 60 + part, 0)
 }

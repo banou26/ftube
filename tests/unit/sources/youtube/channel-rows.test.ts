@@ -76,10 +76,12 @@ const channelPart = (id: string, name: string) => ({ text: {
   commandRuns: [{ startIndex: 0, length: name.length, onTap: { innertubeCommand: { browseEndpoint: { browseId: id } } } }],
 } })
 
-const live = (lockupNode: ReturnType<typeof lockup>) => ({ lockupViewModel: { ...lockupNode.lockupViewModel, contentImage: { thumbnailViewModel: {
+const badged = (node: ReturnType<typeof lockup>, text: string, style: string) => ({ lockupViewModel: { ...node.lockupViewModel, contentImage: { thumbnailViewModel: {
   image: { sources: [{ url: 'https://i.ytimg.com/vi/2u1tIBwoSN0/hq720_live.jpg', width: 336, height: 188 }] },
-  overlays: [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: 'LIVE', badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE' } }] } }],
+  overlays: [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text, badgeStyle: `THUMBNAIL_OVERLAY_BADGE_STYLE_${style}` } }] } }],
 } } } })
+
+const live = (node: ReturnType<typeof lockup>) => badged(node, 'LIVE', 'LIVE')
 
 // @NFL's Live tab, whose coming games send a date and no count
 describe('a coming game among the live streams', () => {
@@ -93,6 +95,12 @@ describe('a coming game among the live streams', () => {
     expect(game).toMatchObject({ id: 'CzIdtxJyU5g', publishedText: 'Sun, Dec 27, 6:00 PM' })
     expect(game?.viewCount).toBeUndefined()
   })
+})
+
+// @LofiGirl's Live tab, with a stream that ran for years
+it('reads the length of a stream of more than a thousand hours', () => {
+  const [stream] = row([badged(own('5qap5aO4i9A', 'beats to relax to'), '20,843:43:51', 'DEFAULT')])?.videos ?? []
+  expect(stream?.durationSeconds).toBe(20_843 * 3600 + 43 * 60 + 51)
 })
 
 describe('the live programme that leads a news channel\'s Home', () => {
