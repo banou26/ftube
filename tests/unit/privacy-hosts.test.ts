@@ -43,8 +43,8 @@ const NOT_FETCHED_FROM_THE_PAGE: Record<string, string[]> = {
   'www.linkedin.com': SHARE_TARGETS,
   // SVG XML namespace literal used in SVG markup, never fetched by the page
   'www.w3.org': ['src/theme/app-icon.ts', 'src/components/over-screen-overlay.tsx'],
-  // External GitHub repository link opened in a new tab by the user from the guide footer, never fetched by the page
-  'github.com': ['src/components/guide.tsx'],
+  // External GitHub repository link in the guide footer and on the page without JavaScript, never fetched by the page
+  'github.com': ['src/components/guide.tsx', 'index.html'],
   // External Google My Activity links opened in a new tab by the user from Watch history controls, never fetched by the page
   'myactivity.google.com': ['src/routes/feed-history.tsx'],
   // Google's export of a person's subscriptions, a link the viewer opens in a new tab

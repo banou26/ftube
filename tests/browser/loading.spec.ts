@@ -222,7 +222,8 @@ test.describe('without JavaScript', () => {
     test(`a page says that it needs it, in the ${colorScheme} theme`, async ({ page }) => {
       await page.emulateMedia({ colorScheme })
       await page.goto('/watch?v=dockvid0001')
-      const line = page.getByText('FTube needs JavaScript.')
+      const line = page.locator('noscript p')
+      await expect(line).toHaveText('FTube needs JavaScript. Source on GitHub')
       await expect(line).toBeInViewport()
       await expect(line).toHaveCSS('color', color)
       await expect(page.getByRole('link', { name: 'Source on GitHub' })).toHaveAttribute('href', 'https://github.com/banou26/ftube')

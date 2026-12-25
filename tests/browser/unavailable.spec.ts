@@ -32,7 +32,7 @@ const openPlaybackCalls = (page: Page) => page.evaluate(() => (window as unknown
 const RETRY_WINDOW_MS = 10_000
 
 /** Opens a made-up video that YouTube refuses, on a page whose clock the test can move. */
-const openRefused = async (page: Page, refusal: PlaybackRefusal, watch: Partial<SourceWatchMeta> = {}) => {
+const openRefused = async (page: Page, refusal: PlaybackRefusal, watch: { [Key in keyof SourceWatchMeta]?: SourceWatchMeta[Key] | null } = {}) => {
   const reply = PLAYBACK_REFUSED + JSON.stringify(refusal)
   // for its made-up answers around the real player, which the made-up one would stand in for
   await rejectFramePlayback(page, reply)
@@ -165,22 +165,17 @@ test('so does one without WebAssembly, which every stream comes through', async 
   await expect(page.locator('.playback-status')).toHaveText('This video can\'t start in this browserRetry')
 })
 
-test('there is nothing to like, save or download below a video that is gone, and there is below one that only does not play here', async ({ page }) => {
-  await installEngineHook(page, () => ({
-    call: async ({ method, args, next }) => method === 'watch' && sessionStorage.getItem('gone')
-      ? { ...await next(...args) as object, title: undefined, channel: undefined }
-      : next(...args),
-  }))
-  await openRefused(page, { status: 'UNPLAYABLE', title: 'Video unavailable', description: 'The uploader has not made this video available in your country', final: true })
-  const offers = page.locator('main').getByRole('button', { name: /^(Like|Dislike|Save|Download|Share)/ })
-  await expect(refusal(page)).toBeVisible({ timeout: 60_000 })
-  await expect(offers.first()).toBeVisible()
-  await page.evaluate(() => { sessionStorage.setItem('gone', '1') })
-  await page.reload()
-  await expect(refusal(page)).toBeVisible({ timeout: 60_000 })
-  await expect(page.locator('main .watch-facts')).toBeAttached()
-  await expect(offers).toHaveCount(0)
-})
+for (const [name, watch, offers] of [
+  ['there is nothing to like, save or download below a video that is gone', { title: null, channel: null }, 0],
+  ['there is below one that only does not play here', {}, 6],
+] as const) {
+  test(name, async ({ page }) => {
+    await openRefused(page, { status: 'UNPLAYABLE', title: 'Video unavailable', description: 'The uploader has not made this video available in your country', final: true }, watch)
+    await expect(refusal(page)).toBeVisible({ timeout: 60_000 })
+    await expect(page.locator('main .watch-facts')).toBeAttached()
+    await expect(page.locator('main').getByRole('button', { name: /^(Like|Dislike|Save|Download|Share)/ })).toHaveCount(offers)
+  })
+}
 
 test('a members-only video shows youtube.com\'s panel and badge, without retrying', async ({ page }) => {
   const image = (color: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="${color}"/></svg>`)}`
