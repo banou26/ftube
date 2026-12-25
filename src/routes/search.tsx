@@ -797,13 +797,13 @@ const ResultPlaceholder = () => (
 const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, showDuration?: boolean }) => {
   const articleRef = useRef<HTMLElement>(null)
   const titleId = useId()
-  // youtube.com mounts a player only on a row that carries its inline playback params
   const hoverPreview = useSetting('hoverPreview')
-  const playerParams = row.isUpcoming !== true ? row.inlinePlayerParams ?? undefined : undefined
-  const willHoverPreview = Boolean(playerParams) && hoverPreview
+  const canPreview = row.isUpcoming !== true
+  const playerParams = canPreview ? row.inlinePlayerParams ?? undefined : undefined
+  const willHoverPreview = canPreview && hoverPreview
   const prefetch = usePrefetchOnIntent(row.id, playerParams)
   const [hovered, setHovered] = useState(false)
-  const preview = usePreviewActivation({ canPreview: Boolean(playerParams), hovered, hoverEnabled: hoverPreview })
+  const preview = usePreviewActivation({ canPreview, hovered, hoverEnabled: hoverPreview })
   const deArrow = useDeArrow(row.id, {
     title: row.title,
     thumbnail: row.thumbnail,
@@ -851,7 +851,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
             ? <span className='badge live'>LIVE</span>
             : duration ? <span className='badge'>{row.isMusic ? <MusicNote /> : undefined}{duration}</span> : undefined}
         </Link>
-        {playerParams
+        {canPreview
           ? (
             <PreviewTriggerButton
               title={deArrow.title}
@@ -861,7 +861,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
             />
           )
           : undefined}
-        {preview.active && playerParams
+        {preview.active
           ? <HoverPreview videoId={row.id} href={watchHref} thumbnail={row.thumbnail} playerParams={playerParams} immediate={preview.keyboardActive} />
           : undefined}
       </div>

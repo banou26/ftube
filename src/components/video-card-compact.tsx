@@ -203,15 +203,14 @@ const style = css`
   }
 `
 
-export const VideoCardCompact = ({ video, context, recommendable, inlinePreview }: {
+export const VideoCardCompact = ({ video, context, recommendable }: {
   video: VideoCardData
   context?: WatchContext
   recommendable?: boolean
-  inlinePreview?: boolean
 }) => {
   const titleId = useId()
   const { articleRef, watchHref, state, deArrow, hover, thumbnail, cover } = useVideoCardThumbnail(video, {
-    context, inlinePreview, compact: true,
+    context, compact: true,
   })
   return (
     <article

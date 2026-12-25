@@ -345,7 +345,6 @@ export const EndScreen = (
           <VideoCard
             video={toVideoCardData(video)}
             context={video.list !== undefined ? { list: video.list, index: video.index !== undefined ? video.index + 1 : undefined } : undefined}
-            inlinePreview
             recommendable={false}
             onOpen={(_card: VideoCardData, startAt?: number) => onOpen(startAt !== undefined ? { ...video, startAt } : video)}
           />

@@ -73,7 +73,7 @@ test('a menu in the artist card opens whole, in the page colours, and follows it
   const card = page.getByRole('region', { name: 'The Singer', exact: true })
   const tile = card.locator('article').first()
   await expect(tile).toBeVisible({ timeout: 30_000 })
-  const track = card.locator('.track')
+  const track = card.locator('.track').first()
   const before = await scrollOf(track)
 
   const more = tile.getByRole('button', { name: /^More actions for / })
@@ -103,7 +103,7 @@ const openHomeRow = async (page: Page) => {
   const row = page.locator('main section[aria-label]').filter({ has: page.locator('.shelf-rail article') })
   await expect(row).toHaveCount(6, { timeout: 30_000 })
   const buttonOf = (index: number) => row.nth(index).locator('article').first().getByRole('button', { name: /^More actions for / })
-  return { track: row.first().locator('.track'), more: buttonOf(0), low: buttonOf(3) }
+  return { track: row.first().locator('.track').first(), more: buttonOf(0), low: buttonOf(3) }
 }
 
 test('a menu in a channel Home row opens whole, above its button near the bottom of the window, and keeps its keyboard', async ({ page }) => {

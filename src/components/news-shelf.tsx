@@ -142,7 +142,6 @@ export const HomeNewsShelf = ({
             key={video.id}
             video={video}
             recommendable
-            inlinePreview
             showDuration={showDuration}
           />
         ))}

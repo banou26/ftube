@@ -499,7 +499,6 @@ const SubscriptionsView = ({ home, viewer }: { home?: HomeOptions, viewer?: stri
               : <VideoCard
                   key={entry.key}
                   video={entry.video}
-                  inlinePreview
                   layout={layout}
                   thumbnailPosition={cardStyle.thumbPosition}
                   showDuration={settings.showDuration}

@@ -9,7 +9,6 @@ import { matchesFeedViewFilter } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { groupStore } from '../groups/store'
 import { mergeUploads } from '../groups/uploads'
-import { useSession } from '../session'
 import { useSetting } from '../settings'
 import { FeedSettingsPanel } from './feed-settings-panel'
 import { FeedFilterChips, FeedViewButtons } from './feed-view-controls'
@@ -78,7 +77,6 @@ const failedLine = (names: string[]) => {
  * `keep` the grid starts with the uploads of the last visit, and leaves its own for the next.
  */
 export const ChannelUploads = ({ channels, keep = false, children }: { channels: readonly GroupChannel[], keep?: boolean, children?: ComponentChildren }) => {
-  const { signedIn } = useSession()
   const [sort, setSort] = useState<UploadSort>('latest')
   const [shown, setShown] = useState(PAGE_SIZE)
   const [panelOpen, setPanelOpen] = useState(false)
@@ -139,7 +137,6 @@ export const ChannelUploads = ({ channels, keep = false, children }: { channels:
       <VideoGrid
         videos={videos}
         fetching={waiting || (loading && uploads.length <= shown)}
-        inlinePreview={signedIn}
         layout={layout}
         cardStyle={cardStyle}
         showDuration={settings.showDuration}

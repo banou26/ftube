@@ -773,7 +773,6 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
                   )}
                   fetching={uploads.waiting || (fetching && !hasVisibleContent)}
                   recommendable
-                  inlinePreview
                   layout={layout}
                   cardStyle={cardStyle}
                   showDuration={feedSettings.showDuration}

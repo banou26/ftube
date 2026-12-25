@@ -361,10 +361,11 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
   const duration = formatDuration(featured.durationSeconds)
   const hoverPreview = useSetting('hoverPreview')
   const [hovered, setHovered] = useState(false)
-  const playerParams = featured.isUpcoming !== true ? featured.inlinePlayerParams ?? undefined : undefined
+  const canPreview = featured.isUpcoming !== true
+  const playerParams = canPreview ? featured.inlinePlayerParams ?? undefined : undefined
   const prefetch = usePrefetchOnIntent(featured.id, playerParams)
-  const willHoverPreview = Boolean(playerParams) && hoverPreview
-  const preview = usePreviewActivation({ canPreview: Boolean(playerParams), hovered, hoverEnabled: hoverPreview })
+  const willHoverPreview = canPreview && hoverPreview
+  const preview = usePreviewActivation({ canPreview, hovered, hoverEnabled: hoverPreview })
   const state = cardState(playerParams)
   const descriptionRuns = featured.description ? linkifyRuns(featured.description, featured.descriptionRuns) : []
   return (
@@ -392,7 +393,7 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
             ? <span className='badge'>{featured.isMusic ? <MusicNote /> : undefined}{duration}</span>
             : undefined}
         </Link>
-        {playerParams
+        {canPreview
           ? (
             <PreviewTriggerButton
               title={featured.title}
@@ -402,7 +403,7 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
             />
           )
           : undefined}
-        {preview.active && playerParams
+        {preview.active
           ? <HoverPreview videoId={featured.id} href={watchHref} thumbnail={featured.thumbnail} playerParams={playerParams} immediate={preview.keyboardActive} />
           : undefined}
       </div>

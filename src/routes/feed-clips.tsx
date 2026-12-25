@@ -171,7 +171,6 @@ const FeedClipsPage = () => {
           <VideoGrid
             videos={shown}
             fetching={fetching && shown.length === 0}
-            inlinePreview
             layout={layout}
             cardStyle={cardStyle}
             showDuration={feedSettings.showDuration}
