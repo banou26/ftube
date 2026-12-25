@@ -12,6 +12,8 @@ export type MockVideo = {
   storyboards?: Storyboard[]
   endScreen?: EndScreenElement[]
   isLive?: boolean
+  /** YouTube's own length of it, beside the 180 seconds of the stream. */
+  lengthSeconds?: number
   /** Where a stream stands as it opens, in seconds. */
   startTime?: number
   /** Seconds that count as played already, for a rule about how long somebody watched. */
@@ -22,6 +24,8 @@ export type MockVideo = {
   picture?: string
   /** How long the open player has no frame to show, in milliseconds. */
   firstFrameAfter?: number
+  /** It waits for what `openPlayback` answers and fails with it, as the real player does. */
+  waitsForEngine?: boolean
 }
 
 const SHAKA_MOCK_JS = `
@@ -108,6 +112,7 @@ const installVideoController = (video, options) => {
       destroy: async () => {},
     },
     heights: [720],
+    lengthSeconds: given.lengthSeconds,
     storyboards: given.storyboards ?? [],
     isLive: Boolean(given.isLive),
     audioTracks: [{ id: 'en-audio', languageCode: 'en', label: 'English', isDefault: true }],
@@ -148,6 +153,7 @@ const installVideoController = (video, options) => {
 }
 
 export const startShakaPlayback = async (options) => {
+  if (given.waitsForEngine) await options.sessionPromise
   return installVideoController(options.video, options)
 }
 `
@@ -244,6 +250,8 @@ const createPlaybackHook = ({ thumbUrl, useFrame }: { thumbUrl: string, useFrame
           return { id: `session-${typeof args[0] === 'string' ? args[0] : 'v'}` }
         case 'endScreen':
           return []
+        case 'askRefusal':
+          return undefined
         case 'closePlayback':
         case 'prefetchPlayback':
         case 'warmPlayback':

@@ -170,6 +170,60 @@ test('a members-only video shows youtube.com\'s panel and badge, without retryin
   expect(await openPlaybackCalls(page)).toBe(1)
 })
 
+test.describe('a stream that has not begun', () => {
+  test.use({ timezoneId: 'America/New_York' })
+
+  test('shows its picture, YouTube\'s line and the hour here at once, and plays by itself once it begins', async ({ page }) => {
+    const startsAt = Date.UTC(2026, 11, 28, 11)
+    const refused: PlaybackRefusal = { status: 'LIVE_STREAM_OFFLINE', title: 'Live in 10 minutes', startsAt, pollMs: 15_000, final: false }
+    await installMockPlayback(page, { isLive: true, waitsForEngine: true })
+    await installEngineHook(page, ({ refused, prefix }) => {
+      const state = window as unknown as { line?: string, calls: string[] }
+      state.line = refused.title
+      state.calls = []
+      return {
+        call: ({ method, args, generation, next }) => {
+          if (method !== 'openPlayback' && method !== 'askRefusal') return next(...args)
+          state.calls.push(`${method} ${generation}`)
+          if (!state.line) return next(...args)
+          const answer = { ...refused, title: state.line }
+          return method === 'askRefusal' ? answer : Promise.reject(new Error(prefix + JSON.stringify(answer)))
+        },
+      }
+    }, { refused, prefix: PLAYBACK_REFUSED })
+    const say = (line?: string) => page.evaluate(line => { (window as unknown as { line?: string }).line = line }, line)
+    const calls = () => page.evaluate(() => (window as unknown as { calls: string[] }).calls)
+    await page.clock.install({ time: startsAt - 10 * 60_000 })
+    await page.goto('/watch?v=dockvid0001')
+    const player = page.locator('[data-player-root]')
+    const slate = refusal(page)
+    await expect(slate.locator('.refusal-title')).toHaveText('Live in 10 minutes', { timeout: 60_000 })
+    await expect(slate.locator('time')).toHaveText('December 28 at 6:00 AM')
+    await expect(player.locator('.poster')).toBeVisible()
+    await expect(player.locator('.spinner, [data-control-id="time"]')).toHaveCount(0)
+    expect(await calls()).toEqual(['openPlayback 1'])
+
+    await say('Live in 9 minutes')
+    await page.clock.fastForward(31_000)
+    await expect(slate.locator('.refusal-title')).toHaveText('Live in 9 minutes')
+    await say()
+    await page.clock.fastForward(31_000)
+    await expect(slate).toHaveCount(0)
+    await expect.poll(() => player.locator('video').evaluate((video: HTMLVideoElement) => !video.paused && video.currentTime > 0)).toBe(true)
+    // one engine all along, which the chat beside the player asks too
+    expect(await calls()).toEqual(['openPlayback 1', 'askRefusal 1', 'askRefusal 1', 'openPlayback 1'])
+  })
+})
+
+test('a film says what it takes to watch it, with a link to youtube.com', async ({ page }) => {
+  await openRefused(page, { status: 'UNPLAYABLE', title: 'Video unavailable', description: 'This video is not available', final: true }, { offerText: 'Buy or rent' })
+  await expect(refusal(page).locator('.refusal-title')).toHaveText('Buy or rent', { timeout: 60_000 })
+  const link = refusal(page).getByRole('link', { name: 'Watch on YouTube' })
+  await expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=dockvid0001')
+  await expect(link).toHaveAttribute('target', '_blank')
+  await expect(page.locator('[data-player-root]')).not.toContainText('unavailable')
+})
+
 test('a refusal a new identity can clear is asked again, then shown and logged', async ({ page }) => {
   const title = 'Sign in to confirm you’re not a bot'
   const errors: string[] = []

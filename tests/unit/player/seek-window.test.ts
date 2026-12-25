@@ -2,7 +2,7 @@ import type shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
 import { describe, expect, it } from 'vite-plus/test'
 
-import { atLiveEdge, clampToWindow, liveBarClock, liveBarState, liveResumeTime, seekWindow, timeAtShare } from '../../../src/player/seek-window'
+import { atLiveEdge, clampToWindow, clockLength, liveBarClock, liveBarState, liveResumeTime, seekWindow, timeAtShare } from '../../../src/player/seek-window'
 import { bufferedAhead } from '../../../src/player/use-player-state'
 
 // rFZHOHl-L8A's window as Shaka gave it on 2026-11-11: 12 h of the stream's own clock, ending at the edge it plays at
@@ -120,6 +120,16 @@ describe('the seek window', () => {
     expect(bufferedAhead(multiRange, 1500)).toBe(1520)
     expect(bufferedAhead(multiRange, 1995)).toBe(2000)
     expect(bufferedAhead(multiRange, 1200)).toBe(1200)
+  })
+
+  it('shows YouTube\'s own length, and the stream\'s where the two are more than a second apart', () => {
+    // dQw4w9WgXcQ and jNQXAC9IVRw, 2026-12-25
+    expect(clockLength(213.04, 214)).toBe(214)
+    expect(clockLength(19.02, 19)).toBe(19)
+    expect(clockLength(213.04, 215)).toBe(213.04)
+    expect(clockLength(213.04, 212)).toBe(213.04)
+    expect(clockLength(213.04, undefined)).toBe(213.04)
+    expect(clockLength(Number.POSITIVE_INFINITY, 214)).toBe(Number.POSITIVE_INFINITY)
   })
 
   it('constrains seeks to the clamped clip range on non-live videos and ignores clip on live streams', () => {

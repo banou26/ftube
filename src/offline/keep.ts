@@ -141,6 +141,7 @@ export const keepVideo = ({ target, height, trackId, qualityLabel }: {
       return {
         entry: { id, title, channelName, quality: video && (video.qualityLabel ?? `${height}p`), bytes, keptAt: Date.now() },
         durationMs: session.durationMs,
+        lengthSeconds: session.lengthSeconds,
         video,
         audio,
         captions: captions.map(({ track }) => track),

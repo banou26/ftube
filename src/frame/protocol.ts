@@ -49,8 +49,15 @@ export type PlaybackRefusal = {
   avatar?: string
   signIn?: boolean
   largeSignIn?: boolean
+  /** When a stream or premiere that has not begun is to begin, in milliseconds since 1970. */
+  startsAt?: number
+  /** How long YouTube itself waits before it asks again whether such a stream has begun. */
+  pollMs?: number
   final: boolean
 }
+
+/** Whether a video is not there yet: a stream or premiere that has not begun, or one that stopped for a while. */
+export const isComing = (refusal: Pick<PlaybackRefusal, 'status'> | undefined) => refusal?.status === 'LIVE_STREAM_OFFLINE'
 
 /** Leads the message `openPlayback` rejects with when upstream refuses the video, followed by its `PlaybackRefusal` as JSON. */
 export const PLAYBACK_REFUSED = 'youtube: refused: '
@@ -103,6 +110,8 @@ export type PlaybackSnapshot = {
 export type PlaybackSession = {
   id: string
   durationMs: number
+  /** YouTube's own length of the video, the one its cards show. Unset while it is live. */
+  lengthSeconds?: number
   manifest: string
   videoFormats: PlaybackFormat[]
   audioFormats: PlaybackFormat[]
@@ -261,6 +270,8 @@ export type FrameApi = SourceApi & {
     stableVolume?: boolean,
     options?: boolean | OpenPlaybackOptions,
   ): Promise<PlaybackSession>
+  /** Why YouTube does not play the video, asked without opening it. Undefined when it plays. */
+  askRefusal(videoId: string): Promise<PlaybackRefusal | undefined>
   /** The end screen of the video's plain watch page, which the answer to a card's params leaves out. */
   endScreen(videoId: string): Promise<EndScreenElement[]>
   requestSegment(request: SegmentRequest, progress?: (phase: string) => void): Promise<SegmentEnvelope>
@@ -282,6 +293,7 @@ export const FRAME_METHODS = [
   'prefetchPlayback',
   'warmPlayback',
   'openPlayback',
+  'askRefusal',
   'endScreen',
   'requestSegment',
   'liveManifest',

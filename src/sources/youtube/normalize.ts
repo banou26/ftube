@@ -2546,7 +2546,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   const primary = first('VideoPrimaryInfo') as {
     title?: Text
     super_title_link?: Text
-    badges?: { text?: string, style?: string }[]
+    badges?: { label?: string, style?: string }[]
     view_count?: {
       view_count?: Text
       short_view_count?: Text
@@ -2645,6 +2645,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   return {
     id,
     unavailableText: presentText(promo?.title),
+    offerText: primary?.badges?.find((badge) => badge.style === 'BADGE_STYLE_TYPE_YPC')?.label,
     title: text(primary?.title),
     isLive: primary?.view_count?.is_live === true,
     isMembersOnly: hasBadgeStyle(primary?.badges, 'MEMBERS_ONLY') ? true : undefined,

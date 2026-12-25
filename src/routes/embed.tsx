@@ -1,4 +1,5 @@
 import type { TargetedEvent } from 'preact'
+import type { PlaybackRefusal } from '../frame/protocol'
 import type { EmbedApiCommands, EmbedApiInfo, EmbedErrorCode, EmbedLiveControl, EmbedLoadPlaylistArg, EmbedLoadVideoArg, EmbedPlayerState } from '../player/embed-api'
 import type { EmbedConfig } from '../player/embed-params'
 import type { EmbedPackageBridge } from '../player/embed-package'
@@ -12,7 +13,10 @@ import { useQuery } from 'urql'
 import { useLocation, useSearch } from 'wouter'
 
 import { PlaylistViewDocument } from '../generated/graphql'
+import { followRefusal } from '../player/coming'
+import { WatchOnFTube } from '../player/controls'
 import { upNextHref } from '../player/end-screen'
+import { RefusalScreen } from '../player/refusal-screen'
 import { useSponsorSegments } from '../player/sponsorblock'
 import { nextQueueIndex, previousQueueIndex } from '../player/up-next'
 import { WATCH_META_QUERY } from '../player/watch-query'
@@ -22,6 +26,7 @@ import {
   EMBED_ERROR_CODE,
   EMBED_PLAYER_STATE,
   mapQualityHeightToYoutubeLabel,
+  refusalErrorCode,
 } from '../player/embed-api'
 import { clampEmbedPlaybackRate, embedOrigin, parseEmbedRoute } from '../player/embed-params'
 import VideoPlayer from '../player/video-player'
@@ -123,6 +128,32 @@ const embedStyle = css`
     place-items: center;
     background: inherit;
     cursor: pointer;
+  }
+
+  .embed-facade .embed-brand {
+    position: absolute;
+    right: 1.2rem;
+    bottom: 1.2rem;
+    display: flex;
+    align-items: center;
+    height: 4rem;
+    padding: 0 1.2rem;
+    border-radius: 2.8rem;
+    background: rgba(0, 0, 0, 0.6);
+    color: #ffffff;
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+  }
+
+  .embed-facade .embed-brand:hover {
+    background: rgba(0, 0, 0, 0.8);
+  }
+
+  .embed-facade .embed-brand:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
   }
 
   .embed-poster {
@@ -259,7 +290,8 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
   const [loop, setLoop] = useState(() => config.loop)
   const [shuffle, setShuffle] = useState(false)
   const [started, setStarted] = useState(() => config.autoplay || config.chromeless)
-  const [fatalError, setFatalError] = useState<string | undefined>(undefined)
+  const [failed, setFailed] = useState(false)
+  const [asked, setAsked] = useState<{ videoId: string, refusal?: PlaybackRefusal } | undefined>(undefined)
   const [posterTier, setPosterTier] = useState<'maxres' | 'hq' | 'none'>('maxres')
   const [playerPaused, setPlayerPaused] = useState(() => !config.autoplay)
   const [currentState, setCurrentState] = useState<EmbedPlayerState>(EMBED_PLAYER_STATE.UNSTARTED)
@@ -282,7 +314,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
     setLoop(config.loop)
     setShuffle(false)
     setStarted(config.autoplay || config.chromeless)
-    setFatalError(undefined)
+    setFailed(false)
     setPosterTier('maxres')
     setPlayerPaused(!config.autoplay)
     bridgeRef.current?.clearError()
@@ -355,6 +387,16 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
   const rawWatch = watchData?.watch
   const watch = rawWatch?.id === activeVideoId ? rawWatch : undefined
 
+  // after the page's own words, so that it holds up neither them nor the picture
+  useEffect(() => {
+    if (started || !activeVideoId || watchFetching) return
+    return followRefusal(activeVideoId, refusal => setAsked({ videoId: activeVideoId, refusal }))
+  }, [started, activeVideoId, watchFetching])
+  const gone = watch && (watch.unavailableText || !watch.title)
+    ? { title: 'Video unavailable', description: watch.unavailableText ?? undefined, final: true }
+    : undefined
+  const refusal: PlaybackRefusal | undefined = asked && asked.videoId === activeVideoId ? asked.refusal : gone
+
   useEffect(() => {
     const playlistInfo = watch?.playlist
     const playlistItems = playlistInfo?.items?.map(item => item.id).filter(Boolean)
@@ -387,7 +429,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
     endedByEndAtRef.current = false
     errorEmittedKeyRef.current = undefined
     setPosterTier('maxres')
-    setFatalError(undefined)
+    setFailed(false)
   }, [activeVideoId, queueState.loadNonce])
 
   const missingVideo = !activeVideoId && !playlistFetching && (!queueState.listId || Boolean(playlistError) || queueState.items.length === 0)
@@ -418,7 +460,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
         loadNonce: prev.loadNonce + 1,
       }
     })
-    setFatalError(undefined)
+    setFailed(false)
     setStarted(true)
     bridgeRef.current?.clearError()
     packageBridgeRef.current?.clearError()
@@ -648,7 +690,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
       liveControlRef.current.desiredPlaying = true
       liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
       if (suggestedQuality !== undefined) liveControlRef.current.quality = suggestedQuality
-      setFatalError(undefined)
+      setFailed(false)
       setStarted(true)
       bridgeRef.current?.clearError()
       packageBridgeRef.current?.clearError()
@@ -671,7 +713,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
       liveControlRef.current.desiredPlaying = false
       liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
       if (suggestedQuality !== undefined) liveControlRef.current.quality = suggestedQuality
-      setFatalError(undefined)
+      setFailed(false)
       setStarted(latestRef.current.config.chromeless)
       bridgeRef.current?.clearError()
       packageBridgeRef.current?.clearError()
@@ -699,7 +741,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
       const pendingListIndex = items.length === 0 && list ? requestedIndex : undefined
       liveControlRef.current.desiredPlaying = true
       liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
-      setFatalError(undefined)
+      setFailed(false)
       setStarted(true)
       bridgeRef.current?.clearError()
       packageBridgeRef.current?.clearError()
@@ -725,7 +767,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
       const pendingListIndex = items.length === 0 && list ? requestedIndex : undefined
       liveControlRef.current.desiredPlaying = false
       liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
-      setFatalError(undefined)
+      setFailed(false)
       setStarted(latestRef.current.config.chromeless)
       bridgeRef.current?.clearError()
       packageBridgeRef.current?.clearError()
@@ -790,10 +832,8 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
   }, [packageBridge, embedCommands, readApiInfo, routeKey, openId])
 
   useEffect(() => {
-    if (!watch?.unavailableText) return
-    setFatalError(watch.unavailableText)
-    emitErrorOnce(EMBED_ERROR_CODE.NOT_FOUND)
-  }, [watch?.unavailableText, activeVideoId, queueState.loadNonce, config.enableJsApi, emitErrorOnce])
+    if (refusal?.final) emitErrorOnce(refusalErrorCode(refusal))
+  }, [refusal?.final, activeVideoId, queueState.loadNonce, config.enableJsApi, emitErrorOnce])
 
   useEffect(() => {
     if (!missingVideo) return
@@ -858,8 +898,8 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
     }
   }, [videoEl, readApiInfo, config.autoplay])
 
-  const onFatalError = useCallback((code: EmbedErrorCode, message: string) => {
-    setFatalError(message)
+  const onFatalError = useCallback((code: EmbedErrorCode) => {
+    setFailed(true)
     emitErrorOnce(code)
   }, [emitErrorOnce])
 
@@ -885,11 +925,13 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
   }, [])
 
   const singleVideoLoop = loop && queueState.items.length <= 1
+  const dropPoster = () => setPosterTier(tier => tier === 'maxres' ? 'hq' : 'none')
   const posterUrl = activeVideoId && posterTier !== 'none'
     ? `https://i.ytimg.com/vi/${encodeURIComponent(activeVideoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
     : undefined
 
-  const titleBar = !config.chromeless && config.showTitle && activeVideoId && watchHref
+  const title = watch?.title ?? (watchFetching ? 'Loading...' : undefined)
+  const titleBar = !config.chromeless && config.showTitle && title && watchHref
     ? (
       <div className='embed-title-bar' data-embed-title-bar='true'>
         <div className='embed-title-meta'>
@@ -898,9 +940,8 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
             href={watchHref}
             target='_blank'
             rel='noopener noreferrer'
-            onClick={(event: MouseEvent) => event.stopPropagation()}
           >
-            {watch?.title ?? (watchFetching ? 'Loading...' : activeVideoId)}
+            {title}
           </a>
           {watch?.channel?.name && channelHref
             ? (
@@ -909,7 +950,6 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
                 href={channelHref}
                 target='_blank'
                 rel='noopener noreferrer'
-                onClick={(event: MouseEvent) => event.stopPropagation()}
               >
                 {watch.channel.name}
               </a>
@@ -946,8 +986,12 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
               ))
           : !started && !config.chromeless
             ? (
-              <div className='embed-facade' data-embed-facade='true' onClick={startPlayback}>
-                {posterUrl
+              <div
+                className='embed-facade'
+                data-embed-facade='true'
+                onClick={refusal?.final ? undefined : (event: MouseEvent) => { if (!(event.target as Element).closest('a')) startPlayback() }}
+              >
+                {posterUrl && !refusal?.final
                   ? (
                     <img
                       className='embed-poster'
@@ -956,20 +1000,26 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
                       aria-hidden='true'
                       referrerpolicy='no-referrer'
                       onLoad={(event: TargetedEvent<HTMLImageElement>) => {
-                        if (posterTier === 'maxres' && event.currentTarget.naturalWidth <= 120) setPosterTier('hq')
+                        // YouTube's grey stand-in for a picture that it does not have
+                        if (event.currentTarget.naturalWidth <= 120) dropPoster()
                       }}
-                      onError={() => setPosterTier(tier => tier === 'maxres' ? 'hq' : 'none')}
+                      onError={dropPoster}
                     />
                   )
                   : undefined}
                 {titleBar}
-                <button type='button' className='embed-play' data-embed-play='true' aria-label='Play'>
-                  <Play size={26} fill='currentColor' strokeWidth={0} aria-hidden='true' />
-                </button>
+                {refusal
+                  ? <RefusalScreen refusal={refusal} videoId={activeVideoId} offer={watch?.offerText} embedded />
+                  : (
+                    <button type='button' className='embed-play' data-embed-play='true' aria-label='Play'>
+                      <Play size={26} fill='currentColor' strokeWidth={0} aria-hidden='true' />
+                    </button>
+                  )}
+                {config.controls && !config.modestBranding && !refusal?.final && watchHref ? <WatchOnFTube href={watchHref} /> : undefined}
               </div>
             )
-            : fatalError
-              ? (config.chromeless ? undefined : <div className='embed-status' data-embed-status='true'>{fatalError}</div>)
+            : config.chromeless && (failed || refusal?.final)
+              ? undefined
               : (
                 <>
                   {titleBar}
@@ -979,6 +1029,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
                     list={queueState.listId}
                     title={watch?.title ?? undefined}
                     channelName={watch?.channel?.name ?? undefined}
+                    offer={watch?.offerText}
                     startAt={queueState.startAt}
                     defaultLoop={singleVideoLoop}
                     ambientMode={config.ambientMode}
@@ -1030,6 +1081,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
                       endAt: queueState.endAt,
                       onEndReached,
                       onFatalError,
+                      refusal,
                       onControllerReady,
                       watchHref: config.modestBranding ? undefined : watchHref,
                     }}
