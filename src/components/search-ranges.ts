@@ -43,10 +43,11 @@ export const dateOperators = (params: URLSearchParams) => {
   return ` after:${dates.from} before:${next}`
 }
 
-/** Only use a native bucket that includes the requested interval. One to four crosses the three-minute cutoff. */
+/** Only use a native bucket that includes the requested interval. */
 export const sourceDuration = (value: string | null): SearchDuration | undefined => {
   switch (value) {
     case 'UNDER_ONE_MINUTE': return 'UNDER_THREE_MINS'
+    case 'ONE_TO_FOUR_MINS': return 'UNDER_FOUR_MINS'
     case 'FOUR_TO_TWENTY_MINS': return 'THREE_TO_TWENTY_MINS'
     case 'UNDER_THREE_MINS':
     case 'THREE_TO_TWENTY_MINS':
@@ -55,7 +56,7 @@ export const sourceDuration = (value: string | null): SearchDuration | undefined
   }
 }
 
-/** Refine the broad source buckets using reported seconds. Unknown lengths and live streams have no bucket. */
+/** Refine the broad source buckets using reported seconds. Of unknown lengths only a Short's has a bucket, a live stream none. */
 export const durationCheck = (value: string | null): ((video: FilterableVideo) => boolean) | undefined => {
   let within: (seconds: number) => boolean
   switch (value) {
@@ -73,7 +74,8 @@ export const durationCheck = (value: string | null): ((video: FilterableVideo) =
       break
     default: return undefined
   }
-  return ({ durationSeconds, isLive, isUpcoming }) => !isLive && !isUpcoming
-    && typeof durationSeconds === 'number' && Number.isFinite(durationSeconds) && durationSeconds > 0
-    && within(durationSeconds)
+  return ({ durationSeconds, isLive, isUpcoming, isShort }) => !isLive && !isUpcoming
+    && (isShort && !durationSeconds
+      ? value === 'UNDER_ONE_MINUTE'
+      : typeof durationSeconds === 'number' && Number.isFinite(durationSeconds) && durationSeconds > 0 && within(durationSeconds))
 }

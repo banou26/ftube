@@ -2676,7 +2676,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
       const kind = `search:${query}:${filterKey(filters)}`
       if (cursor) return searchContinuations.resolve(kind, cursor)
       const activeClient = await client
-      const feed = filters?.exact || filters?.anyway
+      const feed = filters?.exact || filters?.anyway || filters?.duration === 'UNDER_FOUR_MINS'
         ? parsedSearchFeed(
             activeClient,
             await activeClient.actions.execute('/search', {

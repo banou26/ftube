@@ -173,8 +173,9 @@ test('duration choices cover exact boundaries across pages and preserve existing
     await expect(page.getByText('Unknown length')).toHaveCount(0)
     if (label === '1 to 4 minutes') {
       const calls = await page.locator('html').getAttribute('data-search-calls')
-      expect(JSON.parse(calls!).at(-1).filters?.duration).toBeUndefined()
+      expect(JSON.parse(calls!).at(-1).filters?.duration).toBe('UNDER_FOUR_MINS')
     }
+    await expect(page.locator('main .results').getByRole('region', { name: 'Shorts' })).toHaveCount(label === 'Under 1 minute' ? 1 : 0)
   }
   await page.goBack()
   await expect(results).toHaveText(['Length 240', 'Length 1200'])

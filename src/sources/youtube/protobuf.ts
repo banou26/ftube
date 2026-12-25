@@ -145,7 +145,8 @@ export const encodeCommentTranslateAction = (text: string, targetLanguage: strin
 const EXACT_SORT_CODE: Record<string, number> = { POPULARITY: 3 }
 const EXACT_UPLOAD_DATE_CODE: Record<string, number> = { TODAY: 2, WEEK: 3, MONTH: 4, YEAR: 5 }
 const EXACT_TYPE_CODE: Record<string, number> = { VIDEO: 1, SHORTS: 9, CHANNEL: 2, PLAYLIST: 3, MOVIE: 4 }
-const EXACT_DURATION_CODE: Record<string, number> = { UNDER_THREE_MINS: 4, THREE_TO_TWENTY_MINS: 5, OVER_TWENTY_MINS: 2 }
+// under four minutes is gone from youtube.com's own choices, and still works (measured 2026-12-26)
+const EXACT_DURATION_CODE: Record<string, number> = { UNDER_THREE_MINS: 4, UNDER_FOUR_MINS: 1, THREE_TO_TWENTY_MINS: 5, OVER_TWENTY_MINS: 2 }
 const EXACT_FEATURE_CODE: Record<string, number> = {
   LIVE: 8,
   FOUR_K: 14,
@@ -160,7 +161,7 @@ const EXACT_FEATURE_CODE: Record<string, number> = {
   PURCHASED: 9,
 }
 
-/** Encodes a verbatim search (`QgIIAQ==`) or one that shows the results held back (`8AEB`), with any filters, as youtube.com's `sp=`. */
+/** Encodes what youtubei.js cannot ask for, a verbatim search (`QgIIAQ==`), one that shows the results held back (`8AEB`) or one for under four minutes, with any filters, as youtube.com's `sp=`. */
 export const encodeSearchParams = (filters: {
   uploadDate?: string
   type?: string

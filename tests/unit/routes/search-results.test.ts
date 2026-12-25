@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import { durationCheck } from '../../../src/components/search-ranges'
 import { isWatchedVideo } from '../../../src/feeds/filter'
 import { hasWatchedResult, visibleSearchRows } from '../../../src/routes/search-results'
 
@@ -41,6 +42,12 @@ describe('visibleSearchRows', () => {
 
   it('keeps every row unchanged when hideShorts is false', () => {
     expect(visibleSearchRows(rows, false)).toEqual(rows)
+  })
+
+  it('keeps a shelf of Shorts among the videos under one minute, and only there', () => {
+    const shelves = (length: string) => visibleSearchRows(rows, false, undefined, durationCheck(length)).filter(row => 'shorts' in row && row.shorts?.length)
+    expect(shelves('UNDER_ONE_MINUTE')).toEqual([rows[4]])
+    expect(shelves('ONE_TO_FOUR_MINS')).toEqual([])
   })
 
   it('removes Short rows, Shorts shelves, and Short cards inside shelves and channel cards', () => {

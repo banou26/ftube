@@ -24,6 +24,7 @@ export const startLocalEngine = async () => {
         })),
         { ...video('live', 'Live length', undefined, 59), kind: 'video', isLive: true },
         { ...video('unknown', 'Unknown length'), kind: 'video', durationSeconds: undefined },
+        { kind: 'shelf', title: 'Shorts', videos: [], shorts: [{ ...video('short', 'A Short'), durationSeconds: undefined, isShort: true }] },
       ],
       refinements: [], unwatchedChip: true, cursor: cursor ? undefined : 'second',
     }

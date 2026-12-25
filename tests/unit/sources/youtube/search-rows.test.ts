@@ -111,4 +111,16 @@ describe('the rows of a search', () => {
       ],
     })
   })
+
+  it('asks for videos under four minutes in the code that youtube.com had for them', async () => {
+    const asked: unknown[] = []
+    const source = createYoutubeSource({
+      fetch: globalThis.fetch,
+      createClient: async () => ({
+        actions: { execute: async (path: string, args: { params?: string }) => (asked.push([path, args.params]), {}) },
+      }) as never,
+    })
+    await source.search('guitar lesson', { duration: 'UNDER_FOUR_MINS' })
+    expect(asked).toEqual([['/search', 'EgIYAQ==']])
+  })
 })

@@ -66,7 +66,7 @@ export const visibleSearchRows = <Row extends FilterableSearchRow>(
       const labels = [row.title?.trim() ?? '', row.subtitle?.trim() ?? '']
       if (labels.some(label => RECOMMENDATION.test(label))) continue
       if (feedSettings?.hide.mostRelevant && isMostRelevantShelfTitle(row.title)) continue
-      const shorts = hideShorts ? [] : row.shorts.filter(accepts)
+      const shorts = hideShorts ? [] : row.shorts.filter(short => accepts({ ...short, isShort: true }))
       const videos = row.videos.filter(accepts)
       if (videos.length || shorts.length) {
         const group = labels.some(label => RELATED.test(label)) ? related : kept

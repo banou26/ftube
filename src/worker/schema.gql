@@ -413,6 +413,7 @@ enum SearchType {
 enum SearchDuration {
   ALL
   UNDER_THREE_MINS
+  UNDER_FOUR_MINS
   THREE_TO_TWENTY_MINS
   OVER_TWENTY_MINS
 }

@@ -80,8 +80,13 @@ describe('precise search durations', () => {
     }
   })
 
+  it('takes a Short, which comes without its length, for one of under a minute', () => {
+    expect(values.map(value => durationCheck(value)!({ isShort: true, durationSeconds: null }))).toEqual([true, false, false, false])
+    expect(values.map(value => durationCheck(value)!({ isShort: true, durationSeconds: 90 }))).toEqual([false, true, false, false])
+  })
+
   it('sends only native superset filters and retains each exact option in links and memory', () => {
-    const native = ['UNDER_THREE_MINS', undefined, 'THREE_TO_TWENTY_MINS', 'OVER_TWENTY_MINS']
+    const native = ['UNDER_THREE_MINS', 'UNDER_FOUR_MINS', 'THREE_TO_TWENTY_MINS', 'OVER_TWENTY_MINS']
     for (const [index, value] of values.entries()) {
       const params = searchParams(`search_query=dance&duration=${value}&features=HD&exact=1`)
       expect(searchFilters(params)).toMatchObject({ duration: native[index], features: ['HD'], exact: true })

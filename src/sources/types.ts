@@ -177,7 +177,7 @@ export type SourceSearchUploadDate = 'ALL' | 'TODAY' | 'WEEK' | 'MONTH' | 'YEAR'
 
 export type SourceSearchType = 'ALL' | 'VIDEO' | 'SHORTS' | 'CHANNEL' | 'PLAYLIST' | 'MOVIE'
 
-export type SourceSearchDuration = 'ALL' | 'UNDER_THREE_MINS' | 'THREE_TO_TWENTY_MINS' | 'OVER_TWENTY_MINS'
+export type SourceSearchDuration = 'ALL' | 'UNDER_THREE_MINS' | 'UNDER_FOUR_MINS' | 'THREE_TO_TWENTY_MINS' | 'OVER_TWENTY_MINS'
 
 export type SourceSearchSort = 'RELEVANCE' | 'POPULARITY'
 
