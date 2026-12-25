@@ -2396,14 +2396,23 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
   }
 
   const longHomes = createContinuations<SourceChannelPage>()
-  // Each answer for a long Home holds all of its rows so far.
-  const longHome = (kind: string, answer: SourceChannelPage, next: EndpointNode | undefined): SourceChannelPage => ({
+  const laterRows = async (next: EndpointNode) =>
+    channelHome((await callReopenedFeed((await client).actions, next)).contents?.contents, undefined, readFeedPost)
+  // Each answer for a long Home holds all of its rows so far. `id` is the channel's while they are the first ones.
+  const longHome = (kind: string, answer: SourceChannelPage, next: EndpointNode | undefined, id?: string): SourceChannelPage => ({
     ...answer,
     videos: {
       items: [],
       playlists: [],
       cursor: next && longHomes.register(kind, async () => {
-        const more = channelHome((await callReopenedFeed((await client).actions, next)).contents?.contents, undefined, readFeedPost)
+        let more = await laterRows(next)
+        // youtube.com gives them only to the visitor it gave the first ones, and a first visit gets its own visitor after
+        // those (measured 2026-12-26), so it asks for the first ones again
+        if (id && more.home.shelves.length === 0) {
+          channelFetches.delete(id)
+          const { home } = await openChannelState(id)
+          if (home?.next) more = await laterRows(home.next)
+        }
         return longHome(kind, { ...answer, home: { ...answer.home, shelves: [...answer.home!.shelves, ...more.home.shelves] } }, more.next)
       }),
     },
@@ -2811,7 +2820,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
           home: selected === 'HOME' ? home?.home : undefined,
           featuredChannels: selected === 'CHANNELS' ? home?.featuredChannels : undefined,
         }
-        return selected === 'HOME' ? longHome(homeKind, answer, home?.next) : answer
+        return selected === 'HOME' ? longHome(homeKind, answer, home?.next, id) : answer
       }
       if (selected === 'STORE') {
         channels.set(id, channel)

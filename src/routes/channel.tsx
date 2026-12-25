@@ -1060,7 +1060,7 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
                 : undefined}
               {fetching && pages.length > 0 ? <p className='status'>Loading more…</p> : undefined}
               {error && !fetching && pages.length > 0 ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
-              <FeedSentinel onVisible={onMore} disabled={fetching || Boolean(error) || !cursor} />
+              <FeedSentinel onVisible={onMore} disabled={fetching || Boolean(error) || !cursor} rootMargin='200px 0px' />
             </div>
           )
           : (

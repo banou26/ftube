@@ -156,27 +156,31 @@ test('Play all beside a row\'s title starts the row\'s playlist in order', async
   expect(await shuffle()).toBe(false)
 })
 
-test('a long Home reads its later rows when a person comes near the end of the first', async ({ page }) => {
+test('a long Home reads its later rows when a person comes to the end of the first', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   const rows = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, index) =>
     shelf(`Row ${first + index}`, { uploads: true, videos: mockVideos(3) }))
   const videos = (cursor?: string) => ({ items: [], playlists: [], cursor })
   await installMockChannel(page, {
-    tabs: { HOME: { home: { shelves: rows(1, 12) }, videos: videos('later') } },
-    later: { later: { home: { shelves: rows(1, 14) }, videos: videos('last') } },
+    tabs: { HOME: { home: { shelves: rows(1, 5) }, videos: videos('later') } },
+    later: { later: { home: { shelves: rows(1, 7) }, videos: videos('last') } },
   })
   await page.goto('/@demo')
 
   const row = (number: number) => page.getByRole('region', { name: `Row ${number}`, exact: true })
-  await expect(row(12)).toBeAttached({ timeout: 60_000 })
-  await expect(row(1).getByRole('link', { name: 'Demo video 1' })).toBeVisible()
+  await expect(row(1).getByRole('link', { name: 'Demo video 1' })).toBeVisible({ timeout: 60_000 })
+  // the end is nearer than where a list asks for more, and a Home does not yet
+  const last = (await row(5).boundingBox())!
+  expect(last.y + last.height).toBeLessThan(720 + 1200)
+  await page.waitForTimeout(1_000)
   expect(await page.evaluate(() => document.documentElement.dataset.cursor)).toBeUndefined()
 
-  await row(12).scrollIntoViewIfNeeded()
-  await expect(row(14)).toBeAttached()
+  await row(5).scrollIntoViewIfNeeded()
+  await expect(row(7)).toBeAttached()
+  await row(7).scrollIntoViewIfNeeded()
   await expect(page.locator('html')).toHaveAttribute('data-cursor', 'last')
   // the last ones do not come, which leaves the rows in place
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
   await expect(row(1)).toBeAttached()
-  await expect(row(14)).toBeAttached()
+  await expect(row(7)).toBeAttached()
 })

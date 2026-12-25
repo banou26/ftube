@@ -27,23 +27,30 @@ const row = (title: string, videoId: string) => ({ itemSectionRenderer: { conten
   } }] } },
 } }] } })
 
-const parts: Record<string, object> = {
-  second: { onResponseReceivedActions: [{ appendContinuationItemsAction: {
+// what every answer has, and all that another visitor than the token's gets
+const nothing = { continuationContents: { sectionListContinuation: { hideBottomSeparator: true, disablePullToRefresh: true } } }
+
+const parts = (visitor: string): Record<string, object> => ({
+  [`${visitor} second`]: { ...nothing, onResponseReceivedActions: [{ appendContinuationItemsAction: {
     targetId: `browse-feed${CHANNEL_ID}featured`,
-    continuationItems: [row('Game Day All Access', 'RgYkDUNpU20'), row('Full Games', '7wGEsqEqQtY'), rest('third')],
+    continuationItems: [row('Game Day All Access', 'RgYkDUNpU20'), row('Full Games', '7wGEsqEqQtY'), rest(`${visitor} third`)],
   } }] },
-  third: {},
-}
+})
 
 const engine = () => {
-  const answer = structuredClone(fixture) as { contents: { twoColumnBrowseResultsRenderer: { tabs: { tabRenderer: { content?: { sectionListRenderer: { contents: object[] } } } }[] } } }
-  answer.contents.twoColumnBrowseResultsRenderer.tabs[0]!.tabRenderer.content!.sectionListRenderer.contents.push(rest('second'))
+  const session = { visitor: 'mine', reads: 0 }
+  const firstRows = () => {
+    session.reads++
+    const answer = structuredClone(fixture) as { contents: { twoColumnBrowseResultsRenderer: { tabs: { tabRenderer: { content?: { sectionListRenderer: { contents: object[] } } } }[] } } }
+    answer.contents.twoColumnBrowseResultsRenderer.tabs[0]!.tabRenderer.content!.sectionListRenderer.contents.push(rest(`${session.visitor} second`))
+    return answer
+  }
   const asked: unknown[] = []
   const actions = {
     session: { logged_in: true },
     execute: async (_path: string, args: { continuation?: string }) => {
       asked.push(args.continuation)
-      return Parser.parseResponse(parts[args.continuation!] as never)
+      return Parser.parseResponse((parts(session.visitor)[args.continuation!] ?? nothing) as never)
     },
   }
   const source = createYoutubeSource({
@@ -52,21 +59,21 @@ const engine = () => {
       actions,
       session: actions.session,
       interact: { subscribe: async () => {} },
-      getChannel: async () => new YT.Channel(actions as never, Parser.parseResponse(answer as never), true),
+      getChannel: async () => new YT.Channel(actions as never, Parser.parseResponse(firstRows() as never), true),
     }) as never,
   })
   const home = async (cursor?: string) => {
     const page = await source.channel(CHANNEL_ID, undefined, undefined, undefined, cursor)
     return { ...page, titles: page.home?.shelves.map((shelf) => shelf.title), cursor: page.videos.cursor }
   }
-  return { asked, home, source }
+  return { asked, home, session, source }
 }
 
 const FIRST = ['Videos', 'Featured Channels', 'Playlists', 'Shorts', 'Posts', 'Collaborations']
 
 describe('a Home that goes on after its first rows', () => {
   it('asks for the later rows only by their cursor, and puts them behind the first until none are left', async () => {
-    const { asked, home } = engine()
+    const { asked, home, session } = engine()
     const first = await home()
     expect(first.titles).toEqual(FIRST)
     expect(asked).toEqual([])
@@ -78,7 +85,18 @@ describe('a Home that goes on after its first rows', () => {
     const third = await home(second.cursor)
     expect(third.titles).toEqual(second.titles)
     expect(third.cursor).toBeUndefined()
-    expect(asked).toEqual(['second', 'third'])
+    expect(asked).toEqual(['mine second', 'mine third'])
+    expect(session.reads).toBe(1)
+  })
+
+  it('shows the later rows on a first visit too, which has become another visitor by then', async () => {
+    const { asked, home, session } = engine()
+    const { cursor } = await home()
+    session.visitor = 'its own'
+    const second = await home(cursor)
+    expect(second.titles).toEqual([...FIRST, 'Game Day All Access', 'Full Games'])
+    expect(asked).toEqual(['mine second', 'its own second'])
+    expect((await home(second.cursor)).titles).toEqual(second.titles)
   })
 
   it('keeps a subscription that was made before the later rows came', async () => {
