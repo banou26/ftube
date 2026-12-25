@@ -15,6 +15,7 @@ const CHANNEL_DEMO = {
   name: 'Creator One',
   avatar: null,
   handle: '@creatorone',
+  pronouns: null,
   subscriberCountText: '120K subscribers',
   videoCountText: '85 videos',
   banner: null,
