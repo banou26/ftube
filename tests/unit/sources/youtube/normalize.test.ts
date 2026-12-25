@@ -4,7 +4,7 @@ import { Parser, YTNodes } from 'youtubei.js'
 
 import type { AccountRowFixture, AccountSectionFixture } from '../../fixtures/accounts-list'
 
-import { handleFromUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelAbout, normalizeChannelTags, normalizeNotification, normalizeRuns, normalizeCommentThread, normalizeCommentView, normalizeCommunityPost, normalizeFeedVideo, normalizeLiveChatEmojis, normalizeLiveChatPinned, normalizeShortsLockup, normalizeGridPlaylist, normalizeLockupVideo, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistPanelVideo, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchTopic, normalizeSession, normalizeVideoDetails, normalizeWatchMeta, normalizeWatchPlaylist, parseChannelKeywords } from '../../../../src/sources/youtube/normalize'
+import { handleFromUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelAbout, normalizeChannelShelf, normalizeChannelTags, normalizeNotification, normalizeRuns, normalizeCommentThread, normalizeCommentView, normalizeCommunityPost, normalizeFeedVideo, normalizeLiveChatEmojis, normalizeLiveChatPinned, normalizeShortsLockup, normalizeGridPlaylist, normalizeLockupVideo, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistPanelVideo, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchTopic, normalizeSession, normalizeVideoDetails, normalizeWatchMeta, normalizeWatchPlaylist, parseChannelKeywords } from '../../../../src/sources/youtube/normalize'
 import { accountsListAnswer, BRAND_PAGE_ID, multiAccountsListAnswer, OTHER_PAGE_ID, twoChannels, twoGoogleAccounts } from '../../fixtures/accounts-list'
 
 // the AccountItem nodes youtubei.js parses out of a WEB accounts_list answer, as the source's session read takes them
@@ -602,6 +602,47 @@ describe('youtube normalization', () => {
       badges: [],
       channel: { id: 'UC123', name: 'Channel', avatar: 'avatar' },
     })
+  })
+
+  it('reads what YouTube labels a row with, and when a playlist was updated', () => {
+    const metadata = (rows: object[]) => ({ title: { text: 'A title' }, metadata: { metadata_rows: rows } })
+    expect(normalizeLockupVideo({
+      content_id: 'abc',
+      content_type: 'VIDEO',
+      metadata: metadata([
+        { metadata_parts: [{ text: { text: 'Channel' } }] },
+        { badges: [{ text: 'Free with ads', style: 'BADGE_COMMERCE' }, { text: 'Premium', style: 'BADGE_PREMIUM' }, { text: 'Members only', style: 'BADGE_MEMBERS_ONLY' }] },
+      ]),
+    })).toMatchObject({ badges: ['Free with ads', 'Premium'], isMembersOnly: true })
+    expect(normalizePlaylistLockup({
+      content_id: 'PL123',
+      content_type: 'PLAYLIST',
+      metadata: metadata([
+        { metadata_parts: [{ text: { text: 'YouTube Music' } }, { text: { text: 'Playlist' } }] },
+        { metadata_parts: [{ text: { text: 'Updated today' } }] },
+        { metadata_parts: [{ text: { text: 'View full playlist' } }] },
+      ]),
+    })?.updatedText).toBe('Updated today')
+  })
+
+  it('reads the library\'s own nodes for a stream\'s start, a small card\'s labels and a game\'s viewers', () => {
+    const start = Math.ceil(Date.now() / 60_000) * 60 + 86_400
+    const text = (...runs: string[]) => ({ runs: runs.map((run) => ({ text: run })) })
+    const row = { videoId: 'abc', title: text('Launch'), thumbnail: { thumbnails: [] }, thumbnailOverlays: [], shortBylineText: text('NASA') }
+    const when = new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' }).format(start * 1_000)
+    expect(normalizeFeedVideo(Parser.parseItem({
+      videoRenderer: { ...row, upcomingEventData: { startTime: String(start), upcomingEventText: text('Premieres ', 'DATE_PLACEHOLDER') } },
+    }))).toMatchObject({ isUpcoming: true, publishedText: `Premieres ${when}` })
+    expect(normalizeFeedVideo(Parser.parseItem({
+      gridVideoRenderer: { ...row, publishedTimeText: text('1d ago'), badges: [{ metadataBadgeRenderer: { label: 'New', style: 'BADGE_STYLE_TYPE_SIMPLE' } }] },
+    }))).toMatchObject({ publishedText: '1d ago', badges: ['New'] })
+    const [game] = normalizeChannelShelf(Parser.parseItem({ shelfRenderer: {
+      title: text('Top live games'),
+      content: { horizontalListRenderer: { items: [{ gameCardRenderer: { game: { gameDetailsRenderer: {
+        title: text('Blocks'), boxArt: { thumbnails: [] }, endpoint: { browseEndpoint: { browseId: 'UCgame' } }, liveViewersText: text('249K', ' watching worldwide'),
+      } } } }] } },
+    } }))!.games
+    expect(game).toMatchObject({ id: 'UCgame', viewersText: '249K watching worldwide' })
   })
 
   it('takes a row\'s views or its age for no channel\'s name, as in a course', () => {

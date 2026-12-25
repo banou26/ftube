@@ -30,17 +30,17 @@ describe('Explore topic shelves', () => {
     expect(tabs[2]?.items).toEqual(['three', 'one', 'four'].map(id => ({ video: video(id) })))
   })
 
-  it('writes views in one form, where YouTube has another on each topic\'s page', () => {
+  it('puts one sign between views and age, where YouTube has another on each topic\'s page', () => {
     const [now] = trendingTabs({
       Music: [row('Trending', [], { videos: [{ ...video('song'), viewCount: '3.7M', viewCountIcon: true, metaDelimiter: ' ' }] })],
-      Gaming: [row('Trending', [], { videos: [{ ...video('game'), viewCount: '1.4M views' }], shorts: [{ ...video('short'), viewCount: '1 view' }] })],
+      Gaming: [row('Trending', [], { videos: [video('game')], shorts: [{ ...video('short'), metaDelimiter: ' ' }] })],
       Sports: [row('Trending', [], { videos: [{ ...video('match'), viewCount: '1.7M', metaDelimiter: ' • ' }] })],
     })
     expect(now!.items).toEqual([
       { video: { ...video('song'), viewCount: '3.7M' } },
-      { video: { ...video('game'), viewCount: '1.4M' } },
+      { video: video('game') },
       { video: { ...video('match'), viewCount: '1.7M' } },
-      { video: { ...video('short'), viewCount: '1', isShort: true } },
+      { video: { ...video('short'), isShort: true } },
     ])
   })
 

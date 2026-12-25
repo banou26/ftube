@@ -89,6 +89,7 @@ export const VideoGrid = (
     videos,
     fetching = false,
     variant,
+    wideShorts,
     context,
     shelf,
     recommendable,
@@ -102,6 +103,7 @@ export const VideoGrid = (
     videos: readonly (VideoCardData | undefined)[]
     fetching?: boolean
     variant?: 'channel'
+    wideShorts?: boolean
     context?: WatchContext
     shelf?: ComponentChildren
     recommendable?: boolean
@@ -122,6 +124,7 @@ export const VideoGrid = (
             key={video.id}
             video={video}
             variant={variant}
+            wideShorts={wideShorts}
             context={context}
             recommendable={recommendable}
             layout={layout}

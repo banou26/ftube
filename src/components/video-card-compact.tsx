@@ -8,7 +8,7 @@ import { BylineNames } from './byline'
 import { covered } from './card-cover'
 import { CreatorLink } from './creator-link'
 import { rowByline } from './format'
-import { MembersOnly, RowMeta } from './row-marks'
+import { MembersOnly, RowLabels, RowMeta } from './row-marks'
 import { VerifiedBadge } from './verified-badge'
 import { useVideoCardThumbnail, VideoCardMenu } from './video-card'
 
@@ -244,6 +244,7 @@ export const VideoCardCompact = ({ video, context, recommendable }: {
           : undefined}
         <RowMeta video={video} />
         {video.isMembersOnly ? <MembersOnly /> : undefined}
+        <RowLabels badges={video.badges} />
       </div>
       <VideoCardMenu
         deArrow={deArrow}

@@ -79,6 +79,8 @@ type FeedVideo = {
   author?: Author
   is_live?: boolean
   is_upcoming?: boolean
+  upcoming?: Date
+  upcoming_text?: Text
   badges?: { label?: string, text?: string, style?: string }[]
   thumbnail_overlays?: { type?: string, icon_type?: string, style?: string }[]
   endpoint?: { name?: string, metadata?: { url?: string } }
@@ -156,7 +158,7 @@ type MetadataParts = {
     metadata_parts?: MetadataPartNode[]
     content_type?: string
     is_spacer?: boolean
-    badges?: { style?: string }[]
+    badges?: { text?: string, style?: string }[]
   }[]
   delimiter?: string
 }
@@ -1381,6 +1383,12 @@ const lockupMenuFeedback = (lockup: LockupVideo) => classifyFeedbackTokens(
   })),
 )
 
+const START = new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' })
+
+// 'Scheduled for DATE_PLACEHOLDER' or 'Premieres DATE_PLACEHOLDER', the date left for the page to print
+const startText = ({ upcoming, upcoming_text }: FeedVideo) =>
+  upcoming && presentText(upcoming_text)?.replace('DATE_PLACEHOLDER', START.format(upcoming))
+
 export const normalizeFeedVideo = (input: unknown): SourceVideo | undefined => {
   const video = input as FeedVideo
   const id = video.video_id ?? video.id
@@ -1402,7 +1410,7 @@ export const normalizeFeedVideo = (input: unknown): SourceVideo | undefined => {
       : undefined,
     viewCount: text(video.short_view_count ?? video.view_count),
     // a live VideoCard's one line holds no date, which youtubei.js reads as 'N/A'
-    publishedText: presentText(video.published),
+    publishedText: presentText(video.published) ?? startText(video),
     isLive: video.is_live === true ? true : undefined,
     progressPercent: legacyProgressPercent(video),
     isUpcoming: video.is_upcoming === true ? true : undefined,
@@ -1542,7 +1550,7 @@ export const normalizeLockupVideo = (input: unknown, { own = false }: { own?: bo
     isMembersOnly: hasBadgeStyle([...badges.map((badge) => ({ style: badge.badge_style })), ...rowBadges], 'MEMBERS_ONLY')
       ? true
       : undefined,
-    badges: lockupBadges,
+    badges: [...lockupBadges, ...badgeTexts(rowBadges.filter((badge) => /COMMERCE|PREMIUM/.test(badge.style ?? '')))],
     inlinePlayerParams: inlinePlayerParams(lockup.inline_player_params),
     ...lockupByline(lockup, byline),
     ...lockupMenuFeedback(lockup),
@@ -1586,6 +1594,7 @@ export const normalizePlaylistLockup = (input: unknown, { own = false }: { own?:
     title,
     thumbnail: thumbnail(image?.image, STILL_WIDTH),
     videoCountText: badges.map((badge) => badge.text).find((value) => Boolean(value)),
+    updatedText: lockupRows(lockup).flat().map((part) => presentText(lockupPartText(part))).find((value) => value?.startsWith('Updated ')),
     channel: playlistLockupChannel(lockup, own),
   }
 }
@@ -1673,11 +1682,13 @@ const BOX_ART_WIDTH = 420
 
 const normalizeGame = (input: unknown): SourceGame | undefined => {
   const game = (input as {
-    game?: { title?: Text, box_art?: Thumbnail[], endpoint?: { payload?: { browseId?: string } } }
+    game?: { title?: Text, box_art?: Thumbnail[], live_viewers_text?: Text, endpoint?: { payload?: { browseId?: string } } }
   }).game
   const id = game?.endpoint?.payload?.browseId
   const title = presentText(game?.title)
-  return id && title ? { id, title, boxArt: thumbnail(game?.box_art, BOX_ART_WIDTH) } : undefined
+  return id && title
+    ? { id, title, boxArt: thumbnail(game?.box_art, BOX_ART_WIDTH), viewersText: presentText(game?.live_viewers_text) }
+    : undefined
 }
 
 // a topic channel's rows link to browses of their own (/channel/UC4R8DWoMoI7CAwX8_LjQHig/livetab?ss=CKEK) that no route
@@ -2523,7 +2534,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   const primary = first('VideoPrimaryInfo') as {
     title?: Text
     super_title_link?: Text
-    badges?: { style?: string }[]
+    badges?: { text?: string, style?: string }[]
     view_count?: {
       view_count?: Text
       short_view_count?: Text

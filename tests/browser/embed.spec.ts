@@ -141,6 +141,7 @@ const installIframeEngineMock = (page: Page, thumbUrl: string) => installEngineH
     viewCountIcon: null,
     publishedText: '1d ago',
     metaDelimiter: null,
+    badges: [],
     isLive: false,
     isMembersOnly: false,
     isShort: false,

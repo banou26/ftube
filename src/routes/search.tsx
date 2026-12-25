@@ -849,6 +849,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
             : undefined}
           {row.isLive
             ? <span className='badge live'>LIVE</span>
+            : row.isUpcoming ? <span className='badge'>Upcoming</span>
             : duration ? <span className='badge'>{row.isMusic ? <MusicNote /> : undefined}{duration}</span> : undefined}
         </Link>
         {canPreview

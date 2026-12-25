@@ -73,8 +73,8 @@ const delimiterStyle = css`
 export const RowMeta = ({ video }: {
   video: { viewCount?: string | null, viewCountIcon?: boolean | null, publishedText?: string | null, metaDelimiter?: string | null }
 }) => {
-  const views = formatViews(video.viewCount)
   const date = video.publishedText || undefined
+  const views = formatViews(video.viewCount, date)
   if (views === undefined && date === undefined) return null
   const delimiter = video.metaDelimiter ?? undefined
   return (
@@ -87,6 +87,29 @@ export const RowMeta = ({ video }: {
       {date}
     </div>
   )
+}
+
+const labelsStyle = css`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+
+  span {
+    padding: 0.1rem 0.6rem;
+    border-radius: 0.4rem;
+    background: var(--bg-chip);
+    color: var(--text-secondary);
+    font-size: 1.2rem;
+    font-weight: 500;
+    line-height: 1.6rem;
+  }
+`
+
+/** What youtube.com says under a row's date in small labels: Premium, Free with ads, Fundraiser. What has a mark of its own is left out. */
+export const RowLabels = ({ badges }: { badges?: readonly string[] | null }) => {
+  const labels = badges?.filter(badge => !/^(members only|premiere)/i.test(badge)) ?? []
+  return labels.length > 0 ? <div css={labelsStyle}>{labels.map(label => <span key={label}>{label}</span>)}</div> : null
 }
 
 const membersStyle = css`

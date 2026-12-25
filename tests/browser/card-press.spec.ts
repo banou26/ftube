@@ -55,7 +55,7 @@ test('the text of a video\'s card has no place that does nothing, and its other 
   await expect(cards).toHaveCount(10)
   await expectPressable(cards)
   // the link behind the text lies over it, so Playwright has to be told that this is the place
-  await page.getByText('40K views').first().click({ force: true })
+  await page.getByText('40K • 7 hours ago').first().click({ force: true })
   await expect(page).toHaveURL(/\/watch\?v=gridshort01$/)
 })
 

@@ -38,7 +38,7 @@ import { formatDuration, rowByline } from './format'
 import { WATCH_LATER_ID } from './playlist'
 import { PreviewTriggerButton, usePreviewActivation } from './preview-trigger'
 import { addToQueue, suggestVideo } from './queue-actions'
-import { CornerBadge, MembersOnly, MusicNote, RowMeta, ShortsMark } from './row-marks'
+import { CornerBadge, MembersOnly, MusicNote, RowLabels, RowMeta, ShortsMark } from './row-marks'
 import { SaveDialog } from './save-menu'
 import { Thumbnail } from './thumbnail'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
@@ -557,15 +557,6 @@ const style = css`
     object-fit: cover;
   }
 
-  .avatar.fallback {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-primary);
-    font-size: 1.6rem;
-    font-weight: 500;
-  }
-
   .avatars {
     --avatar-size: 2.4rem;
     flex: none;
@@ -599,6 +590,17 @@ const style = css`
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
+  }
+
+  /* a stream's start is long, and nobody would know the hour if it were cut */
+  .subline.upcoming {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .subline.upcoming .meta {
+    white-space: normal;
+    text-wrap: balance;
   }
 
   .channel-name {
@@ -797,15 +799,15 @@ const interceptOpen = (
 
 /** Grid and compact cards share the same playback, keyboard preview, links and thumbnail fallback. */
 export const useVideoCardThumbnail = (video: VideoCardData, {
-  context, compact, carouselShort, showDuration = true, onOpen,
+  context, compact, wideShort, showDuration = true, onOpen,
 }: {
   context?: WatchContext
   compact?: boolean
-  carouselShort?: boolean
+  wideShort?: boolean
   showDuration?: boolean
   onOpen?: (video: VideoCardData, startAt?: number) => void
 }) => {
-  const watchHref = carouselShort ? shortsHrefFor(video.id) : watchHrefFor(video.id, context)
+  const watchHref = wideShort ? shortsHrefFor(video.id) : watchHrefFor(video.id, context)
   const articleRef = useRef<HTMLElement>(null)
   const deArrow = useDeArrow(video.id, {
     title: video.title,
@@ -825,7 +827,7 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
     animatedThumbnail: video.animatedThumbnail,
   })
   const preview = usePreviewActivation({ canPreview, hovered: hover.hovered })
-  const state = carouselShort ? undefined : cardState(playerParams)
+  const state = wideShort ? undefined : cardState(playerParams)
   const thumbnail = (
     <div className='thumb-wrap' {...preview.containerProps}>
       <Link href={watchHref} state={state} className='thumb' tabIndex={-1} aria-hidden='true' onClick={interceptOpen(onOpen, video)}>
@@ -837,7 +839,7 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
               fallbackSrc={deArrow.isDeArrowThumbnail ? video.thumbnail : undefined}
               fallbackSrcSet={deArrow.isDeArrowThumbnail ? video.thumbnailSrcset : undefined}
               sizes={compact ? '16.8rem' : '(max-width: 500px) 100vw, 38rem'}
-              tallFrame={video.isShort === true && !compact && !carouselShort}
+              tallFrame={video.isShort === true && !compact && !wideShort}
             />
           )
           : undefined}
@@ -847,10 +849,12 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
           ? <span className='badge live'>LIVE</span>
           : hover.moving
           ? undefined
+          : wideShort
+          ? <span className='badge'><ShortsMark /></span>
+          : video.isUpcoming
+          ? <span className='badge'>Upcoming</span>
           : duration
           ? <span className='badge'>{video.isMusic ? <MusicNote /> : undefined}{duration}</span>
-          : carouselShort
-          ? <span className='badge'><ShortsMark /></span>
           : undefined}
         {progress !== undefined
           ? (
@@ -877,7 +881,7 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
             href={watchHref}
             thumbnail={video.thumbnail}
             playerParams={playerParams}
-            carryTime={!carouselShort}
+            carryTime={!wideShort}
             immediate={preview.keyboardActive}
             onFail={video.animatedThumbnail ? hover.handlePreviewFail : undefined}
             onOpen={onOpen ? (startAt?: number) => onOpen(video, startAt) : undefined}
@@ -895,6 +899,7 @@ export const VideoCard = (
     video,
     highlight,
     variant,
+    wideShorts = variant === 'carousel',
     context,
     recommendable,
     layout = 'grid',
@@ -907,6 +912,8 @@ export const VideoCard = (
     video: VideoCardData
     highlight?: string
     variant?: 'channel' | 'shelf' | 'carousel'
+    /** A Short keeps the 16:9 frame of the cards around it, with the Shorts mark, and opens in the Shorts player. */
+    wideShorts?: boolean
     context?: WatchContext
     recommendable?: boolean
     layout?: FeedLayoutMode
@@ -917,10 +924,9 @@ export const VideoCard = (
     onOpen?: (video: VideoCardData, startAt?: number) => void
   },
 ) => {
-  // youtube.com's search carousel keeps a Short's 16:9 card, marks it and opens it in the Shorts player
-  const carouselShort = variant === 'carousel' && video.isShort === true
+  const wideShort = wideShorts && video.isShort === true
   const { articleRef, watchHref, state, deArrow, hover, thumbnail, cover } = useVideoCardThumbnail(video, {
-    context, carouselShort, showDuration, onOpen,
+    context, wideShort, showDuration, onOpen,
   })
   const titleId = useId()
   const channelHref = video.channel ? `/channel/${video.channel.id}` : undefined
@@ -940,7 +946,7 @@ export const VideoCard = (
     variant,
     layout === 'list' ? 'list' : undefined,
     thumbnailPosition === 'end' ? 'thumb-end' : undefined,
-    video.isShort && !carouselShort ? 'short' : undefined,
+    video.isShort && !wideShort ? 'short' : undefined,
   ]
     .filter(Boolean)
     .join(' ')
@@ -965,16 +971,10 @@ export const VideoCard = (
               <AvatarStack channels={video.collaborators} />
             </CollaboratorsButton>
           )
-          : video.channel && channelHref && avatar
+          : video.channel?.avatar && channelHref && avatar
           ? (
-            <Link
-              href={channelHref}
-              className={video.channel.avatar ? 'avatar' : 'avatar fallback'}
-              aria-label={video.channel.name}
-            >
-              {video.channel.avatar
-                ? <Thumbnail src={video.channel.avatar} />
-                : video.channel.name.slice(0, 1).toUpperCase()}
+            <Link href={channelHref} className='avatar' aria-label={video.channel.name}>
+              <Thumbnail src={video.channel.avatar} />
             </Link>
           )
           : undefined}
@@ -985,7 +985,7 @@ export const VideoCard = (
           {/* youtube.com opens the video from a collaboration's names, and the choice of its channels from the avatars */}
           {hasSubline
             ? (
-              <div className='subline'>
+              <div className={video.isUpcoming ? 'subline upcoming' : 'subline'}>
                 {hasNames
                   ? <Link href={watchHref} state={state} className='channel-name names' tabIndex={-1} onClick={interceptOpen(onOpen, video)}><BylineNames parts={video.byline} /></Link>
                   : hasChannel && video.channel && channelHref
@@ -996,6 +996,7 @@ export const VideoCard = (
             )
             : undefined}
           {video.isMembersOnly ? <MembersOnly /> : undefined}
+          <RowLabels badges={video.badges} />
           {showDescription && descriptionLines > 0 && descriptionText
             ? (
               <p

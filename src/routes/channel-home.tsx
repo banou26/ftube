@@ -204,6 +204,12 @@ const style = css`
     line-height: 2rem;
   }
 
+  .game-tile .viewers {
+    color: var(--text-secondary);
+    font-size: 1.2rem;
+    line-height: 1.8rem;
+  }
+
   /* A topic channel's rows on youtube.com: home-feed cards, three across at
      the 1070px column (four for playlists), one row until Show more. Measured
      on youtube.com's Live, News, Sports and Music, 2026-11-10. */
@@ -278,7 +284,7 @@ const RichShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactiv
     return () => observer.disconnect()
   }, [])
   const cards = [
-    ...shelf.videos.map(video => <VideoCard key={video.id} video={video} variant={shelf.uploads ? 'channel' : undefined} />),
+    ...shelf.videos.map(video => <VideoCard key={video.id} video={video} variant={shelf.uploads ? 'channel' : undefined} wideShorts />),
     ...shelf.playlists.map(playlist => (
       <PlaylistCard
         key={playlist.id}
@@ -286,6 +292,7 @@ const RichShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactiv
         title={playlist.title}
         thumbnail={playlist.thumbnail}
         videoCountText={playlist.videoCountText}
+        updatedText={playlist.updatedText}
       />
     )),
     ...shelf.posts.map(post => (
@@ -334,6 +341,7 @@ const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: 
                 title={playlist.title}
                 thumbnail={playlist.thumbnail}
                 videoCountText={playlist.videoCountText}
+                updatedText={playlist.updatedText}
               />
             </div>
           ))}
@@ -344,6 +352,7 @@ const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: 
                 ? <img className='box-art' loading='lazy' src={game.boxArt} alt='' />
                 : <span className='box-art' aria-hidden='true' />}
               <span className='name'>{game.title}</span>
+              {game.viewersText ? <span className='viewers'>{game.viewersText}</span> : undefined}
             </Link>
           ))}
           {shelf.posts.map(post => (

@@ -39,7 +39,7 @@ test('a broad search\'s "People also search for" carousel steps by the cards its
 
   const cards = carousel.locator('article')
   await expect(cards).toHaveCount(6)
-  await expect(cards.nth(0).getByRole('link', { name: 'ECKOSOLDIER', exact: true })).toBeVisible()
+  await expect(cards.nth(0).getByRole('link', { name: 'ECKOSOLDIER Verified', exact: true })).toBeVisible()
   await expect(cards.nth(0).getByText('95K • 2w ago', { exact: true })).toBeVisible()
 
   const track = carousel.locator('.track')

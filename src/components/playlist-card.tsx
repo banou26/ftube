@@ -112,6 +112,19 @@ export const playlistCardStyle = css`
     object-fit: cover;
   }
 
+  .cover.square::before {
+    content: '';
+    position: absolute;
+    inset: -2rem;
+    background: var(--cover) center / cover;
+    filter: blur(1.6rem);
+  }
+
+  .cover.square img {
+    position: relative;
+    object-fit: contain;
+  }
+
   .cover-fallback {
     display: flex;
     align-items: center;
@@ -182,6 +195,8 @@ export const PlaylistCard = (
 ) => {
   const href = playlistHrefFor(id)
   const Privacy = restrictedPrivacyIcon(privacy)
+  // a playlist's own cover is a square, often with words up to its edges, where the still of its first video is as wide as the card
+  const square = thumbnail?.includes('.ytimg.com/s_p/')
   const meta = [channelName, updatedText].filter(part => part !== undefined && part !== null && part !== '')
   return (
     <div css={playlistCardStyle} className='card' data-kb-card='true' data-kb-card-key={`playlist:${id}`}>
@@ -193,7 +208,7 @@ export const PlaylistCard = (
         aria-description={[videoCountText, ...meta].filter(Boolean).join(' • ') || undefined}
       >
         <div className='cover-stack'>
-          <div className='cover'>
+          <div className={square ? 'cover square' : 'cover'} style={square ? { '--cover': `url(${JSON.stringify(thumbnail)})` } : undefined}>
             {thumbnail
               ? <Thumbnail src={thumbnail} />
               : (

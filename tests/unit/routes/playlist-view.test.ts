@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { playlistRows, playlistRuntime, playlistVideoId, searchPlaylist } from '../../../src/routes/playlist-view'
 
 const video = (id: string, title: string, durationSeconds?: number) => ({
-  id, title, durationSeconds, channel: { id: 'channel', name: 'Silver Lining' },
+  id, title, durationSeconds, badges: [], channel: { id: 'channel', name: 'Silver Lining' },
 })
 
 const entry = (setVideoId: string, index: number, title: string, length?: number) =>

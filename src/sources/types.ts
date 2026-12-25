@@ -390,6 +390,7 @@ export type SourceGame = {
   id: string
   title: string
   boxArt?: string
+  viewersText?: string
 }
 
 // One kind of item per row upstream, but nothing stops a row mixing them, so each list is kept rather than a tagged union

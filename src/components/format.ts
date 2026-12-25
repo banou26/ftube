@@ -11,10 +11,11 @@ export const safeDecode = (value: string) => {
   }
 }
 
-export const formatViews = (viewCount?: string | null) => {
+/** A card's views. YouTube writes "1.6M views" on some pages and "1.6M" on others: with a date behind it the number is enough. */
+export const formatViews = (viewCount?: string | null, publishedText?: string | null) => {
   if (!viewCount) return undefined
-  if (!/^\d+$/.test(viewCount)) return viewCount
-  return `${formatCompact(Number(viewCount))} views`
+  if (/^\d+$/.test(viewCount)) return formatCompact(Number(viewCount))
+  return publishedText ? viewCount.replace(/^([\d.,]+[KMB]?) views?$/, '$1') : viewCount
 }
 
 export const formatDuration = (seconds?: number | null) => {
@@ -62,7 +63,7 @@ export const rowByline = (video: { byline?: readonly unknown[] | null, channel?:
 }
 
 export const formatMeta = (viewCount?: string | null, publishedText?: string | null) => {
-  const parts = [formatViews(viewCount), publishedText ?? undefined].filter(part => part !== undefined)
+  const parts = [formatViews(viewCount, publishedText), publishedText ?? undefined].filter(part => part !== undefined)
   return parts.length > 0 ? parts.join(' • ') : undefined
 }
 

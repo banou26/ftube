@@ -75,7 +75,7 @@ const style = css`
     margin-bottom: 1.6rem;
   }
 
-  .name {
+  h1 {
     margin: 0;
     font-size: 3.6rem;
     font-weight: 700;
@@ -140,6 +140,7 @@ const style = css`
 
   .videos {
     margin-top: 2.4rem;
+    --feed-grid-card-width: 31rem;
   }
 
   .status {
@@ -167,7 +168,7 @@ const style = css`
   }
 
   @media (max-width: 768px) {
-    .name {
+    h1 {
       font-size: 2.4rem;
       line-height: 3.2rem;
     }
@@ -219,7 +220,7 @@ export const HashtagPage = ({ tag, tab = 'ALL' }: { tag: string, tab?: HashtagTa
   return (
     <main css={style}>
       <header className='header'>
-        <h1 className='name'>{heading}</h1>
+        <h1>{heading}</h1>
         {page?.stats ? <p className='stats'>{page.stats}</p> : undefined}
       </header>
       {showTabs
@@ -263,7 +264,7 @@ export const HashtagPage = ({ tag, tab = 'ALL' }: { tag: string, tab?: HashtagTa
               <VideoGrid
                 videos={visibleItems}
                 fetching={fetching && !error && visibleItems.length === 0}
-                variant='channel'
+                wideShorts
                 layout={layout}
                 cardStyle={cardStyle}
                 showDuration={feedSettings.showDuration}

@@ -6,9 +6,16 @@ import {
   formatAgo,
   formatCompact,
   formatCount,
+  formatViews,
   parseStartSeconds,
   videoDetailsOf,
 } from '../../../src/components/format'
+
+it('writes views in one form, and with their word only where no date follows', () => {
+  const views = ['690', '1.3K', '1234567', '1.6M views', '1 view', 'No views', '9 waiting', '']
+  expect(views.map(count => formatViews(count))).toEqual(['690', '1.3K', '1.2M', '1.6M views', '1 view', 'No views', '9 waiting', undefined])
+  expect(views.map(count => formatViews(count, '2d ago'))).toEqual(['690', '1.3K', '1.2M', '1.6M', '1', 'No views', '9 waiting', undefined])
+})
 
 describe('start offsets', () => {
   it('accepts both forms upstream mints for `t`', () => {

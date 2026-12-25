@@ -27,7 +27,7 @@ test('renders homepage VideoCards with metadata, preview trigger, readable light
 
   const first = cards.first()
   await expect(first).toContainText('Channel 1')
-  await expect(first).toContainText('12K views')
+  await expect(first).toContainText('12K • 3 days ago')
   await expect(first.locator('.badge')).toContainText('3:05')
   await expect(first.getByRole('button', { name: /More actions/ })).toBeVisible()
   await expect(first.getByRole('button', { name: /Preview / })).toHaveCount(1)

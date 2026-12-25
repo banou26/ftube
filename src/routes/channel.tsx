@@ -219,6 +219,7 @@ const CHANNEL_VIEW_QUERY = gql(`
             title
             thumbnail
             videoCountText
+            updatedText
           }
           channels {
             id
@@ -230,6 +231,7 @@ const CHANNEL_VIEW_QUERY = gql(`
             id
             title
             boxArt
+            viewersText
           }
           posts {
             id

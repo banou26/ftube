@@ -81,6 +81,7 @@ const PLAYLIST_VIEW_QUERY = gql(`
           isShort
           isUpcoming
           isMembersOnly
+          badges
           channel { id name isVerified isVerifiedArtist }
         }
       }

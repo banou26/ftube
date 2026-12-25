@@ -22,7 +22,7 @@ test('Shorts is a six-column grid with no playback requests, even while hovering
   await expect(tiles).toHaveCount(60)
   await expect(tiles.first().locator('.creator, .views')).toHaveCount(0)
   await expect(tiles.nth(1).getByRole('link', { name: 'Field notes' })).toHaveAttribute('href', '/channel/UCsample')
-  await expect(tiles.nth(1).locator('.views')).toHaveText('12K views • 2 days ago')
+  await expect(tiles.nth(1).locator('.views')).toHaveText('12K • 2 days ago')
   await tiles.nth(1).locator('.thumb').hover()
   const columns = () => tiles.first().evaluate(el => getComputedStyle(el.parentElement!).gridTemplateColumns.split(' ').length)
   await expect.poll(columns).toBe(6)

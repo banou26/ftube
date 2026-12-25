@@ -9,7 +9,7 @@ import { copyPlaylistRows, PlaylistAccountError, removePlaylistRows } from '../.
 import { playlistRows } from '../../../src/routes/playlist-view'
 
 const original = () => playlistRows([{ items: ['a', 'same', 'same', 'd', 'e'].map((id, i) => ({
-  video: { id, title: id }, setVideoId: `s${i + 1}`, index: i + 1,
+  video: { id, title: id, badges: [] }, setVideoId: `s${i + 1}`, index: i + 1,
 })) }])
 
 const fixture = (initial = original()) => {
@@ -19,7 +19,7 @@ const fixture = (initial = original()) => {
   const add = vi.fn<PlaylistEditor['add']>(async (_id, videos) => {
     for (const id of videos) {
       const setVideoId = `new-${++next}`
-      rows.push({ index: rows.length + 1, key: `slot:${setVideoId}`, setVideoId, video: { id, title: id } })
+      rows.push({ index: rows.length + 1, key: `slot:${setVideoId}`, setVideoId, video: { id, title: id, badges: [] } })
     }
     return rows.at(-1)?.setVideoId ?? undefined
   })

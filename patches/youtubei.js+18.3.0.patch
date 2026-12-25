@@ -76,7 +76,7 @@ index f6c85ea..94fca65 100644
  //# sourceMappingURL=ChannelVideoPlayer.js.map
 \ No newline at end of file
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js b/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js
-index 6e9c132..228f504 100644
+index 6e9c132..adcb829 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js
 +++ b/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js
 @@ -13,8 +13,13 @@ export default class ContentMetadataView extends YTNode {
@@ -93,19 +93,49 @@ index 6e9c132..228f504 100644
              badges: Parser.parseArray(row.badges, BadgeView)
          })) || [];
          this.delimiter = data.delimiter;
+diff --git a/node_modules/youtubei.js/dist/src/parser/classes/GameDetails.js b/node_modules/youtubei.js/dist/src/parser/classes/GameDetails.js
+index 7a73ed6..d330dc6 100644
+--- a/node_modules/youtubei.js/dist/src/parser/classes/GameDetails.js
++++ b/node_modules/youtubei.js/dist/src/parser/classes/GameDetails.js
+@@ -9,6 +9,7 @@ export default class GameDetails extends YTNode {
+     box_art_overlay_text;
+     endpoint;
+     is_official_box_art;
++    live_viewers_text;
+     constructor(data) {
+         super();
+         this.title = new Text(data.title);
+@@ -16,6 +17,7 @@ export default class GameDetails extends YTNode {
+         this.box_art_overlay_text = new Text(data.boxArtOverlayText);
+         this.endpoint = new NavigationEndpoint(data.endpoint);
+         this.is_official_box_art = !!data.isOfficialBoxArt;
++        this.live_viewers_text = new Text(data.liveViewersText);
+     }
+ }
+ //# sourceMappingURL=GameDetails.js.map
+\ No newline at end of file
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/GridVideo.js b/node_modules/youtubei.js/dist/src/parser/classes/GridVideo.js
-index a46eb2f..72e93f5 100644
+index a46eb2f..fd7e595 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/GridVideo.js
 +++ b/node_modules/youtubei.js/dist/src/parser/classes/GridVideo.js
-@@ -23,6 +23,7 @@ export default class GridVideo extends YTNode {
+@@ -2,6 +2,7 @@ import { YTNode } from '../helpers.js';
+ import { Parser } from '../index.js';
+ import NavigationEndpoint from './NavigationEndpoint.js';
+ import Menu from './menus/Menu.js';
++import MetadataBadge from './MetadataBadge.js';
+ import Author from './misc/Author.js';
+ import Text from './misc/Text.js';
+ import Thumbnail from './misc/Thumbnail.js';
+@@ -23,6 +24,8 @@ export default class GridVideo extends YTNode {
      upcoming;
      upcoming_text;
      is_reminder_set;
 +    inline_player_params;
++    badges;
      constructor(data) {
          super();
          const length_alt = data.thumbnailOverlays.find((overlay) => overlay.hasOwnProperty('thumbnailOverlayTimeStatusRenderer'))?.thumbnailOverlayTimeStatusRenderer;
-@@ -33,11 +34,14 @@ export default class GridVideo extends YTNode {
+@@ -33,11 +36,15 @@ export default class GridVideo extends YTNode {
          this.rich_thumbnail = Parser.parseItem(data.richThumbnail);
          this.published = new Text(data.publishedTimeText);
          this.duration = data.lengthText ? new Text(data.lengthText) : length_alt?.text ? new Text(length_alt.text) : null;
@@ -115,6 +145,7 @@ index a46eb2f..72e93f5 100644
          this.short_view_count = new Text(data.shortViewCountText);
          this.endpoint = new NavigationEndpoint(data.navigationEndpoint);
          this.menu = Parser.parseItem(data.menu, Menu);
++        this.badges = Parser.parseArray(data.badges, MetadataBadge);
 +        const inlineUrl = data.inlinePlaybackEndpoint?.commandMetadata?.webCommandMetadata?.url;
 +        const inlineUrlPp = typeof inlineUrl === 'string' ? /[?&]pp=([^&#]+)/.exec(inlineUrl)?.[1] : undefined;
 +        this.inline_player_params = data.inlinePlaybackEndpoint?.watchEndpoint?.playerParams ?? inlineUrlPp;
@@ -260,10 +291,18 @@ index 3346601..87c442b 100644
  //# sourceMappingURL=Tab.js.map
 \ No newline at end of file
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/Video.js b/node_modules/youtubei.js/dist/src/parser/classes/Video.js
-index 1de24ef..87525c3 100644
+index 1de24ef..888f162 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/Video.js
 +++ b/node_modules/youtubei.js/dist/src/parser/classes/Video.js
-@@ -37,6 +37,7 @@ export default class Video extends YTNode {
+@@ -28,6 +28,7 @@ export default class Video extends YTNode {
+     view_count;
+     short_view_count;
+     upcoming;
++    upcoming_text;
+     length_text;
+     show_action_menu;
+     is_watched;
+@@ -37,6 +38,7 @@ export default class Video extends YTNode {
      service_endpoints;
      service_endpoint;
      style;
@@ -271,7 +310,7 @@ index 1de24ef..87525c3 100644
      constructor(data) {
          super();
          this.title = new Text(data.title);
-@@ -58,7 +59,12 @@ export default class Video extends YTNode {
+@@ -58,7 +60,12 @@ export default class Video extends YTNode {
          this.thumbnail_overlays = Parser.parseArray(data.thumbnailOverlays);
          if ('richThumbnail' in data)
              this.rich_thumbnail = Parser.parseItem(data.richThumbnail);
@@ -285,7 +324,15 @@ index 1de24ef..87525c3 100644
          this.badges = Parser.parseArray(data.badges, MetadataBadge);
          if ('navigationEndpoint' in data)
              this.endpoint = new NavigationEndpoint(data.navigationEndpoint);
-@@ -85,6 +91,9 @@ export default class Video extends YTNode {
+@@ -70,6 +77,7 @@ export default class Video extends YTNode {
+             this.short_view_count = new Text(data.shortViewCountText);
+         if ('upcomingEventData' in data)
+             this.upcoming = new Date(Number(`${data.upcomingEventData.startTime}000`));
++        this.upcoming_text = new Text(data.upcomingEventData?.upcomingEventText);
+         this.show_action_menu = !!data.showActionMenu;
+         this.is_watched = !!data.isWatched;
+         this.menu = Parser.parseItem(data.menu, Menu);
+@@ -85,6 +93,9 @@ export default class Video extends YTNode {
              this.service_endpoint = new NavigationEndpoint(data.serviceEndpoint);
          if ('style' in data)
              this.style = data.style;
