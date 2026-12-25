@@ -25,7 +25,7 @@ import { Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
 import { isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
-import { EMBED_ERROR_CODE } from './embed-api'
+import { EMBED_ERROR_CODE, refusalErrorCode } from './embed-api'
 
 import { css } from '@emotion/react'
 import { createPortal } from 'preact/compat'
@@ -510,21 +510,16 @@ export type EmbedVideoOptions = {
   liveControlRef?: { current: EmbedLiveControl }
   endAt?: number
   onEndReached?: () => void
-  onFatalError?: (code: EmbedErrorCode, message: string) => void
+  onFatalError?: (code: EmbedErrorCode) => void
+  /** What YouTube said of the video before the press. */
+  refusal?: PlaybackRefusal
   onControllerReady?: (handle: EmbedControllerHandle | undefined) => void
   watchHref?: string
 }
 
 const classifyEmbedError = (error: unknown, refused: PlaybackRefusal | undefined): EmbedErrorCode => {
   if (isStreamRefusal(error)) return EMBED_ERROR_CODE.NOT_EMBEDDABLE
-  if (refused) {
-    const text = `${refused.title} ${refused.description ?? ''}`.toLowerCase()
-    if (/unavailable|private|removed|deleted|not available|no longer available/.test(text)) {
-      return EMBED_ERROR_CODE.NOT_FOUND
-    }
-    return EMBED_ERROR_CODE.NOT_EMBEDDABLE
-  }
-  return EMBED_ERROR_CODE.HTML5_ERROR
+  return refused ? refusalErrorCode(refused) : EMBED_ERROR_CODE.HTML5_ERROR
 }
 
 const VideoPlayer = (
@@ -623,7 +618,7 @@ const VideoPlayer = (
   }
   const [posterTier, setPosterTier] = useState<'maxres' | 'hq' | 'none'>(() => lineIsBusy() ? 'hq' : 'maxres')
   const [status, setStatus] = useState('')
-  const [refusal, setRefusal] = useState<PlaybackRefusal | undefined>(undefined)
+  const [refusal, setRefusal] = useState(embed?.refusal)
   const coming = isComing(refusal)
   // a stream that has not begun plays by itself once it does
   useEffect(() => coming
@@ -1226,7 +1221,7 @@ const VideoPlayer = (
         const wait = restarts.refused()
         if (wait === undefined) {
           giveUp()
-          embedRef.current?.onFatalError?.(EMBED_ERROR_CODE.NOT_EMBEDDABLE, UNPLAYABLE)
+          embedRef.current?.onFatalError?.(EMBED_ERROR_CODE.NOT_EMBEDDABLE)
           logPlayerFailure(error)
           return
         }
@@ -1244,10 +1239,7 @@ const VideoPlayer = (
         giveUp(refused)
         if (!waits && refused?.final !== true) logPlayerFailure(error)
         // a player without anything to read leaves it to its host what to show until a stream begins
-        if (!waits || isChromeless) {
-          const message = refused ? refused.title : error instanceof Error ? error.message : String(error)
-          embedRef.current?.onFatalError?.(classifyEmbedError(error, refused), message)
-        }
+        if (!waits || isChromeless) embedRef.current?.onFatalError?.(classifyEmbedError(error, refused))
         return
       }
       const engineFailure = resetsEngine(error)
@@ -2459,7 +2451,7 @@ const VideoPlayer = (
           </div>
         )
         : undefined}
-      {!isChromeless && refusal ? <RefusalScreen refusal={refusal} videoId={videoId} offer={offer} /> : undefined}
+      {!isChromeless && refusal ? <RefusalScreen refusal={refusal} videoId={videoId} offer={offer} embedded={isEmbed} /> : undefined}
       {!isChromeless && (!embed || embed.showControls) && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} />
         : undefined}
