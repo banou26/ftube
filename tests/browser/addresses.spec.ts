@@ -73,3 +73,15 @@ test('finds the videos and the Shorts of a real hashtag', { tag: '@youtube' }, a
   await page.getByRole('navigation', { name: 'Hashtag sections' }).getByRole('link', { name: 'Shorts', exact: true }).click()
   await expect(page.locator('main a[href^="/shorts/"]').first()).toBeVisible({ timeout: 120_000 })
 })
+
+test("goes on after the first Shorts of a real hashtag on somebody's first visit", { tag: '@youtube' }, async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.goto('/hashtag/minecraft/shorts')
+  const shorts = page.locator('main a[href^="/shorts/"]')
+  await expect(shorts.first()).toBeVisible({ timeout: 120_000 })
+  const first = await shorts.count()
+  await expect(async () => {
+    await shorts.last().scrollIntoViewIfNeeded()
+    expect(await shorts.count()).toBeGreaterThan(first)
+  }).toPass({ timeout: 60_000 })
+})

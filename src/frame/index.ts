@@ -12,7 +12,7 @@ import { json3ToWebVtt, signedTextUrl, timedTextUrl } from './captions'
 import { cancelAllDownloadSessions, cancelDownloadSession, getDownloadFormats, pollDownloadSession, startDownloadSession } from './download'
 import { parseEndScreen } from './end-screen'
 import { logFrameFailure } from './failure-log'
-import { anonymousCueTracks, catalogInnertube, hasSessionCookie, prefetchInitialPlayerResponse, warmPlaybackResources, youtubeFetch } from './innertube'
+import { anonymousCueTracks, catalogInnertube, hasSessionCookie, pendingOwnSession, prefetchInitialPlayerResponse, warmPlaybackResources, youtubeFetch } from './innertube'
 import { buildLiveManifest, liveAnchor, timelineEndMs } from './live-manifest'
 import { openLiveManifest } from './live-open'
 import { cancelPlaybackRequest, cancelTrackMediaRequests, closePlaybackEntry, isCancellation, openPlaybackEntry, requestPlaybackSegment } from './playback'
@@ -115,6 +115,7 @@ const buildApi = (): FrameApi => {
     fetch: youtubeFetch,
     createClient: () => catalogInnertube() as unknown as Promise<YoutubeClient>,
     signedIn: hasSessionCookie,
+    ownSession: pendingOwnSession,
     homeSeen: createSessionHomeSeenStore(() => `${hasSessionCookie() ? 'in' : 'out'}:${readAuthUser() ?? ''}:${readChannel() ?? ''}`),
     onShortsSeed: (videoId) => {
       void prefetchInitialPlayerResponse(videoId).catch(() => {})

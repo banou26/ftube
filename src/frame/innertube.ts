@@ -360,8 +360,10 @@ const scheduleCatalogRefresh = (
   }
 }
 
-// settles once a first visit has the session, and with it the visitor id, that YouTube gave it
 let ownSession: Promise<void> | undefined
+
+/** While a first visit asks with a session made up here: settles once it has the one, and with it the visitor id, that YouTube gave it. */
+export const pendingOwnSession = () => ownSession
 
 export const catalogInnertube = keepOnSuccess(() => {
   const authCookie = currentAuthCookie()
@@ -408,7 +410,10 @@ export const catalogInnertube = keepOnSuccess(() => {
       const { client: context } = client.session.context as unknown as InnertubeContext
       context.configInfo = { appInstallData: WEB_APP_SWITCHES }
       delete context.gl
-      ownSession = refreshCatalog(identity, client, undefined, visitorData).catch(() => {})
+      const own: Promise<void> = refreshCatalog(identity, client, undefined, visitorData).catch(() => {}).then(() => {
+        if (ownSession === own) ownSession = undefined
+      })
+      ownSession = own
     }
     return client
   })

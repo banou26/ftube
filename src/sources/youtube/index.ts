@@ -602,6 +602,8 @@ export type YoutubeSourceOptions = {
   fetch: typeof globalThis.fetch
   createClient?: () => Promise<YoutubeClient>
   signedIn?: () => boolean
+  /** Pending while a first visit asks with a session made up on the device, until it has the one that YouTube gave it. */
+  ownSession?: () => Promise<void> | undefined
   homeSeen?: HomeSeenStore
   onShortsSeed?: (videoId: string) => void
 }
@@ -1201,7 +1203,7 @@ class PanelVideo extends YTNodes.PlaylistPanelVideo {
 }
 Parser.addRuntimeParser('PlaylistPanelVideo', PanelVideo as never)
 
-export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, onShortsSeed }: YoutubeSourceOptions): Source => {
+export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession, homeSeen, onShortsSeed }: YoutubeSourceOptions): Source => {
   installPostMembersOnlyParsers()
   const client = createClient?.() ?? Innertube.create({ fetch, lang: INTERFACE_LANGUAGE, retrieve_player: false }) as unknown as Promise<YoutubeClient>
   const directoryContinuations = createContinuations<SourceSubscriptionDirectory>()
@@ -2661,22 +2663,31 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
       const kind = `hashtag:${normalized}:${tab}`
       if (cursor) return hashtagContinuations.resolve(kind, cursor)
       if (!normalized) return { tag: '', title: '#', tab, availableTabs: ['ALL'], items: [] }
-      const response = await (await client).actions.execute('/browse', {
-        browseId: 'FEhashtag',
-        params: encodeHashtagParams(normalized, tab),
-        parse: true,
-      })
-      const header = hashtagHeader(response.header, normalized)
-      const tabs = (response.contents_memo?.get('Tab') ?? []) as { endpoint?: { metadata?: { url?: string } } }[]
-      const availableTabs: SourceHashtagTab[] = ['ALL']
-      if (tab === 'SHORTS' || tabs.some((entry) => entry.endpoint?.metadata?.url?.endsWith('/shorts'))) {
-        availableTabs.push('SHORTS')
+      const firstPage = async (): Promise<SourceHashtagPage> => {
+        const active = await client
+        const own = tab === 'SHORTS' ? ownSession?.() : undefined
+        const response = await active.actions.execute('/browse', {
+          browseId: 'FEhashtag',
+          params: encodeHashtagParams(normalized, tab),
+          parse: true,
+        })
+        const header = hashtagHeader(response.header, normalized)
+        const tabs = (response.contents_memo?.get('Tab') ?? []) as { endpoint?: { metadata?: { url?: string } } }[]
+        const availableTabs: SourceHashtagTab[] = ['ALL']
+        if (tab === 'SHORTS' || tabs.some((entry) => entry.endpoint?.metadata?.url?.endsWith('/shorts'))) {
+          availableTabs.push('SHORTS')
+        }
+        const page = hashtagPage(
+          kind,
+          { tag: normalized, title: header.title, stats: header.stats, tab, availableTabs },
+          response.contents_memo,
+        )
+        // YouTube goes on in this tab only for a visitor id that it gave out itself, and that asked for the first page too
+        // (measured 2026-12-25). Waiting for that id would show the first Shorts a second later, so they are asked for again
+        if (own && page.cursor) page.cursor = hashtagContinuations.register(kind, () => own.then(firstPage))
+        return page
       }
-      return hashtagPage(
-        kind,
-        { tag: normalized, title: header.title, stats: header.stats, tab, availableTabs },
-        response.contents_memo,
-      )
+      return firstPage()
     },
     searchSuggestions: async (query, previousQuery) => {
       if (query.trim() === '') return []

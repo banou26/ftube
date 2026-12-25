@@ -132,6 +132,43 @@ describe('youtube hashtag feed', () => {
     expect(second.items.map(item => item.id)).toEqual(['s2'])
   })
 
+  it('asks for the Shorts again on a first visit, once YouTube has given the visitor an id, and goes on from there', async () => {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    let own: Promise<void> | undefined = promise
+    const asked: string[] = []
+    const short = (id: string) => ({ on_tap_endpoint: { payload: { videoId: id } }, overlay_metadata: { primary_text: { text: id } } })
+    const client = fakeBrowseClient(() => {
+      const visitor = own ? 'made up' : "YouTube's"
+      asked.push(visitor)
+      return {
+        contents_memo: new Map<string, unknown[]>([
+          ['ShortsLockupView', [short('s1')]],
+          ['ContinuationItem', [{
+            endpoint: {
+              // YouTube's answer to an id made up on the device has no Shorts and no error, 2026-12-25
+              call: async () => ({ on_response_received_actions_memo: new Map([['ShortsLockupView', own ? [] : [short(`after ${visitor}`)]]]) }),
+            },
+          }]],
+        ]),
+      }
+    })
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client, ownSession: () => own })
+    const first = await source.hashtag('music', 'SHORTS')
+    expect(first.items.map(item => item.id)).toEqual(['s1'])
+    const next = source.hashtag('music', 'SHORTS', first.cursor)
+    own = undefined
+    expect(asked).toEqual(['made up'])
+    resolve()
+    const second = await next
+    const third = await source.hashtag('music', 'SHORTS', second.cursor)
+    expect(asked).toEqual(['made up', "YouTube's"])
+    expect(third.items.map(item => item.id)).toEqual(["after YouTube's"])
+
+    const known = await source.hashtag('music', 'SHORTS')
+    await source.hashtag('music', 'SHORTS', known.cursor)
+    expect(asked).toHaveLength(3)
+  })
+
   it('returns an empty page without hitting the network when the tag is blank', async () => {
     let called = false
     const client = fakeBrowseClient(() => {

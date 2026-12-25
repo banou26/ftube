@@ -20,6 +20,7 @@ vi.mock('../../../src/frame/innertube', () => ({
   catalogInnertube: vi.fn(),
   getSabrSource: vi.fn(),
   hasSessionCookie: () => false,
+  pendingOwnSession: vi.fn(),
   prefetchInitialPlayerResponse: vi.fn(),
   warmPlaybackResources: vi.fn(),
   youtubeFetch: vi.fn(),

@@ -188,6 +188,7 @@ describe('catalog context localStorage cache', () => {
     expect(client).toMatchObject({ visitorData: 'local-visitor', configInfo: { appInstallData: WEB_APP_SWITCHES } })
     expect(client).not.toHaveProperty('gl')
     expect(storage.has(VISITOR_DATA_KEY)).toBe(false)
+    expect(mod.pendingOwnSession()).toBeDefined()
 
     // what a visitor watches counts for the one that their page was read as
     mod.warmPlaybackResources()
@@ -199,6 +200,7 @@ describe('catalog context localStorage cache', () => {
     expect(client, "the country of FKN's relay").not.toHaveProperty('gl')
     expect(client.remoteHost, "the address of FKN's relay").toBeUndefined()
     expect(storage.get(VISITOR_DATA_KEY)).toBe('server-visitor-1')
+    expect(mod.pendingOwnSession()).toBeUndefined()
     expect(read).toEqual(['server-visitor-1'])
     expect(await mod.catalogInnertube()).toBe(youtube.clients[0])
   })
