@@ -945,8 +945,12 @@ const readWatchWithStsRecovery = async (
     }
     return winner.kind === 'watch' ? winner.raw : await watchRaw
   } catch (error) {
-    const started = isWatchPageNotFound(error) ? undefined : await readWithoutWatchPage(videoId).catch(() => undefined)
-    if (!started) throw error
+    if (isWatchPageNotFound(error)) throw error
+    const started = await readWithoutWatchPage(videoId).catch(() => undefined)
+    if (!started) {
+      const refusal = await askRefusal(videoId).catch(() => undefined)
+      throw refusal?.final ? refusedWith(refusal) : error
+    }
     onPlayer(Promise.resolve(started.player), started.playerId)
     onStsMatched(started.signedIn, started.playerId)
     return started.raw
@@ -1186,6 +1190,8 @@ const playsWithParams = (raw: Record<string, unknown>) =>
 const isAnswered = (raw: Record<string, unknown>) =>
   playsWithParams(raw) || isComing(raw.playabilityStatus as { status?: string } | undefined)
 
+const refusedWith = (refusal: PlaybackRefusal) => new Error(`${PLAYBACK_REFUSED}${JSON.stringify(refusal)}`)
+
 /**
  * Why YouTube does not play a video, in 150 to 750 bytes, or undefined when it does. Asked the way the video itself
  * comes, since YouTube can refuse at one address, or to one account, what it plays at another.
@@ -1371,7 +1377,7 @@ export const getSabrSource = async (
     ? catalogClient.actions
     : ({ session: {} } as never)
   // before VideoInfo, whose own error for a video that no longer exists leaves out YouTube's reason
-  if (!plays(raw)) throw new Error(`${PLAYBACK_REFUSED}${JSON.stringify(readRefusal(raw))}`)
+  if (!plays(raw)) throw refusedWith(readRefusal(raw))
   const info = new YT.VideoInfo([{ data: raw } as never], actions, Utils.generateRandomString(16))
   const streaming = info.streaming_data
   /* `is_live` rather than `is_live_content`, which stays true for the VOD a finished stream leaves behind. */

@@ -660,6 +660,18 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(state.egressCalls.some(({ url }) => url === PLAYER_ENDPOINT)).toBe(asks)
   })
 
+  it('says why a video does not play when YouTube refuses its watch page, and /player has the last word (APP-2449)', async () => {
+    state.extExposed = false
+    state.fetchResponder = (url) => new Response(null, { status: url.includes('/watch') ? 302 : 200 })
+    const errorScreen = { playerErrorMessageRenderer: { subreason: { simpleText: 'The uploader has not made this video available in your country' } } }
+    state.egressResponder = () => Response.json({ playabilityStatus: { status: 'UNPLAYABLE', reason: 'Video unavailable', errorScreen } })
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    const failure = await getSabrSource(VIDEO).catch((error: unknown) => error)
+    expect(playbackRefusal(failure)).toMatchObject({
+      title: 'Video unavailable', description: 'The uploader has not made this video available in your country', final: true,
+    })
+  })
+
   it('asks /player without visitorData or params for a clicked card, and GET /watch with its pp and X-Goog-Visitor-Id where no player is at hand', async () => {
     await wireDirectRealmFetch()
     const { prefetchInitialPlayerResponse, getSabrSource } = await import('../../../src/frame/innertube')
