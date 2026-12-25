@@ -367,6 +367,26 @@ describe('catalog context localStorage cache', () => {
     expect(youtube.clients[0]!.session.context.client.visitorData).toBe('cached-visitor-stale')
   })
 
+  it('loads a page anew that Back brings to life once another tab made this browser another visitor', async () => {
+    const { VISITOR_DATA_KEY } = await import('../../../src/frame/identity')
+    const reload = vi.fn()
+    vi.stubGlobal('window', new EventTarget())
+    vi.stubGlobal('location', { reload })
+    await import('../../../src/frame/innertube')
+    const leave = () => window.dispatchEvent(new Event('pagehide'))
+    const show = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }))
+
+    storage.set(VISITOR_DATA_KEY, 'visitor-1')
+    show(false)
+    leave()
+    show(true)
+    expect(reload).not.toHaveBeenCalled()
+    leave()
+    storage.delete(VISITOR_DATA_KEY)
+    show(true)
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
   it('bypasses cache when VISITOR_DATA_KEY differs or auth account changes', async () => {
     const { VISITOR_DATA_KEY } = await import('../../../src/frame/identity')
     storage.set(VISITOR_DATA_KEY, 'new-visitor-id')

@@ -207,6 +207,14 @@ const storeVisitorData = (visitorData: string) => {
   } catch {}
 }
 
+// A page that waits for Back hears nothing of a sign-in, a sign-out or a deletion in another tab, and Safari 27 then shows it
+// as it was left. Each of them brings another visitor
+if (typeof window !== 'undefined') {
+  let left: string | undefined
+  window.addEventListener?.('pagehide', () => { left = readVisitorData() })
+  window.addEventListener?.('pageshow', ({ persisted }) => { if (persisted && readVisitorData() !== left) location.reload() })
+}
+
 /** Whether this engine reads YouTube signed in: the FKN page answered a session at boot, and no answer ended it since. */
 export const hasSessionCookie = () => realm.cookie !== undefined && !realm.signedOut
 

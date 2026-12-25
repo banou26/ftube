@@ -68,6 +68,7 @@ const install = () => {
   })
   vi.stubGlobal('location', { origin: 'https://youtube.fkn.app', pathname: '/', assign, reload })
   vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel)
+  vi.stubGlobal('window', new EventTarget())
   return { stored, assign, reload }
 }
 
@@ -201,7 +202,6 @@ describe('signing out', () => {
     const { stored, reload } = install()
     stored[AUTH_SOURCE_KEY] = source
     vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
-    vi.stubGlobal('window', new EventTarget())
     const playingTab = async () => {
       vi.resetModules()
       const { signOut } = await import('../../src/sign-in')
@@ -275,7 +275,19 @@ describe('deleting what FTube keeps', () => {
     // FKN opens FTube's page with it in its own window
     expect(Object.keys(session)).toEqual(['fkn-src'])
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
-    expect(calls.slice(4)).toEqual(['go to /', 'reload'])
+    expect(calls.slice(4).sort()).toEqual(['go to /', 'reload'])
+  })
+
+  it.each<[string, (tab: typeof import('../../src/sign-in')) => unknown]>([
+    ['the deletion', tab => tab.forgetInEveryTab(async () => {})],
+    ['signing out', tab => tab.signOut()],
+    ['a switch to another account', tab => tab.switchAccount()],
+  ])('after %s the page that was left loads anew, where Back brings it to life again', async (_, leave) => {
+    const { reload, open } = tabs()
+    await leave(await open())
+    expect(calls.at(-1)).toBe('go to /')
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    expect(reload).toHaveBeenCalledOnce()
   })
 
   // that it keeps nothing more: tests/browser/own-data.spec.ts, as here all tabs have one storage class

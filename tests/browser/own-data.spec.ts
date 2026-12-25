@@ -9,8 +9,6 @@ import { expect, hideFknNotice, test } from './test'
 
 /* The real app without a network, signed out of YouTube. */
 
-const HERE = 'yt-client:follows'
-
 const prepare = async (page: Page, account = createFknAccount(), state: Parameters<typeof account.use>[1] = 'signed out') => {
   await hideFknNotice(page)
   await page.context().route('https://**', route => route.abort())
@@ -129,7 +127,7 @@ test('one press leaves nothing of what FTube keeps, and a tab that plays and kee
   await answer(page, 'Cancel')
   await expect(question(page)).toHaveCount(0)
   const before = await kept(page)
-  expect(before.items).toEqual(expect.arrayContaining([HERE, 'yt-client:history', 'yt-client:kept']))
+  expect(before.items).toEqual(expect.arrayContaining(['yt-client:follows', 'yt-client:history', 'yt-client:kept']))
   expect(before.databases).toEqual({ 'youtubei.js': 1, 'yt-client-history': 1, 'ftube-backgrounds': 1 })
   expect(before.tab).toContain('yt-client:party-invite')
 

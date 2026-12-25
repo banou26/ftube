@@ -100,6 +100,12 @@ export const isStandalonePwa = (): boolean =>
 
 const hasDomHost = () => typeof document !== 'undefined' && Boolean(document.body)
 
+/** Opens the start page. The page that is left loads anew on Back, where Safari and Chrome would show it as it was. */
+const startAgain = () => {
+  window.addEventListener('pageshow', ({ persisted }) => { if (persisted) location.reload() })
+  location.assign('/')
+}
+
 // the /signin page has nothing left for a signed-in person
 const landSignedIn = () => {
   if (location.pathname === '/signin') location.assign('/')
@@ -799,7 +805,7 @@ export const switchAccount = ({ authUser, brandPageId }: { authUser?: string, br
   clearDismissedNotifications()
   clearUndo()
   sessionSync.post(SWITCHED)
-  location.assign('/')
+  startAgain()
 }
 
 /**
@@ -909,7 +915,7 @@ export const signOut = async () => {
   await endSignIn()
   endPlaces()
   sessionSync.post(SIGNED_OUT)
-  location.assign('/')
+  startAgain()
 }
 
 /** Runs `forget` while no tab of FTube keeps anything. Then all of them load again, this one at the start page. */
@@ -919,5 +925,5 @@ export const forgetInEveryTab = async (forget: () => Promise<void>) => {
     forgetTab()
     await forget()
   })
-  location.assign('/')
+  startAgain()
 }

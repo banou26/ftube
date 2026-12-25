@@ -231,6 +231,7 @@ const install = (...windows: (Login | Error)[]) => {
     removeItem: (key: string) => { delete stored[key] },
   })
   vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel)
+  vi.stubGlobal('window', new EventTarget())
   return { reload, assign, location, stored }
 }
 
