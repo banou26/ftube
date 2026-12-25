@@ -961,7 +961,8 @@ export type SourceComment = {
   isLiked?: boolean
   isDisliked?: boolean
   isCreator?: boolean
-  isMember?: boolean
+  /** The mark of a paying member of the channel: its picture, and 'Member (6 months)'. */
+  memberBadge?: { url: string, label?: string }
   repliesCursor?: string
   replies?: SourceComment[]
   // Opaque handle for this comment's like, dislike and reply endpoints; it carries YouTube's own action params, so any engine can act on it

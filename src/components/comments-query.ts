@@ -17,7 +17,7 @@ gql(`
     heartAvatar
     heartTooltip
     isCreator
-    isMember
+    memberBadge { url label }
     isLiked
     isDisliked
     author { id name avatar isVerified isVerifiedArtist }

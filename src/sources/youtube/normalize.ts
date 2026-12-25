@@ -390,7 +390,7 @@ type CommentViewNode = {
   is_liked?: boolean
   is_disliked?: boolean
   author_is_channel_owner?: boolean
-  is_member?: boolean
+  member_badge?: { url?: string, a11y?: string }
   author?: Author
 }
 
@@ -3010,6 +3010,7 @@ export const normalizeSession = (input: unknown): SourceSession => {
 export const normalizeCommentView = (input: unknown): SourceComment | undefined => {
   const comment = input as CommentViewNode | undefined
   if (!comment?.comment_id) return undefined
+  const memberBadge = httpsUrl(comment.member_badge?.url)
   return {
     id: comment.comment_id,
     author: comment.author?.id && comment.author.name
@@ -3034,7 +3035,7 @@ export const normalizeCommentView = (input: unknown): SourceComment | undefined 
     isLiked: comment.is_liked === true ? true : undefined,
     isDisliked: comment.is_disliked === true ? true : undefined,
     isCreator: comment.author_is_channel_owner === true ? true : undefined,
-    isMember: comment.is_member === true ? true : undefined,
+    memberBadge: memberBadge ? { url: memberBadge, label: comment.member_badge?.a11y } : undefined,
   }
 }
 

@@ -74,6 +74,7 @@ export const createCache = () => cacheExchange({
     // one video stands on a card twice, with its channel's name under the large still and without it in the list
     TopicVideo: () => null,
     CommentPage: () => null,
+    MemberBadge: () => null,
     PostPage: () => null,
     PostPoll: () => null,
     PostPollChoice: () => null,

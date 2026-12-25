@@ -76,7 +76,7 @@ export const mountSignedInPostComments = () => {
               heartAvatar: null,
               heartTooltip: null,
               isCreator: false,
-              isMember: false,
+              memberBadge: null,
               isLiked: false,
               isDisliked: false,
               author: { id: 'UC2', name: 'Alice', avatar: null, isVerified: false, isVerifiedArtist: false },

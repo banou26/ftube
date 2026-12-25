@@ -79,7 +79,7 @@ const makeComment = ({
   heartAvatar: null,
   heartTooltip: null,
   isCreator: false,
-  isMember: false,
+  memberBadge: null,
   isLiked: false,
   isDisliked: false,
   author: {

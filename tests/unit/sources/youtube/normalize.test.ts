@@ -1580,6 +1580,12 @@ describe('youtube normalization', () => {
       isPinned: true,
       pinnedText: 'Pinned by @Creator',
     })
+    view.applyMutations({
+      properties: { content: { content: 'Hello' } },
+      toolbar: {},
+      author: { displayName: '@fan', channelId: 'UCfan', sponsorBadgeUrl: 'https://yt3.ggpht.com/badge=s32-k-nd', sponsorBadgeA11y: 'Member (6 months)' },
+    } as never)
+    expect(normalizeCommentView(view)?.memberBadge).toEqual({ url: 'https://yt3.ggpht.com/badge=s32-k-nd', label: 'Member (6 months)' })
     expect(normalizeCommentView({
       comment_id: 'UgxNotPinned',
       content: { text: 'Hello' },

@@ -41,7 +41,6 @@ const makeComment = (id: string, text: string): SourceComment => ({
   isPinned: false,
   isHearted: false,
   isCreator: false,
-  isMember: false,
   isLiked: false,
   isDisliked: false,
   author: { id: `UC-${id}`, name: `@user_${id}`, avatar: THUMB, isVerified: false, isVerifiedArtist: false },

@@ -1027,6 +1027,12 @@ type Author {
   isVerifiedArtist: Boolean
 }
 
+# The mark of a paying member of the channel: its picture, and 'Member (6 months)'.
+type MemberBadge {
+  url: String!
+  label: String
+}
+
 type Comment {
   id: ID!
   author: Author
@@ -1037,7 +1043,7 @@ type Comment {
   isLiked: Boolean
   isDisliked: Boolean
   isCreator: Boolean
-  isMember: Boolean
+  memberBadge: MemberBadge
   publishedText: String
   likeCountText: String
   # Null when the source supplies no aggregate for this particular comment or reply.

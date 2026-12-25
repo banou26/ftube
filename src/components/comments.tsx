@@ -261,6 +261,13 @@ const style = css`
     flex: none;
   }
 
+  .member-badge {
+    flex: none;
+    align-self: center;
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+
   .age {
     flex: none;
     white-space: nowrap;
@@ -1001,6 +1008,9 @@ const style = css`
   }
 `
 
+const MemberBadge = ({ badge }: { badge: CommentNode['memberBadge'] }) =>
+  badge ? <img className='member-badge' loading='lazy' src={badge.url} alt={badge.label ?? 'Member'} title={badge.label ?? undefined} /> : null
+
 const CreatorHeart = ({ avatar, tooltip }: { avatar?: string | null, tooltip?: string | null }) => {
   const label = tooltip || 'Loved by creator'
   return (
@@ -1609,6 +1619,7 @@ const ReplyRow = (
                 </CreatorLink>
               )
               : undefined}
+            <MemberBadge badge={reply.memberBadge} />
             {reply.publishedText ? <span className='age'>{reply.publishedText}</span> : undefined}
           </div>
           <TranslatableCommentBody
@@ -2268,6 +2279,7 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
                       </CreatorLink>
                     )
                     : undefined}
+                  <MemberBadge badge={comment.memberBadge} />
                   {comment.publishedText ? <span className='age'>{comment.publishedText}</span> : undefined}
                 </div>
                 <TranslatableCommentBody runs={comment.runs} text={comment.text} videoId={videoId} translation={translation} />

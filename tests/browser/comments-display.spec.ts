@@ -26,6 +26,7 @@ test('renders creator hearts, vertical reply thread connectors, creator pills, a
   await expect(firstHeart.locator('img.heart-avatar')).toHaveJSProperty('complete', true)
   const heartImgWidth = await firstHeart.locator('img.heart-avatar').evaluate((img: HTMLImageElement) => img.naturalWidth)
   expect(heartImgWidth).toBeGreaterThan(0)
+  await expect(firstComment.locator('.byline').first().getByRole('img', { name: 'Member (6 months)' })).toBeVisible()
 
   const secondComment = root.locator('.comment').nth(1)
   const pinnedBadge = secondComment.locator('[data-pinned-comment="true"]')
@@ -51,6 +52,7 @@ test('renders creator hearts, vertical reply thread connectors, creator pills, a
   await expect(replyRows.nth(0).locator('[data-creator-heart="true"]')).toBeVisible()
   await expect(replyRows.nth(1).locator('[data-creator-heart="true"]')).toHaveCount(0)
   await expect(replyRows.nth(1).locator('.name.creator')).toBeVisible()
+  await expect(replyRows.nth(0).getByRole('img', { name: 'Member (1 month)' })).toBeVisible()
 
   const connectorMetrics = await replyRows.evaluateAll((rows) =>
     rows.map((row) => {
