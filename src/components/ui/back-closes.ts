@@ -49,10 +49,10 @@ const settle = () => {
 const later = () => { setTimeout(settle) }
 
 const onPopState = (event: PopStateEvent) => {
-  const from = address
+  const from = { address, depth }
   arriveAt(event.state)
   // nothing but the layers changed, so whoever follows the address has nothing to do
-  if (address === from && (leaving || depth !== layers.length)) event.stopImmediatePropagation()
+  if (address === from.address && depth !== from.depth) event.stopImmediatePropagation()
   if (leaving) return arrive()
   tapped = false
   for (const close of layers.slice(depth).reverse()) close()

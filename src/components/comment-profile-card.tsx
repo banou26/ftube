@@ -19,7 +19,7 @@ import { useToggleSubscription } from './subscribe-button'
 import { More, Playlists, Share, Videos } from './symbols'
 import { Thumbnail } from './thumbnail'
 import { useBackCloses } from './ui/back-closes'
-import { floatingTopInset } from './ui/popup'
+import { floatingTopInset, onPress } from './ui/popup'
 import { showToast } from './ui/toast'
 import { VerifiedBadge } from './verified-badge'
 
@@ -445,12 +445,12 @@ export const CommentProfileCard = (
     const onBlur = () => {
       if (document.activeElement instanceof HTMLIFrameElement) onCloseRef.current()
     }
-    document.addEventListener('pointerdown', onOutside, true)
+    const stopPresses = onPress(document, onOutside, true)
     document.addEventListener('focusin', onOutside)
     window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('blur', onBlur)
     return () => {
-      document.removeEventListener('pointerdown', onOutside, true)
+      stopPresses()
       document.removeEventListener('focusin', onOutside)
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('blur', onBlur)

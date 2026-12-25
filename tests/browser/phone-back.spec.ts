@@ -20,6 +20,16 @@ const back = (page: Page) => page.evaluate(() => ({
 /** What is open now has its entry, `layers` in all. */
 const settled = (page: Page, layers: number) => expect.poll(async () => (await back(page)).layers).toBe(layers)
 
+/** Back as Android's swipe from the edge does it: the page sees a touch begin, which is then taken from it. */
+const swipeBack = async (page: Page) => {
+  const finger = await page.context().newCDPSession(page)
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 2, y: 400 }] })
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+  // for a step back that the touch itself would lead to
+  await page.waitForTimeout(300)
+  await page.goBack()
+}
+
 /** A video with two comments, opened from a search. */
 const openVideo = async (page: Page) => {
   await hideFknNotice(page)
@@ -72,7 +82,7 @@ test.describe('on a touch screen', () => {
     await button(page, 'View @viewer2 profile').tap()
     await expect(dialog(page, '@viewer2 profile')).toBeVisible()
     await settled(page, 2)
-    await page.goBack()
+    await swipeBack(page)
     await expect(dialog(page, '@viewer2 profile')).toHaveCount(0)
     await expect(dialog(page, 'Comments')).toBeVisible()
 
@@ -258,9 +268,9 @@ test.describe('on a touch screen', () => {
     await menu(page, 'More').getByRole('menuitem', { name: /^Appearance/ }).tap()
     await expect(menu(page, 'More').getByRole('menuitem', { name: 'Light theme' })).toBeVisible()
     await settled(page, 2)
-    await page.goBack()
+    await swipeBack(page)
     await expect(menu(page, 'More').getByRole('menuitem', { name: 'Keyboard shortcuts' })).toBeVisible()
-    await page.goBack()
+    await swipeBack(page)
     await expect(menu(page, 'More')).toHaveCount(0)
     await page.waitForTimeout(300)
     expect(await page.evaluate(() => scrollY)).toBe(150)
@@ -272,6 +282,24 @@ test.describe('on a touch screen', () => {
     await page.goBack()
     await expect(dialog(page, 'Keyboard shortcuts')).toHaveCount(0)
     await expect(page).toHaveURL(/\/settings\?section=player$/)
+  })
+
+  test('a finger that scrolls beside a menu closes it as it lifts, and leaves no step behind', async ({ page }) => {
+    await hideFknNotice(page)
+    await page.goto('/privacy')
+    const start = await back(page)
+    await button(page, 'More').tap()
+    await settled(page, 1)
+    const finger = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: { x: number, y: number }[]) =>
+      finger.send('Input.dispatchTouchEvent', { type, touchPoints: points })
+    await touch('touchStart', { x: 40, y: 700 })
+    for (const y of [660, 600, 520, 440]) await touch('touchMove', { x: 40, y })
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(50)
+    await expect(menu(page, 'More')).toBeVisible()
+    await touch('touchEnd')
+    await expect(menu(page, 'More')).toHaveCount(0)
+    await expect.poll(() => back(page)).toEqual(start)
   })
 
   test('Back closes the search field, and leaves what was found in one step', async ({ page }) => {

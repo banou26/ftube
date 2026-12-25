@@ -15,6 +15,25 @@ import { useBackCloses } from './back-closes'
 const dialogPanel = (element: HTMLElement | null | undefined) => element?.closest<HTMLElement>('[data-dialog-panel]')
 
 /**
+ * Hears each press, of a mouse as it goes down and of a finger as it lifts. Android's Back by a swipe from the edge begins as
+ * a touch of the page and never lifts there (Chrome 149, 2026-12-26), so what is open stays for that Back to close.
+ */
+export const onPress = (target: Document, listener: (event: Event) => void, capture = false) => {
+  const stop = new AbortController()
+  const options = { capture, signal: stop.signal }
+  // a finger that was down before may have opened by its hold what a press would close
+  let touched = false
+  target.addEventListener('pointerdown', event => {
+    touched = event.pointerType === 'touch'
+    if (!touched) listener(event)
+  }, options)
+  target.addEventListener('touchend', event => {
+    if (touched) listener(event)
+  }, options)
+  return () => stop.abort()
+}
+
+/**
  * `panelRef` is for a panel drawn outside `rootRef`, as an anchored Popup is: a press inside either keeps it open. The
  * listeners are in place as the panel is drawn, so an Escape or a press that comes before the next paint closes it too.
  */
@@ -34,12 +53,12 @@ export const useDismiss = (
   useLayoutEffect(() => {
     if (!open || suspended) return
     const doc = rootRef.current?.ownerDocument ?? panelRef?.current?.ownerDocument ?? targetDocument ?? document
-    const onPointerDown = (event: PointerEvent) => {
+    const stopPresses = onPress(doc, event => {
       const target = event.target as Node | null
       if (target && (rootRef.current?.contains(target) || panelRef?.current?.contains(target))) return
       consumeCardMenuReturnTarget(triggerRef?.current)
       onClose()
-    }
+    })
     const onKeyDown = (event: Event) => {
       if (!('key' in event) || event.key !== 'Escape') return
       const active = doc.activeElement
@@ -54,10 +73,9 @@ export const useDismiss = (
     }
     // Escape closes the inner menu before it can reach the dialog's document listener.
     const keyTarget = dialogPanel(panelRef?.current) ?? doc
-    doc.addEventListener('pointerdown', onPointerDown)
     keyTarget.addEventListener('keydown', onKeyDown)
     return () => {
-      doc.removeEventListener('pointerdown', onPointerDown)
+      stopPresses()
       keyTarget.removeEventListener('keydown', onKeyDown)
     }
   }, [open, suspended, onClose, rootRef, panelRef, triggerRef, targetDocument])

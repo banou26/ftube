@@ -228,3 +228,26 @@ test('a click on the video closes the menu without pausing, and the player keys 
   await page.mouse.click(away.x, away.y)
   await expect.poll(() => paused(video)).toBe(true)
 })
+
+test.describe('on a touch screen', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('a hold on the paused video opens the menu, which stays as the finger lifts, and a tap beside it closes it alone', async ({ page }) => {
+    const video = await startPlayback(page)
+    await video.evaluate(element => (element as HTMLVideoElement).pause())
+    const box = (await player(page).boundingBox())!
+    const held = { x: box.x + 20, y: box.y + box.height * 0.3 }
+    const finger = await page.context().newCDPSession(page)
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [held] })
+    // as Android sends it for a hold, which a touch by the protocol is not
+    await video.dispatchEvent('contextmenu', { clientX: held.x, clientY: held.y })
+    await expect(menu(page)).toBeVisible()
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(300)
+    await expect(menu(page)).toBeVisible()
+
+    await page.touchscreen.tap(box.x + 10, box.y + box.height * 0.8)
+    await expect(menu(page)).toHaveCount(0)
+    expect(await paused(video)).toBe(true)
+  })
+})
