@@ -11,8 +11,32 @@ export type ExtEgressFetch = (url: string, options: TransportRequest, signal?: A
 
 export type DirectReport = (typeof DIRECT_STATES)[number]
 
-/** How long direct calls pause after one failed with a TypeError and the lane behind it then answered. */
+/** How long direct calls pause once the lane behind them answered in the place of one. */
 export const DIRECT_SKIP_MS = 5 * 60_000
+/**
+ * After how long without an answer the lane behind is asked too: some networks drop what goes to YouTube without a word,
+ * and no error ever comes.
+ */
+export const DIRECT_PATIENCE_MS = 4_000
+
+// the pause outlives the page, or the next one would wait as long again
+const SKIP_UNTIL_KEY = 'yt-client:direct-skip-until'
+
+const directPauses = (now: number) => {
+  try {
+    const until = Number(localStorage.getItem(SKIP_UNTIL_KEY))
+    // a clock set back since then must not make it longer
+    return now < until && until <= now + DIRECT_SKIP_MS
+  } catch {
+    return false
+  }
+}
+
+const pauseDirect = (now: number) => {
+  try {
+    localStorage.setItem(SKIP_UNTIL_KEY, String(now + DIRECT_SKIP_MS))
+  } catch {}
+}
 
 export type LaneRequest = { method: string, headers: Record<string, string>, body?: ArrayBuffer }
 
@@ -20,7 +44,8 @@ export type LaneRequest = { method: string, headers: Record<string, string>, bod
 export type Lane = (url: string, request: LaneRequest, signal?: AbortSignal) => Promise<Response>
 
 /**
- * - `direct`: the engine frame's own fetch, as a CORS simple request with no credentials.
+ * - `direct`: the browser's own fetch, as a CORS simple request with no credentials, on ftube.fkn.app through a page that
+ *   InnerTube answers (ask-frame.ts).
  * - `catalog`: the extension's fetch when it is exposed, else the FKN relay.
  * - `session`: the FKN page's own fetch, on its jar, which holds the YouTube session.
  * - `media`: the extension's fetch, else libcurl over WebVPN.
@@ -31,8 +56,8 @@ const YOUTUBE_ORIGIN = 'https://www.youtube.com'
 const YOUTUBE_HOST = /(^|\.)youtube\.com$/
 
 /**
- * The lane a request takes. Signed out: InnerTube POSTs on www.youtube.com go direct where InnerTube answers this site
- * (`innertubeAnswers`), and every other youtube.com url takes the catalog lane. Signed in: static player asset
+ * The lane a request takes. Signed out: InnerTube POSTs on www.youtube.com go direct where InnerTube answers them
+ * (`answered`), and every other youtube.com url takes the catalog lane. Signed in: static player asset
  * GETs (`/s/player/*` and `/iframe_api`) and public search suggestions (`/complete/search`) still take the catalog
  * lane, and every other youtube.com url takes the session lane, since InnerTube's answers carry no
  * Access-Control-Allow-Credentials. Caption GETs go direct either way, their urls being signed and needing no cookie.
@@ -133,9 +158,9 @@ const requestParts = async (input: RequestInfo | URL, init?: RequestInit) => {
 type YoutubeFetchOptions = {
   /** Whether this engine holds the session: the FKN page answered a SAPISID at boot. */
   signedIn: boolean
-  /** The engine frame's own fetch, for the direct lane; undefined while `yt-client:step:direct` is off. */
-  direct: typeof fetch | undefined
-  /** Whether InnerTube answers this site (`innertubeAnswers`). */
+  /** The browser's own fetch, for the direct lane; undefined while `yt-client:step:direct` is off. */
+  direct: ((url: string, init: RequestInit) => Promise<Response>) | undefined
+  /** Whether InnerTube answers it here. */
   answered?: boolean
   catalog: Lane
   session: Lane
@@ -148,13 +173,12 @@ type YoutubeFetchOptions = {
 /**
  * The engine's fetch, for youtubei.js and every other read of the engine: each request takes the lane `laneOf` names.
  *
- * A direct answer is YouTube's own whatever its status, and is never sent again. Only a TypeError resends that one
- * request on the lane behind it (catalog signed out, session signed in), and only when that lane then answers with a
- * 2xx are direct calls paused, for `DIRECT_SKIP_MS`: an outage fails both, so it must not turn the direct lane off. A
- * resend repeats only reads, since every write needs a session and a signed-in InnerTube call never goes direct.
+ * A direct answer is YouTube's own whatever its status. Only after a TypeError, or `DIRECT_PATIENCE_MS` without an answer,
+ * is the lane behind it asked too (catalog signed out, session signed in), and the first answer counts. When that lane
+ * gives it, with a 2xx, direct calls pause for `DIRECT_SKIP_MS`: an outage fails both, so it must not turn the direct lane
+ * off. Only reads are asked twice, since every write needs a session and a signed-in InnerTube call never goes direct.
  */
 export const createYoutubeFetch = ({ signedIn, direct, answered = true, catalog, session, media, report: hear, now = Date.now }: YoutubeFetchOptions) => {
-  let skipUntil = 0
   let reported: DirectReport | undefined
   const report = (value: DirectReport) => {
     if (value === reported) return
@@ -179,24 +203,31 @@ export const createYoutubeFetch = ({ signedIn, direct, answered = true, catalog,
       if (isInnertube(url) && !direct) report('off')
       return behind(url, request, signal)
     }
-    if (now() < skipUntil) return behind(url, request, signal)
-    try {
-      const init = method === 'POST'
-        ? simpleRequest('POST', withVisitorData(text!, headers['x-goog-visitor-id']), signal)
-        : simpleRequest('GET', undefined, signal)
-      const response = await direct(url, init)
-      if (isInnertube(url)) report('on')
-      return response
-    } catch (error) {
+    if (directPauses(now())) return behind(url, request, signal)
+    const asked = direct(url, method === 'POST'
+      ? simpleRequest('POST', withVisitorData(text!, headers['x-goog-visitor-id']), signal)
+      : simpleRequest('GET', undefined, signal))
+    const late = new Promise<undefined>((resolve) => { setTimeout(resolve, DIRECT_PATIENCE_MS) })
+    const answer = await Promise.race([asked, late]).catch((error: unknown) => {
       if (signal?.aborted || (error as { name?: unknown } | null)?.name !== 'TypeError') throw error
-      const response = await behind(url, request, signal)
-      if (response.ok) {
-        skipUntil = now() + DIRECT_SKIP_MS
-        report('skipped')
-        console.warn('[yt-client] a direct YouTube request failed and the lane behind it answered, so direct requests pause for 5 minutes:', String((error as Error).message))
-      }
-      return response
+      return undefined
+    })
+    if (answer) {
+      if (isInnertube(url)) report('on')
+      return answer
     }
+    let instead = false
+    const other = behind(url, request, signal).then((response) => {
+      instead = true
+      return response
+    })
+    const first = await Promise.any([asked, other]).catch(() => other)
+    if (instead && first.ok) {
+      pauseDirect(now())
+      report('skipped')
+      console.warn('[yt-client] YouTube did not answer a direct request and the lane behind it did, so direct requests pause for 5 minutes')
+    }
+    return first
   }
 }
 

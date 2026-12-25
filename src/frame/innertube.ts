@@ -13,6 +13,7 @@ import { loadedLib, takeEarlyPlayerPrefetch } from '../engine/platform'
 import { freshHeaders } from '../engine/relay-nonce'
 import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { lineIsBusy } from '../engine/slow-start'
+import { keepOnSuccess } from '../keep-on-success'
 import { WEB_APP_SWITCHES, WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
 import { awaitWarmPoTokenSession, clearStoredToken, hasLivePoTokenSession, mintPoToken, recoverPoTokenSession, warmPoTokenSession } from './botguard'
@@ -214,19 +215,6 @@ const currentAuthCookie = () => (realm.signedOut ? undefined : realm.cookie)
 /** The engine's fetch for youtubei.js, captions and the watch page: each request takes its lane (lanes.ts). */
 export const youtubeFetch = (input: RequestInfo | URL, init?: RequestInit) => realm.fetch(input, init)
 
-// One build per session, but a failed build is dropped so the next call builds it again: a kept rejection fails every later playback.
-const keepOnSuccess = <T>(build: () => Promise<T>) => {
-  let pending: Promise<T> | undefined
-  const run = () => pending ??= build().catch((error: unknown) => {
-    pending = undefined
-    throw error
-  })
-  run.reset = () => {
-    pending = undefined
-  }
-  return run
-}
-
 let resolvedCatalog: Innertube | undefined
 
 const sanitizeClientVersion = (rawVersion: string | undefined) => {
@@ -286,8 +274,13 @@ export const applyCachedCatalogContext = (client: Innertube, cached: CachedCatal
   clientCtx.visitorData = cached.visitorData
   // retrieve_innertube_config can hand back a canary/experiment clientVersion; sanitize before applying.
   clientCtx.clientVersion = sanitizeClientVersion(cached.clientVersion)
-  if (cached.gl) clientCtx.gl = cached.gl
-  if (cached.remoteHost !== undefined) clientCtx.remoteHost = cached.remoteHost
+  if (cached.signedIn) {
+    if (cached.gl) clientCtx.gl = cached.gl
+    if (cached.remoteHost !== undefined) clientCtx.remoteHost = cached.remoteHost
+  } else {
+    // that session came through FKN's relay and names its country; with none, YouTube takes that of whoever asks
+    delete clientCtx.gl
+  }
   if (cached.configInfo) clientCtx.configInfo = cached.configInfo
   if (cached.rolloutToken !== undefined) clientCtx.rolloutToken = cached.rolloutToken
   if (cached.deviceExperimentId !== undefined) clientCtx.deviceExperimentId = cached.deviceExperimentId

@@ -357,7 +357,7 @@ const bootVideoId = bootPath === '/watch' && !cardParamsIn(history.state)
       : undefined
 if (bootVideoId && !readSignedIn()) {
   const lastPlayer = readLastPlayer()
-  // elsewhere the engine asks for the same through the extension
+  // elsewhere the engine asks, once it is there
   if (lastPlayer?.directSafe && stepEnabled('direct') && innertubeAnswers(location.hostname)) armEarlyPlayerPrefetch(bootVideoId, lastPlayer.signatureTimestamp)
 }
 

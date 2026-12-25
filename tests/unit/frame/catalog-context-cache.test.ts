@@ -195,7 +195,9 @@ describe('catalog context localStorage cache', () => {
     expect(read).toEqual([])
     answer()
     await settle()
-    expect(client).toMatchObject({ visitorData: 'server-visitor-1', gl: 'JP', clientVersion: '2.20261008.00.00', configInfo: { appInstallData: 'cfg' } })
+    expect(client).toMatchObject({ visitorData: 'server-visitor-1', clientVersion: '2.20261008.00.00', configInfo: { appInstallData: 'cfg' } })
+    expect(client, "the country of FKN's relay").not.toHaveProperty('gl')
+    expect(client.remoteHost, "the address of FKN's relay").toBeUndefined()
     expect(storage.get(VISITOR_DATA_KEY)).toBe('server-visitor-1')
     expect(read).toEqual(['server-visitor-1'])
     expect(await mod.catalogInnertube()).toBe(youtube.clients[0])
@@ -244,6 +246,24 @@ describe('catalog context localStorage cache', () => {
     expect(client.session.context.client.clientVersion).toBe('2.20261111.01.02')
   })
 
+  it('names the country and address that YouTube saw for an account', async () => {
+    const mod = await import('../../../src/frame/innertube')
+    mod.initInnertube()
+    await settle()
+    const client = youtube.clients[0]!
+    mod.applyCachedCatalogContext(client as never, {
+      v: 1,
+      hl: 'en',
+      signedIn: true,
+      visitorData: 'visitor-of-account',
+      clientVersion: '2.20261008.00.00',
+      gl: 'JP',
+      remoteHost: '192.0.2.1',
+      savedAt: Date.now(),
+    })
+    expect(client.session.context.client).toMatchObject({ gl: 'JP', remoteHost: '192.0.2.1' })
+  })
+
   it('hydrates locally when fresh and visitorData matches, skipping /sw.js_data and /config', async () => {
     const { VISITOR_DATA_KEY } = await import('../../../src/frame/identity')
     storage.set(VISITOR_DATA_KEY, 'cached-visitor-1')
@@ -272,6 +292,7 @@ describe('catalog context localStorage cache', () => {
       user_agent: 'CachedUA/2.0',
     }])
     expect(queuedIdle).toHaveLength(0)
+    expect(youtube.clients[0]!.session.context.client).not.toHaveProperty('gl')
     expect(youtube.clients[0]!.session.config_data).toBe('cfg-cached')
     expect(youtube.clients[0]!.session.api_key).toBe('key-cached')
   })

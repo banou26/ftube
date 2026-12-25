@@ -12,11 +12,13 @@ import { applyLateSession, watchSessionRecovery } from '../src/engine/session-re
 import { BROWSER_SIGN_IN_REASON, clearSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn } from '../src/engine/signed-in'
 import { innertubeAnswers } from '../src/engine/step-flag'
 import { connectAgent, pageCookie, pageFetch, reportEngine } from '../src/frame/agent'
+import { askThroughFrame, openAskPage } from '../src/frame/ask-frame'
 import { resetPoTokenSession } from '../src/frame/botguard'
 import { connectDirectEgress, egressFetch } from '../src/frame/egress'
 import { createCatalogLane, createSessionLane, createYoutubeFetch } from '../src/frame/lanes'
 import { normalizeSessionCookie, readSession, realm } from '../src/frame/realm'
 import { resetWatchPageState } from '../src/frame/watch-page'
+import { FTUBE_PRIMARY_ORIGIN } from '../src/origins'
 
 const SESSION_READ_MS = 30_000
 const BROWSER_EXPOSURE_WAIT_MS = 1_500
@@ -235,8 +237,12 @@ export const startLocalEngine = async ({
     }
   }
 
-  const directFetch = direct ? (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init) : undefined
-  const answered = innertubeAnswers(location.hostname)
+  const framed = location.origin === FTUBE_PRIMARY_ORIGIN
+  if (framed && direct && !nextSignedIn) openAskPage().catch(() => {})
+  const directFetch = direct
+    ? (url: string, init: RequestInit) => framed && init.method === 'POST' ? askThroughFrame(url, init) : fetch(url, init)
+    : undefined
+  const answered = framed || innertubeAnswers(location.hostname)
   const catalogLane = createCatalogLane({
     extFetch: platform.extFetch,
     relayFetch: async (url, options) => {

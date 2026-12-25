@@ -4,7 +4,7 @@ import type { TransportRequest, TransportResponse } from '../../../src/engine/pr
 import type { DirectReport, Lane, LaneRequest } from '../../../src/frame/lanes'
 
 import { AUTH_USER_KEY, CHANNEL_KEY } from '../../../src/engine/signed-in'
-import { createCatalogLane, createSessionLane, createYoutubeFetch, DIRECT_SKIP_MS, laneOf, toResponse } from '../../../src/frame/lanes'
+import { createCatalogLane, createSessionLane, createYoutubeFetch, DIRECT_PATIENCE_MS, DIRECT_SKIP_MS, laneOf, toResponse } from '../../../src/frame/lanes'
 import { accountsListAnswer, BRAND_PAGE_ID, multiAccountsListAnswer, OTHER_PAGE_ID, twoChannels, twoGoogleAccounts } from '../fixtures/accounts-list'
 
 const SEARCH = 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false&alt=json'
@@ -72,6 +72,10 @@ const wire = ({ signedIn = false, direct = async () => new Response('direct'), d
   return { youtubeFetch, directSent, catalog, session, media, reports, advance: (ms: number) => { clock += ms } }
 }
 
+const neverAnswers = (_url: string, { signal }: RequestInit) => new Promise<Response>((_, reject) => {
+  signal?.addEventListener('abort', () => reject(signal.reason))
+})
+
 describe('the lane a request takes', () => {
   it('signed out: InnerTube POSTs and caption GETs go direct, other YouTube urls take the catalog lane, the rest media', () => {
     expect(laneOf(SEARCH, 'POST', false)).toBe('direct')
@@ -105,8 +109,18 @@ describe('the lane a request takes', () => {
 })
 
 describe('the engine fetch, signed out', () => {
+  beforeEach(() => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    })
+  })
+
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 
   it('sends a youtubei.js InnerTube call as a simple request: POST, a text/plain body, no other header, no credentials', async () => {
@@ -242,6 +256,46 @@ describe('the engine fetch, signed out', () => {
     expect(reports).toEqual(['skipped', 'on'])
   })
 
+  it('asks the catalog lane where YouTube never answers, and the next page asks it at once', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { youtubeFetch, catalog, reports } = wire({ direct: neverAnswers })
+    const answer = youtubeFetch(...youtubeiCall())
+    await vi.advanceTimersByTimeAsync(DIRECT_PATIENCE_MS - 1)
+    expect(catalog.lane).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await (await answer).text()).toBe('catalog')
+    expect(reports).toEqual(['skipped'])
+
+    const next = wire({ direct: neverAnswers })
+    expect(await (await next.youtubeFetch(...youtubeiCall())).text()).toBe('catalog')
+    expect(next.directSent).toEqual([])
+  })
+
+  it('takes a late answer of YouTube that comes before the catalog lane\'s, and goes on asking it', async () => {
+    vi.useFakeTimers()
+    const { youtubeFetch, catalog, directSent, reports } = wire({
+      direct: () => new Promise(resolve => { setTimeout(resolve, DIRECT_PATIENCE_MS + 1_000, new Response('late')) }),
+    })
+    catalog.lane.mockImplementation(() => new Promise(resolve => { setTimeout(resolve, 2_000, new Response('catalog')) }))
+    const answer = youtubeFetch(...youtubeiCall())
+    await vi.advanceTimersByTimeAsync(DIRECT_PATIENCE_MS + 2_000)
+    expect(catalog.lane).toHaveBeenCalledOnce()
+    expect(await (await answer).text()).toBe('late')
+    expect(reports).toEqual([])
+    void youtubeFetch(...youtubeiCall())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(directSent).toHaveLength(2)
+  })
+
+  it('goes direct again after a clock that was ahead is set right', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const ahead = wire({ direct: async () => { throw new TypeError('Failed to fetch') } })
+    ahead.advance(DIRECT_SKIP_MS)
+    await ahead.youtubeFetch(...youtubeiCall())
+    expect(await (await wire().youtubeFetch(...youtubeiCall())).text()).toBe('direct')
+  })
+
   it('keeps direct on when the catalog lane fails the resend too, since an outage fails both', async () => {
     let down = true
     const { youtubeFetch, catalog, directSent } = wire({
@@ -274,8 +328,13 @@ describe('the engine fetch, signed out', () => {
     controller.abort()
     const [request, init] = youtubeiCall()
     await expect(aborted.youtubeFetch(request, { ...init, signal: controller.signal })).rejects.toThrow()
-    expect(catalog.lane).not.toHaveBeenCalled()
-    expect(aborted.catalog.lane).not.toHaveBeenCalled()
+    const waiting = wire({ direct: neverAnswers })
+    const stop = new AbortController()
+    const answer = waiting.youtubeFetch(request, { ...init, signal: stop.signal })
+    await vi.waitFor(() => expect(waiting.directSent).toHaveLength(1))
+    stop.abort(new Error('not wanted any more'))
+    await expect(answer).rejects.toThrow('not wanted any more')
+    for (const lane of [catalog, aborted.catalog, waiting.catalog]) expect(lane.lane).not.toHaveBeenCalled()
   })
 })
 

@@ -36,6 +36,12 @@ vi.mock('../../../src/frame/botguard', () => ({
   resetPoTokenSession: async () => {},
 }))
 
+const askFrame = vi.hoisted(() => ({
+  askThroughFrame: async () => new Response('page of youtube.fkn.app'),
+  openAskPage: vi.fn(async () => {}),
+}))
+vi.mock('../../../src/frame/ask-frame', () => askFrame)
+
 describe('starting the in-process local engine', () => {
   const open: MessagePort[] = []
   let openedEgressPorts = 0
@@ -83,6 +89,7 @@ describe('starting the in-process local engine', () => {
   beforeEach(() => {
     vi.resetModules()
     vi.stubGlobal('location', { hostname: 'ftube.fkn.app' })
+    askFrame.openAskPage.mockClear()
     frameModule.created = 0
     frameModule.closed = 0
     innertubeState.resets = 0
@@ -108,10 +115,14 @@ describe('starting the in-process local engine', () => {
     expect(frameModule.closed).toBe(1)
   })
 
-  it.each([['ftube.fkn.app', 'extension'], ['youtube.fkn.app', 'direct']])('signed out on %s, asks YouTube for lists by its own way: %s (APP-2310)', async (hostname, way) => {
+  it.each([
+    ['https://ftube.fkn.app', 'page of youtube.fkn.app'],
+    ['https://youtube.fkn.app', 'own fetch'],
+    ['https://06jdlc3z1v7m2dldzfx50mth7p.sdbx.app', 'extension'],
+  ])('signed out on %s, asks YouTube for lists by its own way: %s (APP-2310, APP-2332)', async (origin, way) => {
     installHost()
-    vi.stubGlobal('location', { hostname })
-    const direct = vi.fn(async () => new Response('direct'))
+    vi.stubGlobal('location', { origin, hostname: new URL(origin).hostname })
+    const direct = vi.fn(async () => new Response('own fetch'))
     vi.stubGlobal('fetch', direct)
     const extFetch = vi.fn(async () => ({ status: 200, statusText: '', headers: [], body: new Response('extension').body }))
     const { startLocalEngine } = await import('../../../__yt_engine__/local')
@@ -119,9 +130,25 @@ describe('starting the in-process local engine', () => {
     const { realm } = await import('../../../src/frame/realm')
     for (const send of [realm.fetch, realm.anonymousFetch]) {
       expect(await (await send('https://www.youtube.com/youtubei/v1/browse', { method: 'POST', body: '{}' })).text()).toBe(way)
+      expect(await (await send('https://www.youtube.com/api/timedtext?v=x')).text()).toBe('own fetch')
     }
-    expect(direct).toHaveBeenCalledTimes(way === 'direct' ? 2 : 0)
-    expect(extFetch).toHaveBeenCalledTimes(way === 'direct' ? 0 : 2)
+    handle.close()
+  })
+
+  it.each([
+    ['https://ftube.fkn.app', false, true, 1],
+    ['https://ftube.fkn.app', false, false, 0],
+    ['https://ftube.fkn.app', true, true, 0],
+    ['https://youtube.fkn.app', false, true, 0],
+  ])('opens the page that lists go through ahead of them: on %s, signed in %s, direct %s, %s times', async (origin, signedIn, direct, times) => {
+    installHost(signedIn ? { [SIGNED_IN_KEY]: '1' } : {})
+    vi.stubGlobal('location', { origin, hostname: new URL(origin).hostname })
+    const { host, answerCookie } = fakeAgentHost(signedIn)
+    answerCookie(() => ({ result: 'SAPISID=abc/def' }))
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const handle = await startLocalEngine({ platform: fakePlatform(), agentHost: host, direct })
+    expect(handle.signedIn).toBe(signedIn)
+    expect(askFrame.openAskPage).toHaveBeenCalledTimes(times)
     handle.close()
   })
 
