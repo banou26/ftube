@@ -51,6 +51,8 @@ export const channelPlace = ({ base, word, search, hash, hideShorts }: {
   const decoded = safeDecode(word)
   const lower = decoded.toLowerCase()
   if (lower === 'community' || lower === 'live') return { tab: lower }
+  // youtube.com's tab of a channel's games, which has no page here
+  if (lower === 'playables') return moved('HOME')
   const tab = channelTabFor(decoded)
   if (!tab) return undefined
   return word !== CHANNEL_TAB_PATHS[tab] || (hideShorts && tab === 'SHORTS') ? moved(tab) : { tab }

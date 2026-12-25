@@ -42,6 +42,7 @@ describe('a channel\'s address', () => {
     ['/@Blender?tab=nonsense', '/@Blender'],
     ['/@Blender/live?tab=VIDEOS', '/@Blender/videos'],
     ['/@Blender/Videos?sort=Popular', '/@Blender/videos?sort=Popular'],
+    ['/@khanacademy/playables', '/@khanacademy/featured'],
     ['/channel/UCBJycsmduvYEL83R_U4JriQ?tab=VIDEOS', '/channel/UCBJycsmduvYEL83R_U4JriQ/videos'],
     ['/user/marquesbrownlee?tab=PLAYLISTS', '/user/marquesbrownlee/playlists'],
   ])('%s moves on to %s', (address, redirect) => {
