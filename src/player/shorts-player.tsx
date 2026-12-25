@@ -100,7 +100,7 @@ const playerStyle = css`
 
   /* Lifts native WebVTT cues above the bottom metadata overlay and scrubber. */
   video::-webkit-media-text-track-container {
-    transform: translateY(-13.6rem);
+    transform: translateY(calc(-1 * var(--caption-lift, 13.6rem)));
   }
 
   .poster {

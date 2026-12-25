@@ -3,6 +3,7 @@ import type { VNode } from 'preact'
 
 import type { AudioTrack, CaptionPick, CaptionTrack, TranslationLanguage } from '../frame/protocol'
 import type { RichTextRun } from '../components/rich-text'
+import type { ShortOverlayQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
 import {
@@ -625,7 +626,8 @@ const descriptionOverlayStyle = css`
     overflow-wrap: anywhere;
   }
 
-  .desc-text a {
+  .desc-text a,
+  .desc-disclosure a {
     color: #3ea6ff;
   }
 
@@ -646,7 +648,14 @@ const descriptionOverlayStyle = css`
   }
 `
 
-/** Floating YouTube-style Description overlay inside the Shorts stage with stats, auto-dubbed disclosure, description text, and hashtags. */
+// YouTube's own words, for a dubbed Short whose answer did not come
+const AUTO_DUBBED = {
+  title: 'How this was made',
+  header: 'Auto-dubbed',
+  bodyRuns: [{ text: 'Audio tracks for some languages were automatically generated.' }],
+}
+
+/** Floating YouTube-style Description overlay inside the Shorts stage with stats, how it was made, description text, and hashtags. */
 export const ShortsDescriptionPanel = ({
   videoId,
   title,
@@ -659,6 +668,7 @@ export const ShortsDescriptionPanel = ({
   description,
   descriptionRuns,
   hashtags,
+  howThisWasMade,
   hasAutoDubbed = false,
   onClose,
 }: {
@@ -679,6 +689,7 @@ export const ShortsDescriptionPanel = ({
   description?: string | null
   descriptionRuns?: readonly RichTextRun[] | null
   hashtags?: readonly string[] | null
+  howThisWasMade?: ShortOverlayQuery['shortOverlay']['howThisWasMade']
   hasAutoDubbed?: boolean
   onClose: () => void
 }) => {
@@ -740,6 +751,7 @@ export const ShortsDescriptionPanel = ({
   const viewValue = formatShortStatValue(shortViewCountText ?? viewCountText)
   const date = splitShortPublishDate(publishedDateText, relativeDateText)
   const hasStats = Boolean(likeValue || viewValue || date)
+  const made = howThisWasMade ?? (hasAutoDubbed ? AUTO_DUBBED : undefined)
   const tagLinks = (hashtags ?? [])
     .map(tag => ({ tag, href: hashtagHrefFor(tag) }))
     .filter((item): item is { tag: string, href: string } => Boolean(item.href))
@@ -809,12 +821,12 @@ export const ShortsDescriptionPanel = ({
           : undefined}
 
         <div className='desc-body'>
-          {hasAutoDubbed
+          {made
             ? (
               <div className='desc-disclosure'>
-                <h3>How this was made</h3>
-                <strong>Auto-dubbed</strong>
-                <p>Audio tracks for some languages were automatically generated.</p>
+                <h3>{made.title}</h3>
+                {made.header ? <strong>{made.header}</strong> : undefined}
+                <p><RichText runs={made.bodyRuns} videoId={videoId} /></p>
               </div>
             )
             : undefined}
@@ -822,7 +834,7 @@ export const ShortsDescriptionPanel = ({
             ? <div className='desc-text'><RichText runs={descriptionRuns} videoId={videoId} /></div>
             : description
               ? <div className='desc-text'>{description}</div>
-              : !hasAutoDubbed && tagLinks.length === 0
+              : !made && tagLinks.length === 0
                 ? <div className='desc-text'>No description.</div>
                 : undefined}
           {tagLinks.length > 0

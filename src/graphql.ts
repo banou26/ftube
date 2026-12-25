@@ -47,6 +47,8 @@ export const createCache = () => cacheExchange({
     // NOT keyed on its id: `title` is absent for most entries, so a title-less slide would overwrite the title another page supplied
     Short: () => null,
     ShortsPage: () => null,
+    ShortOverlay: () => null,
+    ShortPill: () => null,
     SectionedVideoPage: () => null,
     HistoryActivityLink: () => null,
     VideoSection: () => null,

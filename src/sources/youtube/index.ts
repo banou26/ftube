@@ -16,8 +16,9 @@ import { extractWatchHype, parseHypeAwardResponse, parseHypeInfoPanel, parseHype
 import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
 import { rememberNotificationTargets } from './notification-target'
-import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelLockup, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, thumbnail } from './normalize'
+import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelLockup, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeHowThisWasMade, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, thumbnail } from './normalize'
 import { base64Bytes, encodeCommentTranslateAction, encodeExactSearchParams, encodeHashtagParams, protoField } from './protobuf'
+import { SHORT_OVERLAY, shortPills } from './short-overlay'
 import { INTERFACE_LANGUAGE } from '../../engine/accept-language'
 import { sortGuideSubscriptions } from '../../subscriptions/guide-order'
 import { readSearchSuggestions, searchSuggestionsUrl } from './suggestions'
@@ -573,6 +574,7 @@ export type YoutubeClient = {
     execute(endpoint: 'playlist/create', args: { title: string, videoIds: string[], privacyStatus?: SourcePlaylistPrivacy, description?: string }): Promise<ApiResponse>
     execute(endpoint: 'playlist/delete', args: { playlistId: string }): Promise<ApiResponse>
     execute(endpoint: '/reel/reel_item_watch', args: { params: string, inputType: string }): Promise<SeedlessReelResponse>
+    execute(endpoint: typeof SHORT_OVERLAY, args: { playerRequest: { videoId: string }, disablePlayerResponse: boolean }): Promise<{ data: unknown }>
     execute(endpoint: '/account/accounts_list', args: { client: 'WEB', parse: true }): Promise<{ actions_memo?: { get(type: string): unknown[] | undefined } }>
     execute(endpoint: '/browse', args: { browseId: string, params?: string, parse: true }): Promise<{ header?: { item?: () => unknown }, contents_memo?: Map<string, unknown[]> }>
     execute(endpoint: '/browse', args: { browseId?: string, params?: string, continuation?: string, parse: false }): Promise<{ data: unknown }>
@@ -2547,6 +2549,10 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
           }
         : undefined
       return shortsPage(info, seeded)
+    },
+    shortOverlay: async (id) => {
+      const { data } = await (await client).actions.execute(SHORT_OVERLAY, { playerRequest: { videoId: id }, disablePlayerResponse: true })
+      return { pills: shortPills(data), howThisWasMade: normalizeHowThisWasMade(Parser.parseResponse(data as never)) }
     },
     subscriptions: async (cursor) => {
       if (cursor) return videoContinuations.resolve('subscriptions', cursor)

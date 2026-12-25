@@ -117,6 +117,20 @@ export type SourceShortsPage = {
   cursor?: string
 }
 
+export type SourceShortPill = {
+  text: string
+  /** A path of youtube.com, which the app's routes take as it is. None where the pill opens nothing here. */
+  url?: string
+  /** The song or sound of the Short. */
+  isSound?: boolean
+}
+
+/** What youtube.com's Shorts player says of a Short beyond its watch page. */
+export type SourceShortOverlay = {
+  pills: SourceShortPill[]
+  howThisWasMade?: SourceHowThisWasMade
+}
+
 export type SourceHistoryActivityLink = {
   label: string
   url: string
@@ -998,6 +1012,7 @@ export type Source = {
   // There is no Shorts DESTINATION feed to fall back on: `FEshorts` parses to an empty response
   // `sequence` is a Shorts tile's own, which keeps the feed in that tile's channel or search
   shorts(seed?: string, cursor?: string, sequence?: string): Promise<SourceShortsPage>
+  shortOverlay(id: string): Promise<SourceShortOverlay>
   subscriptions(cursor?: string): Promise<SourceVideoPage>
   history(cursor?: string, query?: string): Promise<SourceSectionedVideoPage>
   clips(cursor?: string): Promise<SourceVideoPage>
@@ -1090,6 +1105,7 @@ export type SourceApi = Omit<Source, 'id'>
 export const SOURCE_METHODS = [
   'home',
   'shorts',
+  'shortOverlay',
   'subscriptions',
   'history',
   'clips',
@@ -1193,6 +1209,7 @@ export const SOURCE_CURSOR_ARGUMENT = {
 export const SOURCE_REPLAY = {
   home: 'unless-cursor',
   shorts: 'unless-cursor',
+  shortOverlay: 'always',
   subscriptions: 'unless-cursor',
   history: 'unless-cursor',
   clips: 'unless-cursor',

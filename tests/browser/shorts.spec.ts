@@ -407,3 +407,98 @@ test('at 390x844 phone width rail controls stay inside the stage and clear of me
   const channelBox = (await slide.locator('.rail-channel').boundingBox())!
   expect(channelBox.y - (moreBox.y + moreBox.height), 'More actions crowds .rail-channel').toBeGreaterThanOrEqual(8)
 })
+
+const PILLS = [
+  { text: 'AI' },
+  { text: 'Male and Female Differences in Memory | Dr. Larry Cahill', url: '/watch?v=unrelated99' },
+  { text: 'Never Gonna Give You Up (Pianoforte) · Rick Astley', isSound: true },
+]
+
+test('a Short\'s pills come after the rest of it, on one line, and what is attached opens', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await installEngineHook(page, (pills) => {
+    const state = window as unknown as { sendPills?: () => void }
+    const sent = new Promise<void>(resolve => { state.sendPills = resolve })
+    return {
+      call: async ({ method, args, next }) => {
+        if (method !== 'shortOverlay') return next(...args)
+        await sent
+        if (args[0] !== 'shortvid001') throw new Error('Request to https://www.youtube.com/youtubei/v1/reel/reel_item_watch failed with status 500')
+        return { pills }
+      },
+    }
+  }, PILLS)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/shorts/shortvid001')
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  const pills = slide.locator('.pill')
+  await expect(slide.locator('.views')).toBeVisible({ timeout: 30_000 })
+  await playing(slide)
+  const sizes = () => slide.locator('.byline .name, .short-title').evaluateAll(texts => texts.map(text => [text.clientWidth, text.clientHeight]))
+  const before = await sizes()
+  await page.evaluate(() => (window as unknown as { sendPills: () => void }).sendPills())
+  await expect(pills).toHaveText(PILLS.map(({ text }) => text))
+  expect(await sizes(), 'the pills take room from the channel or the title').toEqual(before)
+
+  for (const [width, height] of [[320, 568], [390, 844], [1280, 900]] as const) {
+    await page.setViewportSize({ width, height })
+    const stage = (await slide.locator('.stage').boundingBox())!
+    const like = (await slide.getByRole('button', { name: 'Like', exact: true }).boundingBox())!
+    const boxes = await Promise.all([0, 1, 2].map(async index => (await pills.nth(index).boundingBox())!))
+    expect(boxes.map(box => [Math.round(box.y), Math.round(box.height)]), `more than one line at ${width}`).toEqual(boxes.map(() => [Math.round(boxes[0]!.y), 24]))
+    expect(boxes[2]!.x + boxes[2]!.width, `the last pill is cut off at ${width}`).toBeLessThanOrEqual(Math.min(stage.x + stage.width, like.x))
+    const names = (await slide.locator('.byline').boundingBox())!
+    const lift = await slide.locator('video').evaluate(video => Number.parseFloat(getComputedStyle(video).getPropertyValue('--caption-lift')) * 10)
+    expect(lift, `captions run into the channel at ${width}`).toBeGreaterThanOrEqual(stage.y + stage.height - names.y)
+  }
+
+  const attached = slide.locator('.pills').getByRole('link')
+  await expect(attached).toHaveCount(1)
+  await expect(attached).toHaveAccessibleName(PILLS[1]!.text)
+  await attached.click()
+  await expect(page).toHaveURL('/watch?v=unrelated99')
+
+  await page.goBack()
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(() => shownShort(page)).toBe('shortvid002')
+  const failed = page.locator('[data-short-id="shortvid002"]')
+  await playing(failed)
+  await expect(failed.locator('.short-title')).toHaveText('Vertical Short Two')
+  await expect(failed.locator('.pill')).toHaveCount(0)
+})
+
+const openDescription = async (slide: Locator) => {
+  await slide.getByRole('button', { name: 'More options', exact: true }).click()
+  await slide.page().getByRole('menuitem', { name: 'Description', exact: true }).click()
+  return slide.getByRole('dialog', { name: 'Description', exact: true })
+}
+
+test('a Short\'s description says how it was made in YouTube\'s words', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await installEngineHook(page, (howThisWasMade) => ({
+    call: ({ method, args, next }) => method === 'shortOverlay' ? { pills: [], howThisWasMade } : next(...args),
+  }), {
+    title: 'How this was made',
+    header: 'Made with AI',
+    body: 'Sounds or visuals were altered or fully generated. Learn more',
+    bodyRuns: [
+      { text: 'Sounds or visuals were altered or fully generated. ' },
+      { text: 'Learn more', url: 'https://support.google.com/youtube/answer/15447836?hl=en' },
+    ],
+  })
+  await page.goto('/shorts/shortvid001')
+  const description = await openDescription(page.locator('[data-short-id="shortvid001"]'))
+  await expect(description.getByRole('heading', { name: 'How this was made', exact: true })).toBeVisible()
+  await expect(description.getByText('Made with AI', { exact: true })).toBeVisible()
+  const more = description.getByRole('link', { name: 'Learn more', exact: true })
+  await expect(more).toHaveAttribute('href', 'https://support.google.com/youtube/answer/15447836?hl=en')
+  await expect(more, 'the panel is dark on a light page too').toHaveCSS('color', 'rgb(62, 166, 255)')
+})
+
+// Rick Astley's own Short of the piano version, with its music video attached
+test('YouTube still sends what a Short has attached, and its song', { tag: '@youtube' }, async ({ page }) => {
+  await page.goto('/shorts/TIRgIY2nwOk')
+  const pills = page.locator('[data-short-id="TIRgIY2nwOk"] .pill')
+  await expect(pills).toHaveText(['Watch Music Video', 'Never Gonna Give You Up (Pianoforte) · Rick Astley'], { timeout: 60_000 })
+  await expect(pills.first()).toHaveAttribute('href', '/watch?v=rTga41r3a4s')
+})

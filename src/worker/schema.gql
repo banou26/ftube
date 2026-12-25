@@ -163,6 +163,23 @@ type ShortsPage {
   cursor: String
 }
 
+# What youtube.com's Shorts player says of a Short beyond its watch page.
+type ShortOverlay {
+  pills: [ShortPill!]!
+  howThisWasMade: HowThisWasMade
+}
+
+# One of the small pills under a Short's title: what its maker attached, the
+# video it was cut from, its sound, or a disclosure such as "AI".
+type ShortPill {
+  text: String!
+  # A path of youtube.com, which the app's routes take as it is. Null where the
+  # pill opens nothing here.
+  url: String
+  # The song or sound of the Short.
+  isSound: Boolean
+}
+
 # A feed that YouTube groups under headings, like History's day boundaries.
 # The grouping is the point of the page, so it is not flattened away.
 type VideoSection {
@@ -1284,6 +1301,8 @@ type Query {
   # feed rather than an error. `sequence` is the Video.shortsSequence of the
   # tile the seed was opened from.
   shorts(seed: ID, cursor: String, sequence: String): ShortsPage!
+  # Asked beside `watch` for a Short, so that nothing waits for it.
+  shortOverlay(id: ID!): ShortOverlay!
   # Signed-in only. youtubei.js refuses these before the network call when
   # signed out, so callers gate on `session.signedIn` rather than firing a
   # request that cannot succeed.

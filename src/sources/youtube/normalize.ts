@@ -2248,7 +2248,7 @@ const normalizeVideoSummary = (input: unknown): SourceVideoSummary | undefined =
   }
 }
 
-const normalizeHowThisWasMade = (input: unknown): SourceHowThisWasMade | undefined => {
+export const normalizeHowThisWasMade = (input: unknown): SourceHowThisWasMade | undefined => {
   const node = descriptionItems(input).find((item): item is HowThisWasMadeNode =>
     item.type === 'HowThisWasMadeSectionView',
   )

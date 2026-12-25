@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useQuery } from 'urql'
 import { Link, useRoute } from 'wouter'
 
-import { Check, Comments as MessageCircle, ExpandLess, ExpandMore, More, Share as Share2 } from '../components/symbols'
+import { Check, Comments as MessageCircle, ExpandLess, ExpandMore, More, Music, Play, Share as Share2 } from '../components/symbols'
 import { useDocumentTitle, useMediaQuery } from '../app'
 import { Comments } from '../components/comments'
 import { DataFailure } from '../components/data-failure'
@@ -59,6 +59,16 @@ const SHORT_META_QUERY = gql(`
       descriptionRuns { text url videoId startSeconds browseId }
       likeStatus
       channel { id name avatar handle isSubscribed notificationLevel isVerified isVerifiedArtist }
+    }
+  }
+`)
+
+// apart from the read above, so that the title and the channel never wait for it
+const SHORT_OVERLAY_QUERY = gql(`
+  query ShortOverlay($id: ID!) {
+    shortOverlay(id: $id) {
+      pills { text url isSound }
+      howThisWasMade { title header bodyRuns { text url videoId startSeconds browseId } }
     }
   }
 `)
@@ -219,7 +229,8 @@ const style = css`
   .stage:has(.short-preview) .meta:not(:focus-within) { opacity: 0; }
 
   .meta a,
-  .meta button {
+  .meta button,
+  .pill {
     pointer-events: auto;
   }
 
@@ -279,6 +290,41 @@ const style = css`
     font-size: 1.2rem;
     color: rgba(255, 255, 255, 0.8);
   }
+
+  /* youtube.com's pills under a Short's title (measured 2026-12-25) */
+  .pills {
+    display: flex;
+    gap: 0.4rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .pill {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 2.4rem;
+    padding: 0 0.8rem;
+    border-radius: 1.2rem;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+    font-size: 1.2rem;
+    font-weight: 500;
+    line-height: 2.4rem;
+    white-space: nowrap;
+  }
+
+  /* a title or a song gives way, a disclosure never does */
+  .pill:has(svg) { flex: 0 1 auto; min-width: 4.8rem; }
+  .pill svg { flex: none; }
+  .pill span { overflow: hidden; text-overflow: ellipsis; }
+  a.pill:hover { background: rgba(255, 255, 255, 0.2); }
+  a.pill:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  .stage:has(.pills) { --caption-lift: 16.8rem; }
+  /* the row lifts the texts above it to where the shade is thinner */
+  .meta:has(.pills) { background: linear-gradient(transparent, rgba(0, 0, 0, 0.42) 35%, rgba(0, 0, 0, 0.7) 70%, rgba(0, 0, 0, 0.78)); }
 
   .comments-panel {
     position: relative;
@@ -717,7 +763,13 @@ const Slide = (
     variables: { id },
     pause: !active && !preload && !commentsOpen,
   })
+  const [{ data: overlayData }] = useQuery({
+    query: SHORT_OVERLAY_QUERY,
+    variables: { id },
+    pause: !active && !preload,
+  })
   const meta = data?.watch
+  const overlay = overlayData?.shortOverlay
   const title = meta?.title || fallbackTitle || undefined
   const channelName = meta?.channel?.name?.trim() || undefined
   useRecordWatched(ambientVideo, { id, title, channel: meta?.channel ?? undefined, isShort: true, isLive: false, wasLive: false, clip: false })
@@ -814,6 +866,7 @@ const Slide = (
               description={meta?.description}
               descriptionRuns={meta?.descriptionRuns}
               hashtags={meta?.hashtags}
+              howThisWasMade={overlay?.howThisWasMade}
               hasAutoDubbed={Boolean(mediaState?.audioTracks.some(track => track.autoDubbed))}
               onClose={onCloseDescription}
             />
@@ -849,6 +902,26 @@ const Slide = (
           </div>
           <p className='short-title'>{title ?? ''}</p>
           {meta?.viewCountText ? <p className='views'>{meta.viewCountText}</p> : undefined}
+          {overlay?.pills.length
+            ? (
+              <div className='pills'>
+                {overlay.pills.map(({ text, url, isSound }, index) => url
+                  ? (
+                    <Link key={index} className='pill' href={url} tabIndex={inactiveTabIndex}>
+                      <Play size={16} filled />
+                      <span>{text}</span>
+                      <LinkImageCover />
+                    </Link>
+                  )
+                  : (
+                    <span key={index} className='pill'>
+                      {isSound ? <Music size={14} /> : undefined}
+                      <span>{text}</span>
+                    </span>
+                  ))}
+              </div>
+            )
+            : undefined}
         </div>
       </div>
       <div className='rail' data-ambient={ambientMode ? 'true' : undefined}>
