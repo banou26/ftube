@@ -214,12 +214,14 @@ test('the page starts with the list of the last visit, and asks the channels wit
   await expect(cards).toHaveCount(60)
   await expect(cards.first()).toContainText('Upload 0')
   await expect(badge).toHaveText('2:05')
-  expect(await harness.getByRole('progressbar', { name: 'Loading channels' }).count()).toBe(0)
+  const loading = harness.getByRole('progressbar', { name: 'Loading channels' })
+  await expect(loading).toHaveAttribute('aria-valuenow', '0')
   await expect(harness).toHaveAttribute('data-upload-lookups', '10')
   await page.evaluate((ids) => {
     for (const id of ids) (window as unknown as { __resolveChannelUpload: (id: string) => void }).__resolveChannelUpload(id)
   }, upTo(10).map(channelId))
   await expect(harness).toHaveAttribute('data-upload-lookups', '20')
+  await expect(loading).toHaveAttribute('aria-valuenow', '10')
   // the length of a video stays what it was
   expect(await harness.getAttribute('data-duration-lookups')).toBeNull()
 })

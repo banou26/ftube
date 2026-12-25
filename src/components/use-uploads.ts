@@ -84,9 +84,10 @@ const useAnswers = <Video extends { id: string, publishedAt?: string | null }>(
 ) => {
   const client = useClient()
   const [answers, setAnswers] = useState<Answers<Video>>(() => ({ ...last, ...Object.fromEntries(answered) }))
-  const [, setHeard] = useState(0)
+  const [, setCount] = useState(0)
   const [isDone, setDone] = useState(false)
   const [asked] = useState(() => new Set([...answered].flatMap(([channelId, { at }]) => Date.now() - at < FRESH_MS ? [channelId] : [])))
+  const [heard] = useState(() => new Set(asked))
   const wanted = useRef<string[]>([])
   const asking = useRef(0)
   const unshown = useRef<Record<string, { videos: Video[] } | undefined>>({})
@@ -112,7 +113,8 @@ const useAnswers = <Video extends { id: string, publishedAt?: string | null }>(
       const { data } = await client.query(query, { channelId }, { requestPolicy: 'network-only' }).toPromise()
       if (data) answered.set(channelId, { videos: data.videos, at: Date.now() })
       unshown.current[channelId] = data
-      if (counting) setHeard(count => count + 1)
+      heard.add(channelId)
+      if (counting) setCount(count => count + 1)
       showing.current ??= setTimeout(show, wait.current)
     }
     asking.current -= 1
@@ -145,7 +147,7 @@ const useAnswers = <Video extends { id: string, publishedAt?: string | null }>(
     clearTimeout(showing.current)
   }, [])
 
-  return { answers, ask, isDone, isHeard: (channelId: string) => channelId in answers || channelId in unshown.current }
+  return { answers, ask, isDone, isHeard: (channelId: string) => heard.has(channelId) }
 }
 
 /**

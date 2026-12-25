@@ -165,7 +165,7 @@ export const ChannelUploads = ({ channels, keep = false, emptyTitle, children }:
           onTogglePanel={() => setPanelOpen(open => !open)}
         />
       </div>
-      {loading && <ProgressBar label='Loading channels' value={feeds.answered} max={channels.length * 2} />}
+      {feeds.answered < channels.length * 2 && <ProgressBar label='Loading channels' value={feeds.answered} max={channels.length * 2} />}
       <GroupSyncBanner showWhenSynced={false} />
       {feeds.long.failed.length > 0 ? <p className='notice'>{failedLine(feeds.long.failed.map(({ name }) => name))}</p> : undefined}
       {children}

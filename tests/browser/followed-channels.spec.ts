@@ -177,7 +177,7 @@ test('what comes late goes below the cards on the screen, and to its place at th
   await expect(cards).toHaveCount(letters.length + 2, { timeout: 60_000 })
   expect((await titles(page)).slice(0, 3)).toEqual(['short', 'over', 'video-a'])
   await expect(card(page, 'over')).toContainText('Streamed 2 hours ago')
-  await expect(loading(page)).toHaveCount(0)
+  await expect(loading(page)).toHaveAttribute('aria-valuenow', '0')
 })
 
 const MANY = Array.from({ length: 400 }, (_, index) => ({ id: `UC${String(index).padStart(22, '0')}`, name: `Channel ${String(index).padStart(3, '0')}`, updatedAt: 1 }))
