@@ -1,0 +1,41 @@
+# Runs .github/run.sh of this throwaway branch on a machine of GitHub's, with the browser and both caches ready.
+name: run
+
+on:
+  push:
+    branches: ['try/run-*']
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      YT_EXTENSION_BUILD: 'skip:the extension is not on this machine'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: npm run build:agent && npm run generate
+      - run: npx playwright install --with-deps chromium
+      - name: Put the machine's Chrome where the tests look for it
+        run: |
+          PLACE=$(sed -n "s/^const nixChrome = '\(.*\)'$/\1/p" playwright.config.ts)
+          [ -n "$PLACE" ] || exit 0  # since APP-2043 the config finds Chrome by itself
+          sudo mkdir -p "$(dirname "$PLACE")"
+          sudo ln -s "$(command -v google-chrome)" "$PLACE"
+      - name: Fill the dev server's cache
+        run: npx playwright test --project=chromium --workers=1 --reporter=line tests/browser/party-widget.spec.ts || true
+      - run: bash .github/run.sh 2>&1 | tee run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: run
+          path: |
+            run.log
+            look/
