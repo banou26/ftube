@@ -1339,7 +1339,10 @@ const WatchPage = () => {
   useDocumentTitle(displayTitle)
   const channel = watch?.channel
   const follows = useFollows()
-  const unavailable = watch?.unavailableText ?? undefined
+  const queue = useQueue()
+  // in a list the player says it, with the list beside it, and goes on to the next video
+  const inList = Boolean(watch?.playlist) || queue.currentIndex >= 0
+  const unavailable = inList ? undefined : watch?.unavailableText ?? undefined
   const appliedClipRef = useRef<{ videoId: string, clip: ClipRange | undefined } | undefined>(undefined)
 
   useLayoutEffect(() => {
@@ -1398,7 +1401,6 @@ const WatchPage = () => {
   const hideShorts = useSetting('hideShorts')
   const feedSettings = useFeedViewSettings()
   const dismissed = useDismissed()
-  const queue = useQueue()
   const rawRelated = activeChipId !== ''
     ? (chipLoading ? undefined : (filteredPages ?? []).flatMap(entry => entry.items))
     : (watch?.related ? [...watch.related, ...relatedPages.flatMap(entry => entry.items)] : undefined)

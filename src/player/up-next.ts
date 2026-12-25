@@ -17,6 +17,9 @@ export type UpNext = {
 /** youtube.com's countdown: the 3 of its player overlay, not the 5 the /next autoplay field carries. */
 export const COUNTDOWN_SECONDS = 3
 
+/** How long a list shows why YouTube refuses a video before it goes on to the next one. */
+export const REFUSED_SECONDS = 5
+
 /**
  * The playlist queue's loop and shuffle, shared by the queue panel's buttons
  * and the player's end of video. Module scope because the panel unmounts on

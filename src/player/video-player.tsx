@@ -101,7 +101,7 @@ import {
   shouldIgnoreHoverPointer,
 } from './surface-interaction'
 import { TimedCommentsOverlay } from './timed-comments-overlay'
-import { endAction } from './up-next'
+import { endAction, REFUSED_SECONDS } from './up-next'
 import { usePlayerState } from './use-player-state'
 import { stepVideoVolume, toggleVideoMute, volumeText } from './volume'
 import { postFinished } from '../social/finished'
@@ -839,6 +839,16 @@ const VideoPlayer = (
   useEffect(() => {
     if (ending === 'advance') onNext?.()
   }, [ending])
+
+  const onNextRef = useRef(onNext)
+  onNextRef.current = onNext
+  // a list of FTube's own may hold videos that YouTube has no more, which it leaves out of its own ones
+  const skips = refusal?.final === true && !held && upNext?.queued() === true
+  useEffect(() => {
+    if (!skips) return
+    const timer = setTimeout(() => onNextRef.current?.(), REFUSED_SECONDS * 1_000)
+    return () => clearTimeout(timer)
+  }, [skips])
 
   useEffect(() => {
     if (!videoElement || !activeClip || clipSuspended) return

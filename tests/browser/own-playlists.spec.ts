@@ -1,9 +1,10 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { onAccount, signInToFkn } from './fixtures/fkn-account'
 import { calls, openFixture } from './fixtures/playlist-page'
 import { installEngineHook } from './mock-engine'
-import { installMockPlayback } from './mock-playback'
+import { installMockPlayback, rejectFramePlayback } from './mock-playback'
 import { installYouTubeSession } from './mock-youtube-session'
 import { expect, hideFknNotice, test } from './test'
 
@@ -209,6 +210,27 @@ test('Watch later is empty once it was played to its end and watched videos leav
   await expect(page.locator('main button.watch-later')).toHaveAccessibleName('Save to Watch later')
   await page.goto('/playlist?list=WL')
   await expect(page.locator('main').getByText('Nothing in this playlist')).toBeVisible({ timeout: 30_000 })
+})
+
+test('a playlist goes on past videos that YouTube has no more, and stays on the last one', async ({ page }) => {
+  await rejectFramePlayback(page, PLAYBACK_REFUSED + JSON.stringify({ status: 'ERROR', title: 'Video unavailable', final: true }))
+  // YouTube answers some visits to such a video with a page of its own
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => method === 'watch' && args[0] === 'bbbbbbbbbbb'
+      ? { ...await next(...args) as object, unavailableText: 'This video isn\'t available anymore' }
+      : next(...args),
+  }))
+  await saved(page, { Bread: BREAD })
+  await page.clock.install()
+  await page.goto('/watch?v=aaaaaaaaaaa&list=ftube-Bread&index=1')
+  for (const [index, { id }] of BREAD.entries()) {
+    await expect(page.getByRole('region', { name: 'Playlist queue' }).getByText(`${index + 1} / 3`, { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(page).toHaveURL(new RegExp(id))
+    await expect(page.locator('[data-player-root] .refusal-title')).toHaveText('Video unavailable', { timeout: 60_000 })
+    await page.clock.runFor(5_000)
+  }
+  await page.clock.runFor(30_000)
+  await expect(page).toHaveURL(/ccccccccccc/)
 })
 
 test('a long playlist as the queue shows the rows around the video that plays (APP-2013)', async ({ page }) => {
