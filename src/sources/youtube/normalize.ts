@@ -482,13 +482,16 @@ const notificationLevel = (value: unknown): SourceNotificationLevel | undefined 
 
 const SHORT_NUMBERS: Record<string, string> = { thousand: 'K', million: 'M', billion: 'B' }
 
+/** A label for screen readers with its numbers as YouTube writes them elsewhere: "1.26 million" as "1.26M". */
+const inShort = (label: string) => label.replace(/ (thousand|million|billion)/g, (_, word: string) => SHORT_NUMBERS[word]!)
+
 /* A channel's page can show its counts with icons in place of their words, all in one text: "1.26M1.5K". Only the label has
    the words then: "1.26 million subscribers, 1.5K videos" (measured 2026-12-25). */
 const partTexts = (part: MetadataPartNode) => {
   const value = text(part.text)
   if (!value) return []
   if (!part.label || /[^\d.,KMB]/.test(value)) return [value]
-  return part.label.replace(/ (thousand|million|billion)/g, (_, word: string) => SHORT_NUMBERS[word]!).split(', ')
+  return inShort(part.label).split(', ')
 }
 
 const metadataTexts = (metadata: MetadataParts | undefined) =>
@@ -1409,6 +1412,9 @@ export const normalizeFeedVideo = (input: unknown): SourceVideo | undefined => {
   }
 }
 
+// "Guess The Flag, 241 million views - play Short", in a search with ", 1 year ago" behind the views
+const SHORT_LABEL = /^(.*), (\S+(?: thousand| million| billion)? views?)(?:, .+ ago)? - play Short$/s
+
 export const normalizeShortsLockup = (input: unknown): SourceVideo | undefined => {
   const node = input as {
     entity_id?: string
@@ -1423,7 +1429,9 @@ export const normalizeShortsLockup = (input: unknown): SourceVideo | undefined =
     inline_player_data?: { payload?: { params?: string } }
   } | undefined
   const id = node?.on_tap_endpoint?.payload?.videoId ?? node?.entity_id
-  const title = presentText(node?.overlay_metadata?.primary_text) ?? node?.accessibility_text
+  // youtube.com moved the views into a row that youtubei.js drops, and on the Shorts page sends no title but here (2026-12-25)
+  const [, name, views] = SHORT_LABEL.exec(node?.accessibility_text ?? '') ?? []
+  const title = presentText(node?.overlay_metadata?.primary_text) ?? name ?? node?.accessibility_text
   if (!id || !title) return undefined
   // i.ytimg.com/vi/ID/hqdefault.jpg is the canonical still for any public video id, used when the node carries none.
   // It and a feed lockup's own still letterbox the vertical frame, so a portrait tile crops into their bars; the
@@ -1438,7 +1446,7 @@ export const normalizeShortsLockup = (input: unknown): SourceVideo | undefined =
     title,
     thumbnail: image,
     // no durationSeconds: Shorts carry no length on this node and a card should not show one
-    viewCount: presentText(node?.overlay_metadata?.secondary_text),
+    viewCount: presentText(node?.overlay_metadata?.secondary_text) ?? (views && inShort(views)),
     isShort: true,
     shortsSequence: node?.on_tap_endpoint?.payload?.sequenceParams,
     inlinePlayerParams: inlinePlayerParams(node?.inline_player_params ?? node?.inline_player_data?.payload?.params),

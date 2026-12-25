@@ -210,6 +210,29 @@ describe('youtube normalization', () => {
     })
   })
 
+  it("takes a short's views, and a title that is missing, from the label for screen readers", () => {
+    // as youtube.com sent them on 2026-12-25 for a channel's tab, a search and the Shorts page
+    const read = (accessibilityText: string, views: string, title?: string) => {
+      const short = normalizeShortsLockup(Parser.parseItem({
+        shortsLockupViewModel: {
+          entityId: 'shorts-shelf-item-abc123',
+          accessibilityText,
+          onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: 'abc123' } } },
+          overlayMetadata: {
+            ...title ? { primaryText: { content: title } } : {},
+            secondRow: { metadataParts: [{ text: { content: views } }] },
+          },
+        },
+      } as never))
+      return [short?.title, short?.viewCount]
+    }
+    expect(read('Guess The Flag, 241 million views - play Short', '241M views', 'Guess The Flag')).toEqual(['Guess The Flag', '241M views'])
+    expect(read('Glue *cough* #glue, 578 thousand views, 1 year ago - play Short', '578K views · 1y ago', 'Glue *cough* #glue'))
+      .toEqual(['Glue *cough* #glue', '578K views'])
+    expect(read('Haaland, Neymar, Mbappé & Yamal, 6.4 million views - play Short', '6.4M views')).toEqual(['Haaland, Neymar, Mbappé & Yamal', '6.4M views'])
+    expect(read('A new one, No views - play Short', 'No views')).toEqual(['A new one', 'No views'])
+  })
+
   it('derives a still for a short whose own image field is empty', () => {
     expect(normalizeShortsLockup({
       on_tap_endpoint: { payload: { videoId: 'abc123' } },
