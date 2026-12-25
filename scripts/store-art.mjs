@@ -138,10 +138,12 @@ const generateIcons = async (browser) => {
   const tabIcons = []
   for (const size of [16, 32, 48]) tabIcons.push({ size, data: await png(icon, size) })
   writeFileSync(join(ROOT, 'public/favicon.ico'), buildIco(tabIcons))
+  // Chrome compares the addresses in app.webmanifest and not the pictures, so an app that is already installed gets a new
+  // look only under new names
   for (const [name, svg, size] of [
-    ['icon-192', icon, 192],
-    ['icon-512', icon, 512],
-    ['icon-maskable-512', full, 512],
+    ['ftube-192', icon, 192],
+    ['ftube-512', icon, 512],
+    ['ftube-maskable-512', full, 512],
     ['apple-touch-icon', full, 180],
   ]) writeFileSync(join(ICONS_DIR, `${name}.png`), await png(svg, size))
   console.log('generated public/favicon.svg, public/favicon.ico and public/icons/*.png')
