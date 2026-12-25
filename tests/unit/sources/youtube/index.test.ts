@@ -2332,6 +2332,27 @@ describe('youtube source', () => {
     ])
   })
 
+  it('follows a handle that answers with the channel\'s older address', async () => {
+    const asked: string[] = []
+    const client = createFakeClient()
+    const source = createYoutubeSource({
+      fetch: globalThis.fetch,
+      createClient: async () => ({
+        ...client,
+        resolveURL: async (url: string) => {
+          asked.push(url)
+          return { payload: url === 'https://www.youtube.com/cnn' ? { browseId: 'UCcnn' } : { url: 'https://www.youtube.com/cnn' } }
+        },
+        getChannel: async (id: string) => {
+          asked.push(id)
+          return client.getChannel()
+        },
+      }) as never,
+    })
+    await source.channel('@CNN')
+    expect(asked).toEqual(['https://www.youtube.com/@CNN', 'https://www.youtube.com/cnn', 'UCcnn'])
+  })
+
   it('keeps continuations opaque and replayable', async () => {
     const client = createFakeClient()
     let continuationCalls = 0

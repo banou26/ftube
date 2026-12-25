@@ -1313,13 +1313,17 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
   const channelFetches = new Map<string, { at: number, result: Promise<ChannelFeed> }>()
 
   const resolveChannelPath = async (path: string) => {
-    const endpoint = await (await client)
-      .resolveURL(`https://www.youtube.com/${path}`)
-      .catch((error: unknown) => {
+    const active = await client
+    const resolve = async (url: string) => {
+      const endpoint = await active.resolveURL(url).catch((error: unknown) => {
         // youtubei.js names only the status of a failed request
         throw error instanceof Error && error.message.endsWith('status code 404') ? new Error(CHANNEL_NOT_FOUND, { cause: error }) : error
       })
-    const browseId = (endpoint as { payload?: { browseId?: string } }).payload?.browseId
+      return (endpoint as { payload?: { browseId?: string, url?: string } }).payload
+    }
+    const found = await resolve(`https://www.youtube.com/${path}`)
+    // about one well-known handle in fifteen (@CNN, @Minecraft) answers with the channel's older address, which then names the channel (2026-12-25)
+    const browseId = found?.browseId ?? (found?.url ? (await resolve(found.url))?.browseId : undefined)
     if (!browseId) throw new Error(`youtube: /${path} does not resolve to a channel`)
     return browseId
   }
