@@ -292,7 +292,10 @@ const ShelfHeading = ({ shelf }: { shelf: Shelf }) => (
   </>
 )
 
-const RichShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: boolean }) => {
+/** A row, and the name of the channel whose page it is on: a playlist says whose it is where it is somebody else's. */
+type RowProps = { shelf: Shelf, name?: string, interactive?: boolean }
+
+const RichShelfRow = ({ shelf, name, interactive = false }: RowProps) => {
   const gridRef = useRef<HTMLDivElement>(null)
   const [columns, setColumns] = useState<number>()
   const [expanded, setExpanded] = useState(false)
@@ -313,6 +316,7 @@ const RichShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactiv
         key={playlist.id}
         id={playlist.id}
         title={playlist.title}
+        channelName={playlist.maker === name ? undefined : playlist.maker}
         thumbnail={playlist.thumbnail}
         videoCountText={playlist.videoCountText}
         updatedText={playlist.updatedText}
@@ -344,7 +348,7 @@ const RichShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactiv
   )
 }
 
-const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: boolean }) => {
+const ShelfRow = ({ shelf, name, interactive = false }: RowProps) => {
   if (shelf.lead) {
     return (
       <section className='lead' aria-label={shelf.title}>
@@ -355,7 +359,7 @@ const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: 
   if (shelf.shorts.length > 0 && shelf.videos.length + shelf.playlists.length + shelf.channels.length + shelf.games.length + shelf.posts.length === 0) {
     return <ShortsShelf shorts={shelf.shorts} />
   }
-  if (isRichRow(shelf)) return <RichShelfRow shelf={shelf} interactive={interactive} />
+  if (isRichRow(shelf)) return <RichShelfRow shelf={shelf} name={name} interactive={interactive} />
   const count = shelf.videos.length + shelf.playlists.length + shelf.channels.length + shelf.games.length + shelf.posts.length
   const shorts = new Map(shelf.shorts.map(short => [short.id, short]))
   return (
@@ -376,6 +380,7 @@ const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: 
               <PlaylistCard
                 id={playlist.id}
                 title={playlist.title}
+                channelName={playlist.maker === name ? undefined : playlist.maker}
                 thumbnail={playlist.thumbnail}
                 videoCountText={playlist.videoCountText}
                 updatedText={playlist.updatedText}
@@ -501,7 +506,7 @@ type ChannelVisit = {
   previousVisit?: number
 }
 
-const ChannelRows = ({ home, interactive, visit }: { home: Home, interactive: boolean, visit: ChannelVisit }) => {
+const ChannelRows = ({ home, name, interactive, visit }: { home: Home, name?: string, interactive: boolean, visit: ChannelVisit }) => {
   const row = useMissedShelf({
     kind: 'channel',
     channel: visit.channel,
@@ -526,18 +531,20 @@ const ChannelRows = ({ home, interactive, visit }: { home: Home, interactive: bo
         }
         if (!remaining.videos.length && !remaining.posts.length && !shelf.shorts.length && !shelf.channels.length
           && !shelf.games.length && !shelf.playlists.length) return null
-        return <ShelfRow key={`${index}:${shelf.title}`} shelf={remaining} interactive={interactive} />
+        return <ShelfRow key={`${index}:${shelf.title}`} shelf={remaining} name={name} interactive={interactive} />
       })}
     </>
   )
 }
 
-export const ChannelHome = ({ home, interactive = false, visit }: { home: Home, interactive?: boolean, visit?: ChannelVisit }) => (
+export const ChannelHome = (
+  { home, name, interactive = false, visit }: { home: Home, name?: string, interactive?: boolean, visit?: ChannelVisit },
+) => (
   <div css={style}>
     {home.featured ? <FeaturedVideo featured={home.featured} /> : undefined}
     {visit
-      ? <ChannelRows key={`${visit.viewer}/${visit.channel.id}`} home={home} interactive={interactive} visit={visit} />
-      : home.shelves.map((shelf, index) => <ShelfRow key={`${index}:${shelf.title}`} shelf={shelf} interactive={interactive} />)}
+      ? <ChannelRows key={`${visit.viewer}/${visit.channel.id}`} home={home} name={name} interactive={interactive} visit={visit} />
+      : home.shelves.map((shelf, index) => <ShelfRow key={`${index}:${shelf.title}`} shelf={shelf} name={name} interactive={interactive} />)}
   </div>
 )
 

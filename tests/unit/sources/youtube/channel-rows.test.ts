@@ -97,6 +97,38 @@ describe('a coming game among the live streams', () => {
   })
 })
 
+describe('playlists and stations in a row', () => {
+  const playlist = (kind: string, id: string, title: string, maker: object) =>
+    lockup(kind, id, title, [[maker, { text: { content: 'Playlist' } }], [{ text: { content: 'View full playlist' } }]])
+
+  it('says whose a playlist is, with every artist of an album', () => {
+    const channel = 'UCSc8lYlSyXiKeYhlIop8Ykg'
+    expect(row([
+      playlist('PLAYLIST', 'PLhowtobecome', 'How to Become', channelPart(channel, 'Study Hall ')),
+      playlist('ALBUM', 'OLAK5uy_lulu', 'Lulu', channelPart(channel, 'Lou Reed, Metallica')),
+      playlist('PLAYLIST', 'PLunnamed', 'Unnamed', { text: { content: 'Playlist' } }),
+    ])?.playlists.map(({ id, maker }) => [id, maker])).toEqual([
+      ['PLhowtobecome', 'Study Hall'], ['OLAK5uy_lulu', 'Lou Reed, Metallica'], ['PLunnamed', undefined],
+    ])
+  })
+
+  // @LofiGirl's radios, where one of twelve came as a STATION
+  it('takes a stream that runs round the clock for what it is, with how many watch it', () => {
+    const maker = channelPart('UCSJ4gkVC6NrvII8umztf0Ow', 'Lofi Girl')
+    const watched = (id: string, kind: string, title: string, viewers: string) =>
+      badged(lockup(kind, id, title, [[maker], [{ text: { content: viewers } }]]), kind === 'STATION' ? 'STATION' : 'LIVE', 'LIVE')
+    const radios = row([
+      watched('jfKfPfyJRdk', 'VIDEO', 'beats to study to', '5.8K watching'),
+      watched('SzXRVyrazYs', 'STATION', 'calm ambient', '482 watching'),
+      watched('4xDzrJKXOOY', 'VIDEO', 'beats to chill to', '929 watching'),
+    ])
+    expect(radios?.playlists).toEqual([])
+    expect(radios?.videos).toMatchObject([
+      { id: 'jfKfPfyJRdk' }, { id: 'SzXRVyrazYs', isLive: true, viewCount: '482 watching' }, { id: '4xDzrJKXOOY' },
+    ])
+  })
+})
+
 it('names the makers of a joint video that come without a link', () => {
   const [joint] = row([lockup('VIDEO', 'jointvideo1', 'Christmas ideas', [
     [{ text: { content: 'A Potter and 2 more' } }, { text: { content: '263' } }, { text: { content: '5mo ago' } }],

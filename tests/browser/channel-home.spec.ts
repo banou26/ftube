@@ -117,3 +117,14 @@ test('a news channel\'s Home starts with its live programme, its channel, viewer
   expect((await programme.locator('h3').boundingBox())!.x).toBeGreaterThan(picture.x + picture.width)
   expect((await page.getByRole('region', { name: 'Nightly news' }).boundingBox())!.y).toBeGreaterThan(picture.y + picture.height)
 })
+
+test('a playlist in a row says whose it is where it is another channel\'s', async ({ page }) => {
+  await installMockChannel(page, { tabs: { HOME: { home: { shelves: [shelf('Study hall', { playlists: [
+    { id: 'PLother', title: 'How to become', maker: 'Study hall', videoCountText: '19 videos' },
+    { id: 'PLown', title: 'Biology', maker: 'Demo studio', videoCountText: '40 videos' },
+  ] })] } } } })
+  await page.goto('/@demo')
+
+  const cards = page.getByRole('region', { name: 'Study hall' }).locator('.card-meta')
+  await expect(cards).toHaveText(['Study hall', 'View full playlist'], { timeout: 60_000 })
+})

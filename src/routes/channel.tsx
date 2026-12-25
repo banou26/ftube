@@ -191,6 +191,7 @@ const CHANNEL_VIEW_QUERY = gql(`
           playlists {
             id
             title
+            maker
             thumbnail
             videoCountText
             updatedText
@@ -1047,6 +1048,7 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
             <div className='videos'>
               <ChannelHome
                 home={visibleHome}
+                name={channel?.name}
                 interactive
                 visit={viewer && currentId && channel && !isOwnChannel && (channel.isSubscribed || previousVisit !== undefined)
                   ? { channel, viewer, previousVisit }

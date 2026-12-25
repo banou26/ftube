@@ -972,6 +972,8 @@ export type SourceCommentPage = {
 export type SourcePlaylist = {
   id: string
   title: string
+  /** Whose it is as its card says it, which names every artist of an album. A text, as those names lead to one channel only. */
+  maker?: string
   description?: string
   thumbnail?: string
   videoCountText?: string

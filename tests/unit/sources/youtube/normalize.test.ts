@@ -804,6 +804,7 @@ describe('youtube normalization', () => {
     })).toEqual({
       id: 'PL123',
       title: 'Watch later',
+      maker: 'Channel',
       thumbnail: 'cover',
       videoCountText: '50 videos',
       channel: { id: 'UC123', name: 'Channel', avatar: 'avatar' },

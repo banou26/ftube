@@ -1241,6 +1241,9 @@ enum CommentSort {
 type Playlist {
   id: ID!
   title: String!
+  # Whose it is as its card says it, which names every artist of an album. A text,
+  # as those names lead to one channel only.
+  maker: String
   description: String
   thumbnail: String
   # Counts arrive as localized strings ("50 videos", "1,204 views"), never as
