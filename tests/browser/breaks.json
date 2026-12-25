@@ -1,0 +1,194 @@
+[
+ {
+  "file": "unavailable.spec.ts",
+  "line": 176,
+  "breakFile": "src/player/video-player.tsx",
+  "breakOld": "if (waits || refused?.final === true || !restarts.spend())",
+  "breakNew": "if (refused?.final === true || !restarts.spend())",
+  "coveredBy": ""
+ },
+ {
+  "file": "unavailable.spec.ts",
+  "line": 176,
+  "breakFile": "src/player/video-player.tsx",
+  "breakOld": "!hasPicture && !status && (!refusal || coming) &&",
+  "breakNew": "!hasPicture && !status && !refusal &&",
+  "coveredBy": ""
+ },
+ {
+  "file": "unavailable.spec.ts",
+  "line": 176,
+  "breakFile": "src/player/video-player.tsx",
+  "breakOld": "setAttempt(value => value + 1), refusal)",
+  "breakNew": "setRefusal(refusal), refusal)",
+  "coveredBy": ""
+ },
+ {
+  "file": "unavailable.spec.ts",
+  "line": 176,
+  "breakFile": "src/player/video-player.tsx",
+  "breakOld": "const showSpinner = !status && !refusal && (loading",
+  "breakNew": "const showSpinner = !status && (loading || coming",
+  "coveredBy": ""
+ },
+ {
+  "file": "unavailable.spec.ts",
+  "line": 218,
+  "breakFile": "src/player/refusal-screen.tsx",
+  "breakOld": "if (offer && refusal.status === 'UNPLAYABLE') {",
+  "breakNew": "if (offer && !refusal) {",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 533,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "asked && asked.videoId === activeVideoId ? asked.refusal : gone",
+  "breakNew": "gone",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 551,
+  "breakFile": "src/player/video-player.tsx",
+  "breakOld": "useState(embed?.refusal)",
+  "breakNew": "useState<PlaybackRefusal | undefined>(undefined)",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 579,
+  "breakFile": "src/player/video-player.tsx",
+  "breakOld": "if (!waits || isChromeless) embedRef",
+  "breakNew": "if (!waits) embedRef",
+  "coveredBy": ""
+ },
+ {
+  "file": "player-controls.spec.ts",
+  "line": 230,
+  "breakFile": "src/player/controls.tsx",
+  "breakOld": "formatClockSeconds(clockLength(duration, clip ? undefined : lengthSeconds))",
+  "breakNew": "formatClockSeconds(duration)",
+  "coveredBy": ""
+ },
+ {
+  "file": "player-controls.spec.ts",
+  "line": 230,
+  "breakFile": "src/player/controls.tsx",
+  "breakOld": "clip ? undefined : lengthSeconds",
+  "breakNew": "lengthSeconds",
+  "coveredBy": ""
+ },
+ {
+  "file": "shorts-miniplayer.spec.ts",
+  "line": 146,
+  "breakFile": "src/player/miniplayer.tsx",
+  "breakOld": "formatClockSeconds(clockLength(duration, lengthSeconds))",
+  "breakNew": "formatClockSeconds(duration)",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 607,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "const refused = failed || refusal?.final",
+  "breakNew": "const refused = refusal?.final",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 607,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "title && !refused && watchHref",
+  "breakNew": "title && watchHref",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 607,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "{posterUrl && !refused\n",
+  "breakNew": "{posterUrl\n",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 607,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "onClick={refused ? undefined : ",
+  "breakNew": "onClick={!activeVideoId ? undefined : ",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 607,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "config.controls && !config.modestBranding && !refused && watchHref",
+  "breakNew": "config.controls && !config.modestBranding && watchHref",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 607,
+  "breakFile": "src/player/refusal-screen.tsx",
+  "breakOld": "refusal.signIn && !embedded",
+  "breakNew": "refusal.signIn",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 607,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "asked && asked.videoId === activeVideoId ? asked.refusal : gone",
+  "breakNew": "gone",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 622,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "(watchFetching ? 'Loading...' : undefined)",
+  "breakNew": "(watchFetching ? 'Loading...' : activeVideoId)",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 622,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "asked && asked.videoId === activeVideoId ? asked.refusal : gone",
+  "breakNew": "asked && asked.videoId === activeVideoId ? asked.refusal : undefined",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 634,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "offer={watch?.offerText} embedded",
+  "breakNew": "embedded",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 643,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "config.controls && !config.modestBranding && !refused && watchHref",
+  "breakNew": "!watchHref && watchHref",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 643,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "config.controls && !config.modestBranding && !refused && watchHref",
+  "breakNew": "!refused && watchHref",
+  "coveredBy": ""
+ },
+ {
+  "file": "embed.spec.ts",
+  "line": 643,
+  "breakFile": "src/routes/embed.tsx",
+  "breakOld": "if (!(event.target as Element).closest('a')) startPlayback()",
+  "breakNew": "if (event) startPlayback()",
+  "coveredBy": ""
+ }
+]
