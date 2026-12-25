@@ -2,7 +2,7 @@ import type { EndScreenElement, OpenPlaybackOptions, PlaybackApi, PlaybackSessio
 import type { AudioLayoutState } from './audio-layout'
 
 import { MediaSource } from '@banou/ponyfill'
-import shaka from 'shaka-player'
+import shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
 import { captionLabel } from '../frame/captions'
 import { audioManifestLabel, audioManifestRole, audioRepresentationId, audioTracksOf, pickAudioFormat, trackHasDrc } from '../frame/formats'

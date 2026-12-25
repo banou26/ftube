@@ -1,4 +1,4 @@
-import type shaka from 'shaka-player'
+import type shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
 import { volumeText } from './volume'
 

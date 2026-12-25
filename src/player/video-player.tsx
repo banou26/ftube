@@ -1,5 +1,5 @@
 import type { TargetedEvent } from 'preact'
-import type shaka from 'shaka-player'
+import type shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
 import type { LiveActivityBindingHandle, LiveActivityBroadcastState } from '../social/live-activity'
 import type { AudioTrack, CaptionPick, CaptionTrack, EndScreenElement, PlaybackApi, PlaybackRefusal, PlaybackSession, Storyboard, TranslationLanguage } from '../frame/protocol'

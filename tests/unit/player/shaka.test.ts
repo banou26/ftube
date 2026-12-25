@@ -118,7 +118,7 @@ const fake = vi.hoisted(() => {
   return { shaka, players, ShakaError, getScheme: () => scheme }
 })
 
-vi.mock('shaka-player', () => ({ default: fake.shaka }))
+vi.mock('shaka-player/dist/shaka-player.dash-es2021', () => ({ default: fake.shaka }))
 
 const { RECOVERABLE, CRITICAL } = fake.ShakaError.Severity
 

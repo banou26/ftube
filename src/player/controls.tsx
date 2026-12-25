@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact'
-import type shaka from 'shaka-player'
+import type shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
 import { css } from '@emotion/react'
 import { Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Headphones, Languages, LayoutPanelTop, Maximize, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Radio, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, X } from 'lucide-react'

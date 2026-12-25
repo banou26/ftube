@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import type shaka from 'shaka-player'
+import type shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
 import type { PlayerState } from '../../../src/player/use-player-state'
 
