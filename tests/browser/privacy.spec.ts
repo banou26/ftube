@@ -1,4 +1,4 @@
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 import { DIRECT_HOSTS, FKN_DOMAINS } from '../../src/privacy-hosts'
 
@@ -69,6 +69,7 @@ test('the page leads to the button that deletes all of it', async ({ page }) => 
 })
 
 test("the guide's footer links the privacy page", async ({ page }) => {
+  await hideFknNotice(page)
   await page.goto('/settings')
   await page.getByRole('button', { name: 'Guide', exact: true }).click()
   await page.getByRole('dialog', { name: 'Guide' }).getByRole('link', { name: 'Privacy', exact: true }).click()

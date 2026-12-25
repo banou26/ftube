@@ -2,7 +2,7 @@ import type { Locator } from '@playwright/test'
 
 import { execFileSync } from 'node:child_process'
 
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 const EXPECTED_COMMIT_HASH = (
   process.env.VITE_APP_COMMIT_HASH
@@ -12,6 +12,7 @@ const EXPECTED_COMMIT_HASH = (
 ).trim().slice(0, 7).toLowerCase()
 
 test('shows the FTube short commit hash beside copyright in both desktop guide and mobile drawer', async ({ page }) => {
+  await hideFknNotice(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/privacy')
 

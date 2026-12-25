@@ -134,6 +134,7 @@ test('Home-only filtering pauses after five hidden pages and keeps ordinary card
 })
 
 test('one Shorts visibility setting persists all three scopes and updates the Guide', async ({ page }) => {
+  await hideFknNotice(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/settings')
   const scope = page.getByRole('combobox', { name: 'Show Shorts' })
