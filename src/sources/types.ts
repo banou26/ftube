@@ -438,7 +438,8 @@ export type SourceGame = {
   viewersText?: string
 }
 
-// One kind of item per row upstream, but nothing stops a row mixing them, so each list is kept rather than a tagged union
+// One kind of item per row upstream, but nothing stops a row mixing them, so each list is kept rather than a tagged union.
+// Shorts among videos stand in `videos` too, each in its place, and Shorts alone only in `shorts`.
 export type SourceChannelShelf = {
   title: string
   subtitle?: string

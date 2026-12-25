@@ -1,6 +1,12 @@
-import { installMockChannel, still } from './mock-channel'
+import type { SourceChannelShelf } from '../../src/sources/types'
+
+import { installMockChannel, mockVideos, still } from './mock-channel'
 import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
+
+const shelf = (title: string, items: Partial<SourceChannelShelf>): SourceChannelShelf => ({
+  title, videos: [], shorts: [], playlists: [], channels: [], games: [], posts: [], ...items,
+})
 
 test('a channel\'s featured video has description links, READ MORE, its length and a preview under the pointer', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -60,4 +66,29 @@ test('a channel\'s featured video has description links, READ MORE, its length a
   await expect(featured.locator('video')).toHaveCount(1)
   await titleLink.hover()
   await expect(featured.locator('video')).toHaveCount(0)
+})
+
+test('a row that mixes videos and Shorts has them in order, with pictures of one height', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const [first, second] = mockVideos(2)
+  const [one, two] = ['Short 1', 'Short 2'].map((title, index) => (
+    { id: `shortvid00${index}`, title, thumbnail: still(405, 608), viewCount: '8.1K views', isShort: true, badges: [] }
+  ))
+  await installMockChannel(page, { tabs: { HOME: { home: { shelves: [
+    shelf('The latest', { uploads: true, videos: [one!, first!, two!, second!], shorts: [one!, two!] }),
+  ] } } } })
+  await page.goto('/@demo')
+
+  const row = page.getByRole('region', { name: 'The latest' })
+  await expect(row.getByRole('heading', { level: 3 }).getByRole('link')).toHaveText(['Short 1', 'Demo video 1', 'Short 2', 'Demo video 2'], { timeout: 60_000 })
+  await expect(row.getByRole('link', { name: 'Short 1' })).toHaveAttribute('href', '/shorts/shortvid000')
+  const pictures = () => row.locator('.thumb-wrap').evaluateAll(nodes => nodes.map(node => [node.clientWidth, node.clientHeight]))
+  expect(await pictures()).toEqual([[132, 198], [352, 198], [132, 198], [352, 198]])
+
+  // the wide ones fit a narrow phone, and the Shorts stay as tall as they are
+  await page.setViewportSize({ width: 320, height: 640 })
+  const [tall, wide] = await pictures()
+  expect(wide![0]).toBeLessThanOrEqual(await row.evaluate(node => node.clientWidth))
+  expect(tall![1]).toBe(wide![1])
+  expect(tall![0]).toBeLessThan(tall![1]!)
 })

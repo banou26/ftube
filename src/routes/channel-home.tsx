@@ -17,6 +17,7 @@ import { Rail } from '../components/rail'
 import { RichText } from '../components/rich-text'
 import { MusicNote } from '../components/row-marks'
 import { ShortsShelf } from '../components/shorts-shelf'
+import { ShortsTile } from '../components/shorts-tile'
 import { Thumbnail } from '../components/thumbnail'
 import { VideoCard, watchHrefFor } from '../components/video-card'
 import { cardState } from '../player/card-params'
@@ -174,6 +175,21 @@ const style = css`
     width: 20.6rem;
   }
 
+  /* Every picture of a row with videos and Shorts is 198px high on youtube.com, however wide the window is (measured
+     2026-12-25). A wide one still fits the narrowest phone here. */
+  .mixed {
+    --picture-height: min(19.8rem, calc((100vw - 3.6rem) * 9 / 16));
+    --rail-arrow-top: calc(var(--picture-height) / 2 - 2rem);
+  }
+
+  .mixed .shelf-card {
+    width: calc(var(--picture-height) * 16 / 9);
+  }
+
+  .mixed .shelf-card.tall {
+    width: calc(var(--picture-height) * 2 / 3);
+  }
+
   /* A channel's own posts row on youtube.com: 436 by 210px elevated cards on a
      444px step. Card internals live on PostCard variant='shelf'. */
   .post-shelf {
@@ -327,16 +343,20 @@ const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: 
   }
   if (isRichRow(shelf)) return <RichShelfRow shelf={shelf} interactive={interactive} />
   const count = shelf.videos.length + shelf.playlists.length + shelf.channels.length + shelf.games.length + shelf.posts.length
+  const shorts = new Map(shelf.shorts.map(short => [short.id, short]))
   return (
     <section aria-label={shelf.title}>
       <ShelfHeading shelf={shelf} />
-      <div className={shelf.posts.length > 0 ? 'shelf-rail post-shelf' : 'shelf-rail'}>
+      <div className={shelf.posts.length > 0 ? 'shelf-rail post-shelf' : shorts.size > 0 ? 'shelf-rail mixed' : 'shelf-rail'}>
         <Rail label={shelf.title} count={count}>
-          {shelf.videos.map(video => (
-            <div className='shelf-card' key={video.id}>
-              <VideoCard video={video} variant={shelf.uploads ? 'channel' : 'shelf'} />
-            </div>
-          ))}
+          {shelf.videos.map(video => {
+            const short = shorts.get(video.id)
+            return (
+              <div className={short ? 'shelf-card tall' : 'shelf-card'} key={video.id}>
+                {short ? <ShortsTile short={short} /> : <VideoCard video={video} variant={shelf.uploads ? 'channel' : 'shelf'} />}
+              </div>
+            )
+          })}
           {shelf.playlists.map(playlist => (
             <div className='shelf-card' key={playlist.id}>
               <PlaylistCard

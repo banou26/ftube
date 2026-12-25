@@ -1775,7 +1775,10 @@ export const normalizeChannelShelf = (
       if (video) shelf.videos.push(video)
     } else if (type === 'ShortsLockupView') {
       const short = normalizeShortsLockup(item)
-      if (short) shelf.shorts.push(short)
+      if (short) {
+        shelf.shorts.push(short)
+        shelf.videos.push(short)
+      }
     } else if (type === 'GridPlaylist' || type === 'Playlist') {
       const playlist = normalizeGridPlaylist(item, { own: true })
       if (playlist) shelf.playlists.push(playlist)
@@ -1791,7 +1794,9 @@ export const normalizeChannelShelf = (
     }
   }
   const { videos, shorts, playlists, channels, games, posts } = shelf
-  return videos.length + shorts.length + playlists.length + channels.length + games.length + posts.length > 0 ? shelf : undefined
+  const count = videos.length + playlists.length + channels.length + games.length + posts.length
+  if (count === 0) return undefined
+  return count === shorts.length ? { ...shelf, videos: [] } : shelf
 }
 
 // youtubei.js has no class for a store's product card and builds one from its keys, so these are upstream's in snake case

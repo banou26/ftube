@@ -586,7 +586,8 @@ type Game {
 }
 
 # A row of a channel's Home tab. Upstream fills a row with one kind of item,
-# so normally only one of the lists has entries.
+# so normally only one of the lists has entries. In a row that mixes videos and
+# Shorts, `videos` holds all of them in order, and `shorts` the Shorts of them.
 type ChannelShelf {
   title: String!
   subtitle: String
