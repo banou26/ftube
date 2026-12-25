@@ -183,6 +183,9 @@ test.describe('watching together', () => {
       expect(pages.join()).toContain(words)
       expect(pages.join()).not.toMatch(/Nobody is here|Watch it now/)
       expect(asked).not.toContain('prevvid0002')
+      // Back leads to where they came from, not to the page of the link
+      await guest.page.goBack()
+      expect(guest.page.url()).toBe('about:blank')
       await guest.context.close()
     }
     await host.context.close()

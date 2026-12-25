@@ -47,7 +47,8 @@ export const PartySync = () => {
 
   useEffect(() => party.follow.onPage((next) => {
     const video = watchIn(next.split('?')[1] ?? '')
-    if (!(video && playOverPage(video)) && next !== partyPath(current.current)) navigate(next)
+    // Back leads to where somebody came from, not to the page of the link
+    if (!(video && playOverPage(video)) && next !== partyPath(current.current)) navigate(next, { replace: current.current.startsWith('/party?') })
     void greet()
   }), [navigate])
   useEffect(() => party.follow.setPage(path), [path])
