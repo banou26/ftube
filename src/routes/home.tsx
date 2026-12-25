@@ -31,15 +31,15 @@ import { useHomeUploads } from '../components/use-home-uploads'
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { ShortsShelf } from '../components/shorts-shelf'
 import { FeedGrid, VideoGrid } from '../components/video-grid'
+import { usesAccount } from '../engine/signed-in'
 import { EMPTY_PAGES_LIMIT, matchesBlockedChannels, matchesBlockedKeywords } from '../feeds/filter'
 import { addTags, homeMatcher, labelForTag, suggestedHomeRow, tagKey } from '../feeds/home-tags'
-import { groupChannelsWithDescendants, useGroups } from '../groups/store'
+import { groupChannelsWithDescendants, useGroups, useKeptFollows } from '../groups/store'
 import { channelKey, useSession } from '../session'
 import { getFeedViewSettings, updateFeedHide, updateFeedViewSettings, useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { markStartup, onStartupMilestone } from '../perf'
 import { useSetting } from '../settings'
-import { useFollows } from '../subscriptions/follows'
 import { showUndoableToast } from '../undo'
 import { homeFeedFilters, homeFeedPages } from './home-feed'
 
@@ -368,7 +368,9 @@ const style = css`
 
 const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, forceNetwork?: boolean }) => {
   const groups = useGroups()
-  const follows = useFollows()
+  const kept = useKeptFollows()
+  // `useFollows` waits for the session, and until then Home would drop what it kept of these channels
+  const follows = usesAccount() ? undefined : kept
   const feedSettings = useFeedViewSettings()
   const { home } = feedSettings
   const [subscriptions, setSubscriptions] = useState(false)

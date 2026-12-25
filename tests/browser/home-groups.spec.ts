@@ -387,24 +387,18 @@ test('what was taken off Home does not come back by a group, and what is only am
   await expect.poll(() => titles(page, 7), { timeout: 30_000 }).toEqual(['Pick 1.0', 'Pick 1.1', 'a1', 'Pick 1.2', 'Pick 1.3', 'Pick 1.4', 'b4'])
 })
 
-test('Home starts with what it knew at the last visit, before any channel answers', async ({ page }) => {
-  await open(page, { recommended: 12, uploads: { a: [1], b: [3] }, groups: [group('Music', 'a', 'b')], shown: ['Music'] })
-  await expect(cards(page).filter({ hasText: 'b3' }).locator('.thumb .badge')).toHaveText('10:03', { timeout: 30_000 })
-  await installEngineHook(page, () => ({ call: ({ method, args, next }) => method === 'channelUploads' ? new Promise(() => {}) : next(...args) }))
+test('Home starts with what it knew at the last visit, before any channel answers or the session does', async ({ page }) => {
+  await open(page, { recommended: 12, uploads: { a: [1], b: [3], c: [2] }, groups: [group('Music', 'a', 'b')], follows: ['c'], shown: ['Music'] })
+  for (const [title, length] of [['b3', '10:03'], ['c2', '10:02']] as const) {
+    await expect(cards(page).filter({ hasText: title }).locator('.thumb .badge')).toHaveText(length, { timeout: 30_000 })
+  }
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => ['session', 'channelUploads'].includes(method) ? new Promise(() => {}) : next(...args),
+  }))
   await page.reload()
-  await expect.poll(() => titles(page, 7), { timeout: 30_000 })
-    .toEqual(['Pick 1.0', 'Pick 1.1', 'a1', 'Pick 1.2', 'Pick 1.3', 'Pick 1.4', 'b3'])
+  await expect.poll(() => titles(page, 10), { timeout: 30_000 })
+    .toEqual(['Pick 1.0', 'Pick 1.1', 'a1', 'Pick 1.2', 'Pick 1.3', 'Pick 1.4', 'c2', 'Pick 1.5', 'Pick 1.6', 'b3'])
   await expect(cards(page).filter({ hasText: 'b3' }).locator('.thumb .badge')).toHaveText('10:03')
-})
-
-test('a visit that ends before the session is known keeps what Home knew of the followed channels', async ({ page }) => {
-  await open(page, { recommended: 12, uploads: { b: [3] }, groups: [], follows: ['b'] })
-  const known = () => page.evaluate(() => localStorage.getItem('yt-client:home-uploads'))
-  await expect.poll(known, { timeout: 30_000 }).toContain('"b3"')
-  await installEngineHook(page, () => ({ call: ({ method, args, next }) => method === 'session' ? new Promise(() => {}) : next(...args) }))
-  await page.reload()
-  await expect.poll(() => titles(page, 3), { timeout: 30_000 }).toEqual(['Pick 1.0', 'Pick 1.1', 'Pick 1.2'])
-  expect(await known()).toContain('"b3"')
 })
 
 test('a short visit asks channels of every group, and later those with new videos and those without in turn', async ({ page }) => {
