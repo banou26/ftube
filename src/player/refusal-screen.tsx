@@ -19,6 +19,7 @@ const style = css`
     justify-content: center;
     align-items: flex-start;
     padding: 0 12%;
+    cursor: default;
     background: radial-gradient(circle at 72% 50%, rgba(88, 20, 100, 0.55), transparent 42%), #0f0f0f;
   }
 
@@ -71,6 +72,7 @@ const style = css`
   /* a members-only video: its thumbnail under a 75% black, the channel's avatar beside the text */
   &.offer {
     background: #000000;
+    cursor: default;
   }
 
   .refusal-backdrop {
@@ -185,12 +187,13 @@ const style = css`
 
 /**
  * What the player shows in place of a video upstream refused, laid out as youtube.com does. A film, which says in `offer`
- * what it takes to watch it, leads to youtube.com.
+ * what it takes to watch it, leads to youtube.com. A player on another site has no Sign in.
  */
-export const RefusalScreen = ({ refusal, videoId, offer }: {
+export const RefusalScreen = ({ refusal, videoId, offer, embedded = false }: {
   refusal: PlaybackRefusal
   videoId: string
   offer?: string | null
+  embedded?: boolean
 }) => {
   if (isComing(refusal)) {
     return (
@@ -233,7 +236,7 @@ export const RefusalScreen = ({ refusal, videoId, offer }: {
     <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
       <p className='refusal-title'>{refusal.title}</p>
       {description}
-      {refusal.signIn
+      {refusal.signIn && !embedded
         ? <button type='button' className={refusal.largeSignIn ? 'refusal-action large' : 'refusal-action'} title='Sign in' onClick={signIn}>Sign in</button>
         : undefined}
     </div>
