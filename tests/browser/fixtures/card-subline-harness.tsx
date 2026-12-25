@@ -44,6 +44,16 @@ const CARDS: VideoCardData[] = [
       { id: 'UC-beta', name: 'Creator Beta' },
     ],
   },
+  {
+    id: 'single-line-tight',
+    title: 'The Evening News Full Episode',
+    durationSeconds: 1315,
+    viewCount: '524K',
+    viewCountIcon: true,
+    publishedText: '13h ago',
+    metaDelimiter: ' ',
+    channel: { id: 'UC-news', name: 'The Evening News Around The World', isVerified: true },
+  },
 ]
 
 export const mountCardSublineHarness = () => {

@@ -599,15 +599,23 @@ const style = css`
   }
 
   .subline.upcoming .meta {
+    flex: 0 1 auto;
+    max-width: none;
     white-space: normal;
     text-wrap: balance;
+  }
+
+  /* the name gives way: it is still one when it is cut, an age is not */
+  .channel-name + .meta {
+    flex: none;
+    max-width: calc(100% - 4.8rem);
   }
 
   .channel-name {
     display: inline-flex;
     align-items: center;
-    flex: 0 2 auto;
-    min-width: 0;
+    flex: 0 1 auto;
+    min-width: 4rem;
     max-width: 100%;
     font-family: var(--feed-font-family, inherit);
     font-size: 1.4rem;
@@ -631,9 +639,6 @@ const style = css`
   /* a collaboration's names stay on one line, cut as youtube.com cuts them */
   .channel-name.names {
     display: inline-block;
-    flex: 0 2 auto;
-    min-width: 0;
-    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

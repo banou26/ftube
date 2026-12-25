@@ -15,7 +15,7 @@ test('keeps preview video card channel name and view/date metadata on a single h
   }, HARNESS)
 
   const cards = page.locator('[data-card-subline-harness] article')
-  await expect(cards).toHaveCount(3)
+  await expect(cards).toHaveCount(4)
 
   const measurements = await cards.evaluateAll(articles =>
     articles.map((article) => {
@@ -40,5 +40,16 @@ test('keeps preview video card channel name and view/date metadata on a single h
     expect(m.sublineHeight!, `card ${index} subline stays 1 line`).toBeLessThanOrEqual(24)
     expect(m.sublineOverflow, `card ${index} subline has zero horizontal overflow`).toBeLessThanOrEqual(0)
     expect(m.pageOverflow, `card ${index} causes zero page overflow`).toBeLessThanOrEqual(0)
+  }
+
+  // a box a hundredth of a pixel too narrow already loses the last letters of its text
+  const cut = (card: number, part: string) => cards.nth(card).locator(part).evaluate((node) => {
+    const text = document.createRange()
+    text.selectNodeContents(node)
+    return text.getBoundingClientRect().width - node.getBoundingClientRect().width
+  })
+  for (const [card, name] of [[2, '.names'], [3, '.name']] as const) {
+    expect(await cut(card, name), 'names too long for their card are cut').toBeGreaterThan(1)
+    expect(await cut(card, '.meta'), 'the numbers and the age beside them are not').toBeLessThanOrEqual(0.001)
   }
 })
