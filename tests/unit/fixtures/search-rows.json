@@ -749,5 +749,110 @@
         }
       ]
     }
+  },
+  "film": {
+    "movieRenderer": {
+      "videoId": "uaSYEUugnzE",
+      "thumbnail": {
+        "thumbnails": [
+          {
+            "url": "https://i.ytimg.com/vi_webp/uaSYEUugnzE/movieposter_en.webp",
+            "width": 279,
+            "height": 402
+          }
+        ]
+      },
+      "title": {
+        "runs": [
+          {
+            "text": "Interstellar"
+          }
+        ]
+      },
+      "descriptionSnippet": {
+        "runs": [
+          {
+            "text": "From director Christopher Nolan (Inception, The Dark Knight trilogy) comes the story of a team of pioneers undertaking the most ..."
+          }
+        ]
+      },
+      "longBylineText": {
+        "runs": [
+          {
+            "text": "YouTube Movies & TV"
+          }
+        ]
+      },
+      "lengthText": {
+        "simpleText": "2:49:03"
+      },
+      "badges": [
+        {
+          "metadataBadgeRenderer": {
+            "style": "BADGE_STYLE_TYPE_MEDIA",
+            "label": "PG-13"
+          }
+        },
+        {
+          "metadataBadgeRenderer": {
+            "style": "BADGE_STYLE_TYPE_MEDIA",
+            "label": "4K"
+          }
+        },
+        {
+          "metadataBadgeRenderer": {
+            "style": "BADGE_STYLE_TYPE_MEDIA",
+            "label": "CC"
+          }
+        }
+      ],
+      "ownerBadges": [
+        {
+          "metadataBadgeRenderer": {
+            "icon": {
+              "iconType": "CHECK_CIRCLE_THICK"
+            },
+            "style": "BADGE_STYLE_TYPE_VERIFIED",
+            "tooltip": "Verified"
+          }
+        }
+      ],
+      "topMetadataItems": [
+        {
+          "simpleText": "Science fiction • 2014"
+        }
+      ],
+      "useVerticalPoster": true,
+      "thumbnailOverlays": [
+        {
+          "thumbnailOverlayTimeStatusRenderer": {
+            "text": {
+              "simpleText": "2:49:03"
+            },
+            "style": "DEFAULT"
+          }
+        }
+      ],
+      "offerButtons": [
+        {
+          "buttonRenderer": {
+            "text": {
+              "simpleText": "Watch with Paramount Plus"
+            }
+          }
+        },
+        {
+          "buttonRenderer": {
+            "text": {
+              "runs": [
+                {
+                  "text": "Buy or rent"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
   }
 }

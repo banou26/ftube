@@ -160,6 +160,7 @@ const SEARCH_RESULTS_QUERY = gql(`
     isShort
     progressPercent
     badges
+    verticalPoster
     channel { id name avatar isVerified isVerifiedArtist }
     chapters { title startSeconds thumbnail }
     chaptersTitle
@@ -352,6 +353,20 @@ const style = css`
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+
+  /* a film's poster, whole, in the middle of the place of a still */
+  .result .thumb-wrap.poster {
+    background: none;
+  }
+
+  .result .thumb-wrap.poster > .thumb {
+    width: auto;
+    aspect-ratio: 279 / 402;
+    margin: 0 auto;
+    border-radius: 1.2rem;
+    overflow: hidden;
+    background: var(--bg-chip);
   }
 
   .result .badge {
@@ -814,7 +829,8 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
   const articleRef = useRef<HTMLElement>(null)
   const titleId = useId()
   const hoverPreview = useSetting('hoverPreview')
-  const canPreview = row.isUpcoming !== true
+  // youtube.com previews no film either
+  const canPreview = row.isUpcoming !== true && row.verticalPoster !== true
   const playerParams = canPreview ? row.inlinePlayerParams ?? undefined : undefined
   const willHoverPreview = canPreview && hoverPreview
   const prefetch = usePrefetchOnIntent(row.id, playerParams)
@@ -851,7 +867,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
       }}
       onPointerDown={prefetch.onPointerDown}
     >
-      <div className='thumb-wrap' {...preview.containerProps}>
+      <div className={row.verticalPoster ? 'thumb-wrap poster' : 'thumb-wrap'} {...preview.containerProps}>
         <Link href={watchHref} state={state} className='thumb' tabIndex={-1} aria-hidden='true'>
           {deArrow.thumbnail
             ? (
@@ -910,12 +926,14 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
             <div className='channel'>
               {row.collaborators?.length
                 ? (
-                  <CollaboratorsButton channels={row.collaborators} className='avatars' label='Collaboration channels'>
-                    <AvatarStack channels={row.collaborators} />
-                  </CollaboratorsButton>
+                  <>
+                    <CollaboratorsButton channels={row.collaborators} className='avatars' label='Collaboration channels'>
+                      <AvatarStack channels={row.collaborators} />
+                    </CollaboratorsButton>
+                    <Link href={watchHref} state={state} className='names' tabIndex={-1}><BylineNames parts={row.byline} badgeSize={12} /></Link>
+                  </>
                 )
-                : undefined}
-              <Link href={watchHref} state={state} className='names' tabIndex={-1}><BylineNames parts={row.byline} badgeSize={12} /></Link>
+                : <span className='names'><BylineNames parts={row.byline} badgeSize={12} /></span>}
             </div>
           )
           : row.channel

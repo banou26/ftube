@@ -83,6 +83,7 @@ const makeVideo = (overrides: {
   channel: overrides.channel ?? makeChannelRef('UC_DEMO', 'Creator One'),
   chapters: null,
   chaptersTitle: null,
+  verticalPoster: null,
   byline: null,
   collaborators: null,
   notInterestedToken: null,

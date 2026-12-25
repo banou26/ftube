@@ -29,6 +29,24 @@ test('an album\'s card opens the album, plays it from its cover and lists its so
   await expect(card.locator('.topic-row-thumb')).toHaveCount(0)
 })
 
+test('a film shows its whole poster, its maker without a link, its kind and year and what it costs', async ({ page }) => {
+  await openAnswers(page, '/results?search_query=film')
+  const row = page.getByRole('main').getByRole('article', { name: 'A film' })
+  await expect(row).toContainText('YouTube Movies & TV', { timeout: 30_000 })
+  await expect(row).toContainText('Science fiction • 2014')
+  await expect(row.getByText('Buy or rent', { exact: true })).toBeVisible()
+  const hrefs = await row.getByRole('link', { includeHidden: true }).evaluateAll(links => links.map(link => [link.getAttribute('href'), link.textContent]))
+  expect(hrefs).toEqual([['/watch?v=film0000001', '2:49:03'], ['/watch?v=film0000001', ''], ['/watch?v=film0000001', 'A film']])
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    const poster = (await row.locator('.thumb').boundingBox())!
+    const place = (await row.locator('.thumb-wrap').boundingBox())!
+    expect(poster.width / poster.height).toBeCloseTo(279 / 402, 2)
+    expect(poster.height).toBeCloseTo(place.height, 0)
+    expect(poster.x + poster.width / 2).toBeCloseTo(place.x + place.width / 2, 0)
+  }
+})
+
 test('a Short in the results says how old it is, and that it is new', async ({ page }) => {
   await openAnswers(page, '/results?search_query=shorts')
   const shelf = page.getByRole('main').getByRole('region', { name: 'Shorts' })

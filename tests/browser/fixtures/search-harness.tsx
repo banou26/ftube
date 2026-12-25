@@ -31,6 +31,7 @@ const video = (id: string, title: string): Required<SearchVideoFragment> => ({
   channel: channel('UCkjxZqW8zRi4rexA3TMvmrA', 'ECKOSOLDIER'),
   chapters: null,
   chaptersTitle: null,
+  verticalPoster: null,
   byline: null,
   collaborators: null,
 })

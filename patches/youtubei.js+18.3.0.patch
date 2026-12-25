@@ -280,6 +280,28 @@ index a0cc03a..502652b 100644
      }
      /**
       * The video's duration, parsed from its thumbnail overlay badge (e.g. "16:09").
+diff --git a/node_modules/youtubei.js/dist/src/parser/classes/Movie.js b/node_modules/youtubei.js/dist/src/parser/classes/Movie.js
+index 0584840..6b85ef5 100644
+--- a/node_modules/youtubei.js/dist/src/parser/classes/Movie.js
++++ b/node_modules/youtubei.js/dist/src/parser/classes/Movie.js
+@@ -1,6 +1,7 @@
+ import { timeToSeconds } from '../../utils/Utils.js';
+ import { YTNode } from '../helpers.js';
+ import { Parser } from '../index.js';
++import Button from './Button.js';
+ import NavigationEndpoint from './NavigationEndpoint.js';
+ import Menu from './menus/Menu.js';
+ import Author from './misc/Author.js';
+@@ -31,7 +32,8 @@ export default class Movie extends YTNode {
+         if (Reflect.has(data, 'descriptionSnippet')) {
+             this.description_snippet = new Text(data.descriptionSnippet);
+         }
+-        this.top_metadata_items = new Text(data.topMetadataItems);
++        this.top_metadata_items = (data.topMetadataItems ?? []).map((item) => new Text(item));
++        this.offer_buttons = Parser.parseArray(data.offerButtons, Button);
+         this.thumbnails = Thumbnail.fromResponse(data.thumbnail);
+         this.thumbnail_overlays = Parser.parseArray(data.thumbnailOverlays);
+         this.author = new Author(data.longBylineText, data.ownerBadges, data.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail);
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/OfficialCardView.js b/node_modules/youtubei.js/dist/src/parser/classes/OfficialCardView.js
 new file mode 100644
 index 0000000..cfa24b0

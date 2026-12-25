@@ -56,6 +56,7 @@ const answer = {
         },
         chapters: null,
         chaptersTitle: null,
+        verticalPoster: null,
         byline: null,
         collaborators: null,
       },

@@ -31,6 +31,18 @@ const page = async (names: Row[], card?: Row) => {
 const search = async (...names: Row[]) => (await page(names)).results
 
 describe('the rows of a search', () => {
+  it('names a film\'s maker without a page, its kind and year, and what it costs', async () => {
+    expect(await search('film')).toMatchObject([{
+      kind: 'video',
+      id: 'uaSYEUugnzE',
+      title: 'Interstellar',
+      publishedText: 'Science fiction • 2014',
+      byline: [{ text: 'YouTube Movies & TV', isVerified: true }],
+      badges: ['Watch with Paramount Plus', 'Buy or rent', 'PG-13', '4K', 'CC'],
+      verticalPoster: true,
+    }])
+  })
+
   it('says nothing where YouTube has no views or no words about a video', async () => {
     const [premiere, undescribed] = await search('premiere', 'undescribed')
     expect(premiere).toMatchObject({ kind: 'shelf', videos: [{ title: 'A premiere', viewCount: undefined }] })

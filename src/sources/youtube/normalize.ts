@@ -76,6 +76,10 @@ type FeedVideo = {
   view_count?: Text
   short_view_count?: Text
   published?: Text
+  // a film's kind and year ('Science fiction • 2014'), what it costs, and that its picture is upright
+  top_metadata_items?: Text[]
+  offer_buttons?: { text?: string }[]
+  use_vertical_poster?: boolean
   author?: Author
   is_live?: boolean
   is_upcoming?: boolean
@@ -592,7 +596,11 @@ const authorByline = (author: Author | undefined): Byline => {
   const name = presentText(author?.name)
   const [first] = collaborators
   const last = collaborators.at(-1)
-  if (!first || !last || collaborators.length < 2 || !name) return { channel: authorChannel(author) }
+  if (!first || !last || collaborators.length < 2 || !name) {
+    const channel = authorChannel(author)
+    // 'YouTube Movies & TV', the maker of most films, has no page to open
+    return channel || !name ? { channel } : { byline: [bylinePart(name, authorBadges(author))] }
+  }
   const rest = name.startsWith(`${first.name} `) ? name.slice(first.name.length + 1) : undefined
   return {
     channel: first,
@@ -1434,13 +1442,14 @@ export const normalizeFeedVideo = (input: unknown): SourceVideo | undefined => {
       : undefined,
     viewCount: presentText(video.short_view_count) ?? presentText(video.view_count),
     // a live VideoCard's one line holds no date, which youtubei.js reads as 'N/A'
-    publishedText: presentText(video.published) ?? startText(video),
+    publishedText: presentText(video.published ?? video.top_metadata_items?.[0]) ?? startText(video),
     isLive: video.is_live === true ? true : undefined,
     progressPercent: legacyProgressPercent(video),
     isUpcoming: video.is_upcoming === true ? true : undefined,
     isShort: isShortFeedVideo(video) ? true : undefined,
     isMembersOnly: hasBadgeStyle(video.badges, 'MEMBERS_ONLY') ? true : undefined,
-    badges: badgeTexts(video.badges),
+    badges: badgeTexts([...(video.offer_buttons ?? []), ...(video.badges ?? [])]),
+    verticalPoster: video.use_vertical_poster === true ? true : undefined,
     inlinePlayerParams: inlinePlayerParams(video.inline_player_params),
     ...authorByline(video.author),
     ...searchChapters(video.expandable_metadata),

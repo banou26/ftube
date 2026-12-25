@@ -34,6 +34,19 @@ const answers: Record<string, (filters?: SourceSearchFilters) => Partial<SourceS
         },
       },
   mix: () => ({ results: [{ kind: 'playlist', ...MIX }] }),
+  film: () => ({
+    results: [{
+      kind: 'video',
+      id: 'film0000001',
+      title: 'A film',
+      durationSeconds: 10_143,
+      byline: [{ text: 'YouTube Movies & TV', isVerified: true }],
+      publishedText: 'Science fiction • 2014',
+      badges: ['Buy or rent', 'PG-13'],
+      thumbnail: 'https://i.ytimg.com/vi_webp/film0000001/movieposter_en.webp',
+      verticalPoster: true,
+    }],
+  }),
   shorts: () => ({
     // a row says how long the Short is, which youtube.com leaves out for the mark
     results: [{ ...video('shortrow001', 'A Short as a row'), isShort: true, durationSeconds: 50 } as SourceSearchResult, {

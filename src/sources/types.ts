@@ -71,6 +71,8 @@ export type SourceVideo = {
   // a Shorts tile's reel sequence, which the pager reads to move through that tile's channel or search as youtube.com does
   shortsSequence?: string
   badges: string[]
+  // a film's picture stands upright
+  verticalPoster?: boolean
   // a collaboration's first channel, when the answer lists them
   channel?: SourceChannel
   /** Only a search row carries them, with upstream's heading for the list ('3 chapters in this video'). */
@@ -78,7 +80,7 @@ export type SourceVideo = {
   chaptersTitle?: string
   /**
    * Set only on a video two or more channels made (a collaboration): its byline as youtube.com prints it, one part per
-   * name ('Cleo Abram', 'and Marques Brownlee', or 'and 2 more').
+   * name ('Cleo Abram', 'and Marques Brownlee', or 'and 2 more'). And on a film whose maker has no page.
    */
   byline?: SourceBylinePart[]
   // a collaboration's channels, as the choice youtube.com opens from its avatars lists them; a channel's Videos tab has none

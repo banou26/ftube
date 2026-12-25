@@ -57,6 +57,7 @@ const makeVideo = (id: string, title: string, isShort = false) => ({
   channel: makeChannel('UC123', 'Creator'),
   chapters: null,
   chaptersTitle: null,
+  verticalPoster: null,
   byline: null,
   collaborators: null,
   notInterestedToken: null,
@@ -86,6 +87,7 @@ const makeSearchVideo = (id: string, title: string, isShort = false) => ({
   channel: makeChannel('UC123', 'Creator'),
   chapters: null,
   chaptersTitle: null,
+  verticalPoster: null,
   byline: null,
   collaborators: null,
 })
