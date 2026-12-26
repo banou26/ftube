@@ -75,7 +75,7 @@ class FakeVideo extends EventTarget {
 }
 
 /** A guest whose player follows a leader that is at `time`. */
-const guest = (video: FakeVideo, time: number) => {
+const guest = (video: FakeVideo, time: number, waitsForPress?: () => boolean) => {
   const listeners = new Set<(exact: boolean) => void>()
   const [paused, setPlayer] = [vi.fn(), vi.fn()]
   let leader: PlaybackState = { paused: false, time, rate: 1, at: Date.now() }
@@ -87,7 +87,7 @@ const guest = (video: FakeVideo, time: number) => {
       return () => { listeners.delete(listener) }
     },
     setPlayer,
-  }, paused)
+  }, paused, waitsForPress)
   return {
     paused,
     setPlayer,
@@ -137,19 +137,20 @@ it('is with the leader as soon as it plays, whatever it had to load for, and aft
   expect(video).toMatchObject({ jumps: 4, playbackRate: 1 })
 })
 
-it('is with the leader at once where the browser starts the video only at a press', async () => {
+it('moves a video along that waits for a press, asks it for no start, and has it with the leader right after the press', async () => {
   const video = new FakeVideo(200)
   video.ahead = 5
   video.paused = true
-  const { play } = video
-  video.play = () => Promise.reject(new DOMException('not allowed', 'NotAllowedError'))
-  const { behind } = guest(video, 100)
-  await pass(1_600)
-  expect(video.paused).toBe(true)
-  expect(behind()).toBeGreaterThan(0.5)
-  video.play = play
-  await video.play()
+  const press = video.play
+  const asked = vi.fn(press)
+  video.play = asked
+  const { behind } = guest(video, 100, () => true)
+  await pass(5_600)
+  expect(asked).not.toHaveBeenCalled()
+  expect(behind()).toBeLessThan(1.5)
+  await press()
   await pass(1_100)
+  expect(video.paused).toBe(false)
   expect(Math.abs(behind())).toBeLessThan(0.1)
 })
 

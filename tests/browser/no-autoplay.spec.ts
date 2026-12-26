@@ -106,9 +106,18 @@ test('a friend in a party is with the host after one press', async ({ page }) =>
 
     await page.goto(`/party#${RELAY_INVITE}`)
     await expect(start(page)).toBeVisible({ timeout: 60_000 })
-    // the party asks it to play all the while
+    // the party moves it along, and asks for no start: each would be without sound, also for a press that comes right then
+    const asked = await player(page).locator('video').evaluateHandle((video: HTMLVideoElement) => {
+      const play = video.play.bind(video)
+      const counts = { asked: 0 }
+      video.play = () => {
+        counts.asked += 1
+        return play()
+      }
+      return counts
+    })
     await page.waitForTimeout(6_000)
-    await expect(start(page)).toBeVisible()
+    expect(await asked.jsonValue()).toEqual({ asked: 0 })
     await start(page).click()
     await expect.poll(async () => {
       const [a, b] = await Promise.all([now(host), now(page)])

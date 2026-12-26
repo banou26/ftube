@@ -44,9 +44,15 @@ export const lead = (video: HTMLVideoElement, videoId: string, follow: Pick<Part
 
 /**
  * Keeps a guest's `<video>` where the leader's player is, while there is one to follow, and gives it its own speed back
- * afterwards. `paused` is told each time the party pauses it.
+ * afterwards. `paused` is told each time the party pauses it. One that `waitsForPress` is moved along until its viewer starts it.
  */
-export const keepUp = (video: HTMLVideoElement, videoId: string, follow: Pick<PartyStore['follow'], 'player' | 'onPlayer' | 'setPlayer'>, paused: () => void) => {
+export const keepUp = (
+  video: HTMLVideoElement,
+  videoId: string,
+  follow: Pick<PartyStore['follow'], 'player' | 'onPlayer' | 'setPlayer'>,
+  paused: () => void,
+  waitsForPress = () => false,
+) => {
   const link = linkMedia(video, { tuning: { catchUpLimitS: JUMP_PAST_S } })
   let led = false
   let landing = true
@@ -64,10 +70,11 @@ export const keepUp = (video: HTMLVideoElement, videoId: string, follow: Pick<Pa
       video.currentTime = video.duration
       return
     }
-    // a start or a jump is behind by the time that it took to load, which one more jump closes at no cost where that is loaded.
-    // Some browsers leave the start to a press
-    const lands = landing && video.paused === there.paused && !video.seeking && isLoaded(video, there.time)
-    const { pause, seek } = link.follow(there, exact || lands)
+    // a start or a jump is behind by the time that it took to load, which one more jump closes at no cost where that is loaded
+    const lands = landing && !video.seeking && isLoaded(video, there.time)
+    // a start that the browser refuses is tried again without sound, and a press right then would leave the video without it
+    const waits = video.paused && waitsForPress()
+    const { pause, seek } = link.follow(waits ? { ...there, paused: true } : there, exact || lands)
     landing = !lands && (landing || seek !== undefined)
     if (pause) paused()
   }

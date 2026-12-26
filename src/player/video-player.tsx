@@ -2627,7 +2627,7 @@ const VideoPlayer = (
         ? (
           <>
             {!isEmbed
-              ? <PartyPlayback video={video} videoId={videoId} isLive={isLive} onUserPause={markExplicitPause} />
+              ? <PartyPlayback video={video} videoId={videoId} isLive={isLive} startsOnPress={startsOnPress} onUserPause={markExplicitPause} />
               : undefined}
             {(isShort && ((docked && !compact) || inDocumentPip)) || (embed && !embed.showControls)
               ? undefined

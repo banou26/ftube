@@ -25,16 +25,24 @@ export const tellGuest = (videoId: string, plays: boolean) => {
  * Keeps `<video>` with the party: play, pause, position and speed. Whoever leads tells, and the others stay with it, on the watch
  * page and in the miniplayer alike. They get their own speed back afterwards.
  */
-export const PartyPlayback = ({ video, videoId, isLive, onUserPause }: { video: HTMLVideoElement, videoId: string, isLive: boolean, onUserPause?: () => void }) => {
+export const PartyPlayback = ({ video, videoId, isLive, startsOnPress, onUserPause }: {
+  video: HTMLVideoElement
+  videoId: string
+  isLive: boolean
+  startsOnPress: boolean
+  onUserPause?: () => void
+}) => {
   const state = useParty()
   const tells = state.status === 'active' && state.isLeader && !isLive
   const follows = state.status === 'active' && !state.isLeader && !isLive
   const paused = useRef(onUserPause)
   paused.current = onUserPause
+  const waits = useRef(startsOnPress)
+  waits.current = startsOnPress
 
   useEffect(() => tells ? lead(video, videoId, party.follow) : undefined, [tells, video, videoId])
   useEffect(
-    () => follows ? keepUp(video, videoId, party.follow, () => paused.current?.()) : undefined,
+    () => follows ? keepUp(video, videoId, party.follow, () => paused.current?.(), () => waits.current) : undefined,
     [follows, video, videoId],
   )
 
