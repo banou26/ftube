@@ -23,7 +23,7 @@ import type { startShakaPlayback } from './shaka'
 
 import { AlertCircle, Play, Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
-import { cannotStart, FKN_SILENT, isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { cannotStart, FKN_SILENT, isComing, playbackRefusal, UNPLAYABLE, YOUTUBE_REFUSES } from '../frame/protocol'
 import { captionToTurnOn, defaultTrack, detectVideoLanguage, ORIGINAL_VOICE, startingCaption } from '../frame/captions'
 import { EMBED_ERROR_CODE, refusalErrorCode } from './embed-api'
 
@@ -1271,13 +1271,13 @@ const VideoPlayer = (
         const early = endsEarly() && !controller?.isLive
         const wait = early ? undefined : restarts.refused()
         if (wait === undefined) {
-          giveUp(undefined, early ? ENDS_EARLY : undefined)
+          giveUp(undefined, early ? ENDS_EARLY : YOUTUBE_REFUSES)
           embedRef.current?.onFatalError?.(EMBED_ERROR_CODE.NOT_EMBEDDABLE)
           logPlayerFailure(error)
           return
         }
-        setLoading(true)
-        setStatus('')
+        setLoading(false)
+        setStatus(`${YOUTUBE_REFUSES}. Trying again`)
         retryTimer = setTimeout(() => setAttempt((value) => value + 1), wait)
         return
       }

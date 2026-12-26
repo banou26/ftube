@@ -14,6 +14,9 @@ export type { Storyboard, StoryboardFrame } from './storyboard'
 /** What a player says once its tries are used up and YouTube gave no reason. The reason of ours goes to the console. */
 export const UNPLAYABLE = 'This video can\'t be played right now'
 
+/** What it says while YouTube refuses one video after another, which it does for minutes at a time (measured 2026-12-26). */
+export const YOUTUBE_REFUSES = 'YouTube isn\'t answering right now'
+
 /** What it says once FKN's servers, through which every video comes, answer nothing. */
 export const FKN_SILENT = 'Can\'t reach FKN\'s servers'
 

@@ -16,7 +16,7 @@ import { startEngine } from '../engine/client'
 import { fknIsSilent, lineIsToBlame } from '../engine/line'
 import { startedSlowly } from '../engine/slow-start'
 import { captionControlCopy, captionToTurnOn, detectVideoLanguage, startingCaption } from '../frame/captions'
-import { cannotStart, FKN_SILENT, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { cannotStart, FKN_SILENT, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE, YOUTUBE_REFUSES } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { useChannelSpeed } from './channel-speed'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
@@ -635,7 +635,7 @@ const ShortsPlayer = (
       if (hopeless || !await lineIsToBlame()) failures.current += 1
       if (abort.signal.aborted) return
       if (hopeless || failures.current > 2) {
-        setStatus(hopeless ?? (fknIsSilent() ? FKN_SILENT : UNPLAYABLE))
+        setStatus(hopeless ?? (isStreamRefusal(error) ? YOUTUBE_REFUSES : fknIsSilent() ? FKN_SILENT : UNPLAYABLE))
         return
       }
       retryTimer = setTimeout(() => {
