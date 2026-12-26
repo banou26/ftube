@@ -21,12 +21,13 @@ import { EmojiButton } from './emoji-button'
 import { insertAtCursor } from './insert-at-cursor'
 import { overScreenFormStyles, OverScreenSettingsForm } from './over-screen-settings-form'
 import { PartyAvatar } from './party-avatar'
+import { PHONE_VIEWPORT } from './phone-navigation'
 import { useBackCloses } from './ui/back-closes'
 import { tokenizeCustomEmojis } from './youtube-emojis'
 
 const style = css`
   position: fixed;
-  left: 2rem;
+  left: calc(2rem + env(safe-area-inset-left, 0px));
   bottom: 2rem;
   z-index: var(--z-popup);
   display: flex;
@@ -111,7 +112,7 @@ const style = css`
     display: flex;
     flex-direction: column;
     width: min(32rem, calc(100vw - 4rem));
-    height: min(38rem, calc(100vh - 12rem));
+    height: min(38rem, calc(100dvh - 12rem));
     border: 1px solid var(--border);
     border-radius: 1.2rem;
     background: var(--bg-menu);
@@ -132,15 +133,36 @@ const style = css`
     align-items: flex-end;
   }
 
-  /* over the picture where nothing stands beside it, and not on the player's bar, 7.2rem high */
-  html:has([data-watch-player-stage='wide']):not(:has([data-phone-bar])) & .panel {
-    --bar-top: calc(max(var(--below-player, 113px), 100vh - var(--header-bottom) - 56.25vw) + 7.6rem);
-    height: min(38rem, calc(100vh - var(--header-bottom) - 1rem - var(--bar-top)));
+  /* over the picture where nothing stands beside it, and not on the player's bar, 7.2rem high, which a video of at least 240px has at its foot */
+  html:not([data-phone-keyboard]):has([data-watch-player-stage='wide']):not(:has([data-phone-bar])) & .panel {
+    --bar-top: calc(min(100dvh - var(--header-bottom) - 240px, max(var(--below-player, 113px), 100dvh - var(--header-bottom) - 56.25vw)) + 7.6rem);
+    height: min(38rem, calc(100dvh - var(--header-bottom) - 1rem - var(--bar-top)));
     margin-bottom: calc(var(--bar-top) - 7.8rem);
   }
 
   html:has([data-watch-player-stage='full']):not(:has([data-phone-bar])) & {
     bottom: 7.6rem;
+  }
+
+  /* over a phone's keyboard, which has emojis of its own, only the last lines and the message, in the room that the video leaves */
+  html[data-phone-keyboard] &:focus-within {
+    left: 0;
+    /* on a phone on its side hardly more than the message has room, and it stays on the page */
+    bottom: min(var(--phone-keyboard-height), calc(100dvh - 4.4rem));
+
+    .toggle, .head, form > div { display: none; }
+    form { padding-block: 0.3rem; }
+
+    .panel {
+      width: 100vw;
+      height: clamp(8.8rem, calc(100dvh - var(--header-bottom) - var(--phone-keyboard-height)), 38rem);
+      padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+      border-radius: 0;
+    }
+  }
+
+  html[data-phone-keyboard]:has([data-watch-player-stage], [data-short-id]) &:focus-within .panel {
+    height: max(8.8rem, calc(100dvh - var(--header-bottom) - max(240px, 56.25vw) - var(--phone-keyboard-height)));
   }
 
   .head {
@@ -570,9 +592,12 @@ export const PartyChat = ({
   }, [open, settingsOpen])
 
   useEffect(() => {
-    if (!open) return
     const list = listRef.current
-    if (list) list.scrollTop = list.scrollHeight
+    if (!open || !list) return
+    // at each change of its height too, as a phone's keyboard brings
+    const observer = new ResizeObserver(() => { list.scrollTop = list.scrollHeight })
+    observer.observe(list)
+    return () => observer.disconnect()
   }, [open, last])
 
   if (!active) return null
@@ -588,9 +613,20 @@ export const PartyChat = ({
     requestAnimationFrame(() => {
       const current = inputRef.current
       if (!current) return
-      current.focus()
+      current.focus({ preventScroll: true })
       current.setSelectionRange(cursor, cursor)
     })
+  }
+
+  // iOS scrolls the page to a field that it focuses by itself, and the video out of sight. And a finger on Send would close
+  // the keyboard, and Send would no longer be under it as it lifts.
+  const press = (event: TargetedEvent<HTMLFormElement, MouseEvent>) => {
+    const input = inputRef.current
+    const onInput = event.target === input
+    if (onInput === (document.activeElement === input)) return
+    if (onInput && !(matchMedia('(pointer: coarse)').matches && matchMedia(PHONE_VIEWPORT).matches)) return
+    event.preventDefault()
+    input?.focus({ preventScroll: true })
   }
 
   const submit = (event: TargetedSubmitEvent<HTMLFormElement>) => {
@@ -680,7 +716,7 @@ export const PartyChat = ({
                   </div>
                 ))}
             </div>
-            <form onSubmit={submit}>
+            <form onSubmit={submit} onMouseDown={press}>
               <input
                 ref={inputRef}
                 value={draft}

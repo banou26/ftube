@@ -2,6 +2,8 @@ import type { Locator, Page } from '@playwright/test'
 
 import { installMockPartyRooms } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
+import { setupShortsRoutes } from './mock-shorts'
+import { createRelayRoom } from './relay-room'
 import { expect, hideFknNotice, test } from './test'
 
 const phone = (page: Page) => page.getByRole('navigation', { name: 'Phone navigation' })
@@ -118,18 +120,34 @@ test('in a party the chat has a place of its own in the bar, and opens above it'
   await expect(page).toHaveURL('/')
 })
 
-test('in a party the chat begins where the video ends', async ({ page }) => {
-  await installMockPartyRooms(page)
+/** A video that a party watches, with some lines in its chat, which is open. */
+const openPartyChat = async (page: Page) => {
+  await page.evaluate(async (path) => {
+    const { party } = await import(path) as typeof import('../../src/party')
+    await party.create()
+    for (let line = 1; line <= 20; line++) party.chat.send(`Line ${line}`)
+  }, '/src/party/index.ts')
+  await page.getByRole('button', { name: 'Party chat', exact: true }).tap()
+  return page.getByRole('region', { name: 'Party chat' })
+}
+
+const openPartyVideo = async (page: Page) => {
+  await createRelayRoom().seat(page, 'me')
   await installMockPlayback(page)
   await page.goto('/watch?v=dockvid0001')
   const video = page.locator('[data-player-root]')
   await expect(video).toBeVisible({ timeout: 30_000 })
-  await page.evaluate(async (path) => {
-    const { party } = await import(path) as typeof import('../../src/party')
-    await party.create()
-  }, '/src/party/index.ts')
-  await page.getByRole('button', { name: 'Party chat', exact: true }).tap()
-  const sheet = page.getByRole('region', { name: 'Party chat' })
+  return { video, sheet: await openPartyChat(page) }
+}
+
+/** A phone's keyboard covers the page without making it shorter, in Safari and in Chrome on Android (149, 2026-12-26). */
+const setKeyboard = (page: Page, height: number) => page.evaluate((height) => {
+  Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: innerHeight - height })
+  window.visualViewport!.dispatchEvent(new Event('resize'))
+}, height)
+
+test('in a party the chat begins where the video ends', async ({ page }) => {
+  const { video, sheet } = await openPartyVideo(page)
   // the second as an iPhone with the bars of Safari
   for (const viewport of [{ width: 412, height: 839 }, { width: 390, height: 664 }, { width: 320, height: 568 }, { width: 600, height: 960 }]) {
     await page.setViewportSize(viewport)
@@ -142,6 +160,121 @@ test('in a party the chat begins where the video ends', async ({ page }) => {
   // too short for both, where the message box counts
   await page.setViewportSize({ width: 320, height: 450 })
   await expect(async () => expect((await sheet.boundingBox())!.height).toBeCloseTo(180, 0)).toPass({ timeout: 10_000 })
+})
+
+test('in a party the chat fills the room between the video and the keyboard, and the page stays where it is', async ({ page }) => {
+  const { video, sheet } = await openPartyVideo(page)
+  const message = sheet.getByRole('textbox', { name: 'Party message' })
+  // Safari scrolls the page to a field that it focuses by itself
+  await message.evaluate((field) => {
+    const focus = field.focus.bind(field)
+    field.focus = (options) => {
+      field.dataset.still ??= String(options?.preventScroll)
+      focus(options)
+    }
+  })
+  await message.tap()
+  await expect(message).toBeFocused()
+  await expect(message).toHaveAttribute('data-still', 'true')
+
+  // an iPhone 17 in Safari, a phone with Chrome, and a narrow one that has no room left, where the message counts
+  for (const { width, height, keyboard, room } of [
+    { width: 402, height: 714, keyboard: 330, room: 88 },
+    { width: 412, height: 784, keyboard: 312, room: 176 },
+    { width: 320, height: 568, keyboard: 280, room: 88 },
+  ]) {
+    await page.setViewportSize({ width, height })
+    await setKeyboard(page, keyboard)
+    await expect(async () => {
+      const [above, chat, field, send, line] = await Promise.all([video, sheet, message, sheet.getByRole('button', { name: 'Send message' }), sheet.getByText('Line 20')]
+        .map(async part => (await part.boundingBox())!))
+      expect(chat!.y + chat!.height).toBeCloseTo(height - keyboard, 0)
+      expect(chat!.height).toBeCloseTo(room, 0)
+      if (width > 320) expect(chat!.y).toBeCloseTo(above!.y + above!.height, 0)
+      for (const part of [field!, send!, line!]) {
+        expect(part.y).toBeGreaterThanOrEqual(chat!.y)
+        expect(part.y + part.height).toBeLessThanOrEqual(chat!.y + chat!.height)
+      }
+    }).toPass({ timeout: 10_000 })
+    await expect(page.locator('[data-party-chat-root] .toggle')).toBeHidden()
+  }
+
+  // on its side, where an iPhone with several tabs open leaves 16 px of the page
+  await page.setViewportSize({ width: 874, height: 292 })
+  await setKeyboard(page, 276)
+  await expect(async () => {
+    const field = (await message.boundingBox())!
+    expect(field.y).toBeGreaterThanOrEqual(0)
+    expect(field.y).toBeLessThan(6)
+  }).toPass({ timeout: 10_000 })
+
+  await page.setViewportSize({ width: 402, height: 714 })
+  await setKeyboard(page, 0)
+  await expect(phone(page)).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Close chat' })).toBeVisible()
+  expect(await page.evaluate(() => scrollY)).toBe(0)
+})
+
+test('in a party the keyboard leaves a Short in sight, and the message on a page without a video', async ({ page }) => {
+  await createRelayRoom().seat(page, 'me')
+  await setupShortsRoutes(page)
+  await page.goto('/shorts/shortvid001')
+  await expect(page.locator('[data-short-id] video').first()).toBeVisible({ timeout: 30_000 })
+  const sheet = await openPartyChat(page)
+  const message = sheet.getByRole('textbox', { name: 'Party message' })
+  await message.tap()
+  await page.setViewportSize({ width: 402, height: 714 })
+  await setKeyboard(page, 330)
+  await expect.poll(async () => (await sheet.boundingBox())!.y).toBeCloseTo(56 + 240, 0)
+
+  await setKeyboard(page, 0)
+  await phone(page).getByRole('link', { name: 'Library' }).tap()
+  await expect(page.locator('[data-short-id]')).toHaveCount(0)
+  await message.tap()
+  await setKeyboard(page, 330)
+  await expect.poll(async () => (await sheet.boundingBox())!.y).toBeCloseTo(56, 0)
+  await page.setViewportSize({ width: 874, height: 292 })
+  await setKeyboard(page, 276)
+  await expect(message).toBeInViewport({ ratio: 1 })
+  await expect(message).toBeFocused()
+})
+
+test('a tap on Send in a party\'s chat leaves the keyboard open', async ({ page }) => {
+  const { sheet } = await openPartyVideo(page)
+  const message = sheet.getByRole('textbox', { name: 'Party message' })
+  await message.tap()
+  await setKeyboard(page, 312)
+  for (const line of ['Hello', 'So good']) {
+    await message.pressSequentially(line)
+    await sheet.getByRole('button', { name: 'Send message' }).tap()
+    await expect(sheet.getByText(line, { exact: true })).toBeInViewport()
+    await expect(message).toHaveValue('')
+    await expect(message).toBeFocused()
+  }
+})
+
+test('a message on an iPhone stays clear of the bar over its keyboard once Safari stops counting it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS)
+    CSS.supports = (...args: [string, string?]) => args[0] === '-webkit-touch-callout' || supports(...args as [string])
+  })
+  const { sheet } = await openPartyVideo(page)
+  await page.setViewportSize({ width: 402, height: 714 })
+  await sheet.getByRole('textbox', { name: 'Party message' }).tap()
+  const end = async () => {
+    const { y, height } = (await sheet.boundingBox())!
+    return Math.round(y + height)
+  }
+  await setKeyboard(page, 330)
+  await expect.poll(end).toBe(384)
+  await setKeyboard(page, 230)
+  // the bar begins at 426
+  await page.waitForTimeout(300)
+  expect(await end()).toBe(384)
+  await setKeyboard(page, 0)
+  await expect(phone(page)).toBeVisible()
+  await setKeyboard(page, 300)
+  await expect.poll(end).toBe(414)
 })
 
 test('the bottom inset follows native fullscreen and leaves short landscape Watch clear', async ({ page }) => {

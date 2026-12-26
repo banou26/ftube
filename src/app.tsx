@@ -514,7 +514,7 @@ const MainApp = () => {
           </div>
         )}
       </div>
-      {showPhoneBar ? <PhoneNavigation path={location} hideShorts={hideShorts} /> : undefined}
+      {tiny ? <PhoneNavigation path={location} hideShorts={hideShorts} hidden={!showPhoneBar} /> : undefined}
       {(overlayOnly || narrow) && drawer ? <Guide variant='drawer' onClose={closeDrawer} focusExplore={drawer === 'explore'} /> : undefined}
       <Player phone={tiny} />
       {easterEggOverlay.open && location !== '/easter-egg' ? <Suspense fallback={null}><EasterEggOverlay /></Suspense> : undefined}

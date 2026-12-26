@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
+import { createRelayRoom } from './relay-room'
 import { expect, hideFknNotice, test } from './test'
 
 const CAMERA = 62
@@ -73,4 +74,23 @@ test('a Short\'s comments show two of them at once on a phone on its side', asyn
   await page.getByRole('button', { name: 'Sign in to comment' }).tap({ trial: true })
   await page.getByRole('button', { name: 'Close comments' }).tap()
   await expect(page.locator('.compact-scroll')).toHaveCount(0)
+})
+
+test('a party\'s chat stands over the player\'s buttons on a phone on its side, whole', async ({ page }) => {
+  await createRelayRoom().seat(page, 'me')
+  await openVideo(page)
+  await page.evaluate(async (path) => {
+    const { party } = await import(path) as typeof import('../../src/party')
+    await party.create()
+    for (let line = 1; line <= 9; line++) party.chat.send(`Line ${line}`)
+  }, '/src/party/index.ts')
+  await page.getByRole('button', { name: 'Party chat', exact: true }).tap()
+  const chat = page.getByRole('region', { name: 'Party chat' })
+  for (const height of [338, 292]) {
+    await page.setViewportSize({ width: 874, height })
+    await expect(chat.getByText('Line 9')).toBeInViewport({ ratio: 1 })
+    const [panel, buttons] = await Promise.all([chat, page.locator('[data-player-root] .bar')].map(async part => (await part.boundingBox())!))
+    expect(panel!.y).toBeGreaterThanOrEqual(0)
+    expect(panel!.y + panel!.height).toBeLessThanOrEqual(buttons!.y)
+  }
 })

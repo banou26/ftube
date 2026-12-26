@@ -132,24 +132,29 @@ const activeDestination = (path: string) => {
 }
 
 /** Direct browsing links alongside the existing header search, with no separate account or search state. */
-export const PhoneNavigation = ({ path, hideShorts }: { path: string, hideShorts: boolean }) => {
+export const PhoneNavigation = ({ path, hideShorts, hidden }: { path: string, hideShorts: boolean, hidden: boolean }) => {
   const bar = useRef<HTMLElement>(null)
   const searchOpen = useMobileSearchOpen()
   const [obscured, setObscured] = useState(false)
+  const gone = hidden || obscured
   const [searchFocused, setSearchFocused] = useState(false)
   const active = searchOpen || searchFocused ? 'Search' : activeDestination(path)
 
   useLayoutEffect(() => {
     const viewport = window.visualViewport
-    const root = document.documentElement.style
+    const page = document.documentElement
+    const root = page.style
+    // iOS draws a bar over its keyboard, which Safari often stops counting once the address above it is gone (27.2, 2026-12-26)
+    const isIos = CSS.supports('-webkit-touch-callout', 'none')
+    let covered = 0
     const update = () => {
-      const keyboard = viewport && viewport.scale === 1 && window.innerHeight - viewport.height > 100
-        && isTypingElement(document.activeElement)
+      const below = viewport?.scale === 1 ? window.innerHeight - viewport.height : 0
+      const keyboard = below > 100 && isTypingElement(document.activeElement)
+      covered = keyboard ? Math.max(below, isIos ? covered : 0) : 0
       // A software keyboard can cover the fixed dock without resizing the layout viewport.
-      if (keyboard) {
-        const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-        root.setProperty('--phone-keyboard-height', `${covered}px`)
-      } else root.removeProperty('--phone-keyboard-height')
+      if (keyboard) root.setProperty('--phone-keyboard-height', `${Math.max(0, covered - viewport!.offsetTop)}px`)
+      else root.removeProperty('--phone-keyboard-height')
+      page.toggleAttribute('data-phone-keyboard', keyboard)
       setSearchFocused(Boolean(document.activeElement?.matches('header [name="search_query"]')))
       setObscured(Boolean(getFullscreenElement() || keyboard))
     }
@@ -164,6 +169,7 @@ export const PhoneNavigation = ({ path, hideShorts }: { path: string, hideShorts
       viewport?.removeEventListener('resize', update)
       viewport?.removeEventListener('scroll', update)
       root.removeProperty('--phone-keyboard-height')
+      page.removeAttribute('data-phone-keyboard')
       document.removeEventListener('focusin', update)
       document.removeEventListener('focusout', update)
     }
@@ -182,9 +188,9 @@ export const PhoneNavigation = ({ path, hideShorts }: { path: string, hideShorts
       observer.disconnect()
       root.removeProperty('--phone-bar-height')
     }
-  }, [obscured])
+  }, [gone])
 
-  if (obscured) return null
+  if (gone) return null
   const link = (label: string, href: string, Icon: typeof Home) => (
     <Link
       href={href}
