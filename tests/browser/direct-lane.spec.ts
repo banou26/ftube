@@ -4,7 +4,7 @@ import { chromium, firefox } from '@playwright/test'
 
 import { extensionBuild } from './extension-build'
 import { extensionChromiumOptions } from './extension-launch'
-import { dismissFknNotice, expect, startCaptionsOff, test } from './test'
+import { dismissFknNotice, expect, resumeDirectRequests, startCaptionsOff, test } from './test'
 
 const turnOff = (page: Page) => page.addInitScript(() => localStorage.setItem('yt-client:step:direct', '0'))
 
@@ -70,6 +70,7 @@ test('with the direct lane, a watch page plays, draws captions read from the eng
   await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')
   expect((await innertube.direct()).length).toBeGreaterThan(0)
 
+  await resumeDirectRequests(page)
   await page.getByRole('button', { name: 'Turn on captions', exact: true }).click()
   await expect.poll(() => page.locator('video').evaluate((element) =>
     [...(element as HTMLVideoElement).textTracks].find((track) => track.mode === 'showing')?.cues?.length ?? 0), { timeout: 60_000 })

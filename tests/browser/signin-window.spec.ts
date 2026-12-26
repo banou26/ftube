@@ -29,12 +29,12 @@ test("Sign in opens FKN's window and reaches Google's form from YouTube, includi
   if (inline) {
     await expect(dialog).toBeVisible()
     await popup.close()
-    const card = page.frameLocator('iframe[title="FKN"]').getByRole('dialog')
-    await expect(card.getByText('Click and type on these sites')).toBeVisible({ timeout: 15_000 })
-    await card.getByRole('button', { name: /^Allow/ }).click()
-  } else {
-    await allow.click()
   }
+  const card = inline ? page.frameLocator('iframe[title="FKN"]').getByRole('dialog') : popup.locator('body')
+  await expect(card.getByText('Click and type on these sites')).toBeVisible({ timeout: 15_000 })
+  await expect(card.getByText('Run its own code on youtube.com', { exact: true })).toBeVisible()
+  await expect(card.getByText(/Run its own code on .*google\.com/)).toHaveCount(0)
+  await card.getByRole('button', { name: /^Allow/ }).click()
   await expect.poll(() => showsGoogleForm(inline ? page : popup), { timeout: 120_000 }).toBe(true)
   expect(new URL(page.url()).pathname).toBe('/')
 
@@ -58,6 +58,16 @@ test("Sign in opens FKN's window and reaches Google's form from YouTube, includi
   expect(new URL(page.url()).pathname).toBe('/results')
   expect(await page.evaluate(() => localStorage.getItem('yt-client:signed-in'))).toBeNull()
   await expect(page.getByRole('button', { name: 'Account menu' })).toHaveCount(0)
+
+  // The signed-in player starts in the original tab after a reload, on a separate attachment.
+  await page.goto('/privacy')
+  await engineReady(page)
+  const allowed = await page.evaluate(async (path) => {
+    const { loadedLib } = await import(path) as typeof import('../../src/engine/platform')
+    const request = loadedLib()!.cloud.permissions.request([{ category: 'evaluation', hosts: ['www.youtube.com'] }])
+    return Promise.race([request.then(([grant]) => grant?.allow), new Promise(resolve => setTimeout(resolve, 10_000))])
+  }, '/src/engine/platform.ts')
+  expect(allowed).toBe(true)
 })
 
 test('opens an inline FKN sign-in modal instead of a popup in standalone WebApp mode', async ({ page }) => {

@@ -87,6 +87,7 @@ const createFakeFrame = () => {
   const base = {
     page,
     backend: () => 'cloud' as const,
+    requestPermissions: vi.fn(async (_requests: unknown[], _scope: { hosts: string[] }) => [{ allow: true }]),
     goto: vi.fn(async (url: string, options: { waitUntil: string }) => { calls.push(`goto ${url} ${options.waitUntil}`) }),
     on: (event: string, listener: DocListener, options?: { signal?: AbortSignal }) => {
       if (event !== 'document') return
@@ -270,8 +271,11 @@ describe('the sign-in window', () => {
     vi.unstubAllGlobals()
   })
 
-  it("attaches FKN's window inside the click, before anything is awaited, on FTube's own jar with Interaction permission only", async () => {
-    install(fakeLogin())
+  it('opens inside the click and asks for both permissions together, with code limited to the YouTube player host', async () => {
+    const login = fakeLogin()
+    const answer = Promise.withResolvers<{ allow: boolean }[]>()
+    login.requestPermissions.mockReturnValueOnce(answer.promise)
+    install(login)
     const { signIn } = await import('../../src/sign-in')
     signIn()
     expect(lib.attachFrame).toHaveBeenCalledOnce()
@@ -280,8 +284,43 @@ describe('the sign-in window', () => {
       window: {},
       domains: ['www.youtube.com', 'm.youtube.com', 'accounts.google.com'],
       cookies: 'synced',
-      permissions: [{ category: 'interaction', reason: 'Use your YouTube account in FTube' }],
     })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(login.requestPermissions.mock.calls).toEqual([
+      [[{ category: 'interaction', reason: 'Use your YouTube account in FTube' }], { hosts: options.domains }],
+      [[{ category: 'evaluation', reason: 'Play videos with your YouTube account' }], { hosts: ['www.youtube.com'] }],
+    ])
+    expect(login.goto).not.toHaveBeenCalled()
+    answer.resolve([{ allow: true }])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(login.goto).toHaveBeenCalledOnce()
+    login.end()
+  })
+
+  it.each([0, 1])('stops before navigation when permission %i is declined', async (index) => {
+    const login = fakeLogin()
+    if (index) login.requestPermissions.mockResolvedValueOnce([{ allow: true }])
+    login.requestPermissions.mockResolvedValueOnce([{ allow: false }])
+    const { reload } = install(login)
+    const { signIn } = await import('../../src/sign-in')
+    signIn()
+    await poll()
+    expect(login.goto).not.toHaveBeenCalled()
+    expect(login.close).toHaveBeenCalledOnce()
+    expect(reload).not.toHaveBeenCalled()
+    expect(showToast).toHaveBeenCalledWith('Sign-in permission was declined.', expect.objectContaining({ label: 'Try again' }))
+  })
+
+  it('stops waiting for permissions when the window closes', async () => {
+    const login = fakeLogin()
+    login.requestPermissions.mockReturnValue(new Promise(() => {}))
+    install(login)
+    const { openSignInWindow } = await import('../../src/sign-in')
+    const opened = openSignInWindow()
+    await vi.advanceTimersByTimeAsync(0)
+    login.end()
+    await expect(opened).resolves.toBe('closed')
+    expect(login.goto).not.toHaveBeenCalled()
   })
 
   it("opens youtube.com at commit, clicks its own Sign in link once, and is done when youtube.com shows the avatar: closed first, then signed in", async () => {
@@ -301,6 +340,43 @@ describe('the sign-in window', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
     expect(calls.slice(2)).toEqual(['close', `store ${SIGNED_IN_KEY}`, `store ${AUTH_SOURCE_KEY}`, 'reset', 'reload'])
     expect(stored[SIGNED_IN_KEY]).toBe('1')
+  })
+
+  it('covers only the initial YouTube pages while opening Google sign-in', async () => {
+    const login = fakeLogin()
+    install(login)
+    const { openSignInWindow } = await import('../../src/sign-in')
+    const opened = openSignInWindow()
+    await vi.advanceTimersByTimeAsync(0)
+    const navigate = async (origin: string) => {
+      login.emitDocument(origin)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    for (const origin of ['https://www.youtube.com', 'https://m.youtube.com']) {
+      await navigate(origin)
+      expect(styleTags.at(-1)).toContain('Opening Google sign-in')
+    }
+    await navigate('https://accounts.google.com')
+    await navigate('https://www.youtube.com')
+    expect(styleTags.filter(css => css.includes('Opening Google sign-in'))).toHaveLength(2)
+    expect(login.evaluate).not.toHaveBeenCalled()
+    login.end()
+    await expect(opened).resolves.toBe('closed')
+  })
+
+  it('keeps going when the loading style is unavailable', async () => {
+    const login = fakeLogin()
+    login.addStyleTag.mockRejectedValueOnce(new Error('No style'))
+    install(login)
+    const { openSignInWindow } = await import('../../src/sign-in')
+    const opened = openSignInWindow()
+    await vi.advanceTimersByTimeAsync(0)
+    login.emitDocument('https://www.youtube.com')
+    await poll()
+    expect(login.addStyleTag).toHaveBeenCalledOnce()
+    expect(calls).toContain(`click ${SIGN_IN}`)
+    login.end()
+    await expect(opened).resolves.toBe('closed')
   })
 
   it('opens the mobile You tab on m.youtube.com, clicks Sign in there once, and finishes on mobile avatar', async () => {
@@ -670,7 +746,7 @@ describe('the sign-in window', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
     expect(stored[SIGNED_IN_KEY]).toBe('1')
     expect(login.evaluate).not.toHaveBeenCalled()
-    expect(login.addStyleTag).not.toHaveBeenCalled()
+    expect(styleTags).toEqual([expect.stringContaining('Opening Google sign-in')])
   })
 
   // Mutation: count the way back from Google, and Back on its page closes the window as signed in
@@ -1055,9 +1131,13 @@ describe('inline standalone PWA and jar-unreachable sign-in', () => {
     expect(options.iframe?.isConnected).toBe(true)
     expect(options.domains).toEqual(['www.youtube.com', 'm.youtube.com', 'accounts.google.com'])
     expect(options.cookies).toBe('synced')
-    expect(options.permissions).toEqual([{ category: 'interaction', reason: 'Use your YouTube account in FTube' }])
+    expect(options.permissions).toBeUndefined()
 
     await poll(2)
+    expect(inline.requestPermissions.mock.calls).toEqual([
+      [[{ category: 'interaction', reason: 'Use your YouTube account in FTube' }], { hosts: options.domains }],
+      [[{ category: 'evaluation', reason: 'Play videos with your YouTube account' }], { hosts: ['www.youtube.com'] }],
+    ])
     inline.page.link = false
     inline.page.mobileAvatar = true
     await poll(2)

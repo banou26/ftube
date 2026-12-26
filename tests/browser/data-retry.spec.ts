@@ -1,6 +1,6 @@
 import type { BrowserContext, Locator, Page, Route } from '@playwright/test'
 
-import { expect, test } from './test'
+import { expect, resumeDirectRequests, test } from './test'
 
 const OFFLINE_LINE = 'You\'re offline. Check your connection.'
 
@@ -172,6 +172,7 @@ test('a comment\'s replies and a watch page\'s later comments that failed say so
   await expect(thread).toBeVisible({ timeout: 120_000 })
 
   await fail(page, 'next', serverError)
+  await resumeDirectRequests(page)
   await thread.locator('button.replies').click()
   const inThread = await failureShown(page, thread)
   await restore(page, 'next')
@@ -182,6 +183,7 @@ test('a comment\'s replies and a watch page\'s later comments that failed say so
   const comments = page.locator('main section').filter({ has: page.locator('.heading') })
   const before = await comments.locator('.comment').count()
   await fail(page, 'next', serverError)
+  await resumeDirectRequests(page)
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
   const underList = await failureShown(page, comments)
   await restore(page, 'next')

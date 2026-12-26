@@ -96,9 +96,6 @@ describe('settings search', () => {
   })
 
   it('filters conditional settings based on runtime availability', () => {
-    expect(searchSettings('extension', { extensionExposed: false }).map(item => item.id)).toContain('offer-extension')
-    expect(searchSettings('extension', { extensionExposed: true }).map(item => item.id)).not.toContain('offer-extension')
-
     expect(searchSettings('channel handle', { hasChannelHandle: false }).map(item => item.id)).not.toContain('channel-handle')
     expect(searchSettings('channel handle', { hasChannelHandle: true }).map(item => item.id)).toContain('channel-handle')
   })
@@ -114,13 +111,17 @@ describe('settings search', () => {
     expect(found('reset')).toContain('delete-everything')
   })
 
+  it('finds the header switch by its new name and its old purpose', () => {
+    for (const query of ['tips', 'header features', 'offer extension']) {
+      expect(searchSettings(query).map(item => item.id)).toContain('offer-extension')
+    }
+  })
+
   it('finds Open YouTube links in FTube under Account & sync regardless of extension exposure', () => {
     for (const query of ['open youtube links', 'youtube redirect', 'youtube.com']) {
-      for (const extensionExposed of [false, true]) {
-        const hit = searchSettings(query, { extensionExposed }).find(item => item.id === 'open-youtube-links')
-        expect(hit?.section, `${query} (${extensionExposed})`).toBe('account')
-        expect(settingsSearchHref(hit!), query).toBe('/settings?section=account&setting=open-youtube-links')
-      }
+      const hit = searchSettings(query).find(item => item.id === 'open-youtube-links')
+      expect(hit?.section, query).toBe('account')
+      expect(settingsSearchHref(hit!), query).toBe('/settings?section=account&setting=open-youtube-links')
     }
   })
 

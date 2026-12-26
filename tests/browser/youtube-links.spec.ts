@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './test'
 
 type HostState = 'off' | 'enabled' | 'denied' | 'revoked' | 'unavailable'
-type MockMode = 'ok' | 'granted' | 'partial' | 'denied' | 'dismissed' | 'changed'
+type MockMode = 'unavailable' | 'ok' | 'granted' | 'partial' | 'denied' | 'dismissed' | 'changed'
 
 const HOSTS = ['www.youtube.com', 'm.youtube.com'] as const
 const DESTINATION = 'https://ftube.fkn.app'
@@ -100,7 +100,7 @@ const installUrlHandlerBridge = async (
       }
       if (command.action === 'request') {
         if (mode === 'granted' || mode === 'partial') destination = command.input!.destination!
-        if (mode === 'dismissed' || mode === 'changed') {
+        if (mode === 'dismissed' || mode === 'changed' || mode === 'unavailable') {
           port.postMessage({ status: mode, hosts: [] })
           port.close()
           return
@@ -363,4 +363,70 @@ test('offers Open original once on 404 only when ABI 9 urlHandlers is supported 
   const calls = await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.calls)
   const orig = calls.find(c => c.action === 'openOriginalOnce')!
   expect(orig.userActivation).toBe(true)
+})
+
+const headerOffer = (page: Page) => page.getByRole('banner').getByRole('button', { name: REASON, exact: true })
+const requests = (page: Page) => page.evaluate(() =>
+  (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.calls.filter(call => call.action === 'request'))
+
+test('the header offers YouTube links on an installed extension and waits for a press to ask', async ({ page }) => {
+  await blockExternal(page)
+  await installUrlHandlerBridge(page)
+  await page.setViewportSize({ width: 1920, height: 900 })
+  await page.goto('/settings?section=account')
+  const offer = headerOffer(page)
+  await expect(offer).toBeVisible({ timeout: 20_000 })
+  await expect(offer.locator('.label')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Faster with the FKN extension' })).toHaveCount(0)
+  expect(await requests(page)).toEqual([])
+  await offer.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('YouTube links now open in FTube.', { exact: true })).toBeVisible()
+  await expect(page.locator('[data-youtube-links-status]')).toHaveAttribute('data-youtube-links-status', 'enabled')
+  await expect(offer).toHaveCount(0)
+  expect(await requests(page)).toEqual([{ action: 'request', input: { hosts: [...HOSTS], destination: DESTINATION, reason: REASON }, userActivation: true }])
+})
+
+test('the header follows link choices made elsewhere without suggesting a change to an existing choice', async ({ page }) => {
+  await blockExternal(page)
+  await installUrlHandlerBridge(page)
+  await page.goto('/privacy')
+  const offer = headerOffer(page)
+  await expect(offer).toBeVisible({ timeout: 20_000 })
+  const change = (state: HostState) => page.evaluate((next) => {
+    const bridge = (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge
+    bridge.setHosts({ 'www.youtube.com': next })
+    bridge.emitChanged()
+  }, state)
+  for (const state of ['enabled', 'denied', 'revoked', 'unavailable'] as const) {
+    await change(state)
+    await expect(offer).toHaveCount(0)
+    await change('off')
+    await expect(offer).toBeVisible()
+  }
+  expect(await requests(page)).toEqual([])
+})
+
+test.describe('the link shortcut on a touch screen', () => {
+  test.use({ hasTouch: true, viewport: { width: 800, height: 1100 } })
+
+  test('allows a retry after a failed request and leaves a dismissed choice alone', async ({ page }) => {
+    await blockExternal(page)
+    await installUrlHandlerBridge(page, { mode: 'unavailable' })
+    await page.clock.install()
+    await page.goto('/privacy')
+    const offer = headerOffer(page)
+    await offer.tap({ timeout: 30_000 })
+    await expect(page.getByText('The FKN extension did not answer. Try again.')).toBeVisible()
+    await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.setMode('dismissed'))
+    await offer.tap()
+    await expect(page.getByText('No changes made.')).toBeVisible()
+    await expect(offer).toHaveCount(0)
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Customize your player' })).toBeVisible()
+    for (let i = 0; i < 4; i++) {
+      await page.clock.fastForward(16_000)
+      await expect(offer).toHaveCount(0)
+    }
+    expect(await requests(page)).toHaveLength(2)
+  })
 })
