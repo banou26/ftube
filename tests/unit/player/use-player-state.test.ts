@@ -26,7 +26,7 @@ vi.mock('preact/hooks', () => ({
   },
 }))
 
-const { PLAY_SYNC_INTERVAL_MS, shallowEqualPlayerState, usePlayerState } = await import('../../../src/player/use-player-state')
+const { shallowEqualPlayerState, usePlayerState } = await import('../../../src/player/use-player-state')
 
 class FakeVideo extends EventTarget {
   paused = true
@@ -61,31 +61,16 @@ const baseState = (): PlayerState => ({
 })
 
 describe('usePlayerState and shallowEqualPlayerState', () => {
-  let nowMs = 1_000
-  let frames: { id: number, cb: FrameRequestCallback }[]
-  let nextFrameId = 1
-
   beforeEach(() => {
     currentState = undefined
     setStateCalls.length = 0
     effectCleanups.length = 0
-    nowMs = 1_000
-    frames = []
-    nextFrameId = 1
-    vi.spyOn(performance, 'now').mockImplementation(() => nowMs)
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      const id = nextFrameId++
-      frames.push({ id, cb })
-      return id
-    })
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-      frames = frames.filter((item) => item.id !== id)
-    })
+    vi.useFakeTimers()
   })
 
   afterEach(() => {
     while (effectCleanups.length > 0) effectCleanups.pop()?.()
-    vi.restoreAllMocks()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -98,66 +83,31 @@ describe('usePlayerState and shallowEqualPlayerState', () => {
     expect(shallowEqualPlayerState(a, { ...b, liveWindow: undefined })).toBe(false)
   })
 
-  it('stops idle rAF polling while paused on a VOD and restarts on play', () => {
-    const video = new FakeVideo()
-    usePlayerState(video as unknown as HTMLVideoElement, undefined)
-
-    // Initial sync sets state once; paused VOD schedules no rAF loop.
-    expect(setStateCalls.filter((call) => call.changed)).toHaveLength(1)
-    expect(frames).toHaveLength(0)
-
-    // Playing restarts rAF polling.
-    video.paused = false
-    nowMs += 10
-    video.dispatchEvent(new Event('play'))
-    expect(frames).toHaveLength(1)
-
-    // Pausing stops rAF polling again.
-    video.paused = true
-    video.dispatchEvent(new Event('pause'))
-    expect(frames).toHaveLength(0)
-  })
-
-  it('throttles playing rAF state commits to PLAY_SYNC_INTERVAL_MS while keeping seeking immediate', () => {
+  it('follows the clock of the video, and asks for no frame of the page', () => {
+    const requestAnimationFrame = vi.fn()
+    vi.stubGlobal('requestAnimationFrame', requestAnimationFrame)
     const video = new FakeVideo()
     video.paused = false
     usePlayerState(video as unknown as HTMLVideoElement, undefined)
+    const commits = () => setStateCalls.filter((call) => call.changed).length
+    const before = commits()
 
-    const initialCommits = setStateCalls.filter((call) => call.changed).length
-    expect(frames).toHaveLength(1)
-
-    // Within throttle window, advancing currentTime does not trigger setState.
-    nowMs += PLAY_SYNC_INTERVAL_MS - 50
     video.currentTime = 1.5
-    frames.shift()!.cb(0)
-    expect(setStateCalls).toHaveLength(initialCommits)
-    expect(frames).toHaveLength(1)
-
-    // Reaching PLAY_SYNC_INTERVAL_MS commits the new time.
-    nowMs += 60
-    video.currentTime = 2.0
-    frames.shift()!.cb(0)
-    expect(setStateCalls.filter((call) => call.changed)).toHaveLength(initialCommits + 1)
-    expect(currentState?.currentTime).toBe(2.0)
-
-    // When identical snapshot repeats on another interval, state reference is preserved.
-    const callsBeforeRepeat = setStateCalls.length
-    nowMs += PLAY_SYNC_INTERVAL_MS
-    frames.shift()!.cb(0)
-    expect(setStateCalls.length).toBe(callsBeforeRepeat + 1)
-    expect(setStateCalls.at(-1)!.changed).toBe(false)
-
-    // While seeking, every rAF tick commits immediately without waiting PLAY_SYNC_INTERVAL_MS.
-    const commitsBeforeSeek = setStateCalls.filter((call) => call.changed).length
+    video.dispatchEvent(new Event('timeupdate'))
+    expect(currentState?.currentTime).toBe(1.5)
+    video.dispatchEvent(new Event('timeupdate'))
+    expect(commits()).toBe(before + 1)
     video.seeking = true
-    nowMs += 16
-    video.currentTime = 45.0
-    frames.shift()!.cb(0)
-    expect(setStateCalls.filter((call) => call.changed)).toHaveLength(commitsBeforeSeek + 1)
-    expect(currentState?.currentTime).toBe(45.0)
+    video.currentTime = 45
+    video.dispatchEvent(new Event('seeking'))
+    expect(currentState).toMatchObject({ currentTime: 45, seeking: true })
+
+    vi.advanceTimersByTime(5_000)
+    expect(commits()).toBe(before + 2)
+    expect(requestAnimationFrame).not.toHaveBeenCalled()
   })
 
-  it('keeps polling once per second on a paused live stream', () => {
+  it('looks once a second where the edge of a live stream is, also while it is paused', () => {
     const video = new FakeVideo()
     let seekEnd = 100
     const player = {
@@ -169,19 +119,11 @@ describe('usePlayerState and shallowEqualPlayerState', () => {
     } as unknown as shaka.Player
 
     usePlayerState(video as unknown as HTMLVideoElement, player)
-    const initialCommits = setStateCalls.filter((call) => call.changed).length
-    expect(frames).toHaveLength(1)
-
-    nowMs += 500
     seekEnd = 101
-    frames.shift()!.cb(0)
-    expect(setStateCalls.filter((call) => call.changed)).toHaveLength(initialCommits)
-
-    nowMs += 600
-    seekEnd = 102
-    frames.shift()!.cb(0)
-    expect(setStateCalls.filter((call) => call.changed)).toHaveLength(initialCommits + 1)
-    expect(currentState?.liveWindow).toEqual({ start: 0, end: 102 })
+    vi.advanceTimersByTime(900)
+    expect(currentState?.liveWindow).toEqual({ start: 0, end: 100 })
+    vi.advanceTimersByTime(100)
+    expect(currentState?.liveWindow).toEqual({ start: 0, end: 101 })
   })
 
   it('shows the resolution a switch goes to while the picture before it still drains', () => {

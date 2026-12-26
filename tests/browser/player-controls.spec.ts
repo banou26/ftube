@@ -264,6 +264,32 @@ test('takes the buttons off the picture once a video plays, also when nobody mov
   await expect(controls).not.toHaveClass(/visible/, { timeout: 10_000 })
 })
 
+test('the seek bar glides for somebody who sees it, and stands right as it comes back (APP-2473)', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  const video = await startPlayback(page)
+  const controls = player(page).locator('[aria-label="Seek"]').locator('..')
+  // how often the bar and its knob set out for a new place within two seconds
+  const glides = () => controls.evaluate(async (element) => {
+    let count = 0
+    const tell = (event: Event) => { count += Number(['width', 'left'].includes((event as TransitionEvent).propertyName)) }
+    element.addEventListener('transitionrun', tell)
+    await new Promise(resolve => setTimeout(resolve, 2_000))
+    element.removeEventListener('transitionrun', tell)
+    return count
+  })
+  await player(page).hover()
+  expect(await glides()).toBeGreaterThan(8)
+  await expect(controls).not.toHaveClass(/visible/, { timeout: 10_000 })
+  expect(await glides()).toBe(0)
+  await video.evaluate(element => (element as HTMLVideoElement).pause())
+  await expect(controls).toHaveClass(/visible/)
+  await expect.poll(async () => {
+    const [rail, played] = await Promise.all([controls.locator('.rail').boundingBox(), controls.locator('.played').boundingBox()])
+    return played!.width / rail!.width
+  }).toBeCloseTo(await video.evaluate((element: HTMLVideoElement) => element.currentTime / element.duration), 2)
+})
+
 test('names the chapter the playhead is in, beside the clock', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)

@@ -205,6 +205,8 @@ const style = css`
   opacity: 0;
   transition: opacity 0.2s ease;
   pointer-events: none;
+  /* the seek bar glides from one timeupdate to the next, but not while nobody sees it: each step has the page drawn anew */
+  --glide: 0s;
 
   &.visible,
   &:has(:focus-visible),
@@ -214,6 +216,7 @@ const style = css`
   [data-player-root]:has(:focus-visible) &[data-pip-controls='true'] {
     opacity: 1;
     pointer-events: auto;
+    --glide: 250ms;
 
     .bar > * {
       pointer-events: auto;
@@ -413,7 +416,7 @@ const style = css`
 
   .played {
     background: var(--brand);
-    transition: width 80ms linear;
+    transition: width var(--glide) linear;
   }
 
   .scrubber.scrubbing .played,
@@ -468,7 +471,7 @@ const style = css`
     top: 50%;
     transform: translate(-50%, -50%);
     pointer-events: none;
-    transition: left 80ms linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: left var(--glide) linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .scrubber:hover .knob,

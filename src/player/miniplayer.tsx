@@ -32,6 +32,8 @@ const style = css`
   transition: opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1) 0.1s;
   /* a click between the buttons reaches the video, which plays and pauses as on youtube.com */
   pointer-events: none;
+  /* as in the large player's controls */
+  --glide: 0s;
 
   /* not :focus-within: a click leaves the focus on its button, and youtube.com hides the controls once the pointer
      leaves even then */
@@ -40,6 +42,7 @@ const style = css`
   &.adjusting,
   &.revealed {
     opacity: 1;
+    --glide: 250ms;
   }
 
   &.washed {
@@ -332,7 +335,7 @@ const shortsProgressStyle = css`
     position: relative;
     height: 100%;
     background: var(--brand);
-    transition: width 80ms linear;
+    transition: width var(--glide) linear;
   }
 
   &.scrubbing .fill {
@@ -344,7 +347,7 @@ const shortsProgressStyle = css`
     top: 50%;
     transform: translate(-50%, -50%) scale(0);
     pointer-events: none;
-    transition: left 80ms linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: left var(--glide) linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   &:hover .knob,
@@ -363,7 +366,7 @@ const shortsProgressStyle = css`
     bottom: 0.35rem;
     transform: translateX(-50%) scale(1);
     transform-origin: center bottom;
-    transition: left 80ms linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: left var(--glide) linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   &:hover .knob[data-seek-handle='emoji'],
