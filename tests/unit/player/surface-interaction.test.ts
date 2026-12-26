@@ -6,7 +6,6 @@ import {
   isRecentTouch,
   isTouchPointer,
   resolveSurfacePointerType,
-  shouldAutoHideControlsOnLoad,
   shouldIgnoreHoverPointer,
   TOUCH_COMPAT_WINDOW_MS,
 } from '../../../src/player/surface-interaction'
@@ -27,11 +26,6 @@ describe('player surface interaction', () => {
     expect(shouldIgnoreHoverPointer('touch')).toBe(true)
     expect(shouldIgnoreHoverPointer('mouse')).toBe(false)
     expect(shouldIgnoreHoverPointer('pen')).toBe(false)
-
-    expect(shouldAutoHideControlsOnLoad(query => ({ matches: query === '(pointer: coarse)' }))).toBe(true)
-    expect(shouldAutoHideControlsOnLoad(query => ({ matches: query === '(hover: none)' }))).toBe(true)
-    expect(shouldAutoHideControlsOnLoad(() => ({ matches: false }))).toBe(false)
-    expect(shouldAutoHideControlsOnLoad(undefined)).toBe(false)
   })
 
   it('keeps slow touch taps and post-touchend synthetic clicks classified as touch while allowing immediate mouse/pen clicks', () => {

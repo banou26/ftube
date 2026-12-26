@@ -102,7 +102,6 @@ import {
   isRecentTouch,
   isTouchPointer,
   resolveSurfacePointerType,
-  shouldAutoHideControlsOnLoad,
   shouldIgnoreHoverPointer,
 } from './surface-interaction'
 import { TimedCommentsOverlay } from './timed-comments-overlay'
@@ -1705,10 +1704,11 @@ const VideoPlayer = (
     setActive(false)
   }, [])
 
+  const plays = !loading && !state.paused
   useEffect(() => {
-    if (shouldAutoHideControlsOnLoad(typeof window === 'undefined' ? undefined : window.matchMedia?.bind(window))) wake()
+    if (plays) wake()
     return () => clearTimeout(idleTimer.current)
-  }, [videoId, wake])
+  }, [videoId, plays, wake])
 
   useEffect(() => {
     if (inDocumentPip) wake()

@@ -250,6 +250,20 @@ test('keeps the picture over the seek bar for as long as one holds the bar (APP-
   await page.mouse.up()
 })
 
+test('takes the buttons off the picture once a video plays, also when nobody moves the mouse, and keeps them on a paused one (APP-2471)', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  const video = await startPlayback(page)
+  const controls = player(page).locator('[aria-label="Seek"]').locator('..')
+  await expect(controls).not.toHaveClass(/visible/, { timeout: 10_000 })
+  await video.evaluate(element => (element as HTMLVideoElement).pause())
+  await expect(controls).toHaveClass(/visible/)
+  await page.waitForTimeout(3_000)
+  await expect(controls).toHaveClass(/visible/)
+  await video.evaluate(element => (element as HTMLVideoElement).play())
+  await expect(controls).not.toHaveClass(/visible/, { timeout: 10_000 })
+})
+
 test('names the chapter the playhead is in, beside the clock', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
