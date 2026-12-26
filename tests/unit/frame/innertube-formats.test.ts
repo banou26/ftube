@@ -232,3 +232,22 @@ it('parses post-live DVR VOD streams with rangeless targetDurationSec formats wi
   expect(source.manifest).toContain('id="313:"')
   expect(source.manifest).toContain('id="140"')
 })
+
+it.each([['MESH', true], ['EQUIRECTANGULAR', true], ['RECTANGULAR', false], [undefined, false]])('tells a video to look around in by its pictures: %s', async (projectionType, spherical) => {
+  const range = { initRange: { start: '0', end: '265' }, indexRange: { start: '266', end: '900' }, approxDurationMs: '120000' }
+  const vodResponse = {
+    playabilityStatus: { status: 'OK' },
+    videoDetails: { videoId: 'vod-around', title: 'Look around', lengthSeconds: '120', isLive: false },
+    streamingData: {
+      serverAbrStreamingUrl: 'https://rr1.googlevideo.com/videoplayback?id=5',
+      adaptiveFormats: [
+        { itag: 137, mimeType: 'video/mp4; codecs="avc1.640028"', bitrate: 4_000_000, width: 1920, height: 1080, qualityLabel: '1080s', projectionType, ...range },
+        { itag: 251, mimeType: 'audio/webm; codecs="opus"', bitrate: 137_000, audioQuality: 'AUDIO_QUALITY_MEDIUM', projectionType: 'RECTANGULAR', ...range },
+      ],
+    },
+    playerConfig: { mediaCommonConfig: { mediaUstreamerRequestConfig: { videoPlaybackUstreamerConfig: 'config' } } },
+  }
+  vi.stubGlobal('fetch', async () => new Response(`<script>var ytInitialPlayerResponse = ${JSON.stringify(vodResponse)};</script>`))
+  const { getSabrSource } = await import('../../../src/frame/innertube')
+  expect((await getSabrSource('vod-around')).spherical).toBe(spherical)
+})

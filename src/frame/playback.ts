@@ -5,7 +5,7 @@ import type { LiveSessionCallbacks } from './sabr'
 import { clearLastPlayer } from '../engine/last-player'
 import { getSettings } from '../settings'
 import { getSabrSource } from './innertube'
-import { COLD_START_MAX_MS, SEGMENT_CANCELLED, STREAM_REFUSED } from './protocol'
+import { COLD_START_MAX_MS, PLAYBACK_REFUSED, SEGMENT_CANCELLED, SPHERICAL_VIDEO, STREAM_REFUSED } from './protocol'
 import { createSabrSession, isSabrSessionRefreshError } from './sabr'
 
 type SabrSession = ReturnType<typeof createSabrSession>
@@ -111,6 +111,7 @@ export const openPlaybackEntry = async (
   const source = preview
     ? await getSabrSource(videoId, playerParams, true, maxHeight)
     : await getSabrSource(videoId, playerParams)
+  if (source.spherical && !soundOnly) throw new Error(PLAYBACK_REFUSED + JSON.stringify({ status: 'UNPLAYABLE', title: SPHERICAL_VIDEO, final: true }))
   if (!source.isLive && startTimeMs <= COLD_START_MAX_MS) source.enableColdStart?.()
   const videoSelection = cover || pinnedHeight !== undefined ? { cover, pinnedHeight } : undefined
   const ref: { entry?: PlaybackEntry, session?: SabrSession } = {}

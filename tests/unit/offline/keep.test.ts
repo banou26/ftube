@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { MAX_DOWNLOAD_BYTES } from '../../../src/downloads/bytes'
 import { cancelDownload, getDownloads } from '../../../src/downloads/store'
+import { PLAYBACK_REFUSED, SPHERICAL_VIDEO } from '../../../src/frame/protocol'
 import { captionsToKeep, keepVideo } from '../../../src/offline/keep'
 import { keptVideos } from '../../../src/offline/store'
 import { updateSettings } from '../../../src/settings'
@@ -152,6 +153,7 @@ describe('keepVideo', () => {
     vi.stubGlobal('fetch', async (url: string) => new Response('x', { status: url.includes('maxres') ? 404 : 200, headers: { 'content-type': 'image/jpeg' } }))
     const { api, start } = engine()
     await keepVideo({ ...TARGET, qualityLabel: 'Sound only' }, start)
+    expect(api.openPlayback).toHaveBeenCalledWith('a', undefined, undefined, false, { prewarm: false, unwatched: true, soundOnly: true })
     expect(api.startDownload).toHaveBeenCalledWith({ videoId: 'a', mode: 'audio', videoKey: undefined, audioKey: 'ja', toDisk: true })
     const { 'about.json': about, ...files } = await device.read('a')
     expect(files).toEqual({ audio: [0, 0], 'captions-0': 'WEBVTT .ja' })
@@ -166,6 +168,11 @@ describe('keepVideo', () => {
     await keepVideo(TARGET, start)
     expect(api.startDownload).toHaveBeenCalledWith(expect.objectContaining({ audioKey: 'ja-drc' }))
     updateSettings({ stableVolume: false })
+  })
+
+  it('says why a video does not play that it cannot keep for that', async () => {
+    const { start } = engine({ openPlayback: async () => { throw new Error(PLAYBACK_REFUSED + JSON.stringify({ status: 'UNPLAYABLE', title: SPHERICAL_VIDEO, final: true })) } })
+    expect(await keepVideo({ ...TARGET, height: 720 }, start)).toMatchObject({ status: 'failed', error: 'This is a 360° video' })
   })
 
   it('leaves nothing behind when the device is full, the video has no index, or another tab keeps it', async () => {

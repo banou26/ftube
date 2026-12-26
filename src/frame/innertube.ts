@@ -67,6 +67,7 @@ type YoutubeFormat = {
   audio_track?: { id: string, display_name?: string, audio_is_default?: boolean }
   init_range?: { start: number, end: number }
   index_range?: { start: number, end: number }
+  projection_type?: string
 }
 
 type InnertubeContext = {
@@ -1180,6 +1181,8 @@ export type SabrSource = {
   captions: CaptionSource[]
   translations: TranslationLanguage[]
   endScreen: EndScreenElement[]
+  /** Its picture is a ball laid flat, to look around in. */
+  spherical?: boolean
   // the card params the page was read with; unset for a plain read, including the one after params whose answer did not play
   playerParams?: string
   clientInfo: Record<string, unknown>
@@ -1533,6 +1536,8 @@ export const getSabrSource = async (
     captions: parseCaptionTracks(info.captions),
     translations: parseTranslationLanguages(info.captions),
     endScreen: parseEndScreen(raw),
+    // MESH or EQUIRECTANGULAR in every size, for VR180 too (19 videos, 2026-12-26)
+    spherical: rawFormats.some(({ projection_type: projection = 'RECTANGULAR' }) => projection !== 'RECTANGULAR'),
     playerParams: effectivePlayerParams,
     clientInfo: {
       clientName: activeContext

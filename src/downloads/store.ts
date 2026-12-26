@@ -4,6 +4,7 @@ import type { DownloadFormatOption, FrameApi, StartDownloadOptions, StartDownloa
 import type { TrimRange } from './trim'
 
 import { startEngine } from '../engine/client'
+import { playbackRefusal } from '../frame/protocol'
 import { showToast } from '../components/ui/toast'
 import { MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_ERROR } from './bytes'
 import { muxInWorker } from './mux-client'
@@ -537,7 +538,7 @@ export const trackDownload = async (
   } catch (error) {
     // stored as cancelled when it was, and another tab may have removed it since
     if (signal.aborted) return items.find((entry) => entry.id === id) ?? { ...initial, status: 'cancelled' }
-    const message = error instanceof Error ? error.message.replace(/^youtube:\s*/i, '') : String(error)
+    const message = playbackRefusal(error)?.title ?? (error instanceof Error ? error.message.replace(/^youtube:\s*/i, '') : String(error))
     updateItem(id, { status: 'failed', error: message }, true)
     notify(`${initial.kept === 'FKN' ? 'Upload' : 'Download'} failed: ${message}`)
     return items.find((entry) => entry.id === id) ?? { ...initial, status: 'failed', error: message }

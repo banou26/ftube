@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import type { PlaybackRefusal } from '../../src/frame/protocol'
 import type { SourceWatchMeta } from '../../src/sources/types'
 
-import { NO_SOUND_FORMAT, NOT_IN_FTUBE, PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { NO_SOUND_FORMAT, NOT_IN_FTUBE, PLAYBACK_REFUSED, SPHERICAL_VIDEO } from '../../src/frame/protocol'
 import { readRefusal } from '../../src/frame/refusal'
 import { holdEnginePlayback, installEngineHook } from './mock-engine'
 import { installMockPlayback, keepFknAway, rejectFramePlayback } from './mock-playback'
@@ -300,14 +300,14 @@ test('a film says what it takes to watch it, with a link to youtube.com', async 
   await expect(link).toBeHidden()
 })
 
-test.describe('a video that YouTube refuses for where FKN\'s server is', () => {
+test.describe('a video that YouTube plays and FTube does not', () => {
   const link = (page: Page) => refusal(page).getByRole('link', { name: 'Watch on YouTube' })
   const extension = (page: Page) => refusal(page).getByRole('button', { name: 'Get the extension' })
   // longer than the page waits before it says that there is no extension
   const EXTENSION_KNOWN_MS = 1_500
 
   /** Opens one that plays once the extension is there, which FKN's server refuses to an account too. */
-  const open = async (page: Page, signedIn = false) => {
+  const open = async (page: Page, { signedIn = false, title = NOT_IN_FTUBE } = {}) => {
     await installMockPlayback(page, { waitsForEngine: true })
     await installEngineHook(page, ({ reply, signedIn }) => ({
       call: ({ method, args, next }) => {
@@ -315,9 +315,9 @@ test.describe('a video that YouTube refuses for where FKN\'s server is', () => {
         if (signedIn) localStorage.setItem('yt-client:signed-in', '1')
         return Promise.reject(new Error(reply))
       },
-    }), { reply: PLAYBACK_REFUSED + JSON.stringify({ status: 'UNPLAYABLE', title: NOT_IN_FTUBE, final: true }), signedIn })
+    }), { reply: PLAYBACK_REFUSED + JSON.stringify({ status: 'UNPLAYABLE', title, final: true }), signedIn })
     await page.goto('/watch?v=dockvid0001')
-    await expect(refusal(page).locator('.refusal-title')).toHaveText('YouTube doesn\'t play this video in FTube', { timeout: 60_000 })
+    await expect(refusal(page).locator('.refusal-title')).toHaveText(title, { timeout: 60_000 })
     await expect(link(page)).toHaveAttribute('href', 'https://www.youtube.com/watch?v=dockvid0001')
     await expect(link(page)).toHaveAttribute('target', '_blank')
   }
@@ -332,7 +332,14 @@ test.describe('a video that YouTube refuses for where FKN\'s server is', () => {
   })
 
   test('leads an account to YouTube alone, since FKN\'s server asks for it with the extension too', async ({ page }) => {
-    await open(page, true)
+    await open(page, { signedIn: true })
+    await page.waitForTimeout(EXTENSION_KNOWN_MS)
+    await expect(extension(page)).toHaveCount(0)
+  })
+
+  test('leads to YouTube alone from a 360° video, which the extension does not turn either', async ({ page }) => {
+    await open(page, { title: SPHERICAL_VIDEO })
+    await expect(refusal(page)).toHaveText('This is a 360° videoWatch on YouTube')
     await page.waitForTimeout(EXTENSION_KNOWN_MS)
     await expect(extension(page)).toHaveCount(0)
   })

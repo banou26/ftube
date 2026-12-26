@@ -6,7 +6,7 @@ import type { SegmentRequest } from '../../../src/frame/protocol'
 import { egressFetch } from '../../../src/frame/egress'
 import { getSabrSource } from '../../../src/frame/innertube'
 import { cancelTrackMediaRequests, closePlaybackEntry, openPlaybackEntry, requestPlaybackSegment } from '../../../src/frame/playback'
-import { STREAM_REFUSED } from '../../../src/frame/protocol'
+import { playbackRefusal, SPHERICAL_VIDEO, STREAM_REFUSED } from '../../../src/frame/protocol'
 import { createSabrSession } from '../../../src/frame/sabr'
 import { createRestartBudget, isStreamRefusal } from '../../../src/player/restart'
 import { updateSettings } from '../../../src/settings'
@@ -159,6 +159,19 @@ describe('a playback YouTube keeps refusing', () => {
     await vi.advanceTimersByTimeAsync(5_000)
     expect(await first).toMatch(STREAM_REFUSED)
     expect(vi.mocked(createSabrSession).mock.results.slice(-2).map(({ value }) => value.soundOnly)).toEqual([true, true])
+    closePlaybackEntry(entry)
+  })
+
+  it('refuses the picture of a video to look around in before it asks for any of it, and plays its sound alone', async () => {
+    vi.mocked(createSabrSession).mockClear()
+    vi.mocked(getSabrSource).mockResolvedValue({ ...source, spherical: true })
+    for (const options of [undefined, true, { startTimeMs: 60_000 }]) {
+      const failure = await openPlaybackEntry('video-1', 1_080, undefined, false, options).catch((error: unknown) => error)
+      expect(playbackRefusal(failure)).toEqual({ status: 'UNPLAYABLE', title: SPHERICAL_VIDEO, final: true })
+    }
+    expect(createSabrSession).not.toHaveBeenCalled()
+    const { entry } = await openPlaybackEntry('video-1', 1_080, undefined, false, { soundOnly: true })
+    expect(entry.player.soundOnly).toBe(true)
     closePlaybackEntry(entry)
   })
 
