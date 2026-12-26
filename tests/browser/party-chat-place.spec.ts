@@ -27,16 +27,17 @@ for (const [name, width, height, presses] of [
     const chat = page.locator('[data-party-chat-root]')
     await expect(chat).toBeAttached({ timeout: 30_000 })
     await page.keyboard.press('Escape')
-    const overlap = () => page.evaluate(() => {
-      const boxes = (selector: string) => [...document.querySelectorAll(selector)].map(one => one.getBoundingClientRect())
-      return boxes('[data-party-chat-root] :is(.panel, .toggle)').some(one => boxes('[data-player-root] :is(.bar, .scrubber)')
-        .some(other => one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom))
-    })
-    expect(await overlap(), 'the button of the closed chat').toBe(false)
+    // what a press there would meet
+    const covered = () => page.evaluate(() => [...document.querySelectorAll('[data-player-root] :is(.bar button, .scrubber)')].flatMap((one) => {
+      const { left, right, top, bottom, width } = one.getBoundingClientRect()
+      return width && [left + 2, (left + right) / 2, right - 2].some(x => document.elementFromPoint(x, (top + bottom) / 2)?.closest('[data-party-chat-root]'))
+        ? [one.getAttribute('aria-label')] : []
+    }))
+    expect(await covered(), 'by the button of the closed chat').toEqual([])
     await chat.locator('.toggle').click()
     const panel = page.getByRole('region', { name: 'Party chat' })
     await expect(panel).toBeInViewport({ ratio: 1 })
-    expect(await overlap(), 'the open chat').toBe(false)
+    expect(await covered(), 'by the open chat').toEqual([])
     expect((await panel.boundingBox())!.height).toBeGreaterThan(250)
   })
 }

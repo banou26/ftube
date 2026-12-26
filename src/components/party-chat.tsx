@@ -33,6 +33,10 @@ const style = css`
   flex-direction: column;
   align-items: flex-start;
   gap: 1rem;
+  /* beside and below what one sees of it, its box lies over the player's buttons */
+  pointer-events: none;
+
+  > * { pointer-events: auto; }
 
   .toggle {
     position: relative;
