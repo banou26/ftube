@@ -27,6 +27,7 @@ describe("the relay's requests", () => {
       postMessage() {}
       terminate() {}
     })
+    vi.stubGlobal('fetch', async () => new Response('the code of the worker'))
     vi.stubGlobal('window', { addEventListener: () => {} })
     vi.stubGlobal('document', {
       createElement: () => ({ addEventListener: (type: string, listener: () => void) => { if (type === 'load') queueMicrotask(listener) } }),

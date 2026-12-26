@@ -16,6 +16,7 @@ workerGlobal.global ??= globalThis
 
 import type { EgressApi } from './protocol'
 
+import { bringFile } from './line'
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from './protocol'
 import { withLanguage } from './accept-language'
 
@@ -124,11 +125,8 @@ class WebvpnSocket {
 
 let ready: Promise<void> | undefined
 const prepare = () => (ready ??= (async () => {
-  // libcurl loads its wasm once, and a load that fails leaves it waiting for good. So the file is in the browser's cache
-  // first, and a connection lost on the way fails only the requests that waited.
-  const file = await fetch(wasmUrl)
-  if (!file.ok) throw new Error(`the wasm of libcurl was answered with ${file.status}`)
-  await file.arrayBuffer()
+  // libcurl loads its wasm once, and a load that fails leaves it waiting for good, so the file is in the browser's cache first
+  await bringFile(wasmUrl)
   await libcurl.load_wasm(wasmUrl)
   libcurl.set_websocket('wss://webvpn.invalid/')
   libcurl.transport = WebvpnSocket

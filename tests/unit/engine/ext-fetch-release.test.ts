@@ -113,6 +113,7 @@ describe('platform.extFetch signal release', () => {
       postMessage() {}
       terminate() {}
     })
+    vi.stubGlobal('fetch', async () => new Response('the code of the worker'))
     vi.stubGlobal('window', { addEventListener: () => {}, removeEventListener: () => {} })
     vi.stubGlobal('document', {
       createElement: () => {

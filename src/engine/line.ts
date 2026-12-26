@@ -4,6 +4,8 @@ const JUST_GONE_MS = 30_000
 
 let heardAt = -Infinity
 let goneAt = -Infinity
+// what is asked for right as the browser is back online can still fail while the connection settles (a real drop, 2026-11-11)
+globalThis.addEventListener?.('online', () => { goneAt = Date.now() })
 
 /** Tells that something came over the line just now. */
 export const noteLine = () => {
@@ -36,3 +38,31 @@ export const lineAnswers = async (patienceMs = 10_000) => {
 
 /** Whether the line is why something failed or got no answer just now, which then says nothing of anything else. */
 export const lineIsToBlame = async () => lineWasGone() || !await lineAnswers()
+
+/**
+ * Brings the file at `url` into the browser's cache, and asks for it again as long as the line is why it does not come. A request
+ * over a line that fell silent never fails, nor does one over a connection that fell silent with it.
+ */
+export const bringFile = async (url: string): Promise<void> => {
+  const reading = new AbortController()
+  let cameAt = Date.now()
+  const watch = setInterval(async () => {
+    if (Date.now() - cameAt >= 5_000 && await lineIsToBlame()) reading.abort()
+  }, 5_000)
+  try {
+    const { ok, status, body } = await fetch(url, { signal: reading.signal })
+    if (!ok) throw new Error(`${url} was answered with ${status}`)
+    await body?.pipeTo(new WritableStream({
+      write: () => {
+        cameAt = Date.now()
+        noteLine()
+      },
+    }))
+  } catch (error) {
+    if (!await lineIsToBlame()) throw error
+    await new Promise((resolve) => { setTimeout(resolve, 1_000) })
+    return bringFile(url)
+  } finally {
+    clearInterval(watch)
+  }
+}

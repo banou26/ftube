@@ -30,6 +30,7 @@ const installWindow = () => {
     postMessage() {}
     terminate() {}
   })
+  vi.stubGlobal('fetch', async () => new Response('the code of the worker'))
   vi.stubGlobal('window', { addEventListener: () => {} })
   vi.stubGlobal('document', {
     createElement: () => {
@@ -61,6 +62,33 @@ describe('starting the platform', () => {
     await expect(startPlatform()).rejects.toThrow(/no FKN transport/)
     await expect(startPlatform()).rejects.toThrow(/no FKN transport/)
     expect(relayWorker).toHaveBeenCalledTimes(2)
+  })
+
+  it('makes the worker only once its code came, however long the line is gone: one without it stays dead', async () => {
+    vi.useFakeTimers()
+    let line: 'gone' | 'fine' = 'gone'
+    const made: string[] = []
+    vi.stubGlobal('Worker', class {
+      constructor(url: string) { made.push(`${url} while the line is ${line}`) }
+      postMessage() {}
+      terminate() {}
+    })
+    const asked = new Set<string>()
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (line === 'gone') throw new TypeError('Failed to fetch')
+      asked.add(url)
+      return new Response('the code of the worker')
+    })
+    const { startPlatform } = await import('../../../src/engine/platform')
+    const started = startPlatform()
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(made).toEqual([])
+    line = 'fine'
+    await vi.advanceTimersByTimeAsync(2_000)
+    await started
+    expect(made).toHaveLength(1)
+    expect(asked).toContain(made[0]!.split(' ')[0])
+    vi.useRealTimers()
   })
 
   it('starts once the worker is relayed', async () => {
@@ -470,12 +498,12 @@ describe('starting the platform', () => {
       removeEventListener: () => {},
     })
     const signals: AbortSignal[] = []
+    const { abortPlatformEgress, armEarlyPlayerPrefetch, startPlatform } = await import('../../../src/engine/platform')
+    await startPlatform()
     vi.stubGlobal('fetch', (_url: string, { signal }: RequestInit) => {
       signals.push(signal!)
       return new Promise(() => {})
     })
-    const { abortPlatformEgress, armEarlyPlayerPrefetch, startPlatform } = await import('../../../src/engine/platform')
-    await startPlatform()
     const ended = () => signals.map(({ aborted }) => aborted)
     armEarlyPlayerPrefetch('video-1', 20788)
     abortPlatformEgress()

@@ -7,7 +7,9 @@ import { simpleRequest } from '../frame/lanes'
 import { CANNOT_START } from '../frame/protocol'
 import { keepOnSuccess } from '../keep-on-success'
 import { watchBroker } from './broker-watch'
+import workerUrl from './egress.worker?worker&url'
 import { fastPlayerRequestBody, PLAYER_ENDPOINT } from './last-player'
+import { bringFile } from './line'
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from './protocol'
 import { createRelayFetch } from './relay-nonce'
 
@@ -308,22 +310,19 @@ const create = async () => {
   const broker = document.querySelector?.<HTMLIFrameElement>(BROKER_FRAME_SELECTOR)
   const brokerComes = broker ? watchBroker(broker) : async () => {}
 
-  const ensureWorker = () => {
-    if (worker) return worker
-    worker = new Worker(new URL('./egress.worker.ts', import.meta.url), { type: 'module' })
+  const ensureRelay = keepOnSuccess(async () => {
+    await brokerLoaded
+    // a worker whose script did not come stays dead, and tells nobody
+    if (!worker) await bringFile(workerUrl)
+    if (relayAbort.signal.aborted) return
+    worker ??= new Worker(workerUrl, { type: 'module' })
     if (pendingEgressPort) {
       worker.postMessage({ type: EGRESS_KEY, port: pendingEgressPort }, [pendingEgressPort])
       pendingEgressPort = undefined
     }
-    return worker
-  }
-
-  const ensureRelay = keepOnSuccess(async () => {
-    await brokerLoaded
-    if (relayAbort.signal.aborted) return
     // async since @fkn/lib 0.9.13, and awaited so a rejection fails non-extension start rather than going unhandled
     // it rejects ONLY when this realm has no FKN transport (no document, or a broker iframe with no window), and the lib resolves that transport once per document, so a retry rejects the same way; a broker that loads but never answers resolves here, and the worker's calls then time out at the lib's API deadline
-    await lib.relayWorker(ensureWorker(), { unregisterSignal: relayAbort.signal })
+    await lib.relayWorker(worker, { unregisterSignal: relayAbort.signal })
   })
 
   // With the FKN extension in this page, extension.fetch works at once, without the 2 MB egress worker or the broker's frame:

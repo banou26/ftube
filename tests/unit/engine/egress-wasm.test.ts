@@ -32,6 +32,7 @@ describe("the egress worker's libcurl", () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -43,18 +44,33 @@ describe("the egress worker's libcurl", () => {
     expect(loadWasm).toHaveBeenCalledOnce()
   })
 
-  it.each([
-    ['a connection that was lost', async () => { throw new TypeError('Failed to fetch') }],
-    ['a file that a deploy removed', async () => new Response('', { status: 404 })],
-  ])('is asked for again after %s, and starts only once its file is there', async (_name, answer) => {
-    wasmFile.mockImplementationOnce(answer).mockImplementationOnce(answer)
+  it('waits for its file over a line that is gone', async () => {
+    vi.useFakeTimers()
+    let gone = true
+    wasmFile.mockImplementation(async () => {
+      if (gone) throw new TypeError('Failed to fetch')
+      return new Response('wasm')
+    })
     const api = await startWorker()
-    await expect(api.libcurlFetch('frame:1:1', 'https://rr1.googlevideo.com/videoplayback', { method: 'POST' })).rejects.toThrow()
-    await expect(api.libcurlFetch('frame:1:2', 'https://rr1.googlevideo.com/videoplayback', { method: 'POST' })).rejects.toThrow()
+    const answer = api.libcurlFetch('frame:1:1', 'https://rr1.googlevideo.com/videoplayback', { method: 'POST' })
+    await vi.advanceTimersByTimeAsync(10_000)
     expect(loadWasm).not.toHaveBeenCalled()
+    gone = false
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect((await answer).status).toBe(200)
+    expect(loadWasm).toHaveBeenCalledOnce()
+    expect(loadWasm.mock.lastCall![0]).toMatch(/libcurl\.wasm$/)
+  })
+
+  it('is asked for again after a file that a deploy removed, and starts only once its file is there', async () => {
+    let removed = true
+    wasmFile.mockImplementation(async () => new Response('', { status: removed ? 404 : 200 }))
+    const api = await startWorker()
+    await expect(api.libcurlFetch('frame:1:1', 'https://rr1.googlevideo.com/videoplayback', { method: 'POST' })).rejects.toThrow('404')
+    await expect(api.libcurlFetch('frame:1:2', 'https://rr1.googlevideo.com/videoplayback', { method: 'POST' })).rejects.toThrow('404')
+    expect(loadWasm).not.toHaveBeenCalled()
+    removed = false
     expect((await api.libcurlFetch('frame:1:3', 'https://rr1.googlevideo.com/videoplayback', { method: 'POST' })).status).toBe(200)
     expect(loadWasm).toHaveBeenCalledOnce()
-    expect(loadWasm.mock.lastCall![0]).toBe(wasmFile.mock.lastCall![0])
-    expect(loadWasm.mock.lastCall![0]).toMatch(/libcurl\.wasm$/)
   })
 })

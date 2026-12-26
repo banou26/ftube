@@ -54,3 +54,61 @@ it('was gone for 30 s after a no, and is so no longer once something comes over 
   })
   expect(await lineAnswers()).toBe(true)
 })
+
+it('counts as gone for a moment after the browser says that it is back', async () => {
+  const browser = new EventTarget()
+  vi.stubGlobal('addEventListener', browser.addEventListener.bind(browser))
+  const { lineWasGone } = await import('../../../src/engine/line')
+  expect(lineWasGone()).toBe(false)
+  browser.dispatchEvent(new Event('online'))
+  expect(lineWasGone()).toBe(true)
+})
+
+it('has a file asked for again until it comes, after an error and after silence, and fails for one that it did not lose', async () => {
+  vi.useFakeTimers()
+  const { bringFile } = await import('../../../src/engine/line')
+  let line: 'gone' | 'silent' | 'fine' = 'gone'
+  const asked: string[] = []
+  vi.stubGlobal('fetch', async (url: string, { signal }: RequestInit) => {
+    if (url !== '/') asked.push(url)
+    if (line === 'silent' && url !== '/') await new Promise((_, reject) => { signal!.addEventListener('abort', () => reject(signal!.reason)) })
+    if (line !== 'fine') throw new TypeError('Failed to fetch')
+    return new Response('code', { status: url === '/missing.js' ? 404 : 200 })
+  })
+  const brought = vi.fn()
+  const comes = bringFile('/worker.js').then(brought)
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(asked.length).toBeGreaterThan(3)
+
+  line = 'silent'
+  await vi.advanceTimersByTimeAsync(1_000)
+  const before = asked.length
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(asked).toHaveLength(before)
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(asked.length).toBeGreaterThan(before)
+  expect(brought).not.toHaveBeenCalled()
+
+  line = 'fine'
+  await vi.advanceTimersByTimeAsync(7_000)
+  await comes
+  expect(brought).toHaveBeenCalledTimes(1)
+
+  await vi.advanceTimersByTimeAsync(40_000)
+  await expect(bringFile('/missing.js')).rejects.toThrow('/missing.js was answered with 404')
+})
+
+it('leaves a file alone that comes late over a line that answers', async () => {
+  vi.useFakeTimers()
+  const { bringFile } = await import('../../../src/engine/line')
+  const asked: string[] = []
+  vi.stubGlobal('fetch', async (url: string) => {
+    asked.push(url)
+    if (url !== '/') await new Promise((resolve) => { setTimeout(resolve, 28_000) })
+    return new Response('code')
+  })
+  const comes = bringFile('/worker.js')
+  await vi.advanceTimersByTimeAsync(28_000)
+  await comes
+  expect(asked.filter(url => url === '/worker.js')).toHaveLength(1)
+})

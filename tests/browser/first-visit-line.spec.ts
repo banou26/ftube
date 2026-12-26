@@ -69,7 +69,7 @@ const expectAllAhead = async (page: Page, asked: Set<string>) => {
   const ahead = await lazyCode(page)
   expect(ahead.length).toBeGreaterThan(30)
   await expect.poll(() => ahead.filter(path => !asked.has(path)), { timeout: 20_000, message: 'never fetched ahead' }).toEqual([])
-  expect(asked.has('/sw.js')).toBe(true)
+  await expect.poll(() => asked.has('/sw.js')).toBe(true)
 }
 
 test('a video shows its title before any of the media code is there, and nothing is fetched ahead until it plays', async ({ page }) => {
@@ -86,6 +86,23 @@ test('a video shows its title before any of the media code is there, and nothing
   arrive()
   await expect.poll(time, { timeout: 90_000 }).toBeGreaterThan(1)
   await expectAllAhead(page, asked)
+})
+
+test('a video plays by itself once the line is back, where it went before the code of the tunnel had come', async ({ page }) => {
+  test.setTimeout(240_000)
+  let gone = true
+  const lost = new Set<string>()
+  await page.route(({ href }) => href === `${origin}/` || href.startsWith(`${origin}/assets/egress.worker-`), (route) => {
+    if (!gone) return route.fallback()
+    lost.add(new URL(route.request().url()).pathname)
+    return route.abort('internetdisconnected')
+  })
+  await page.goto(`${origin}/watch?v=aqz-KE-bpKQ`)
+  await expect(page.locator('main h1')).toContainText('Big Buck Bunny', { timeout: 90_000 })
+  await expect.poll(() => lost.size, { timeout: 30_000, message: 'its own address was not asked, or the code of the tunnel' }).toBe(2)
+  await page.waitForTimeout(5_000)
+  gone = false
+  await expect.poll(() => page.locator('[data-player-root] video').evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(1)
 })
 
 for (const [what, held] of [['answer', () => SEARCH_ANSWER], ['code', () => `${origin}/assets/search-*.js`]] as const) {
