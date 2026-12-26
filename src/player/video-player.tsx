@@ -21,7 +21,7 @@ import type { UpNext } from './up-next'
 // must stay type-only: a value import puts the on-demand shaka chunk back in the entry
 import type { startShakaPlayback } from './shaka'
 
-import { Scissors } from 'lucide-react'
+import { Play, Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
 import { CANNOT_START, cannotStart, isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { captionToTurnOn, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
@@ -226,6 +226,33 @@ export const playerStyle = css`
     color: #0f0f0f;
     font: 500 14px/1 system-ui, sans-serif;
     cursor: pointer;
+  }
+
+  .first-play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    place-items: center;
+    width: 6.8rem;
+    height: 4.8rem;
+    margin: -2.4rem 0 0 -3.4rem;
+    border: none;
+    border-radius: 1.4rem;
+    background: rgba(15, 15, 15, 0.82);
+    color: #ffffff;
+    cursor: pointer;
+  }
+
+  .first-play:hover,
+  .first-play:focus-visible {
+    background: var(--brand);
+    color: var(--brand-ink);
+  }
+
+  .first-play:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 3px;
   }
 
   .spinner {
@@ -635,6 +662,8 @@ const VideoPlayer = (
   }, [status, refusal])
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
+  // the browser starts nothing by itself, so the video stands as before its first frame until it is pressed
+  const [startsOnPress, setStartsOnPress] = useState(false)
   const [player, setPlayer] = useState<shaka.Player | undefined>(undefined)
   const [heights, setHeights] = useState<number[]>([])
   const [qualityOptions, setQualityOptions] = useState<QualityOption[]>([])
@@ -1273,6 +1302,7 @@ const VideoPlayer = (
     setHasFrame(false)
     setStatus('')
     setAutoMuted(false)
+    setStartsOnPress(false)
     const shakaModule = warmShaka()
     void shakaModule.catch(() => {})
     void (async () => {
@@ -1353,6 +1383,7 @@ const VideoPlayer = (
         onAutoplayMuted: () => {
           if (!abort.signal.aborted) setAutoMuted(true)
         },
+        onAutoplayRefused: () => setStartsOnPress(true),
         onQualityFallback: (nextHeight) => {
           if (abort.signal.aborted) return
           fallbackMaxHeightRef.current = nextHeight
@@ -2104,7 +2135,7 @@ const VideoPlayer = (
   const video = videoElement
   const showSpinner = !status && !refusal && (loading || (Boolean(player) && (state.buffering || state.seeking)))
   const lineGone = useLineGone(showSpinner && (loading ? !startedSlowly() : !state.paused))
-  const hasPicture = hasFrame && !soundOnly
+  const hasPicture = hasFrame && !soundOnly && !startsOnPress
   const posterUrl = !hasPicture && !status && (!refusal || coming) && (keptThumbnail || posterTier !== 'none')
     ? keptThumbnail ?? poster ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
     : undefined
@@ -2362,6 +2393,22 @@ const VideoPlayer = (
           />
         )
         : undefined}
+      <video
+        key={attempt}
+        ref={bindVideo}
+        playsInline={embed?.playsInline ?? true}
+        preload='auto'
+        loop={useNativeLoop}
+        disablePictureInPicture={isChromeless || embed?.allowPip === false}
+        disableRemotePlayback={isChromeless || embed?.allowPip === false}
+        onLoadedData={() => setHasFrame(true)}
+        onPlaying={() => {
+          setHasFrame(true)
+          setStartsOnPress(false)
+        }}
+        onClick={isChromeless ? undefined : onSurfaceClick}
+        onDblClick={onSurfaceDoubleClick}
+      />
       {!isChromeless && posterUrl
         ? (
           <img
@@ -2378,19 +2425,6 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      <video
-        key={attempt}
-        ref={bindVideo}
-        playsInline={embed?.playsInline ?? true}
-        preload='auto'
-        loop={useNativeLoop}
-        disablePictureInPicture={isChromeless || embed?.allowPip === false}
-        disableRemotePlayback={isChromeless || embed?.allowPip === false}
-        onLoadedData={() => setHasFrame(true)}
-        onPlaying={() => setHasFrame(true)}
-        onClick={isChromeless ? undefined : onSurfaceClick}
-        onDblClick={onSurfaceDoubleClick}
-      />
       {/* native picture in picture shows the video alone, and a document one moves the player to another window */}
       {!isChromeless && video
         ? (
@@ -2478,6 +2512,13 @@ const VideoPlayer = (
         : undefined}
       {!isChromeless && (!embed || embed.showControls) && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} />
+        : undefined}
+      {!isChromeless && startsOnPress && state.paused && !compact && !status && !refusal
+        ? (
+          <button type='button' className='first-play' aria-label='Play' onClick={togglePlay}>
+            <Play size={26} fill='currentColor' strokeWidth={0} aria-hidden='true' />
+          </button>
+        )
         : undefined}
       {!isChromeless && video && player && !status && !refusal && annotationsEnabled && endScreen.length > 0
         ? (

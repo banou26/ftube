@@ -190,6 +190,7 @@ const start = async (
   const onError = vi.fn()
   const onEndScreen = vi.fn()
   const onAutoplayMuted = options?.onAutoplayMuted ?? vi.fn()
+  const onAutoplayRefused = vi.fn()
   const controller = await startShakaPlayback({
     api: api as unknown as FrameApi,
     video: video as unknown as HTMLVideoElement,
@@ -210,8 +211,9 @@ const start = async (
     onError,
     onEndScreen,
     onAutoplayMuted,
+    onAutoplayRefused,
   })
-  return { api, video, onError, onEndScreen, onAutoplayMuted, controller, player: fake.players.at(-1)! }
+  return { api, video, onError, onEndScreen, onAutoplayMuted, onAutoplayRefused, controller, player: fake.players.at(-1)! }
 }
 
 describe('a Shaka player whose stream the frame refused', () => {
@@ -1236,10 +1238,36 @@ describe('unmuted autoplay fallback in Shaka', () => {
       calls += 1
       if (calls === 1) throw Object.assign(new Error('autoplay blocked'), { name: 'NotAllowedError' })
     })
-    const { video, onAutoplayMuted, controller } = await start({}, undefined, undefined, { play })
+    const { video, onAutoplayMuted, onAutoplayRefused, controller } = await start({}, undefined, undefined, { play })
     expect(video.muted).toBe(true)
     expect(onAutoplayMuted).toHaveBeenCalledOnce()
+    expect(onAutoplayRefused).not.toHaveBeenCalled()
     expect(play).toHaveBeenCalledTimes(2)
+    await controller.destroy()
+  })
+
+  it.each([
+    ['with its sound', false],
+    ['as the viewer muted it', true],
+  ])('leaves a video that may not start without sound either to a press, %s', async (_, muted) => {
+    const play = vi.fn(async () => {
+      throw Object.assign(new Error('autoplay blocked'), { name: 'NotAllowedError' })
+    })
+    const { video, onAutoplayRefused, controller } = await start({}, undefined, undefined, { play, muted })
+    expect(onAutoplayRefused).toHaveBeenCalledOnce()
+    expect(video.muted).toBe(muted)
+    await controller.destroy()
+  })
+
+  it('stays silent when a pause comes between the two tries', async () => {
+    let calls = 0
+    const play = vi.fn(async () => {
+      calls += 1
+      throw Object.assign(new Error('not now'), { name: calls === 1 ? 'NotAllowedError' : 'AbortError' })
+    })
+    const { video, onAutoplayRefused, controller } = await start({}, undefined, undefined, { play })
+    expect(video.muted).toBe(true)
+    expect(onAutoplayRefused).not.toHaveBeenCalled()
     await controller.destroy()
   })
 

@@ -292,6 +292,13 @@ const createInitialQueueState = (routeKey: string, config: EmbedConfig): QueueSt
   }
 }
 
+/**
+ * Whether the browser starts a video only at a press that finds it ready, as LibreWolf does. Firefox alone can say so. An embed
+ * loads its video at once there, or it would take two presses.
+ */
+const startsByPressAlone = () =>
+  (navigator as Navigator & { getAutoplayPolicy?: (type: 'mediaelement') => string }).getAutoplayPolicy?.('mediaelement') === 'disallowed'
+
 export type EmbedPageProps = {
   pathname: string
   search: string
@@ -306,7 +313,10 @@ export type EmbedPageProps = {
 /** Standalone YouTube-compatible embed player rendered for `/embed`, `/embed/:id`, and mounted packages. */
 export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player, waits = false }: EmbedPageProps) => {
   const routeKey = `${pathname}${search ? `?${search}` : ''}`
-  const config = useMemo(() => parseEmbedRoute(pathname, search), [pathname, search])
+  const config = useMemo(() => {
+    const asked = parseEmbedRoute(pathname, search)
+    return { ...asked, autoplay: asked.autoplay || (!asked.chromeless && startsByPressAlone()) }
+  }, [pathname, search])
   const hostOrigin = embedOrigin()
 
   const [queueState, setQueueState] = useState<QueueState>(() => createInitialQueueState(routeKey, config))

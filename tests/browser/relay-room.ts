@@ -6,7 +6,8 @@ export const RELAY_INVITE = `${'A'.repeat(43)}.relay-room`
 const roomsJs = (id: string, scope?: string) => `
 const invite = '${RELAY_INVITE}'.replace('.', '.' + ${scope ? `'${scope}'` : 'location.origin'} + '/')
 const listeners = new Set()
-window.__relayHear = event => { for (const listener of [...listeners]) listener(event) }
+// later, since Firefox takes what a test runs in the page for a press of the viewer's
+window.__relayHear = event => setTimeout(() => { for (const listener of [...listeners]) listener(event) })
 const sit = async () => {
   const owner = await window.__relaySit()
   const { promise: closed, resolve: close } = Promise.withResolvers()

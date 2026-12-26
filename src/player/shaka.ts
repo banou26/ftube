@@ -548,6 +548,7 @@ export const startShakaPlayback = async ({
   onError,
   onEndScreen,
   onAutoplayMuted,
+  onAutoplayRefused,
   onQualityFallback,
   onAudioLayouts,
   onDevice,
@@ -575,6 +576,8 @@ export const startShakaPlayback = async ({
   onEndScreen?: (elements: EndScreenElement[]) => void
   // called when the browser blocks unmuted autoplay and playback falls back to muted
   onAutoplayMuted?: () => void
+  // called when it does not let it start without sound either, so that only a press does
+  onAutoplayRefused?: () => void
   /** Called after sustained or repeated stalls force a pinned VOD quality down to a lower tier. */
   onQualityFallback?: (height: number) => void
   /** Report the current channel count and playable alternatives for the active audio track. */
@@ -1138,20 +1141,21 @@ export const startShakaPlayback = async ({
       }, 1_000)
     }
 
-    // the mute is the browser's choice, not the viewer's, so it is never written back to settings
     const play = async () => {
       if (destroyed) return
-      try {
-        await video.play()
-      } catch (error) {
-        if (destroyed || signal.aborted) return
-        if ((error as { name?: unknown } | null)?.name === 'AbortError') return
-        if (!video.muted) {
-          video.muted = true
-          onAutoplayMuted?.()
-          await video.play().catch(() => {})
-        }
+      const start = () => video.play().then(() => undefined, (error: Error) => error.name)
+      let failure = await start()
+      if (!failure || failure === 'AbortError' || destroyed || signal.aborted) return
+      // the mute is the browser's choice, not the viewer's, so it is never written back to settings
+      const mutes = !video.muted
+      if (mutes) {
+        video.muted = true
+        onAutoplayMuted?.()
+        failure = await start()
       }
+      if (failure !== 'NotAllowedError' || destroyed || signal.aborted) return
+      if (mutes) video.muted = false
+      onAutoplayRefused?.()
     }
     const waitForVodPlayStart = async (playAttempt: Promise<void>) => {
       if (signal.aborted) throw signal.reason
