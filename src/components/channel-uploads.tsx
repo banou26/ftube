@@ -114,6 +114,7 @@ export const ChannelUploads = ({ channels, whose, keep = false, children }: {
   const feeds = useEveryUpload(channels, last, hold)
   // Finish both passes before retrying. A reconnect can arrive while other channels are still in flight.
   const [retryPending, setRetryPending] = useState(false)
+  // Keep the reconnect listener mounted through a retry, so a second failure does not start another automatic try.
   useRetryWhenOnline(() => setRetryPending(true), feeds.failed.length > 0)
   useEffect(() => {
     if (!retryPending || !feeds.isDone) return
@@ -187,10 +188,10 @@ export const ChannelUploads = ({ channels, whose, keep = false, children }: {
       </div>
       {feeds.answered < channels.length * 2 && <ProgressBar label='Loading channels' value={feeds.answered} max={channels.length * 2} />}
       <GroupSyncBanner showWhenSynced={false} />
-      {feeds.failed.length > 0 && (
+      {feeds.failed.length > 0 && feeds.isDone && !retryPending && (
         <div className='notice' role='alert'>
           <span>{failedLine(feeds.failed.map(({ name }) => name))}</span>
-          <button type='button' disabled={!feeds.isDone || retryPending} onClick={() => setRetryPending(true)}>Retry</button>
+          <button type='button' onClick={() => setRetryPending(true)}>Retry</button>
         </div>
       )}
       {children}

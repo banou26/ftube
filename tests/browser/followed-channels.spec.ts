@@ -350,6 +350,28 @@ const setFailures = (page: Page, names: string[]) => page.evaluate(failures => {
   (window as unknown as Asked).failing = failures
 }, names)
 
+test('the first videos return without a stale error while the other uploads are still loading', async ({ page }) => {
+  await open(page, {
+    channels: { a: { long: { first: 1 }, shorts: { short: 2 } } },
+    failing: ['long a', 'every a'], held: ['every a'],
+  })
+  const error = page.getByText('Could not load everything from Channel a')
+  await expect.poll(() => feedRequests(page), { timeout: 30_000 }).toEqual(['every a', 'long a'])
+  await answer(page, 'every a')
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeEnabled()
+  await expect(error).toBeVisible()
+  await setFailures(page, [])
+  await page.evaluate(() => dispatchEvent(new Event('online')))
+  await expect.poll(() => titles(page)).toEqual(['first'])
+  await expect(loading(page)).toHaveAttribute('aria-valuenow', '1')
+  await expect(error).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
+  await expect.poll(() => feedRequests(page)).toEqual(['every a', 'every a', 'long a', 'long a'])
+  await answer(page, 'every a')
+  await expect.poll(() => titles(page)).toEqual(['first', 'short'])
+  await expect(loading(page)).toHaveCount(0)
+})
+
 test('reconnecting restores the first subscription on the same page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await open(page, {
@@ -400,7 +422,8 @@ test('a reconnect waits for the remaining requests and leaves the working channe
     failing: ['every a'], held: ['every b'],
   })
   const retry = page.getByRole('button', { name: 'Retry', exact: true })
-  await expect(retry).toBeDisabled({ timeout: 30_000 })
+  await expect(loading(page)).toHaveAttribute('aria-valuenow', '3', { timeout: 30_000 })
+  await expect(retry).toHaveCount(0)
   await expect.poll(() => titles(page)).toEqual(['two'])
   await setFailures(page, [])
   await page.evaluate(() => dispatchEvent(new Event('online')))
