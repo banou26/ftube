@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 beforeEach(() => { vi.resetModules() })
 afterEach(() => {
@@ -103,6 +103,65 @@ it('has a file asked for again until it comes, after an error and after silence,
 
   await vi.advanceTimersByTimeAsync(40_000)
   await expect(bringFile('/missing.js')).rejects.toThrow('/missing.js was answered with 404')
+})
+
+describe('a worker', () => {
+  const started: string[] = []
+  let ended = 0
+  /** Starts workers whose file comes, or is lost, one after the other. */
+  const workers = (...comes: boolean[]) => {
+    started.length = ended = 0
+    vi.stubGlobal('Worker', class extends EventTarget {
+      constructor(url: string) {
+        super()
+        started.push(url)
+        const event = comes.shift() ? 'message' : 'error'
+        setTimeout(() => this.dispatchEvent(new Event(event)), 10)
+      }
+
+      terminate() { ended += 1 }
+    })
+  }
+  const hello = (worker: Worker) => new Promise<string>((resolve) => { worker.addEventListener('message', () => resolve('hello')) })
+
+  it('is started again where its file was lost after it had come, as in a private window of Safari', async () => {
+    vi.useFakeTimers()
+    const { startWorker } = await import('../../../src/engine/line')
+    let gone = false
+    vi.stubGlobal('fetch', async () => {
+      if (gone) throw new TypeError('Failed to fetch')
+      return new Response('code')
+    })
+    workers(false, true)
+    const answers = startWorker('/worker.js', hello)
+    await vi.advanceTimersByTimeAsync(5)
+    gone = true
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(started).toHaveLength(1)
+    gone = false
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await answers).toBe('hello')
+    expect([started, ended]).toEqual([['/worker.js', '/worker.js'], 1])
+  })
+
+  it('that never starts is given up after three tries', async () => {
+    vi.useFakeTimers()
+    const { startWorker } = await import('../../../src/engine/line')
+    vi.stubGlobal('fetch', async () => new Response('code'))
+    workers()
+    const refused = expect(startWorker('/worker.js', hello)).rejects.toThrow('/worker.js did not start')
+    await vi.advanceTimersByTimeAsync(5_000)
+    await refused
+    expect([started.length, ended]).toEqual([3, 3])
+  })
+
+  it('that answers with a no is not started again', async () => {
+    const { startWorker } = await import('../../../src/engine/line')
+    vi.stubGlobal('fetch', async () => new Response('code'))
+    workers(true)
+    await expect(startWorker('/worker.js', () => Promise.reject(new Error('no')))).rejects.toThrow('no')
+    expect(started).toHaveLength(1)
+  })
 })
 
 it('leaves a file alone that comes late over a line that answers', async () => {

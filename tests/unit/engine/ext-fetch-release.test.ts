@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { TransportResponse } from '../../../src/engine/protocol'
 import { releaseWhenOver } from '../../../src/engine/platform'
+import { MockWorker } from './mock-worker'
 
 type Extension = { fetch(url: string, init: { signal: AbortSignal }): Promise<ReadableStream<Uint8Array> | null> }
 
@@ -109,10 +110,7 @@ describe('platform.extFetch signal release', () => {
 
   it('lets each request\'s signal go once its answer is read, cancelled, empty, broken, or refused', async () => {
     vi.resetModules()
-    vi.stubGlobal('Worker', class {
-      postMessage() {}
-      terminate() {}
-    })
+    vi.stubGlobal('Worker', MockWorker)
     vi.stubGlobal('fetch', async () => new Response('the code of the worker'))
     vi.stubGlobal('window', { addEventListener: () => {}, removeEventListener: () => {} })
     vi.stubGlobal('document', {

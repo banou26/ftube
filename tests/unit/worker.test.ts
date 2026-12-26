@@ -6,7 +6,9 @@ const handle = vi.fn(() => new Promise((resolve, reject) => {
   answers.push(resolve)
   refusals.push(reject)
 }))
-vi.mock('osra', () => ({ expose: async () => ({ handleRequest: handle }) }))
+// one whose file was lost never answers
+const lost = new Set<unknown>()
+vi.mock('osra', () => ({ expose: (_: unknown, { transport }: { transport: unknown }) => lost.has(transport) ? new Promise(() => {}) : Promise.resolve({ handleRequest: handle }) }))
 vi.mock('../../src/sources/runtime', () => ({ sourceApi: {} }))
 
 const steps: string[] = []
@@ -22,8 +24,11 @@ describe("the page's requests", () => {
     refusals.length = 0
     steps.length = 0
     vi.stubGlobal('fetch', fetchFile)
-    vi.stubGlobal('Worker', class {
-      constructor(url: string) { steps.push(`worker: ${url}`) }
+    vi.stubGlobal('Worker', class extends EventTarget {
+      constructor(url: string) {
+        super()
+        steps.push(`worker: ${url}`)
+      }
     })
   })
 
@@ -59,6 +64,26 @@ describe("the page's requests", () => {
     await vi.waitFor(() => expect(answers).toHaveLength(1))
     answers[0]!('nobody')
     expect(await session).toBe('nobody')
+  })
+
+  it('go to another worker where the first one\'s file was lost as it started', async () => {
+    let made = 0
+    vi.stubGlobal('Worker', class extends EventTarget {
+      constructor() {
+        super()
+        if (made++) return
+        lost.add(this)
+        setTimeout(() => this.dispatchEvent(new Event('error')))
+      }
+
+      terminate() {}
+    })
+    const { handleRequest } = await import('../../src/worker')
+    const session = handleRequest('http://yt-client.local/graphql')
+    await vi.waitFor(() => expect(answers).toHaveLength(1), { timeout: 5_000 })
+    answers[0]!('nobody')
+    expect(await session).toBe('nobody')
+    expect(made).toBe(2)
   })
 
   it('are answered once none is still on its way, nor the code of a page that will ask, also by a refusal', async () => {

@@ -81,7 +81,7 @@ describe('the server of FKN that the tunnel goes by (APP-2508)', () => {
     slow = false
     connect.mockClear()
     const listeners: ((event: { data: unknown }) => void)[] = []
-    vi.stubGlobal('self', { addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
+    vi.stubGlobal('self', { postMessage: () => {}, addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
     vi.stubGlobal('fetch', async () => new Response())
     await import('../../../src/engine/egress.worker')
     for (const listener of listeners) listener({ data: { type: EGRESS_KEY, port: { start: () => {}, close: () => {} } } })

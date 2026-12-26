@@ -9,7 +9,7 @@ import { keepOnSuccess } from '../keep-on-success'
 import { watchBroker } from './broker-watch'
 import workerUrl from './egress.worker?worker&url'
 import { fastPlayerRequestBody, PLAYER_ENDPOINT } from './last-player'
-import { bringFile } from './line'
+import { startWorker } from './line'
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from './protocol'
 import { createRelayFetch } from './relay-nonce'
 
@@ -312,10 +312,11 @@ const create = async () => {
 
   const ensureRelay = keepOnSuccess(async () => {
     await brokerLoaded
-    // a worker whose script did not come stays dead, and tells nobody
-    if (!worker) await bringFile(workerUrl)
-    if (relayAbort.signal.aborted) return
-    worker ??= new Worker(workerUrl, { type: 'module' })
+    // it speaks once its code runs, and only then gets the port, which would be lost with a worker whose file was
+    worker ??= await startWorker(workerUrl, (made) => new Promise<Worker>((resolve) => {
+      made.addEventListener('message', () => resolve(made), { once: true })
+    }))
+    if (relayAbort.signal.aborted) return worker.terminate()
     if (pendingEgressPort) {
       worker.postMessage({ type: EGRESS_KEY, port: pendingEgressPort }, [pendingEgressPort])
       pendingEgressPort = undefined

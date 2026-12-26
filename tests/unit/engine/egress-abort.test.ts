@@ -36,7 +36,7 @@ vi.mock('libcurl.js', () => ({ libcurl: { load_wasm: async () => {}, set_websock
 
 const loadWorker = async () => {
   const listeners: ((event: { data: unknown }) => void)[] = []
-  vi.stubGlobal('self', { addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
+  vi.stubGlobal('self', { postMessage: () => {}, addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
   vi.stubGlobal('fetch', async () => new Response())
   await import('../../../src/engine/egress.worker')
   const post = (data: unknown) => { for (const listener of listeners) listener({ data }) }

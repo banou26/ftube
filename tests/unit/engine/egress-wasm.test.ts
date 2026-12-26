@@ -16,7 +16,7 @@ vi.mock('libcurl.js', () => ({ libcurl: { load_wasm: loadWasm, set_websocket: ()
 // the worker exposes its api only once the engine hands it a port, so this plays the engine
 const startWorker = async () => {
   const listeners: ((event: { data: unknown }) => void)[] = []
-  vi.stubGlobal('self', { addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
+  vi.stubGlobal('self', { postMessage: () => {}, addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
   vi.stubGlobal('fetch', wasmFile)
   await import('../../../src/engine/egress.worker')
   for (const listener of listeners) listener({ data: { type: EGRESS_KEY, port: { start: () => {}, close: () => {} } } })
@@ -59,7 +59,8 @@ describe("the egress worker's libcurl", () => {
     await vi.advanceTimersByTimeAsync(1_000)
     expect((await answer).status).toBe(200)
     expect(loadWasm).toHaveBeenCalledOnce()
-    expect(loadWasm.mock.lastCall![0]).toMatch(/libcurl\.wasm$/)
+    // a private window of Safari keeps no file, so the one that came is handed over
+    expect(loadWasm.mock.lastCall![0]).toMatch(/^blob:/)
   })
 
   it('is asked for again after a file that a deploy removed, and starts only once its file is there', async () => {

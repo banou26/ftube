@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { MockWorker } from './mock-worker'
+
 const relayWorker = vi.fn<() => Promise<void>>()
 const extensionFetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(null))
 const getCookie = vi.fn(async (_details: { url: string, name: string }) => null)
@@ -24,12 +26,9 @@ vi.mock('@fkn/lib', () => ({
 // the early request leaves through a frame, which only a browser has
 vi.mock('../../../src/frame/ask-frame', () => ({ askThroughFrame: (url: string, init: RequestInit) => fetch(url, init) }))
 
-// the broker iframe loads as soon as it is appended, and the egress worker is inert
+// the broker iframe loads as soon as it is appended, and the egress worker does no more than say that it is there
 const installWindow = () => {
-  vi.stubGlobal('Worker', class {
-    postMessage() {}
-    terminate() {}
-  })
+  vi.stubGlobal('Worker', MockWorker)
   vi.stubGlobal('fetch', async () => new Response('the code of the worker'))
   vi.stubGlobal('window', { addEventListener: () => {} })
   vi.stubGlobal('document', {
@@ -68,10 +67,11 @@ describe('starting the platform', () => {
     vi.useFakeTimers()
     let line: 'gone' | 'fine' = 'gone'
     const made: string[] = []
-    vi.stubGlobal('Worker', class {
-      constructor(url: string) { made.push(`${url} while the line is ${line}`) }
-      postMessage() {}
-      terminate() {}
+    vi.stubGlobal('Worker', class extends MockWorker {
+      constructor(url: string) {
+        super()
+        made.push(`${url} while the line is ${line}`)
+      }
     })
     const asked = new Set<string>()
     vi.stubGlobal('fetch', async (url: string) => {
@@ -88,6 +88,32 @@ describe('starting the platform', () => {
     await started
     expect(made).toHaveLength(1)
     expect(asked).toContain(made[0]!.split(' ')[0])
+    vi.useRealTimers()
+  })
+
+  it('starts another worker for one whose file was lost, and gives the port only to one that runs', async () => {
+    vi.useFakeTimers()
+    relayWorker.mockResolvedValue(undefined)
+    let made = 0
+    const given: number[] = []
+    vi.stubGlobal('Worker', class extends EventTarget {
+      number = ++made
+      constructor() {
+        super()
+        queueMicrotask(() => this.dispatchEvent(new Event(this.number === 1 ? 'error' : 'message')))
+      }
+
+      postMessage() { given.push(this.number) }
+      terminate() {}
+    })
+    const { openPlatform, startPlatform } = await import('../../../src/engine/platform')
+    const { openEgressPort } = await openPlatform()
+    openEgressPort()
+    const started = startPlatform()
+    await vi.advanceTimersByTimeAsync(2_000)
+    await started
+    expect([made, given]).toEqual([2, [2]])
+    expect(relayWorker).toHaveBeenCalledTimes(1)
     vi.useRealTimers()
   })
 
@@ -204,9 +230,8 @@ describe('starting the platform', () => {
   it('keeps the egress worker alive across persisted pagehide transitions', async () => {
     relayWorker.mockResolvedValue(undefined)
     const terminate = vi.fn()
-    vi.stubGlobal('Worker', class {
-      postMessage() {}
-      terminate = terminate
+    vi.stubGlobal('Worker', class extends MockWorker {
+      override terminate = terminate
     })
     const listeners = new Map<string, Set<(event: { persisted?: boolean }) => void>>()
     const emitPagehide = (persisted: boolean) => {
@@ -275,10 +300,11 @@ describe('starting the platform', () => {
     isExtensionExposed.mockReturnValue(true)
     relayWorker.mockResolvedValue(undefined)
     let workerConstructions = 0
-    vi.stubGlobal('Worker', class {
-      constructor() { workerConstructions += 1 }
-      postMessage() {}
-      terminate() {}
+    vi.stubGlobal('Worker', class extends MockWorker {
+      constructor() {
+        super()
+        workerConstructions += 1
+      }
     })
     extensionFetch
       .mockResolvedValueOnce(new Response('ext-ok', { status: 200 }))

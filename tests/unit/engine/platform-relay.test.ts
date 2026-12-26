@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { RELAY_NONCE_HEADER } from '../../../src/engine/relay-nonce'
+import { MockWorker } from './mock-worker'
 
 const steps: string[] = []
 let exposed = false
@@ -23,10 +24,7 @@ describe("the relay's requests", () => {
     vi.resetModules()
     steps.length = 0
     cloudFetch.mockClear()
-    vi.stubGlobal('Worker', class {
-      postMessage() {}
-      terminate() {}
-    })
+    vi.stubGlobal('Worker', MockWorker)
     vi.stubGlobal('fetch', async () => new Response('the code of the worker'))
     vi.stubGlobal('window', { addEventListener: () => {} })
     vi.stubGlobal('document', {

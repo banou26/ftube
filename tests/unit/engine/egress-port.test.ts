@@ -18,7 +18,8 @@ type Port = { start: () => void, close: ReturnType<typeof vi.fn> }
 
 const loadWorker = async () => {
   const listeners: ((event: { data: unknown }) => void)[] = []
-  vi.stubGlobal('self', { addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
+  const said = vi.fn()
+  vi.stubGlobal('self', { postMessage: said, addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
   vi.stubGlobal('fetch', async () => new Response())
   await import('../../../src/engine/egress.worker')
   const post = (data: unknown) => { for (const listener of listeners) listener({ data }) }
@@ -27,7 +28,7 @@ const loadWorker = async () => {
     post({ type: EGRESS_KEY, port })
     return port
   }
-  return { post, hand, api: () => expose.mock.lastCall![0] as EgressApi }
+  return { post, hand, said, api: () => expose.mock.lastCall![0] as EgressApi }
 }
 
 describe('the egress worker ports', () => {
@@ -39,6 +40,11 @@ describe('the egress worker ports', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('says once that its code runs, for which the page waits with the first port', async () => {
+    const { said } = await loadWorker()
+    expect(said).toHaveBeenCalledOnce()
   })
 
   it('releases the previous port when the next engine takes one', async () => {

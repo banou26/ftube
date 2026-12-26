@@ -40,24 +40,27 @@ export const lineAnswers = async (patienceMs = 10_000) => {
 export const lineIsToBlame = async () => lineWasGone() || !await lineAnswers()
 
 /**
- * Brings the file at `url` into the browser's cache, and asks for it again as long as the line is why it does not come. A request
- * over a line that fell silent never fails, nor does one over a connection that fell silent with it.
+ * Brings the file at `url`, into the browser's cache too, and asks for it again as long as the line is why it does not come. A
+ * request over a line that fell silent never fails, nor does one over a connection that fell silent with it.
  */
-export const bringFile = async (url: string, priority?: RequestPriority): Promise<void> => {
+export const bringFile = async (url: string, priority?: RequestPriority): Promise<Blob> => {
   const reading = new AbortController()
   let cameAt = Date.now()
   const watch = setInterval(async () => {
     if (Date.now() - cameAt >= 5_000 && await lineIsToBlame()) reading.abort()
   }, 5_000)
   try {
-    const { ok, status, body } = await fetch(url, { priority, signal: reading.signal })
+    const { ok, status, body, headers } = await fetch(url, { priority, signal: reading.signal })
     if (!ok) throw new Error(`${url} was answered with ${status}`)
+    const parts: Uint8Array<ArrayBuffer>[] = []
     await body?.pipeTo(new WritableStream({
-      write: () => {
+      write: (part) => {
+        parts.push(part)
         cameAt = Date.now()
         noteLine()
       },
     }))
+    return new Blob(parts, { type: headers.get('content-type') ?? '' })
   } catch (error) {
     if (!await lineIsToBlame()) throw error
     await new Promise((resolve) => { setTimeout(resolve, 1_000) })
@@ -65,6 +68,24 @@ export const bringFile = async (url: string, priority?: RequestPriority): Promis
   } finally {
     clearInterval(watch)
   }
+}
+
+/**
+ * Starts the worker at `url` and hands it to `meet`, which answers once the worker does. One without its file stays dead and only
+ * says `error`, so it is started again: a private window of Safari keeps no file, and asks for it once more here.
+ */
+export const startWorker = async <Met>(
+  url: string, meet: (worker: Worker) => Promise<Met>, priority?: RequestPriority, tries = 3,
+): Promise<Met> => {
+  await bringFile(url, priority)
+  const worker = new Worker(url, { type: 'module' })
+  const lost = new Promise<undefined>((resolve) => { worker.addEventListener('error', () => resolve(undefined), { once: true }) })
+  const met = await Promise.race([meet(worker).then(answer => ({ answer })), lost])
+  if (met) return met.answer
+  worker.terminate()
+  if (tries === 1) throw new Error(`${url} did not start`)
+  await new Promise((resolve) => { setTimeout(resolve, 1_000) })
+  return startWorker(url, meet, priority, tries - 1)
 }
 
 const SILENT_MS = 10_000

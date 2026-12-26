@@ -142,9 +142,11 @@ class WebvpnSocket {
 
 let ready: Promise<void> | undefined
 const prepare = () => (ready ??= (async () => {
-  // libcurl loads its wasm once, and a load that fails leaves it waiting for good, so the file is in the browser's cache first
-  await bringFile(wasmUrl)
-  await libcurl.load_wasm(wasmUrl)
+  // libcurl loads its wasm once, and a load that fails leaves it waiting for good, so it gets the file that came. By its address a
+  // private window of Safari, which keeps no file, would bring all 640 KB again.
+  const wasm = URL.createObjectURL(await bringFile(wasmUrl))
+  await libcurl.load_wasm(wasm)
+  URL.revokeObjectURL(wasm)
   libcurl.set_websocket('wss://webvpn.invalid/')
   libcurl.transport = WebvpnSocket
 })().catch((error: unknown) => {
@@ -257,3 +259,6 @@ self.addEventListener('message', (event) => {
     transport: { receive: port, emit: port },
   })
 })
+
+// tells the page that this code runs
+self.postMessage('here')
