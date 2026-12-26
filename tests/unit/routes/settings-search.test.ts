@@ -185,3 +185,9 @@ describe('settings search', () => {
     }
   })
 })
+
+it('finds the seek bar color under Player controls', () => {
+  for (const query of ['seekbar color', 'seek bar colour', 'progress bar color']) {
+    expect(searchSettings(query)[0]?.id).toBe('seek-bar-color')
+  }
+})

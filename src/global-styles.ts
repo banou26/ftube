@@ -1,6 +1,6 @@
 import { css } from '@emotion/react'
 
-import { BRAND_BLACK, BRAND_YELLOW } from './theme/palette'
+import { BRAND_BLACK, BRAND_YELLOW, DEFAULT_SEEK_COLOR } from './theme/palette'
 
 export const globalStyles = css`
   /* Dark is the base palette; the light block below overrides only what
@@ -56,7 +56,8 @@ export const globalStyles = css`
        them: anything drawn over a thumbnail or the video surface sits on media
        rather than on the page. */
     --live: #e1002d;
-    --seek-color: var(--theme-color, #ff0033);
+    --automatic-seek-color: var(--theme-color, ${DEFAULT_SEEK_COLOR});
+    --seek-color: var(--automatic-seek-color);
     /* Black on a light ground and yellow on a dark one, since yellow has a contrast of 1.6 on white. A surface that is
        dark in both themes, such as a video, says color-scheme: dark. A theme color that somebody chose (theme/palette.ts)
        takes the place of all four. */

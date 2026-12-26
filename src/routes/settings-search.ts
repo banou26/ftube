@@ -173,6 +173,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     ['reset-player-customization', 'Reset player controls', 'reset|player customization|default|restore|reset player settings'],
   ]),
   ...group('player', 'Seek bar & repeat', [
+    ['seek-bar-color', 'Seek bar color', 'seekbar|seek bar|progress bar|scrubber|timeline|color|colour|red|hex'],
     ['show-most-replayed', 'Show most replayed moments', 'most replayed|heatmap|peaks|seek bar|popular|graph'],
     ['show-repeat-start-marker', 'Show repeat start marker on seek bar', 'repeat|loop|marker|seek bar|timestamp|start'],
     ['repeat-bar-action', 'Repeat button action', 'repeat|loop|custom|timestamp|click|bar|start|repeat button click behavior'],

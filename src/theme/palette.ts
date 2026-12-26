@@ -9,6 +9,7 @@ export type ThemePreset = {
 /** FTube's own two colors, for whoever has not chosen a theme color. */
 export const BRAND_YELLOW = '#ffc21a'
 export const BRAND_BLACK = '#161616'
+export const DEFAULT_SEEK_COLOR = '#ff0033'
 
 export const THEME_PRESETS: readonly ThemePreset[] = [
   { id: 'crimson', name: 'Crimson', color: '#ff0033' },

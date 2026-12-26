@@ -17,6 +17,7 @@ export type PlayerCustomization = {
   playerMenuOrder: PlayerSettingsMenuItemId[]
   playerMenuLayout?: MenuLayout
   showPlayerCustomizeShortcut: boolean
+  seekBarColor?: string
   showMostReplayed: boolean
   showFullscreenActions: boolean
   fullscreenActionLayout: ActionLayout
@@ -57,6 +58,7 @@ export const playerCustomization = (value?: unknown): PlayerCustomization => {
     playerMenuOrder: playerMenuLayout ? menuItemOrder(playerMenuLayout) : coercePlayerMenuOrder(stored.playerMenuOrder),
     playerMenuLayout,
     showPlayerCustomizeShortcut: typeof stored.showPlayerCustomizeShortcut === 'boolean' ? stored.showPlayerCustomizeShortcut : true,
+    seekBarColor: normalizeHexColor(stored.seekBarColor),
     showMostReplayed: typeof stored.showMostReplayed === 'boolean' ? stored.showMostReplayed : true,
     fullscreenActionLayout: coerceActionLayout(stored.fullscreenActionLayout),
     showFullscreenActions: typeof stored.showFullscreenActions === 'boolean' ? stored.showFullscreenActions : true,

@@ -18,6 +18,7 @@ import { dismissUndoableToast, showUndoableToast } from '../undo'
 import { ActionPreview } from './player-action-canvas'
 import { CONTROL_ICONS } from './player-control-icons'
 import { PlayerLayoutEditor } from './player-layout-editor'
+import { SeekBarColor } from './seek-bar-color'
 import { CheckboxRow, SelectRow, SettingsGroup } from './settings-fields'
 
 const launcher = css`
@@ -192,6 +193,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: PreferenceProps) => 
       </SettingsGroup>
 
       <SettingsGroup title='Seek bar & repeat'>
+        <SeekBarColor value={settings.seekBarColor} onChange={(seekBarColor?: string) => onUpdate({ seekBarColor })} />
         <CheckboxRow label='Show most replayed moments' targetId='show-most-replayed'
           checked={settings.showMostReplayed} onChange={() => onUpdate({ showMostReplayed: !settings.showMostReplayed })} />
         <CheckboxRow label='Show repeat start marker on seek bar' targetId='show-repeat-start-marker'

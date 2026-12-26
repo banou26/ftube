@@ -164,3 +164,13 @@ describe('player profile drafts', () => {
     expect(playerProfileDraft(JSON.parse(JSON.stringify(draft)))).toEqual(draft)
   })
 })
+
+it('accepts only hex seek colors, including in saved profiles', () => {
+  expect(playerCustomization({ seekBarColor: '#abc' }).seekBarColor).toBe('#aabbcc')
+  expect(playerCustomization({ seekBarColor: 'transparent' }).seekBarColor).toBeUndefined()
+  const settings = playerProfileDraft({ seekBarColor: '#334455' })
+  const copy = createPlayerProfile(settings, 'Blue')
+  copy.seekBarColor = '#0000ff'
+  expect(switchPlayerProfile(copy, DEFAULT_PLAYER_PROFILE_ID).seekBarColor).toBe('#334455')
+  expect(resetPlayerProfile(copy).seekBarColor).toBeUndefined()
+})

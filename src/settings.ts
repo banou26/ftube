@@ -514,6 +514,7 @@ const applyPatch = (base: Settings, patch: Partial<Settings>): Settings => {
     ...('ambientArea' in patch ? { ambientArea: coerceAmbientArea(patch.ambientArea) } : {}),
     ...('ambientSpread' in patch ? { ambientSpread: coerceAmbientSpread(patch.ambientSpread) } : {}),
     ...('ambientFillMode' in patch ? { ambientFillMode: coerceAmbientFillMode(patch.ambientFillMode) } : {}),
+    ...('seekBarColor' in patch ? { seekBarColor: normalizeHexColor(patch.seekBarColor) } : {}),
     ...('customThemeColor' in patch ? { customThemeColor: normalizeHexColor(patch.customThemeColor) } : {}),
     ...(
       'sponsorColor' in patch
@@ -682,7 +683,15 @@ export const watchDeviceTheme = () => {
   media.addEventListener('change', onChange)
   const lookOf = ({ theme, customThemeColor, appIcon }: Settings) => [theme, customThemeColor, appIcon].join()
   let look = lookOf(current)
+  let seekColor: string | undefined
+  const applySeekColor = (color?: string) => {
+    if (seekColor === color) return
+    document.documentElement.style.setProperty('--seek-color', color ?? '')
+    seekColor = color
+  }
+  applySeekColor(current.seekBarColor)
   const unsubscribe = subscribeSettings((settings) => {
+    applySeekColor(settings.seekBarColor)
     if (lookOf(settings) === look) return
     look = lookOf(settings)
     applyTheme(settings.theme)

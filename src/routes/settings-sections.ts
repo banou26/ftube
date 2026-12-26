@@ -5,7 +5,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'comments', label: 'Comments & emoji', group: 'Browsing', hint: 'Comment order, translation and emoji picker' },
   { id: 'extension', label: 'Browser extension', group: 'Browsing', hint: 'FKN extension, YouTube links and header tips' },
   { id: 'playback', label: 'Playback', group: 'Watching', hint: 'Quality, speed, ambient mode and sleep timer' },
-  { id: 'player', label: 'Player controls', group: 'Watching', hint: 'Toolbar, settings menu, profiles and repeat' },
+  { id: 'player', label: 'Player controls', group: 'Watching', hint: 'Toolbar, seek bar color, profiles and repeat' },
   { id: 'subtitles', label: 'Subtitles', group: 'Watching', hint: 'Languages, automatic captions and style' },
   { id: 'addons', label: 'Add-ons', group: 'Watching', hint: 'SponsorBlock, DeArrow and dislike counts' },
   { id: 'account', label: 'Account & sync', group: 'Account', hint: 'YouTube account and FKN settings sync' },

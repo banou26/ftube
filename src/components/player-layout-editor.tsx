@@ -23,6 +23,7 @@ import {
 import { PlayerActionCanvas } from './player-action-canvas'
 import { PlayerToolbarCanvas } from './player-toolbar-canvas'
 import { PlayerMenuCanvas, type MenuDetails } from './player-menu-canvas'
+import { SeekBarColor } from './seek-bar-color'
 import { useBackCloses } from './ui/back-closes'
 
 // The mobile gear sheet releases its inline lock after the editor mounts.
@@ -417,13 +418,17 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
             {!compact && views}
           </div>
         )}
-        <div key={activeId} className='workbench' inert={stale || !!action}>
+        <div key={activeId} className='workbench' inert={stale || !!action}
+          style={{ '--seek-color': draft.seekBarColor ?? 'var(--automatic-seek-color)' }}>
           {showBar && (
-            <PlayerToolbarCanvas
-              layout={draft.playerBarLayout}
-              menuDrop={menuDrop}
-              onChange={(playerBarLayout: PlayerBarLayout) => applyLayout({ playerBarLayout })}
-            />
+            <div>
+              <SeekBarColor editor value={draft.seekBarColor} onChange={(seekBarColor?: string) => applyLayout({ seekBarColor })} />
+              <PlayerToolbarCanvas
+                layout={draft.playerBarLayout}
+                menuDrop={menuDrop}
+                onChange={(playerBarLayout: PlayerBarLayout) => applyLayout({ playerBarLayout })}
+              />
+            </div>
           )}
           {view === 'actions' && (
             <PlayerActionCanvas draft={draft} onChange={applyLayout} />
@@ -444,8 +449,8 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
           <button
             type='button'
             className='editor-btn reset'
-            disabled={isPlayerBarLayoutDefault(draft.playerBarLayout) || !!action || stale}
-            onClick={() => setDraft({ ...draft, playerBarLayout: cloneDefaultPlayerBarLayout() })}
+            disabled={(isPlayerBarLayoutDefault(draft.playerBarLayout) && !draft.seekBarColor) || !!action || stale}
+            onClick={() => applyLayout({ playerBarLayout: cloneDefaultPlayerBarLayout(), seekBarColor: undefined })}
           >
             <RotateCcw size={15} aria-hidden='true' /> Reset bar
           </button>
