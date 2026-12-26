@@ -1,4 +1,4 @@
-import type { AttachFrameOptions, Frame, WindowFrame } from '@fkn/lib'
+import type { AttachWindowOptions, Frame, WindowFrame } from '@fkn/lib'
 import type { AuthAdapter, AuthOutcome, AuthStepContext, ClientSource, FknClient } from '@banou/fkn-3p-auth'
 import type { GoogleAuthAdapterOptions } from '@banou/fkn-3p-auth/google'
 import type { AuthSource } from './engine/signed-in'
@@ -28,9 +28,9 @@ setUndoAccountScope(() => `${readSignedIn() ? 'in' : 'out'}:${readAuthUser() ?? 
 /**
  * How a sign-in through FKN's window ended: `'authed'` once youtube.com had the person signed in there, the window
  * closed and its cookies committed to FKN's jar; `'closed'` when the window ended first; `'blocked'` when the browser
- * opened no window; `'unsupported'` when FKN refused a window.
+ * opened no window, `'denied'` when a required permission was declined, `'unsupported'` when FKN refused a window.
  */
-export type SignInOutcome = 'authed' | 'closed' | 'blocked' | 'unsupported'
+export type SignInOutcome = 'authed' | 'closed' | 'blocked' | 'denied' | 'unsupported'
 
 // youtube.com first, where a click on its own Sign in link carries the hop to Google: a direct ServiceLogin entry
 // does not get past the identifier (projects/mirage-google-login.md); ?app=desktop avoids m.youtube.com redirects
@@ -65,6 +65,7 @@ const IS_VISIBLE_TIMEOUT_MS = 250
 // navigation for Mirage's scheduled IndexedDB cookie commit before removing the iframe.
 const INLINE_COOKIE_COMMIT_MS = 250
 const MODAL_ABORTED = Symbol('modal-aborted')
+const PERMISSION_DECLINED = Symbol('permission-declined')
 
 // every tab's engine reads the session and the channel once at boot, so a sign-in, a sign-out or a switch in any tab reloads them all
 const SIGNED_IN_CHANNEL = 'yt-client-signed-in'
@@ -410,9 +411,47 @@ const mapOutcome = (outcome: AuthOutcome<void>): SignInOutcome => {
   if (outcome.status === 'closed') return 'closed'
   if (outcome.status === 'blocked') return 'blocked'
   if (outcome.status === 'unsupported' || outcome.status === 'not-ready') return 'unsupported'
+  if (outcome.error === PERMISSION_DECLINED) return 'denied'
   if (outcome.error === MODAL_ABORTED || isTerminal(outcome.error)) return 'closed'
   throw outcome.error
 }
+
+// FKN groups concurrent requests on one card. An attach-wide evaluation request would also cover Google.
+// Open synchronously on the click, then wait for the scoped choices before navigating either kind of window.
+const attachForSignIn = async (client: FknClient, { permissions = [], ...options }: AttachWindowOptions) => {
+  const frame = await client.attachFrame(options)
+  try {
+    const results = await Promise.race([
+      Promise.all([
+        frame.requestPermissions(permissions, { hosts: SIGN_IN_DOMAINS }),
+        frame.requestPermissions([{ category: 'evaluation', reason: 'Play videos with your YouTube account' }], { hosts: [BROWSER_SIGN_IN_HOST] }),
+      ]),
+      frame.closed.then(() => undefined),
+    ])
+    if (!results) throw MODAL_ABORTED
+    const [interaction, evaluation] = results
+    if (interaction.length !== permissions.length || interaction.some(grant => !grant.allow) || !evaluation[0]?.allow) {
+      throw PERMISSION_DECLINED
+    }
+    return frame
+  } catch (error) {
+    if (error !== MODAL_ABORTED) await frame.close().catch(() => {})
+    throw error
+  }
+}
+
+const openYouTubeWindow = (source: ClientSource, adapter: AuthAdapter<void>) => openAuthWindow(adapter, {
+  client: () => {
+    const client = resolveClient(source)
+    if (!client) return undefined
+    return {
+      ...client,
+      attachFrame: ((options: AttachWindowOptions) => attachForSignIn(client, options)) as FknClient['attachFrame'],
+    }
+  },
+  cookies: OWN_JAR,
+  onOpen: frame => sessionSync.registerWindow(frame),
+})
 
 const openInlineAuth = (lib: FknClient, baseAdapter: AuthAdapter<void>, modalTitle: string): Promise<SignInOutcome> => {
   void exitFullscreenIfActive()
@@ -439,12 +478,11 @@ const openInlineAuth = (lib: FknClient, baseAdapter: AuthAdapter<void>, modalTit
     isLocatorInvalid: (error) => lib.isLocatorInvalid(error),
     isLocatorUnsupported: (error) => lib.isLocatorUnsupported(error),
     isPermissionDenied: (error) => lib.isPermissionDenied(error),
-    attachFrame: ((options: AttachFrameOptions) => {
+    attachFrame: ((options: AttachWindowOptions) => {
       const attaching = lib.attachFrame({
         iframe: modal.iframe,
         domains: options.domains,
         cookies: options.cookies,
-        ...(options.permissions ? { permissions: options.permissions } : {}),
       }).then((frame) => {
         attached = frame
         return frame
@@ -470,13 +508,7 @@ const openInlineAuth = (lib: FknClient, baseAdapter: AuthAdapter<void>, modalTit
     },
   }
 
-  return openAuthWindow(inlineAdapter, {
-    client: inlineClient,
-    cookies: OWN_JAR,
-    onOpen: (frame) => {
-      sessionSync.registerWindow(frame)
-    },
-  })
+  return openYouTubeWindow(inlineClient, inlineAdapter)
     .then(mapOutcome)
     .finally(() => {
       settled = true
@@ -494,13 +526,7 @@ const openManagedAuthWindow = (
     return lib ? openInlineAuth(lib, createAdapter(lib), modalTitle) : Promise.resolve('unsupported')
   }
   // first statement on purpose so popup activation stays intact
-  return openAuthWindow(createAdapter(clientSource), {
-    client: clientSource,
-    cookies: OWN_JAR,
-    onOpen: (frame) => {
-      sessionSync.registerWindow(frame)
-    },
-  }).then((outcome) => {
+  return openYouTubeWindow(clientSource, createAdapter(clientSource)).then((outcome) => {
     if (
       outcome.status === 'unsupported'
       && outcome.reason === 'refused'
@@ -657,6 +683,8 @@ const startCloudSignIn = (options?: { fallbackMessage?: string }) => {
         } else {
           showToast('The browser blocked the sign-in window. Allow pop-ups for this site.', { label: 'Try again', onAction: retryCloud })
         }
+      } else if (outcome === 'denied') {
+        showToast('Sign-in permission was declined.', { label: 'Try again', onAction: retryCloud })
       } else if (outcome === 'unsupported') {
         showToast('Sign-in could not open.', { label: 'Try again', onAction: retryCloud })
       } else if (outcome === 'authed') {
@@ -786,6 +814,7 @@ export const addAccount = (knownAuthUsers: string[] = []) => {
     (outcome) => {
       opening = false
       if (outcome === 'blocked') showToast('The browser blocked the sign-in window. Allow pop-ups for this site.', { label: 'Try again', onAction: retry })
+      else if (outcome === 'denied') showToast('Sign-in permission was declined.', { label: 'Try again', onAction: retry })
       else if (outcome === 'unsupported') showToast('Could not open the account sign-in window.', { label: 'Try again', onAction: retry })
       else if (outcome === 'authed') void finishAddAccount(knownAuthUsers)
     },
