@@ -22,6 +22,7 @@ import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } fro
 import { AmbientBars } from './ambient-glow'
 import { AudioPermissionPrompt } from './audio-prompt'
 import { captionDeclarations } from './caption-style'
+import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-early'
 import { isTypingTarget } from './controls'
 import { borrowPress } from './document-pip'
 import { pictureOf } from './end-screen-layout'
@@ -32,6 +33,7 @@ import { NoConnection, useLineGone } from './no-connection'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { warmShaka } from './prefetch'
 import { toRate } from './rates'
+import { isStreamRefusal } from './restart'
 import { ShortsScrubber } from './shorts-scrubber'
 import { planPlayerSettingsSync } from './settings-sync'
 import { ShortsOptionsMenu } from './shorts-menu'
@@ -500,6 +502,7 @@ const ShortsPlayer = (
   const [refusal, setRefusal] = useState<string | undefined>(undefined)
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
+  const [endsSoon, setEndsSoon] = useState(false)
   const [paused, setPaused] = useState(false)
   // it plays and has nothing more to show
   const [starved, setStarved] = useState(false)
@@ -598,6 +601,7 @@ const ShortsPlayer = (
     setStatus('')
     setRefusal(undefined)
     setAutoMuted(false)
+    setEndsSoon(false)
     setCaptionTracks([])
     setTranslationLanguages([])
     setCaption(undefined)
@@ -623,7 +627,7 @@ const ShortsPlayer = (
       }
       failing = true
       // a try over a line that is gone tells nothing
-      const hopeless = cannotStart(error)
+      const hopeless = isStreamRefusal(error) && endsEarly() ? ENDS_EARLY : cannotStart(error)
       if (hopeless || !await lineIsToBlame()) failures.current += 1
       if (abort.signal.aborted) return
       if (hopeless || failures.current > 2) {
@@ -684,6 +688,7 @@ const ShortsPlayer = (
       setAudioTracks(controller.audioTracks)
       setAudioTrackId(controller.audioTrackId)
       selectAudioRef.current = controller.selectAudio
+      setEndsSoon(video.duration > 60 && endsEarly())
       setReady(true)
       onFrame()
     })().catch(fail)
@@ -1324,7 +1329,8 @@ const ShortsPlayer = (
         ? (
           <div className='status'>
             {visibleStatus}
-            {refusal === undefined
+            {visibleStatus === ENDS_EARLY ? <Elsewhere link={() => linkHere(videoId, true)} className='retry' /> : undefined}
+            {refusal === undefined && visibleStatus !== ENDS_EARLY
               ? (
                 <button
                   type='button'
@@ -1493,6 +1499,9 @@ const ShortsPlayer = (
             </div>
           </div>
         )
+        : undefined}
+      {active && endsSoon && !visibleStatus
+        ? <EndsEarly link={() => linkHere(videoId, true)} className={autoMuted ? 'shorts below' : 'shorts'} />
         : undefined}
       {active && autoMuted && !visibleStatus && videoRef.current
         ? <AudioPermissionPrompt video={videoRef.current} placement='shorts' onDismiss={dismissAutoMuted} />

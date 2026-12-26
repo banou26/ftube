@@ -39,6 +39,7 @@ import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from '.
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
 import { followRefusal } from './coming'
 import { borrowPress } from './document-pip'
+import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-early'
 import { warmShaka } from './prefetch'
 import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
 import { repeatRestartTarget, repeatStateForStart, shouldPreemptCustomRepeatEnd } from './repeat'
@@ -662,6 +663,7 @@ const VideoPlayer = (
   }, [status, refusal])
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
+  const [endsSoon, setEndsSoon] = useState(false)
   // the browser starts nothing by itself, so the video stands as before its first frame until it is pressed
   const [startsOnPress, setStartsOnPress] = useState(false)
   const [player, setPlayer] = useState<shaka.Player | undefined>(undefined)
@@ -1262,9 +1264,10 @@ const VideoPlayer = (
       if (isStreamRefusal(error)) {
         // this try ends now, loaded or not, and nothing it still reports starts another
         abort.abort()
-        const wait = restarts.refused()
+        const early = endsEarly() && !controller?.isLive
+        const wait = early ? undefined : restarts.refused()
         if (wait === undefined) {
-          giveUp()
+          giveUp(undefined, early ? ENDS_EARLY : undefined)
           embedRef.current?.onFatalError?.(EMBED_ERROR_CODE.NOT_EMBEDDABLE)
           logPlayerFailure(error)
           return
@@ -1303,6 +1306,7 @@ const VideoPlayer = (
     setStatus('')
     setAutoMuted(false)
     setStartsOnPress(false)
+    setEndsSoon(false)
     const shakaModule = warmShaka()
     void shakaModule.catch(() => {})
     void (async () => {
@@ -1454,6 +1458,7 @@ const VideoPlayer = (
       setHdrTrackIds(controller.hdrTrackIds)
       setStoryboards(controller.storyboards)
       setLengthSeconds(controller.lengthSeconds)
+      setEndsSoon(!fromDevice && !controller.isLive && video.duration > 60 && endsEarly())
       if (!isEmbed && getPlayerSession().videoId === videoId) setPlayerStoryboards(controller.storyboards)
       setIsLive(controller.isLive)
       selectQualityRef.current = controller.selectQuality
@@ -2162,6 +2167,8 @@ const VideoPlayer = (
     !inPip ? 'custom-captions' : undefined,
   ].filter(Boolean).join(' ') || undefined
 
+  const linkElsewhere = () => linkHere(videoId, isShort, { list, clip: activeClip, t: videoRef.current?.currentTime || resumeAt.current })
+
   const runTogglePlay = (showBezel: boolean) => {
     const current = videoRef.current
     if (!current) return
@@ -2484,18 +2491,22 @@ const VideoPlayer = (
         ? (
           <div className='playback-status'>
             {status}
-            <button
-              type='button'
-              className='playback-retry'
-              title='Retry'
-              onClick={() => {
-                restarts.reset()
-                setFromDevice(Boolean(kept))
-                setAttempt((value) => value + 1)
-              }}
-            >
-              Retry
-            </button>
+            {status === ENDS_EARLY
+              ? <Elsewhere link={linkElsewhere} className='playback-retry' />
+              : (
+                <button
+                  type='button'
+                  className='playback-retry'
+                  title='Retry'
+                  onClick={() => {
+                    restarts.reset()
+                    setFromDevice(Boolean(kept))
+                    setAttempt((value) => value + 1)
+                  }}
+                >
+                  Retry
+                </button>
+              )}
           </div>
         )
         : undefined}
@@ -2509,6 +2520,9 @@ const VideoPlayer = (
             extension={isEmbed ? undefined : <GetExtension className='refusal-action extension' onInstalled={() => setAttempt((value) => value + 1)} />}
           />
         )
+        : undefined}
+      {!isChromeless && endsSoon && !docked && !inDocumentPip && !status && !refusal
+        ? <EndsEarly link={linkElsewhere} className={autoMuted ? 'below' : undefined} />
         : undefined}
       {!isChromeless && (!embed || embed.showControls) && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} />
