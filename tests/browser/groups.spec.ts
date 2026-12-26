@@ -113,6 +113,13 @@ test('group edit selects all filtered channels, previews a channel on hover and 
   await expect(preview).toContainText('120K subscribers')
   await expect(preview).toContainText('Alpha Tech latest video')
   await expect(preview).toContainText('5:25')
+  // where it would lie over the window's own buttons, there is none
+  await page.setViewportSize({ width: 1024, height: 720 })
+  await expect(preview).toBeHidden()
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await expect(preview).toBeVisible()
+  const list = dialog.locator('.channels', { has: page.locator('.channel-option') })
+  expect(await list.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
 
   // clicking a channel in the subscription list toggles its checkbox without navigating away
   await alphaRow.getByText('Alpha Tech', { exact: true }).click()

@@ -220,12 +220,11 @@ const placeBeside = (card: HTMLElement, anchor: HTMLElement) => {
   const height = card.offsetHeight
   const rightSpace = vw - box.right - GAP - EDGE
   const leftSpace = box.left - GAP - EDGE
-  const left = rightSpace >= width || rightSpace >= leftSpace
-    ? Math.min(box.right + GAP, vw - width - EDGE)
-    : Math.max(EDGE, box.left - width - GAP)
   const top = Math.max(topMin, Math.min(box.top - 12, vh - height - EDGE))
-  card.style.left = `${Math.max(EDGE, left)}px`
+  card.style.left = `${rightSpace >= width ? box.right + GAP : box.left - width - GAP}px`
   card.style.top = `${top}px`
+  // over the window that it belongs to, it would take presses meant for Create
+  card.style.visibility = Math.max(rightSpace, leftSpace) < width ? 'hidden' : 'visible'
 }
 
 /**

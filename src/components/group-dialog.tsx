@@ -161,10 +161,13 @@ const style = css`
     accent-color: var(--accent);
   }
 
+  /* as wide as the ground of a row under the mouse */
   .channels {
     display: flex;
     flex-direction: column;
     max-height: 24rem;
+    margin: 0 -0.6rem;
+    padding: 0 0.6rem;
     overflow-y: auto;
   }
 

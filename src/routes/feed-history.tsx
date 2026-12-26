@@ -1149,7 +1149,7 @@ const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
           onSignIn={onSignIn}
           actions={(
             <>
-              {paused && <PauseAction paused className='sign-in' onClick={onTogglePause} />}
+              <PauseAction paused={paused} className='sign-in' onClick={onTogglePause} />
               {importAction('Import from YouTube on this browser', 'sign-in')}
               {deleteAction('sign-in')}
             </>

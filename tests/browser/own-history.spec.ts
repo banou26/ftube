@@ -116,7 +116,9 @@ test('the history can be paused and cleared (APP-2013)', async ({ page }) => {
   expect(await kept(page)).toEqual([])
   expect(await page.evaluate(key => localStorage.getItem(key), VISITOR)).not.toBe('who-likes-bread')
 
+  // also before anything is in it
   await button(page, 'Turn on watch history').click()
+  await expect(button(page, 'Pause watch history')).toBeVisible()
   await watch(page, 'dockvid0001')
 })
 
