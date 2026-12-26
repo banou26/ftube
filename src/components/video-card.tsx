@@ -28,6 +28,7 @@ import { showUndoableToast } from '../undo'
 import { AvatarStack, BylineNames, CollaboratorsButton } from './byline'
 import { CardCover, covered } from './card-cover'
 import { useCardHover } from './card-hover-tint'
+import { ChannelLetter } from './channel-letter'
 import { CreatorLink } from './creator-link'
 import { lineFor } from './data-failure'
 import { dismissChannel, dismissVideo, undismissChannel, undismissVideo } from './dismissed-videos'
@@ -514,11 +515,16 @@ const style = css`
 
   .avatar {
     flex: none;
+    display: grid;
+    place-items: center;
     width: 3.6rem;
     height: 3.6rem;
     border-radius: 50%;
     overflow: hidden;
     background: var(--bg-chip);
+    color: var(--text-primary);
+    font-size: 1.6rem;
+    text-decoration: none;
   }
 
   .avatar img {
@@ -954,10 +960,10 @@ export const VideoCard = (
               <AvatarStack channels={video.collaborators} />
             </CollaboratorsButton>
           )
-          : video.channel?.avatar && channelHref && avatar
+          : video.channel && channelHref && avatar
           ? (
             <Link href={channelHref} className='avatar' aria-label={video.channel.name}>
-              <Thumbnail src={video.channel.avatar} />
+              {video.channel.avatar ? <Thumbnail src={video.channel.avatar} /> : <ChannelLetter channel={video.channel} />}
             </Link>
           )
           : undefined}

@@ -52,7 +52,7 @@ test('a topic\'s page keeps a Short as wide as the videos beside it and opens it
   await expect(short.locator('.badge')).toHaveText('')
   await expect(short.locator('[data-mark="shorts"]')).toBeVisible()
   // YouTube sends no picture of these makers, and no word behind the views
-  await expect(cards.locator('.avatar')).toHaveCount(0)
+  await expect(cards.locator('.avatar')).toHaveText(['M', 'M', 'M'])
   await expect(cards.first().locator('.meta')).toHaveText('690 • 37 min ago')
 })
 
@@ -86,7 +86,7 @@ test('a hashtag\'s page says who made each video, three across', async ({ page }
   await page.goto('/hashtag/news')
   const cards = page.locator('main article')
   await expect(cards).toHaveCount(4)
-  const maker = cards.first().getByRole('link', { name: 'Maker of mass' })
+  const maker = cards.first().getByRole('link', { name: 'Maker of mass' }).last()
   await expect(maker).toHaveAttribute('href', '/channel/UCmass')
   await expect(maker.locator('.name')).toHaveCSS('font-size', '14px')
   await expect(cards.nth(1).getByRole('link', { name: 'About clip' })).toHaveAttribute('href', '/shorts/clip')
