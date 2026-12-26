@@ -33,7 +33,7 @@ export type EmbedPlayerProps = {
   onNext?: () => void
   onPrevious?: () => void
   playAt: (index: number) => void
-  /** Hears the videos of a list that the queue has none of yet, or none at all when there is no such list. */
+  /** Hears the videos of the list, or none at all when there is no such list. */
   onList: (listId: string, videoIds: string[]) => void
   onWords: (videoId: string, words: EmbedWords | undefined) => void
   onRefusal: (videoId: string, refusal: PlaybackRefusal | undefined) => void
@@ -56,24 +56,25 @@ export const EmbedPlayer = ({
   onList, onWords, onRefusal, onVideoElement, onControllerReady, onEndReached, onFatalError,
 }: EmbedPlayerProps) => {
   const { videoId, listId, items } = queue
-  const listMissing = Boolean(listId) && items.length === 0
   const [{ data: listData, fetching: listFetching }] = useQuery({
     query: PlaylistViewDocument,
     variables: { id: listId ?? '' },
-    pause: !listMissing,
+    pause: !listId || Boolean(videoId),
   })
   useEffect(() => {
-    if (listId && listMissing && !listFetching) onList(listId, listData?.playlist?.items.map(item => item.video.id) ?? [])
-  }, [listId, listMissing, listFetching, listData])
+    if (listId && !videoId && !listFetching) onList(listId, listData?.playlist?.items.map(item => item.video.id) ?? [])
+  }, [listId, videoId, listFetching, listData])
 
   const [{ data, fetching }] = useQuery({
     query: WATCH_META_QUERY,
-    variables: { id: videoId ?? '', ...(listId ? { playlistId: listId, playlistIndex: queue.index } : {}) },
+    variables: { id: videoId ?? '', playlistId: listId },
     pause: !videoId,
   })
   const watch = data?.watch?.id === videoId ? data?.watch ?? undefined : undefined
   useLayoutEffect(() => {
-    if (videoId && !fetching) onWords(videoId, watch)
+    if (!videoId || fetching) return
+    if (listId && watch?.playlist) onList(listId, watch.playlist.items.map(item => item.id))
+    onWords(videoId, watch)
   }, [videoId, fetching, watch])
 
   // after the page's own words, so that it holds up neither them nor the picture

@@ -239,6 +239,7 @@ export type QueueState = {
   routeKey: string
   items: string[]
   index: number
+  /** Which video of `listId` the address asks for, until that list's videos are known. */
   pendingListIndex?: number
   videoId?: string
   listId?: string
@@ -272,19 +273,13 @@ const initialQueueFromConfig = (config: EmbedConfig): string[] => {
 const createInitialQueueState = (routeKey: string, config: EmbedConfig): QueueState => {
   const items = initialQueueFromConfig(config)
   const foundIndex = config.videoId ? items.indexOf(config.videoId) : -1
-  const pendingListIndex = config.list && items.length === 0 && config.index !== undefined
-    ? Math.max(0, config.index - 1)
-    : undefined
-  const index = foundIndex >= 0
-    ? foundIndex
-    : config.list && config.index !== undefined && items.length > 0
-      ? Math.min(items.length - 1, Math.max(0, config.index - 1))
-      : 0
+  const asked = Math.max(0, (config.index ?? 1) - 1)
+  const index = foundIndex >= 0 ? foundIndex : Math.max(0, Math.min(items.length - 1, asked))
   return {
     routeKey,
     items,
     index,
-    ...(pendingListIndex !== undefined ? { pendingListIndex } : {}),
+    pendingListIndex: config.list && config.playlist.length === 0 ? asked : undefined,
     videoId: config.videoId ?? items[index],
     listId: config.list,
     startAt: config.start,
@@ -390,12 +385,21 @@ export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player,
   const asking = question !== undefined && answered !== question
   const watch = words?.id === activeVideoId ? words : undefined
 
-  const onList = useCallback((listId: string, videoIds: string[]) => {
+  const onList = useCallback((listId: string, videoIds: string[], videoId?: string) => {
     setAnswered(listId)
     setQueueState((prev) => {
-      if (prev.listId !== listId || prev.items.length > 0 || videoIds.length === 0) return prev
-      const index = Math.min(videoIds.length - 1, prev.pendingListIndex ?? 0)
-      return { ...prev, items: videoIds, index, pendingListIndex: undefined, videoId: videoIds[index] }
+      const { pendingListIndex: asked } = prev
+      if (prev.listId !== listId || asked === undefined || videoIds.length === 0) return prev
+      const current = prev.videoId ?? videoId ?? videoIds[Math.min(videoIds.length - 1, asked)]!
+      // of a long list only the part around the video comes, and a video can stand in it twice
+      const index = videoIds[asked] === current ? asked : videoIds.indexOf(current)
+      return {
+        ...prev,
+        items: index < 0 ? [current, ...videoIds] : videoIds,
+        index: Math.max(0, index),
+        pendingListIndex: undefined,
+        videoId: current,
+      }
     })
   }, [])
 
@@ -413,7 +417,7 @@ export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player,
     askEmbedWords({ videoId: activeVideoId, listId: queueState.listId, index: queueState.pendingListIndex }).then((said) => {
       if (!current) return
       const { words: { id }, refusal } = said
-      if (queueState.listId) onList(queueState.listId, said.videoIds)
+      if (queueState.listId) onList(queueState.listId, said.videoIds, id)
       // the engine, once it has answered, knows better
       setAsked(before => before?.videoId === id ? before : { videoId: id, refusal })
       onWords(id, said.words)
@@ -770,7 +774,7 @@ export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player,
         ...prev,
         items,
         index: safeIndex,
-        ...(pendingListIndex !== undefined ? { pendingListIndex } : {}),
+        pendingListIndex,
         videoId: items[safeIndex],
         listId: list,
         startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
@@ -796,7 +800,7 @@ export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player,
         ...prev,
         items,
         index: safeIndex,
-        ...(pendingListIndex !== undefined ? { pendingListIndex } : {}),
+        pendingListIndex,
         videoId: items[safeIndex],
         listId: list,
         startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,

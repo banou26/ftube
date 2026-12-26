@@ -273,7 +273,7 @@ const installIframeEngineMock = (page: Page, thumbUrl: string) => installEngineH
 }, thumbUrl, { allowSubframes: true })
 
 /** What YouTube says of a video to the browser itself, which is all that an embed asks until somebody wants the video. */
-type Said = { title?: string, refusal?: PlaybackRefusal, list?: string[], live?: boolean }
+type Said = { title?: string, refusal?: PlaybackRefusal, list?: string[], first?: string, live?: boolean }
 
 const playabilityOf = (refusal: PlaybackRefusal | undefined) => {
   // to a question without the number of a player, of each video that plays
@@ -298,7 +298,7 @@ const answerBrowser = async (page: Page, said: Said = {}) => {
   const asked: { videoId?: string, playlistId?: string, playlistIndex?: number }[] = []
   await page.route(INNERTUBE, async (route) => {
     const question = route.request().postDataJSON() as (typeof asked)[number]
-    const { videoId = said.list?.[question.playlistIndex ?? 0] } = question
+    const { videoId = said.first ?? said.list?.[question.playlistIndex ?? 0] } = question
     const next = route.request().url().includes('/next?')
     if (next) asked.push(question)
     // YouTube has none for a video that is gone
@@ -900,6 +900,24 @@ test.describe('until somebody wants the video', () => {
     await expect(embed.locator('[data-embed-root]')).toHaveAttribute('data-embed-video-id', 'prevvid0002')
   })
 
+  for (const [what, address, said] of [
+    ['a video in a list', '/embed/embedvid1?list=PLTEST1', { list: ['prevvid0003', 'embedvid1', 'prevvid0002'] }],
+    ['a video that is not in its list', '/embed/embedvid1?list=PLTEST1', { list: ['prevvid0002', 'prevvid0003'] }],
+    // of a list with hundreds of videos YouTube sends the part around the one that is asked for
+    ['a far video of a long list', '/embed/videoseries?list=PLTEST1&index=250', { list: ['prevvid0003', 'embedvid1', 'prevvid0002'], first: 'embedvid1' }],
+  ] as const) {
+    test(`an embed of ${what} goes on to the one after it`, async ({ page, baseURL }) => {
+      await installOfflineEmbedEnv(page)
+      await answerBrowser(page, { ...said, list: [...said.list] })
+      const { embed } = await open(page, baseURL!, `${address}&enablejsapi=1`)
+      await embed.getByRole('button', { name: 'Play' }).click()
+      await plays(embed)
+      await expect(embed.locator('[data-embed-root]')).toHaveAttribute('data-embed-video-id', 'embedvid1')
+      await sendToEmbed(page, 'nextVideo')
+      await expect(embed.locator('[data-embed-root]')).toHaveAttribute('data-embed-video-id', 'prevvid0002')
+    })
+  }
+
   for (const [how, answer] of [
     ['refuses the browser', (route: Route) => route.fulfill({ status: 403 })],
     ['never answers it', () => {}],
@@ -1063,6 +1081,15 @@ test('standard embed supports pre-play facade, YouTube styling/feature params, c
   await page.goto('/embed/videoseries?list=PLTEST1&autoplay=1&mute=1')
   await expect(page.locator('[data-embed-root="true"]')).toHaveAttribute('data-embed-video-id', 'embedvid1', { timeout: 10_000 })
   await expect(page.locator('[data-control-id="next"]')).toBeAttached()
+
+  // A video of a list, in the middle of it here, has the others around it and goes on playing when they come.
+  await page.goto('/embed/prevvid0002?list=PLTEST1&autoplay=1&mute=1')
+  await page.locator('video').evaluate((video: HTMLVideoElement) => { video.dataset.first = 'true' })
+  await expect(page.locator('[data-control-id="previous"]')).toBeAttached()
+  await expect(page.locator('[data-control-id="next"]')).toHaveCount(0)
+  await expect(page.locator('video[data-first]')).toBeVisible()
+  await page.locator('[data-control-id="previous"]').click({ force: true })
+  await expect(page.locator('[data-embed-root="true"]')).toHaveAttribute('data-embed-video-id', 'embedvid1', { timeout: 10_000 })
 
   // 3. Single video start & end without loop stops and stays paused at end.
   await page.goto('/embed/embedvid1?autoplay=1&mute=1&start=2&end=2.5&title=0&controls=0')
