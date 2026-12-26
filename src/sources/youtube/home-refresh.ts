@@ -162,6 +162,13 @@ export const selectFreshHomeFeed = async <Feed extends ContinuableHomeFeed>({
   }
 
   const collectedPages: SourceHomePage[] = [initialPage]
+  const shelves = () => ({
+    newsShelves: mergeNewsShelves(collectedPages),
+    playlists: dedupeById(collectedPages.flatMap(entry => entry.playlists ?? [])),
+    posts: dedupeById(collectedPages.flatMap(entry => entry.posts ?? [])),
+    chips: initialPage.chips,
+    cursor: initialPage.cursor,
+  })
   const collectedItems = [...initialPage.items]
   let currentFeed = initialFeed
   try {
@@ -175,10 +182,7 @@ export const selectFreshHomeFeed = async <Feed extends ContinuableHomeFeed>({
         const mergedPage: SourceHomeFeed = {
           items: unseenItems,
           shorts: dedupeById(collectedPages.flatMap(entry => entry.shorts).filter(short => !seenSet.has(short.id))),
-          newsShelves: mergeNewsShelves(collectedPages),
-          playlists: dedupeById(collectedPages.flatMap(entry => entry.playlists ?? [])),
-          chips: initialPage.chips,
-          cursor: initialPage.cursor,
+          ...shelves(),
         }
         if (mergedPage.shorts.length === 0) mergedPage.shorts = initialPage.shorts
         return {
@@ -201,10 +205,7 @@ export const selectFreshHomeFeed = async <Feed extends ContinuableHomeFeed>({
     const mergedPage: SourceHomeFeed = {
       items: allUnseen,
       shorts: dedupeById(collectedPages.flatMap(entry => entry.shorts)),
-      newsShelves: mergeNewsShelves(collectedPages),
-      playlists: dedupeById(collectedPages.flatMap(entry => entry.playlists ?? [])),
-      chips: initialPage.chips,
-      cursor: initialPage.cursor,
+      ...shelves(),
     }
     return {
       page: mergedPage,
@@ -221,10 +222,7 @@ export const selectFreshHomeFeed = async <Feed extends ContinuableHomeFeed>({
   const mergedPage: SourceHomeFeed = {
     items: finalItems,
     shorts: dedupeById(collectedPages.flatMap(entry => entry.shorts)),
-    newsShelves: mergeNewsShelves(collectedPages),
-    playlists: dedupeById(collectedPages.flatMap(entry => entry.playlists ?? [])),
-    chips: initialPage.chips,
-    cursor: initialPage.cursor,
+    ...shelves(),
   }
   return {
     page: mergedPage,

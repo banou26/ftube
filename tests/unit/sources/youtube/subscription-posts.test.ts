@@ -26,7 +26,26 @@ const feed = (contents: object[]) => new Mixins.Feed({} as never, {
   },
 } as never)
 
-describe('the signed-in subscriptions source', () => {
+describe('channel posts in feeds', () => {
+  it('reads Home posts from the same two pages as the recommendations', async () => {
+    const first = feed([post('first')])
+    const second = feed([post('next')])
+    const getContinuation = vi.fn(async () => second)
+    const getHomeFeed = vi.fn(async () => ({
+      videos: first.videos, posts: first.posts, memo: first.memo, has_continuation: true, getContinuation,
+    }))
+    const source = createYoutubeSource({
+      fetch: vi.fn(),
+      createClient: async () => ({ session: { logged_in: true }, getHomeFeed }) as never,
+    })
+    const home = await source.home()
+    expect(home.posts).toMatchObject([{ id: 'first', text: 'Update first', author: { id: 'UCstudio' } }])
+    expect(home.cursor).toBeTruthy()
+    expect((await source.home(undefined, home.cursor)).posts).toMatchObject([{ id: 'next' }])
+    expect(getHomeFeed).toHaveBeenCalledTimes(1)
+    expect(getContinuation).toHaveBeenCalledTimes(1)
+  })
+
   it('uses the same browse and continuation for video, text, image and poll updates', async () => {
     const image = 'https://example.invalid/post.jpg'
     const first = feed([

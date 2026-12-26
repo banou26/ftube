@@ -1407,6 +1407,7 @@ export const createYoutubeSource = (
     const { shelves: newsShelves, excludedIds } = homeNewsShelves(feed)
     return {
       playlists: pagePlaylists(feed),
+      posts: feedPosts(feed),
       newsShelves,
       items: pageItems(feed, { includeShorts: false, excludeIds: excludedIds }),
       shorts: shortsItems(feed),
