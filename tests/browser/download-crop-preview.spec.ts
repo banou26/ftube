@@ -43,6 +43,7 @@ const ORIENTATIONS: OrientationCase[] = [
 
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800 },
+  { name: 'small laptop', width: 1366, height: 650 },
   { name: 'mobile', width: 390, height: 844 },
 ] as const
 
@@ -118,7 +119,8 @@ for (const orientation of ORIENTATIONS) {
         const slider = document.querySelector('[data-crop-slider="true"]')
         const fields = document.querySelector('.crop-fields')
         const actions = document.querySelector('.crop-actions')
-        if (!stage || !canvas || !slider || !fields || !actions) return null
+        const panel = document.querySelector('[data-dialog-panel]')
+        if (!stage || !canvas || !slider || !fields || !actions || !panel) return null
         const sRect = stage.getBoundingClientRect()
         const cRect = canvas.getBoundingClientRect()
         const rRect = slider.getBoundingClientRect()
@@ -139,6 +141,8 @@ for (const orientation of ORIENTATIONS) {
           sliderTop: rRect.top,
           fieldsTop: fRect.top,
           actionsBottom: aRect.bottom,
+          panelBottom: panel.getBoundingClientRect().bottom,
+          atTheEdge: document.elementsFromPoint(innerWidth / 2, panel.getBoundingClientRect().bottom - 8)[0]?.closest('.dl-summary, .dl-options, .crop-fields')?.className,
           actionsRight: aRect.right,
         }
       })
@@ -163,7 +167,9 @@ for (const orientation of ORIENTATIONS) {
 
       // Preview sits cleanly above the zoomable timeline and controls stay inside viewport without overlap.
       expect(metrics!.stage.bottom, viewport.name).toBeLessThanOrEqual(metrics!.sliderTop + 1)
-      expect(metrics!.actionsBottom, viewport.name).toBeLessThanOrEqual(viewport.height)
+      expect(metrics!.panelBottom, viewport.name).toBeLessThanOrEqual(viewport.height)
+      expect(metrics!.actionsBottom, viewport.name).toBeLessThanOrEqual(metrics!.panelBottom)
+      expect(metrics!.atTheEdge, `${viewport.name}: something shows below the buttons`).toBeUndefined()
       expect(metrics!.actionsRight, viewport.name).toBeLessThanOrEqual(viewport.width)
       await expect(dialog.getByLabel('Start timestamp')).toBeVisible()
       await expect(dialog.getByLabel('End timestamp')).toBeVisible()

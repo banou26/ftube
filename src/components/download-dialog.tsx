@@ -201,11 +201,27 @@ const style = css`
     cursor: pointer;
   }
 
+  /* in reach however much of the window is left to scroll */
   .dl-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.8rem;
+    margin: -0.8rem 0;
+    padding: 0.8rem 0;
+    background: var(--bg-menu);
+  }
+
+  /* the window's own edge below it, where only the link at the end may show */
+  .dl-actions::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 2.4rem;
+    background: inherit;
   }
 
   .start-btn {
@@ -238,6 +254,8 @@ const style = css`
   }
 
   .footer-link-row {
+    position: relative;
+    z-index: 4;
     display: flex;
     justify-content: center;
   }
