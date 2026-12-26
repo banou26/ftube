@@ -11,6 +11,7 @@ import { audioManifestLabel, audioManifestRole, audioRepresentationId, audioTrac
 import { codecsOf, SEGMENT_CANCELLED } from '../frame/protocol'
 import { normalizeQualityHeight, qualityTierHeight } from '../frame/quality-tier'
 import { markStartup } from '../perf'
+import { askOnce } from './ask-once'
 import { indexAudioLayouts, retainAudioCodecs } from './audio-layout'
 import { createAutoQuality } from './auto-quality'
 import { buildQualityOptions, resolveQualityHeight } from './quality'
@@ -275,6 +276,7 @@ const installScheme = () => {
   if (schemeInstalled) return
   schemeInstalled = true
   shaka.polyfill.installAll()
+  if (navigator.mediaCapabilities) askOnce(navigator.mediaCapabilities)
   shaka.media.ManifestParser.registerParserByMime('application/dash+xml', () => new Parser())
   shaka.net.NetworkingEngine.registerScheme('sabr', (
     uri,
