@@ -21,7 +21,7 @@ const TERMINAL_SESSION_ERROR =
 
 /** Whether a failure means this session or engine is closed, so Shaka must stop rather than cycle variants. */
 export const isTerminalSessionError = (error: unknown): boolean =>
-  isStreamRefusal(error) || cannotStart(error) || (error instanceof Error && TERMINAL_SESSION_ERROR.test(error.message))
+  isStreamRefusal(error) || cannotStart(error) !== undefined || (error instanceof Error && TERMINAL_SESSION_ERROR.test(error.message))
 
 const REFUSAL_WAITS_MS = [5_000, 15_000, 45_000]
 

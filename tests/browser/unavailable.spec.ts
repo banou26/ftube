@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import type { PlaybackRefusal } from '../../src/frame/protocol'
 import type { SourceWatchMeta } from '../../src/sources/types'
 
-import { NOT_IN_FTUBE, PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { NO_SOUND_FORMAT, NOT_IN_FTUBE, PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { readRefusal } from '../../src/frame/refusal'
 import { holdEnginePlayback, installEngineHook } from './mock-engine'
 import { installMockPlayback, keepFknAway, rejectFramePlayback } from './mock-playback'
@@ -159,14 +159,21 @@ test('a browser that keeps FKN\'s page away reads at once that no video can star
   await expect(player.locator('.playback-status')).toHaveCount(0)
 })
 
-test('so does one without WebAssembly, which every stream comes through', async ({ page }) => {
+test('one without WebAssembly, which every stream comes through, reads what to allow', async ({ page }) => {
   await installMockPlayback(page, { waitsForEngine: true })
   await page.route('https://fkn.app/**', route =>
     route.fulfill({ contentType: 'text/html', body: '<script>parent.postMessage("here", "*")</script>' }))
   await holdEnginePlayback(page)
   await page.addInitScript(() => { Reflect.deleteProperty(window, 'WebAssembly') })
   await page.goto('/watch?v=dockvid0001')
-  await expect(page.locator('.playback-status')).toHaveText('This video can\'t start in this browserRetry')
+  await expect(page.locator('.playback-status')).toHaveText('This browser blocks WebAssembly. Allow it, or JavaScript JIT, for this site.Retry')
+})
+
+test('one that has nothing for the sound of a live stream reads so, after one try', async ({ page }) => {
+  await rejectFramePlayback(page, NO_SOUND_FORMAT)
+  await page.goto('/watch?v=aqz-KE-bpKQ')
+  await expect(page.locator('.playback-status')).toHaveText('This browser can\'t play this stream\'s soundRetry', { timeout: 30_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-playback-attempts', '1')
 })
 
 for (const [name, watch, offers] of [

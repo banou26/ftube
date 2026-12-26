@@ -167,7 +167,7 @@ describe('starting the platform', () => {
     const { canStart } = await openPlatform()
     await expect(canStart()).resolves.toBeUndefined()
     vi.stubGlobal('WebAssembly', undefined)
-    const fails = expect(canStart()).rejects.toThrow('This video can\'t start in this browser')
+    const fails = expect(canStart()).rejects.toThrow('This browser blocks WebAssembly. Allow it, or JavaScript JIT, for this site.')
     await vi.advanceTimersByTimeAsync(1_500)
     await fails
     const comesLate = canStart()

@@ -17,6 +17,7 @@ import { SabrStreamingAdapter, SabrUmpProcessor } from 'googlevideo/sabr-streami
 import { LiveMetadata, MediaHeader, SabrContextWritePolicy, UMPPartId, VideoPlaybackAbrRequest } from 'googlevideo/protos'
 import { FormatKeyUtils } from 'googlevideo/utils'
 import { GVS_ORIGIN_KEY } from './innertube'
+import { NO_SOUND_FORMAT } from './protocol'
 import { egressFetch } from './egress'
 import { pickAudioFormat, pickInitialVideoFormat, type VideoSelection } from './formats'
 
@@ -482,6 +483,7 @@ export const createSabrSession = (
     (mimeType) => MediaSource.isTypeSupported(mimeType),
   )
   const supportedAudio = audioFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
+  if (audioFormats.length && !supportedAudio.length) throw new Error(NO_SOUND_FORMAT)
   const initialAudioFormat = pickAudioFormat(supportedAudio, { trackId: audioTrackId, drc: !source.isLive && stableVolume })
   if (!initialVideoFormat || !initialAudioFormat) throw new Error('youtube: no supported audio and video formats')
   let videoFormat: PlaybackFormat = initialVideoFormat

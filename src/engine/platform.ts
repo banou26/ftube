@@ -4,7 +4,7 @@ import type { TransportRequest, TransportResponse } from './protocol'
 
 import { askThroughFrame } from '../frame/ask-frame'
 import { simpleRequest } from '../frame/lanes'
-import { CANNOT_START } from '../frame/protocol'
+import { NO_WEBASSEMBLY } from '../frame/protocol'
 import { keepOnSuccess } from '../keep-on-success'
 import { watchBroker } from './broker-watch'
 import workerUrl from './egress.worker?worker&url'
@@ -506,7 +506,7 @@ const create = async () => {
   const canStart = async () => {
     if (lib.isExtensionExposed()) return
     // the tunnel's libcurl is WebAssembly
-    if (typeof WebAssembly === 'undefined' && !await waitForExposure(EXTENSION_LATE_MS)) throw new Error(CANNOT_START)
+    if (typeof WebAssembly === 'undefined' && !await waitForExposure(EXTENSION_LATE_MS)) throw new Error(NO_WEBASSEMBLY)
     await brokerComes().catch((error: unknown) => {
       if (!lib.isExtensionExposed()) throw error
     })
@@ -567,7 +567,7 @@ const create = async () => {
 
   return {
     started,
-    /** Settles once a video can start as far as this browser goes, and fails with CANNOT_START once it is known that none can. */
+    /** Settles once a video can start as far as this browser goes, and fails with the words for it (`cannotStart`) once it is known that none can. */
     canStart,
     extFetch,
     relayFetch,

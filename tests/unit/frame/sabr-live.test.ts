@@ -237,6 +237,11 @@ describe('a live SABR session on a stream with a DVR window', () => {
     session.close()
   })
 
+  it('says so where the browser has nothing for its sound, which is AAC alone', () => {
+    vi.stubGlobal('MediaSource', { isTypeSupported: (type: string) => !type.includes('mp4a') })
+    expect(() => createSabrSession(source, 360)).toThrow(/^This browser can't play this stream's sound$/)
+  })
+
   it('follows the stream by its sound alone when that is all it plays', async () => {
     const session = createSabrSession(source, 360, undefined, false, undefined, undefined, { soundOnly: true })
     void session.requestSegment({ ...opening, track: session.leadTrack, formatKey: session.leadFormat.key }).catch(() => {})

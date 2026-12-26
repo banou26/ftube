@@ -15,7 +15,7 @@ import { startEngine } from '../engine/client'
 import { lineIsToBlame } from '../engine/line'
 import { startedSlowly } from '../engine/slow-start'
 import { captionControlCopy, captionToTurnOn, detectVideoLanguage, startingCaption } from '../frame/captions'
-import { CANNOT_START, cannotStart, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { cannotStart, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { useChannelSpeed } from './channel-speed'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
@@ -497,7 +497,7 @@ const ShortsPlayer = (
   const [ready, setReady] = useState(false)
   const [hasFrame, setHasFrame] = useState(false)
   const [status, setStatus] = useState('')
-  const [pendingRefusal, setPendingRefusal] = useState<string | undefined>(undefined)
+  const [refusal, setRefusal] = useState<string | undefined>(undefined)
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
   const [paused, setPaused] = useState(false)
@@ -596,7 +596,7 @@ const ShortsPlayer = (
     setReady(false)
     setHasFrame(false)
     setStatus('')
-    setPendingRefusal(undefined)
+    setRefusal(undefined)
     setAutoMuted(false)
     setCaptionTracks([])
     setTranslationLanguages([])
@@ -618,20 +618,16 @@ const ShortsPlayer = (
       if (abort.signal.aborted || failing) return
       const refused = playbackRefusal(error)
       if (refused?.final === true) {
-        if (activeRef.current) {
-          if (onRefusedRef.current) onRefusedRef.current()
-          else setStatus(refused.title)
-        } else {
-          setPendingRefusal(refused.title)
-        }
+        setRefusal(refused.title)
         return
       }
       failing = true
       // a try over a line that is gone tells nothing
-      if (cannotStart(error) || !await lineIsToBlame()) failures.current += 1
+      const hopeless = cannotStart(error)
+      if (hopeless || !await lineIsToBlame()) failures.current += 1
       if (abort.signal.aborted) return
-      if (cannotStart(error) || failures.current > 2) {
-        setStatus(cannotStart(error) ? CANNOT_START : UNPLAYABLE)
+      if (hopeless || failures.current > 2) {
+        setStatus(hopeless ?? UNPLAYABLE)
         return
       }
       retryTimer = setTimeout(() => {
@@ -708,7 +704,7 @@ const ShortsPlayer = (
       controllerRef.current = undefined
       setReady(false)
       setHasFrame(false)
-      setPendingRefusal(undefined)
+      setRefusal(undefined)
       setAutoMuted(false)
       setCaptionTracks([])
       setTranslationLanguages([])
@@ -926,10 +922,10 @@ const ShortsPlayer = (
   }, [ready, hasFrame])
 
   useEffect(() => {
-    if (!active || pendingRefusal === undefined) return
+    if (!active || refusal === undefined) return
     if (onRefusedRef.current) onRefusedRef.current()
-    else setStatus(pendingRefusal)
-  }, [active, pendingRefusal])
+    else setStatus(refusal)
+  }, [active, refusal])
 
   useEffect(() => {
     const video = videoRef.current
@@ -1328,7 +1324,7 @@ const ShortsPlayer = (
         ? (
           <div className='status'>
             {visibleStatus}
-            {visibleStatus === UNPLAYABLE || visibleStatus === CANNOT_START
+            {refusal === undefined
               ? (
                 <button
                   type='button'

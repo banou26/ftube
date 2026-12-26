@@ -23,7 +23,7 @@ import type { startShakaPlayback } from './shaka'
 
 import { Play, Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
-import { CANNOT_START, cannotStart, isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { cannotStart, isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { captionToTurnOn, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { EMBED_ERROR_CODE, refusalErrorCode } from './embed-api'
 
@@ -1280,7 +1280,7 @@ const VideoPlayer = (
         abort.abort()
         closeOwnedSession()
         void controller?.destroy()
-        giveUp(refused, hopeless ? CANNOT_START : UNPLAYABLE)
+        giveUp(refused, hopeless)
         if (!waits && refused?.final !== true) logPlayerFailure(error)
         // a player without anything to read leaves it to its host what to show until a stream begins
         if (!waits || isChromeless) embedRef.current?.onFatalError?.(classifyEmbedError(error, refused))

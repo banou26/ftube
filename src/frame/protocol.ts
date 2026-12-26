@@ -16,8 +16,14 @@ export const UNPLAYABLE = 'This video can\'t be played right now'
 
 /** What it says where this browser lets no video start, as one that keeps FKN's page away. Also the message of the error for that. */
 export const CANNOT_START = 'This video can\'t start in this browser'
+/** The setting has the second name in Cromite. */
+export const NO_WEBASSEMBLY = 'This browser blocks WebAssembly. Allow it, or JavaScript JIT, for this site.'
+/** A live stream has its sound in AAC alone, which a Linux without ffmpeg lacks. */
+export const NO_SOUND_FORMAT = 'This browser can\'t play this stream\'s sound'
 
-export const cannotStart = (error: unknown) => error instanceof Error && error.message === CANNOT_START
+/** The words for a failure that no other try helps, as the browser is why. */
+export const cannotStart = (error: unknown) =>
+  error instanceof Error && [CANNOT_START, NO_WEBASSEMBLY, NO_SOUND_FORMAT].includes(error.message) ? error.message : undefined
 
 /** What it says of a video that YouTube refuses where FKN's server is, and not, as far as is known, where the viewer is. */
 export const NOT_IN_FTUBE = 'YouTube doesn\'t play this video in FTube'
