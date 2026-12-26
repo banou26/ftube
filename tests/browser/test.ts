@@ -37,6 +37,10 @@ export const startCaptionsOff = (page: Page) => page.addInitScript(() => {
   localStorage.setItem('yt-client:settings', JSON.stringify({ captionsEnabled: false, captionsChosen: true }))
 })
 
+// A slow request during startup can pause later direct reads for five minutes. Only the direct path reaches
+// Playwright's request listener or route. Reset that pause just before an action that needs this path.
+export const resumeDirectRequests = (page: Page) => page.evaluate(() => localStorage.removeItem('yt-client:direct-skip-until'))
+
 /** As somebody whose latest video here was so many days ago: the extension is not offered on a first visit. */
 export const visitedBefore = (page: Page, daysAgo = 3) => page.addInitScript((updatedAt) => {
   if (window !== top || localStorage.getItem('yt-client:history')) return
