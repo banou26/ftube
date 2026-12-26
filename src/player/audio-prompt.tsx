@@ -34,8 +34,8 @@ const style = css`
   /* Lead with * so Emotion keeps :fullscreen on the ancestor. */
   *:fullscreen &.video,
   .embed-title-bar ~ * &.video {
-    top: 6rem;
-    max-height: calc(100% - 7.2rem);
+    top: calc(var(--fullscreen-title-top, 2rem) + 4rem);
+    max-height: calc(100% - var(--fullscreen-title-top, 2rem) - 5.2rem);
   }
 
   /* the picture over the seek bar reaches up here on a phone */
