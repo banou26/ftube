@@ -301,7 +301,8 @@ const answerBrowser = async (page: Page, said: Said = {}) => {
     const { videoId = said.list?.[question.playlistIndex ?? 0] } = question
     const next = route.request().url().includes('/next?')
     if (next) asked.push(question)
-    const title = said.refusal && !isComing(said.refusal) ? undefined : said.title ?? `Asked by the browser: ${videoId}`
+    // YouTube has none for a video that is gone
+    const title = said.refusal?.status === 'ERROR' ? undefined : said.title ?? `Asked by the browser: ${videoId}`
     await route.fulfill({
       headers: { 'access-control-allow-origin': '*' },
       json: next
@@ -874,6 +875,18 @@ test.describe('until somebody wants the video', () => {
       await expect(embed.getByRole('button', { name: 'Play' })).toBeVisible()
     })
   }
+
+  test('a video that YouTube refuses to the visitor\'s address alone plays with the first press', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    await answerBrowser(page, { refusal: { status: 'UNPLAYABLE', title: 'Video unavailable', description: 'This video is not available', final: true } })
+    const { embed, late } = await open(page, baseURL!)
+    await expect(embed.locator('[data-embed-title-bar]')).toContainText('Asked by the browser: embedvid1')
+    await expect(embed.locator('.embed-poster')).toBeVisible()
+    expect(late).toEqual([])
+    await embed.locator('[data-embed-facade]').tap()
+    await plays(embed)
+    await expect(embed.locator('[data-refusal]')).toHaveCount(0)
+  })
 
   test('who is signed in here gets the words of their own YouTube, for which the engine starts at once', async ({ page, baseURL }) => {
     await installOfflineEmbedEnv(page)

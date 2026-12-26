@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { isComing } from '../frame/protocol'
 import { followRefusal } from '../player/coming'
 import { EmbedPoster } from '../player/embed-poster'
-import { askEmbedRefusal, askEmbedWords } from '../player/embed-words'
+import { askEmbedWords } from '../player/embed-words'
 import { RefusalScreen } from '../player/refusal-screen'
 import { nextQueueIndex, previousQueueIndex } from '../player/up-next'
 import { WatchOnFTube } from '../player/watch-on-ftube'
@@ -297,7 +297,7 @@ export type EmbedPageProps = {
   search: string
   openId?: number
   packageBridge?: EmbedPackageBridge
-  /** What plays the video, and what brings FTube's engine and its 6 MB along. */
+  /** What plays the video, and what brings FTube's engine and its 4 MB along. */
   Player: ComponentType<EmbedPlayerProps>
   /** Whether that stays away until somebody wants the video. */
   waits?: boolean
@@ -420,7 +420,7 @@ export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player,
   const comes = isComing(refusal)
   useEffect(() => {
     if (loads || !activeVideoId || !comes) return
-    return followRefusal(() => askEmbedRefusal(activeVideoId), answer => onRefusal(activeVideoId, answer), refusal)
+    return followRefusal(async () => (await askEmbedWords({ videoId: activeVideoId })).refusal, answer => onRefusal(activeVideoId, answer), refusal)
   }, [loads, activeVideoId, comes])
 
   useEffect(() => {

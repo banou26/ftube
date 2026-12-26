@@ -16,13 +16,15 @@ export type EmbedWords = {
 
 type Text = { runs?: { text: string }[] }
 
+type Badge = { metadataBadgeRenderer?: { style?: string, label?: string } }
+
 type NextAnswer = {
   contents?: {
     twoColumnWatchNextResults?: {
       results?: {
         results?: {
           contents?: {
-            videoPrimaryInfoRenderer?: { title?: Text, badges?: { metadataBadgeRenderer?: { style?: string, label?: string } }[] }
+            videoPrimaryInfoRenderer?: { title?: Text, badges?: Badge[] }
             videoSecondaryInfoRenderer?: { owner?: { videoOwnerRenderer?: { title?: Text, navigationEndpoint?: { browseEndpoint?: { browseId?: string } } } } }
           }[]
         }
@@ -60,21 +62,26 @@ const askPlayer = (videoId: string) =>
   ask<PlayerAnswer>('player', 'playabilityStatus,videoDetails(author,channelId)', { hl: INTERFACE_LANGUAGE }, { videoId })
 
 /*
- * Asked without the number of a player, YouTube says of each video that plays that "The page needs to be reloaded.", which
- * is not final. Its word on the country is no use: the video itself comes through FKN, from another one (2026-12-26).
+ * YouTube refuses an address too: as a robot's, for its country, or without a reason of its own (2026-12-26). The video
+ * comes through FKN, from another address. So only what can mean nothing but the video counts here, and the engine tells
+ * the rest once somebody wants it. Of a video that plays YouTube says that "The page needs to be reloaded.", since it is
+ * asked without the number of a player.
  */
-const refusalIn = (answer: PlayerAnswer) => {
+const refusalIn = (answer: PlayerAnswer, title: string | undefined, badges: Badge[]) => {
   const refusal = readRefusal(answer)
-  const holds = refusal.final ? !/in your country/.test(refusal.description ?? '') : isComing(refusal)
-  return holds ? refusal : undefined
+  if (isComing(refusal)) return refusal
+  const forSale = badges.some(({ metadataBadgeRenderer: badge }) => /_(?:YPC|MEMBERS_ONLY)$/.test(badge?.style ?? ''))
+  const ofTheVideo: Record<string, boolean> = {
+    LOGIN_REQUIRED: true,
+    ERROR: !title,
+    UNPLAYABLE: forSale || /recording/.test(refusal.description ?? refusal.title),
+  }
+  return refusal.final && ofTheVideo[refusal.status ?? ''] ? refusal : undefined
 }
-
-/** Why YouTube does not play a video, as far as the browser itself can ask, or undefined when it seems to. */
-export const askEmbedRefusal = async (videoId: string) => refusalIn(await askPlayer(videoId))
 
 /**
  * What an embed shows until somebody wants its video, asked by the browser itself in two answers of under 1 KB, where the
- * engine would bring 6 MB for them. The title is in the browser's language, as on YouTube's own embed. Without a `videoId`
+ * engine would bring 4 MB for them. The title is in the browser's language, as on YouTube's own embed. Without a `videoId`
  * it is the video at `index` of the list, whose videos are the `videoIds`.
  */
 export const askEmbedWords = async ({ videoId, listId, index }: { videoId?: string, listId?: string, index?: number }) => {
@@ -86,7 +93,8 @@ export const askEmbedWords = async ({ videoId, listId, index }: { videoId?: stri
   const parts = page?.results?.results?.contents ?? []
   const primary = parts.find(part => part.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer
   const title = textOf(primary?.title)
-  const refusal = refusalIn(player)
+  const badges = primary?.badges ?? []
+  const refusal = refusalIn(player, title, badges)
   if (!title && !refusal) throw new Error('youtube: a video without a title')
   // of a video by several channels only the player's answer names one, and that says nothing to a browser it takes for a robot
   const owner = parts.find(part => part.videoSecondaryInfoRenderer)?.videoSecondaryInfoRenderer?.owner?.videoOwnerRenderer
@@ -95,7 +103,7 @@ export const askEmbedWords = async ({ videoId, listId, index }: { videoId?: stri
   const words: EmbedWords = {
     id,
     title,
-    offerText: primary?.badges?.find(badge => badge.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_YPC')?.metadataBadgeRenderer?.label,
+    offerText: badges.find(badge => badge.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_YPC')?.metadataBadgeRenderer?.label,
     channel: channelId && channelName ? { id: channelId, name: channelName } : undefined,
   }
   const videoIds = page?.playlist?.playlist?.contents?.flatMap(entry => entry.playlistPanelVideoRenderer?.videoId ?? []) ?? []
