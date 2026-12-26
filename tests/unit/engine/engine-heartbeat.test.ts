@@ -77,7 +77,7 @@ const startHost = (
       pages.push(page)
       return { frame: page.frame, detach: () => { page.detached = true } }
     },
-    source: async () => AGENT_SOURCE,
+    source: AGENT_SOURCE,
     publish: (name, value) => { published.push([name, value]) },
     lazy: options?.lazy,
     isBackground: options?.isBackground,
@@ -186,7 +186,7 @@ describe('the engine page heartbeat', () => {
         await released
         return { frame: page.frame, detach: () => {} }
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
     })
     // a frame's ids start over with each engine generation, so an old answer would land on the new frame's own call
@@ -227,7 +227,7 @@ describe('the engine page heartbeat', () => {
         await released
         return { frame: page.frame, detach: () => {} }
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
     })
     const bridge = bridgeOf(host)
@@ -272,7 +272,7 @@ describe('the engine page heartbeat', () => {
         },
         detach: () => {},
       }),
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
     })
     const bridge = bridgeOf(host)
@@ -309,7 +309,7 @@ describe('the engine page heartbeat', () => {
         pages.push(page)
         return { frame: page.frame, detach: () => { page.detached = true } }
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
     })
     const bridge = bridgeOf(host)
@@ -344,7 +344,7 @@ describe('the engine page heartbeat', () => {
         const page = enginePage('page-1')
         return { frame: page.frame, detach: () => {} }
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
     })
     const first = bridgeOf(host)
@@ -425,7 +425,7 @@ describe('the engine page heartbeat', () => {
         pages.push(page)
         return { frame: page.frame, detach: () => { page.detached = true } }
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
     })
     const port = host.openBridge()
@@ -483,7 +483,7 @@ describe('the engine page heartbeat', () => {
         pages.push(page)
         return { frame: page.frame, detach: () => { page.detached = true } }
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
     })
     const port = host.openBridge()
@@ -512,7 +512,7 @@ describe('the engine page heartbeat', () => {
         onCloses.push(onClose)
         return { frame: page.frame, detach: () => { page.detached = true } }
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
     })
     const port = host.openBridge()
@@ -547,7 +547,7 @@ describe('the engine page heartbeat', () => {
         const page = enginePage('page-recovered')
         return { frame: page.frame, detach: () => { page.detached = true } }
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
     })
     const port1 = hostRecovering.openBridge()
@@ -562,7 +562,7 @@ describe('the engine page heartbeat', () => {
         attachesTwice += 1
         throw replacedError()
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
     })
     const port2 = hostFailingTwice.openBridge()
@@ -578,43 +578,6 @@ describe('the engine page heartbeat', () => {
     vi.setSystemTime(Date.now() + RETRY_MS)
     await expect(bridge2.call('create', CHALLENGE)).rejects.toThrow(AGENT_UNAVAILABLE)
     expect(attachesTwice).toBe(4)
-  })
-
-  it('starts loading source() in parallel with attach() instead of waiting until attach finishes', async () => {
-    const events: string[] = []
-    let releaseAttach!: () => void
-    let releaseSource!: () => void
-    const attachReady = new Promise<void>((resolve) => { releaseAttach = resolve })
-    const sourceReady = new Promise<void>((resolve) => { releaseSource = resolve })
-    const page = enginePage('page-parallel')
-    const host = createAgentHost({
-      attach: async () => {
-        events.push('attach:start')
-        await attachReady
-        events.push('attach:done')
-        return { frame: page.frame, detach: () => {} }
-      },
-      source: async () => {
-        events.push('source:start')
-        await sourceReady
-        events.push('source:done')
-        return AGENT_SOURCE
-      },
-      publish: () => {},
-    })
-    const port = host.openBridge()
-    opened.push(port)
-    const bridge = agentClient(port)
-    await turn()
-    expect(events).toEqual(['source:start', 'attach:start'])
-
-    releaseSource()
-    releaseAttach()
-    expect((await mintThrough(bridge, 'video-parallel')).token).toBe(mintedBy('page-parallel', 'video-parallel'))
-
-    page.realm().page.answerFetch = async () => new Response(new Uint8Array([9, 8, 7]))
-    const fetched = await bridge.call('fetch', 'https://www.youtube.com/watch?v=x', { method: 'GET' }) as { body: ArrayBuffer }
-    expect([...new Uint8Array(fetched.body)]).toEqual([9, 8, 7])
   })
 
   it('keeps a throttled attachment while isBackground() is true across 5 minutes, probes on foreground, and still replaces a frozen page afterwards', async () => {
@@ -690,7 +653,7 @@ describe('the engine page heartbeat', () => {
         const page = enginePage(`page-${attaches}`)
         return { frame: page.frame, detach: () => { page.detached = true } }
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
       onForeground: (listener) => {
         foregroundListeners.add(listener)
@@ -718,7 +681,7 @@ describe('the engine page heartbeat', () => {
         attaches++
         throw new Error('cloud.attachFrame: offline')
       },
-      source: async () => AGENT_SOURCE,
+      source: AGENT_SOURCE,
       publish: () => {},
       now: () => clock,
       onForeground: (listener) => {

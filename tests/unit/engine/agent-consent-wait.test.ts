@@ -53,7 +53,7 @@ describe('BotGuard calls waiting on fkn.app permission consent', () => {
         },
         detach: () => {},
       }),
-      source: async () => 'agent source',
+      source: 'agent source',
       publish: () => {},
     })
 
@@ -98,7 +98,7 @@ describe('BotGuard calls waiting on fkn.app permission consent', () => {
         },
         detach: () => {},
       }),
-      source: async () => 'agent source',
+      source: 'agent source',
       publish: () => {},
     })
 
@@ -140,7 +140,7 @@ describe('BotGuard calls waiting on fkn.app permission consent', () => {
         },
         detach: () => {},
       }),
-      source: async () => 'agent source',
+      source: 'agent source',
       publish: () => {},
     })
 
@@ -197,7 +197,7 @@ describe('BotGuard calls waiting on fkn.app permission consent', () => {
           detach: () => {},
         }
       },
-      source: async () => 'agent source',
+      source: 'agent source',
       publish: () => {},
     })
 

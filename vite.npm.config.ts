@@ -92,11 +92,6 @@ export default defineConfig({
               priority: 50,
             },
             {
-              name: 'agent-source',
-              test: /src[\\/]engine[\\/]agent-source\./,
-              priority: 50,
-            },
-            {
               // FlyHigh Engine loads only for a person who turned frame generation on (APP-1443)
               name: 'frame-gen',
               test: /src[\\/]player[\\/]frame-gen-host\.|vendor[\\/]flyhigh-engine[\\/]/,

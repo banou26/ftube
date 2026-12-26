@@ -3,6 +3,7 @@ import type { AgentCancel, AgentControl, AgentRequest, AgentResponse, EngineRepo
 import { hasActiveVideoPlayback, startPlatform, waitForBroker } from './platform'
 import { readAuthSource, readSignedIn } from './signed-in'
 import { AGENT_INSTALL, AGENT_PAGE_ORIGIN, AGENT_PAGE_URL, DIRECT_STATES, ENGINES, MINT_KINDS } from './agent-protocol'
+import { agentSource } from './agent-source'
 
 /** What the host needs of an attached engine page: the part of `@fkn/lib`'s `Frame` it calls. */
 export type AgentFrame = {
@@ -18,7 +19,7 @@ export type AgentHostOptions = {
   /** Mounts a fresh frame and attaches the engine page in it; `detach` removes it. */
   attach: (onClose: () => void) => Promise<{ frame: AgentFrame, detach: () => void }>
   /** The agent bundle with its install call, as one classic script. */
-  source: () => Promise<string>
+  source: string
   publish: (name: 'ytMint' | 'ytEngine' | 'ytDirect', value: string) => void
   now?: () => number
   /** Defer attaching the hidden FKN frame until `warm()` or the first bridged agent call. */
@@ -201,21 +202,16 @@ export const createAgentHost = ({
     for (const listener of installedListeners) listener()
   }
 
-  const install = async (frame: AgentFrame, prefetchedSource?: Promise<string>) => {
+  const install = async (frame: AgentFrame) => {
     const current = ++generation
     dropAgent()
     setAwaitingConsent(false)
     setState('attaching')
     const channel = new MessageChannel()
     try {
-      const content = await (prefetchedSource ?? source())
-      if (current !== generation) {
-        channel.port1.close()
-        return
-      }
       setAwaitingConsent(true)
       try {
-        await frame.addScriptTag({ content, sourceUrl: AGENT_SOURCE_URL })
+        await frame.addScriptTag({ content: source, sourceUrl: AGENT_SOURCE_URL })
       } finally {
         if (current === generation) setAwaitingConsent(false)
       }
@@ -247,8 +243,6 @@ export const createAgentHost = ({
     attachment = undefined
     setAwaitingConsent(false)
     setState('attaching')
-    const prefetchedSource = source()
-    void prefetchedSource.catch(() => {})
     try {
       const next = await attach(() => {
         if (id === attachmentId) void attachAgain()
@@ -259,7 +253,7 @@ export const createAgentHost = ({
       }
       attachment = next
       next.frame.on('document', () => { if (attachment === next) void install(next.frame) })
-      await install(next.frame, prefetchedSource)
+      await install(next.frame)
     } catch (error) {
       if (current !== generation) return
       if (!retriedReplacement && error instanceof Error && error.message.startsWith(BROKER_REPLACED_PREFIX)) {
@@ -423,7 +417,7 @@ export const startAgentHost = (options?: { lazy?: boolean }) => {
   host = {
     ...createAgentHost({
       attach: (onClose) => attachEnginePage(signedIn, onClose),
-      source: () => import('./agent-source').then(({ agentSource }) => agentSource(location.origin)),
+      source: agentSource(location.origin),
       publish: (name, value) => { document.documentElement.dataset[name] = value },
       // Cloud signed-in sessions need the frame on FTube's jar immediately for pageCookie() and the session lane;
       // browser-session auth uses the extension directly and attaches ephemerally only for BotGuard minting.
