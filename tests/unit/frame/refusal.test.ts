@@ -223,7 +223,8 @@ describe('a refused video', () => {
   })
 
   it('tells one for where it was asked from, by the country or by the address, from every other', () => {
-    expect([OTHER_COUNTRY, NO_VPN].map(refusesPlace)).toEqual([true, true])
+    const area = { playabilityStatus: { status: 'UNPLAYABLE', reason: 'Video unavailable', errorScreen: { playerErrorMessageRenderer: { subreason: { simpleText: 'This program is blocked in your area' } } } } }
+    expect([OTHER_COUNTRY, NO_VPN, area].map(refusesPlace)).toEqual([true, true, true])
     const film = { playabilityStatus: { status: 'UNPLAYABLE', reason: 'Video unavailable', errorScreen: { playerErrorMessageRenderer: { subreason: { simpleText: 'This video is not available' } } } } }
     expect([MEMBERS_ONLY, AGE_GATE, PRIVATE, DELETED, COMING, film, { playabilityStatus: { status: 'OK' } }, {}].filter(refusesPlace)).toEqual([])
   })
