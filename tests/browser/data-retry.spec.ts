@@ -38,7 +38,8 @@ const failureShown = async (page: Page, scope: Locator = page.locator('main')) =
   const alert = scope.getByRole('alert')
   await expect(alert.locator('p')).toHaveText(OFFLINE_LINE, { timeout: 120_000 })
   await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
-  await expect(page.locator('main')).not.toContainText(/status code|youtubei|JSON|Couldn/)
+  // A suggested video's title or a comment can contain "Couldn't" or "JSON".
+  await expect(alert).not.toContainText(/status code|youtubei|JSON|Couldn/)
   return alert
 }
 
