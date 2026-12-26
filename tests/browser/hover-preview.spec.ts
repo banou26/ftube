@@ -82,6 +82,13 @@ test('a press that began before the preview came up opens the video, however lon
   await expect(page).toHaveURL(/\/watch\?v=dockvid0001$/)
 })
 
+test('a preview under a resting mouse stops once a finger scrolls the page', async ({ page }) => {
+  const card = await hoverResult(page)
+  // Windows says nothing of the mouse then, as an imitated finger makes Chrome do
+  await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointercancel', { pointerType: 'touch', bubbles: true })))
+  await expect(card.locator('video')).toHaveCount(0)
+})
+
 const seconds = (clock: string) => clock.split(':').reduce((total, part) => total * 60 + Number(part), 0)
 
 const countSeeks = async (page: Page, card: Locator) => {

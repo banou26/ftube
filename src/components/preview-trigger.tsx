@@ -75,6 +75,16 @@ export const usePreviewActivation = ({ canPreview, hovered, hoverEnabled }: {
     if (refocus) triggerRef.current?.focus()
   }, [])
 
+  // a finger that scrolls leaves the mouse at rest where it was, and says nothing to the card that goes away under it
+  const [scrolledAway, setScrolledAway] = useState(false)
+  useEffect(() => {
+    setScrolledAway(false)
+    if (!effectiveHovered) return
+    const onCancel = (event: PointerEvent) => { if (event.pointerType === 'touch') setScrolledAway(true) }
+    document.addEventListener('pointercancel', onCancel)
+    return () => document.removeEventListener('pointercancel', onCancel)
+  }, [effectiveHovered])
+
   useEffect(() => {
     if (!canPreview && keyboardActive) stopKeyboard(false)
   }, [canPreview, keyboardActive, stopKeyboard])
@@ -141,7 +151,7 @@ export const usePreviewActivation = ({ canPreview, hovered, hoverEnabled }: {
   }
 
   return {
-    active: canPreview && (effectiveHovered || keyboardActive),
+    active: canPreview && ((effectiveHovered && !scrolledAway) || keyboardActive),
     keyboardActive,
     triggerRef,
     toggleKeyboard,
