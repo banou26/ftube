@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { freeLine, noteLineSpeed, noteStart } from '../../../src/engine/slow-start'
 import {
+  autoCeiling,
   buildQualityOptions,
   estimatedWatchHeight,
   formatQualityLabel,
@@ -324,6 +325,50 @@ describe('estimatedWatchHeight', () => {
     expect(estimatedWatchHeight(1440, 900, 'default')).toBe(780)
     expect(estimatedWatchHeight(844, 390, 'default')).toBe(360)
     expect(estimatedWatchHeight(390, 844, 'fullscreen')).toBe(360)
+  })
+})
+
+describe('autoCeiling', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const pictures = [2160, 1440, 1080, 720, 480, 360].map(height => ({ width: Math.round(height * 16 / 9), height }))
+  const player = (clientWidth: number, clientHeight: number, devicePixelRatio = 1, objectFit = 'contain') => ({
+    clientWidth,
+    clientHeight,
+    ownerDocument: { defaultView: { devicePixelRatio, getComputedStyle: () => ({ objectFit }) } },
+  }) as unknown as HTMLVideoElement
+
+  it('takes the smallest picture that fills the video\'s place, and leaves the bars beside it out', () => {
+    // a phone of 1080x2400 held sideways, in full screen and beside the page, and upright
+    expect(autoCeiling(pictures, player(914, 412, 2.625))).toBe(1080)
+    expect(autoCeiling(pictures, player(540, 243, 2.625))).toBe(720)
+    expect(autoCeiling(pictures, player(411, 231, 2.625))).toBe(720)
+    // a laptop of 1512x982 points at two pixels each, and a screen of 2560x1440
+    expect(autoCeiling(pictures, player(1512, 982, 2))).toBe(2160)
+    expect(autoCeiling(pictures, player(2560, 1440))).toBe(1440)
+  })
+
+  it('takes nine tenths for enough, and sets no ceiling where not even the largest is', () => {
+    expect(autoCeiling(pictures, player(1920, 1200))).toBe(1080)
+    expect(autoCeiling(pictures, player(2130, 1198))).toBe(1080)
+    expect(autoCeiling(pictures, player(2140, 1204))).toBe(1440)
+    expect(autoCeiling(pictures, player(5120, 2880))).toBe(Infinity)
+  })
+
+  it('counts an upright picture by its width, and the whole box where the video fills it', () => {
+    const upright = pictures.map(({ width, height }) => ({ width: height, height: width }))
+    expect(autoCeiling(upright, player(411, 731, 2.625))).toBe(1080)
+    expect(autoCeiling(pictures, player(390, 390, 1, 'cover'))).toBe(360)
+    expect(autoCeiling(pictures, player(900, 900, 1, 'cover'))).toBe(1080)
+  })
+
+  it('stays at 480p for somebody who saves data, from the first piece on', () => {
+    vi.stubGlobal('navigator', { connection: { saveData: true } })
+    expect(autoCeiling(pictures, player(914, 412, 2.625))).toBe(480)
+    expect(autoCeiling(pictures, player(300, 169))).toBe(360)
+    expect(openingAutoMaxHeight(1080, 1080, 0)).toBe(480)
+    expect(openingAutoMaxHeight(1080, 1080, 30)).toBe(480)
+    expect(openingAutoMaxHeight(360, 360, 0)).toBe(360)
   })
 })
 

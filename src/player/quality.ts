@@ -193,6 +193,25 @@ export const estimatedWatchHeight = (width: number, height: number, theater: The
   return Math.max(360, Math.round(Math.min(width * 9 / 16, height - 120)))
 }
 
+/** Nobody sees what a picture has beyond nine tenths of the place it fills. */
+const ENOUGH = 0.9
+
+/** Where Auto stays for somebody who saves data, by Android's Data Saver, which Chrome hands on. */
+const SAVER_HEIGHT = 480
+const savesData = () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true
+
+/**
+ * The height that Auto may go up to: that of the smallest of the pictures that is enough for the place the video fills on the screen,
+ * the bars beside it left out. Of an upright picture it is the width, as Shaka counts it.
+ */
+export const autoCeiling = (pictures: readonly { width: number, height: number }[], video: HTMLVideoElement) => {
+  const view = video.ownerDocument.defaultView ?? window
+  const fit = view.getComputedStyle(video).objectFit === 'cover' ? Math.max : Math.min
+  const enough = pictures.filter(({ width, height }) =>
+    fit(video.clientWidth / width, video.clientHeight / height) * view.devicePixelRatio * ENOUGH <= 1)
+  return Math.min(savesData() ? SAVER_HEIGHT : Infinity, ...enough.map(({ width, height }) => Math.min(width, height)))
+}
+
 /**
  * Caps auto-selected opening segment height near 720p (in device px) while snapping mid-tier desktop
  * viewports (>480 CSS px tall) up to 720p so segment 0 matches the 720p prewarm format instead of
@@ -203,6 +222,7 @@ export const estimatedWatchHeight = (width: number, height: number, theater: The
  */
 export const openingAutoMaxHeight = (elementHeight: number, cssHeight: number, startTime: number) => {
   if (lineIsBusy() || lineWasSlow()) return 360
+  if (savesData()) return Math.min(SAVER_HEIGHT, elementHeight)
   if (startTime !== 0) return elementHeight
   if (cssHeight > 480) return 720
   return Math.min(720, elementHeight)

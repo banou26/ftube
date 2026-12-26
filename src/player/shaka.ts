@@ -12,6 +12,7 @@ import { codecsOf, SEGMENT_CANCELLED } from '../frame/protocol'
 import { normalizeQualityHeight, qualityTierHeight } from '../frame/quality-tier'
 import { markStartup } from '../perf'
 import { indexAudioLayouts, retainAudioCodecs } from './audio-layout'
+import { createAutoQuality } from './auto-quality'
 import { buildQualityOptions, resolveQualityHeight } from './quality'
 import { createPinnedQualityGuard, pickFallbackFormat } from './pinned-quality'
 import { createStallWatch, isStreamRefusal, isTerminalSessionError, VOD_STALLED } from './restart'
@@ -710,6 +711,7 @@ export const startShakaPlayback = async ({
       // Ignore navigator.connection.downlink so Brave/Chromium privacy caps do not drag Auto startup to 144p;
       // Shaka still adapts down from measured segment transfer rates on slow links.
       abr: { restrictToElementSize: true, useNetworkInformation: false, defaultBandwidthEstimate: 2_000_000 },
+      abrFactory: createAutoQuality,
       manifest: { disableVideo: soundOnly },
       streaming: {
         bufferingGoal,
