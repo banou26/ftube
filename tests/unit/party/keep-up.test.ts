@@ -137,6 +137,22 @@ it('is with the leader as soon as it plays, whatever it had to load for, and aft
   expect(video).toMatchObject({ jumps: 4, playbackRate: 1 })
 })
 
+it('is with the leader at once where the browser starts the video only at a press', async () => {
+  const video = new FakeVideo(200)
+  video.ahead = 5
+  video.paused = true
+  const { play } = video
+  video.play = () => Promise.reject(new DOMException('not allowed', 'NotAllowedError'))
+  const { behind } = guest(video, 100)
+  await pass(1_600)
+  expect(video.paused).toBe(true)
+  expect(behind()).toBeGreaterThan(0.5)
+  video.play = play
+  await video.play()
+  await pass(1_100)
+  expect(Math.abs(behind())).toBeLessThan(0.1)
+})
+
 it('puts a video that stopped to load for two seconds where the leader is', async () => {
   const video = new FakeVideo(200)
   const { behind, setPlayer } = guest(video, 100)

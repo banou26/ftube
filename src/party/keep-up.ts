@@ -64,8 +64,9 @@ export const keepUp = (video: HTMLVideoElement, videoId: string, follow: Pick<Pa
       video.currentTime = video.duration
       return
     }
-    // a start or a jump is behind by the time that it took to load, which one more jump closes at no cost where that is loaded
-    const lands = landing && !video.seeking && isLoaded(video, there.time)
+    // a start or a jump is behind by the time that it took to load, which one more jump closes at no cost where that is loaded.
+    // Some browsers leave the start to a press
+    const lands = landing && video.paused === there.paused && !video.seeking && isLoaded(video, there.time)
     const { pause, seek } = link.follow(there, exact || lands)
     landing = !lands && (landing || seek !== undefined)
     if (pause) paused()
