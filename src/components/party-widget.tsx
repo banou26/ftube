@@ -1,9 +1,10 @@
-import type { TargetedEvent } from 'preact'
+import type { ComponentChildren, TargetedEvent } from 'preact'
 import type { PartyEndReason, PartyMember, PartyStore } from '../party'
 
 import { css } from '@emotion/react'
 import { Check, Copy, ListPlus, LogOut, Play, Radio, UserRound, Users } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { createContext } from 'preact'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 import { defaultName } from '@banou/social/names'
 
@@ -25,12 +26,6 @@ const rootStyle = css`
   display: flex;
   align-items: center;
   flex: none;
-
-  &.idle {
-    @media (max-width: 656px) {
-      display: none;
-    }
-  }
 `
 
 const triggerStyle = css`
@@ -271,36 +266,58 @@ export const failMessage = (code: string): string => {
 /** The people in the room, whoever leads first. */
 export const hostFirst = (roster: readonly PartyMember[]) => [...roster].sort((a, b) => Number(b.leader) - Number(a.leader))
 
-/** Header control for starting, sharing, following, and leaving a Watch Together session. */
-export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
-  const state = useParty(store)
+type Opener = 'tip' | 'more' | 'room'
+
+const usePanel = (store: PartyStore) => {
+  const room = useParty(store)
+  // The party page can still say "You left". The header only keeps an ended room that needs attention.
+  const state = room.status === 'ended' && room.reason === 'left' ? { status: 'idle' as const } : room
+  const [from, show] = useState<Opener>()
+  const more = useRef<HTMLButtonElement>(null)
+  const tip = useRef<HTMLButtonElement>(null)
+  return { store, state, from, show, more, tip }
+}
+
+const PartyPanel = createContext<ReturnType<typeof usePanel> | undefined>(undefined)
+export const usePartyPanel = () => useContext(PartyPanel)!
+
+/** More and the rotating tip open the same panel. The room takes over its anchor when it starts. */
+export const PartyPanelProvider = ({ store = party, children }: { store?: PartyStore, children: ComponentChildren }) => (
+  <PartyPanel.Provider value={usePanel(store)}>{children}</PartyPanel.Provider>
+)
+
+export const PartyWidget = () => {
+  const { state, store, from, show, more, tip } = usePartyPanel()
   usePartyPresence(store)
   const following = useFollowing(store)
   const suggested = useSuggestions(store).length
   const playing = usePlayerSession()
-  const [open, setOpen] = useState(false)
+  const open = from !== undefined
+  const idle = state.status === 'idle'
   const [copied, setCopied] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
+  const status = useRef<HTMLButtonElement>(null)
+  const triggerRef = idle ? from === 'tip' ? tip : more : status
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const prevStatusRef = useRef(state.status)
+  const wasIdle = useRef(idle)
 
   const close = useCallback(() => {
-    setOpen(false)
+    show(undefined)
     // A button such as Decline can remove its own row before the panel closes.
     const active = document.activeElement
     if (active === document.body || panelRef.current?.contains(active)) triggerRef.current?.focus()
-  }, [])
-  useDismiss({ open, onClose: close, rootRef, panelRef, triggerRef })
+  }, [show, triggerRef])
+  useDismiss({ open, onClose: close, rootRef: triggerRef === more ? panelRef : triggerRef, panelRef, triggerRef })
 
   useEffect(() => () => clearTimeout(copyTimer.current), [])
 
-  // Close the popover only when transitioning out of an active/connecting room back to idle.
-  useEffect(() => {
-    if (prevStatusRef.current !== 'idle' && state.status === 'idle') setOpen(false)
-    prevStatusRef.current = state.status
-  }, [state.status])
+  useLayoutEffect(() => {
+    if (!wasIdle.current && idle && open) {
+      show(undefined)
+      if (document.activeElement === document.body || panelRef.current?.contains(document.activeElement)) more.current?.focus()
+    }
+    wasIdle.current = idle
+  }, [idle, more, open, show])
 
   const invite = state.status === 'active' ? state.invite : undefined
   const lastInvite = useRef(invite)
@@ -318,10 +335,6 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
     } catch {}
   }
 
-  const onTrigger = () => {
-    setOpen((value) => !value)
-  }
-
   const active = state.status === 'active'
   const leads = active && state.isLeader
   const viewers = active ? state.members.length : 0
@@ -330,26 +343,28 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
     ? (leads ? 'Hosting' : following ? 'Following' : 'Party')
     : state.status === 'joining'
       ? 'Joining…'
-      : ended
-        ? 'Party ended'
-        : 'Watch together'
+      : 'Party ended'
 
   return (
-    <div css={rootStyle} className={state.status === 'idle' ? 'idle' : undefined} ref={rootRef}>
-      <button
-        ref={triggerRef}
-        type='button'
-        css={triggerStyle}
-        className={active ? 'live' : ended ? 'ended' : undefined}
-        aria-haspopup='dialog'
-        aria-expanded={open}
-        onClick={onTrigger}
-      >
-        {active ? <Radio size={18} strokeWidth={1.75} /> : <Users size={18} strokeWidth={1.75} />}
-        <span className='label'>{label}</span>
-        {active ? <span className='count'>{viewers}</span> : undefined}
-        {leads && suggested ? <span className='suggested' role='img' aria-label={formatCount(suggested, 'suggested video')} /> : undefined}
-      </button>
+    <>
+      {!idle && (
+        <div css={rootStyle}>
+          <button
+            ref={status}
+            type='button'
+            css={triggerStyle}
+            className={active ? 'live' : ended ? 'ended' : undefined}
+            aria-haspopup='dialog'
+            aria-expanded={open}
+            onClick={() => show(open ? undefined : 'room')}
+          >
+            {active ? <Radio size={18} strokeWidth={1.75} /> : <Users size={18} strokeWidth={1.75} />}
+            <span className='label'>{label}</span>
+            {active ? <span className='count'>{viewers}</span> : undefined}
+            {leads && suggested ? <span className='suggested' role='img' aria-label={formatCount(suggested, 'suggested video')} /> : undefined}
+          </button>
+        </div>
+      )}
       {open
         ? (
           <Popup label='Watch together' role='dialog' align='end' anchor={triggerRef} panelRef={panelRef}>
@@ -375,7 +390,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                       <div className='title'>{state.invite ? 'Joining room…' : 'Starting room…'}</div>
                       <div className='message'>Setting up your shared room and invite link.</div>
                       <div className='actions'>
-                        <button type='button' onClick={() => { void store.leave(); close() }}>Cancel</button>
+                        <button type='button' onClick={() => void store.leave()}>Cancel</button>
                       </div>
                     </>
                   )
@@ -461,7 +476,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                           <Link href={PARTY_PATH} onClick={close}>
                             Manage
                           </Link>
-                          <button type='button' className='danger' onClick={() => { void store.leave(); close() }}>
+                          <button type='button' className='danger' onClick={() => void store.leave()}>
                             <LogOut size={14} strokeWidth={1.75} />
                             Leave room
                           </button>
@@ -487,7 +502,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                                   Start a new room
                                 </button>
                               )}
-                            <button type='button' onClick={() => { store.dismiss(); close() }}>
+                            <button type='button' onClick={() => store.dismiss()}>
                               Dismiss
                             </button>
                           </div>
@@ -498,7 +513,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
           </Popup>
         )
         : undefined}
-    </div>
+    </>
   )
 }
 

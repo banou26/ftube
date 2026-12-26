@@ -7,7 +7,7 @@ import { defaultName } from '@banou/social/names'
 import { installEngineHook } from './mock-engine'
 import { installMockSocial, NOTHING, readSocialCalls, setMockAccess, tellMockAccess } from './mock-social'
 import { createRelayRoom, RELAY_INVITE } from './relay-room'
-import { answerLookups, expect, hideFknNotice, test } from './test'
+import { answerLookups, expect, hideFknNotice, openWatchTogether, test } from './test'
 import { installTwoMinutes } from './two-minutes'
 
 type Options = { settings?: object, loaded?: number, social?: MockAccess, rosterAfter?: number, clock?: boolean, phone?: boolean }
@@ -90,7 +90,7 @@ const namesItsVideo = (page: Page) =>
 const startRoom = async ({ page, now }: Awaited<ReturnType<typeof openViewer>>) => {
   await page.goto('/watch?v=dockvid0001')
   await expect.poll(async () => (await now()).time, { timeout: 60_000 }).toBeGreaterThan(0.5)
-  await page.getByRole('button', { name: /Watch together/ }).click()
+  await openWatchTogether(page)
   await page.getByRole('button', { name: 'Start a room', exact: true }).click()
   await expect(page.getByRole('button', { name: /Hosting/ })).toBeVisible()
   await namesItsVideo(page)
@@ -204,9 +204,12 @@ test.describe('watching together', () => {
       const { party } = await import(path) as typeof import('../../src/party')
       party.setName('DJ Host')
     })
-    const third = await openViewer(browser, room, 'third')
+    const third = await openViewer(browser, room, 'third', { settings: { suggestExtension: false } })
     await third.page.goto(`/party#${RELAY_INVITE}`)
     await expect.poll(() => read(third), { timeout: 60_000 }).toEqual(['Watching with DJ Host'])
+    const guestHeader = third.page.getByRole('banner')
+    await expect(guestHeader.getByRole('button', { name: /Following/ })).toBeInViewport()
+    await expect(guestHeader.locator('.pill')).toHaveCount(0)
     await guest.page.reload()
     await expect(guest.page.getByRole('button', { name: /Following/ })).toBeVisible({ timeout: 60_000 })
     await host.page.getByRole('button', { name: /Hosting/ }).click()
@@ -718,7 +721,7 @@ test.describe('watching together', () => {
     await host.page.getByRole('link', { name: 'FTube home', exact: true }).first().click()
     const mini = host.page.getByRole('complementary', { name: 'Miniplayer' })
     await expect(mini).toBeVisible()
-    await host.page.getByRole('button', { name: /Watch together/ }).click()
+    await openWatchTogether(host.page)
     await host.page.getByRole('button', { name: 'Start a room', exact: true }).click()
     await namesItsVideo(host.page)
     await host.page.keyboard.press('Escape')

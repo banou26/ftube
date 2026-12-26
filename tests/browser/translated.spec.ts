@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { installMockPartyRooms } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
-import { expect, hideFknNotice, test } from './test'
+import { expect, hideFknNotice, openWatchTogether, test } from './test'
 
 /** Does to the page what Chrome's own translator does: each text is taken off it for one in two <font>s, here in capitals, also what comes later. */
 const translate = (page: Page) => page.evaluate(() => {
@@ -41,7 +41,7 @@ test('a page that the browser translates goes on saying what is so', async ({ pa
   await expect(page.locator('[data-caption-overlay]')).toHaveAttribute('translate', 'no')
   await expect(page.locator('[data-player-root] .time font')).toHaveCount(0)
 
-  await page.getByRole('button', { name: /^watch together/i }).click()
+  await openWatchTogether(page)
   const panel = page.getByRole('dialog', { name: 'Watch together' })
   await expect(panel).toContainText('START A ROOM')
   await panel.getByRole('button', { name: /start a room/i }).click()

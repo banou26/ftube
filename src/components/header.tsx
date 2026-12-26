@@ -16,7 +16,7 @@ import { ExtensionNotice, useExtensionExposed } from './extension-notice'
 import { HeaderMenu } from './header-menu'
 import { MOBILE_SEARCH_MAX_WIDTH, registerHeaderSearchFocus, setMobileSearchOpen, useMobileSearchOpen } from './mobile-search'
 import { NotificationsMenu } from './notifications-menu'
-import { PartyWidget } from './party-widget'
+import { PartyPanelProvider, PartyWidget } from './party-widget'
 import { PHONE_SIDEWAYS } from './phone-navigation'
 import { readSavedSearchFilters, searchQueryHref } from './search-filters'
 import { splitSuggestion } from './suggestion'
@@ -1069,10 +1069,12 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
         {kbNav ? <kbd className='open-search-kbd' aria-hidden='true' data-kb-nav-hint='search'>/</kbd> : undefined}
       </button>
       <div className='end'>
-        <ExtensionNotice />
-        <DownloadsMenu />
-        <PartyWidget store={partyStore} />
-        <HeaderMenu compact={compact} />
+        <PartyPanelProvider store={partyStore}>
+          <ExtensionNotice />
+          <DownloadsMenu />
+          <PartyWidget />
+          <HeaderMenu compact={compact} />
+        </PartyPanelProvider>
         <HeaderAccount compact={compact} />
       </div>
     </header>

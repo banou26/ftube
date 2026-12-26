@@ -67,6 +67,11 @@ export const extensionArrives = (page: Page) => page.evaluate(() => {
   document.dispatchEvent(new CustomEvent('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY', { detail: { enabled: true } }))
 })
 
+export const openWatchTogether = async (page: Page) => {
+  await page.getByRole('banner').getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Watch together$/i }).click()
+}
+
 export const pressSignIn = (page: Page) =>
   page.getByRole('banner').getByRole('button', { name: 'Sign in', exact: true }).click()
 

@@ -6,7 +6,7 @@ import { installKeptPlayback } from './kept-playback'
 import { installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
 import { createRelayRoom, RELAY_INVITE } from './relay-room'
-import { answerLookups, expect, hideFknNotice, test as base } from './test'
+import { answerLookups, expect, hideFknNotice, openWatchTogether, test as base } from './test'
 
 // Firefox as LibreWolf sets it: a video starts by a press on it alone, also one without sound. With `what` 1 it refuses only sound,
 // as every Firefox does. The runner hands every browser the config's launch options, so Chrome's are cleared.
@@ -133,7 +133,7 @@ test('a friend in a party is with the host after one press', async ({ page }) =>
     await expect.poll(async () => (await now(host)).time, { timeout: 60_000 }).toBeGreaterThan(0.5)
     // its 16 seconds go round
     await player(host).locator('video').evaluate((video: HTMLVideoElement) => { video.loop = true })
-    await host.getByRole('button', { name: /Watch together/ }).click()
+    await openWatchTogether(host)
     await host.getByRole('button', { name: 'Start a room', exact: true }).click()
     await expect(host.getByRole('button', { name: /Hosting/ })).toBeVisible()
 

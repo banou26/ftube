@@ -1,7 +1,7 @@
 import type { Browser, Page } from '@playwright/test'
 
 import { installMockPlayback } from './mock-playback'
-import { answerLookups, expect, hideFknNotice, test } from './test'
+import { answerLookups, expect, hideFknNotice, openWatchTogether, test } from './test'
 import { installTwoMinutes } from './two-minutes'
 
 const newViewer = async (browser: Browser) => {
@@ -26,7 +26,7 @@ const plays = async (page: Page) => {
   await expect.poll(() => page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime), { timeout: 60_000 }).toBeGreaterThan(0.5)
 }
 
-const partyButton = (page: Page) => page.getByRole('button', { name: /Watch together|Hosting|Following|Joining|Party ended/ })
+const partyButton = (page: Page) => page.getByRole('button', { name: /Hosting|Following|Joining|Party ended/ })
 
 test('shows a short error on /party for a malformed invite link', async ({ page }) => {
   const errors: string[] = []
@@ -59,7 +59,7 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
     await host.page.goto('/')
 
     // Host starts a party from the header control and copies the fragment invite link.
-    await partyButton(host.page).click()
+    await openWatchTogether(host.page)
     await host.page.getByRole('button', { name: 'Start a room', exact: true }).click()
     await expect(partyButton(host.page)).toHaveText(/Hosting.*1/, { timeout: 60_000 })
     const inviteInput = host.page.getByRole('textbox', { name: 'Invite link' })
@@ -176,7 +176,7 @@ test('a host that reloads goes on hosting, also when somebody opens the link mea
   const [host, guest, third] = [await newViewer(browser), await newViewer(browser), await newViewer(browser)]
   try {
     await host.page.goto('/watch?v=dockvid0001')
-    await partyButton(host.page).click()
+    await openWatchTogether(host.page)
     await host.page.getByRole('button', { name: 'Start a room', exact: true }).click()
     await expect(partyButton(host.page)).toHaveText(/Hosting.*1/, { timeout: 60_000 })
     const inviteLink = await host.page.getByRole('textbox', { name: 'Invite link' }).inputValue()

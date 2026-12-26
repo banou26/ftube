@@ -144,8 +144,9 @@ const rootStyle = css`
 `
 
 export const Menu = (
-  { trigger, children, label, align = 'end', side, class: className, panelClass, panelCss, onOpenChange, suspendDismiss }: {
+  { trigger, buttonRef, children, label, align = 'end', side, class: className, panelClass, panelCss, onOpenChange, suspendDismiss }: {
     trigger: MenuTrigger
+    buttonRef?: RefObject<HTMLButtonElement | null>
     children: ComponentChildren
     label: string
     align?: 'start' | 'end'
@@ -161,7 +162,8 @@ export const Menu = (
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
+  const ownRef = useRef<HTMLButtonElement>(null)
+  const triggerRef = buttonRef ?? ownRef
   const entry = useRef<'first' | 'last'>('first')
   const typeahead = useRef({ buffer: '', at: 0 })
   const notify = useRef(onOpenChange)
@@ -338,7 +340,7 @@ export const MenuItem = (
     initialFocus?: boolean
     trailingIcon?: IconComponent
     closeOnSelect?: boolean
-    onSelect?: () => void
+    onSelect?: (event: MouseEvent) => void
     href?: string
     ariaLabel?: string
   },
@@ -384,8 +386,8 @@ export const MenuItem = (
             ;(event.currentTarget as HTMLElement).click()
           }
         }}
-        onClick={() => {
-          onSelect?.()
+        onClick={(event: MouseEvent) => {
+          onSelect?.(event)
           if (dismisses) menu?.close()
         }}
       >
@@ -407,11 +409,11 @@ export const MenuItem = (
       aria-keyshortcuts={ariaKeyShortcuts}
       data-menu-label={menuLabel}
       data-menu-initial-focus={initialFocus ? 'true' : undefined}
-      onClick={() => {
+      onClick={(event: MouseEvent) => {
         if (disabled) return
         // before the select, which may move the focus on, as the sign-in dialog of an installed app does
         if (dismisses) menu?.close()
-        onSelect?.()
+        onSelect?.(event)
       }}
     >
       {body}

@@ -5,7 +5,7 @@ import { installEngineHook } from './mock-engine'
 import { installMockPartyRooms, MOCK_PARTY_INVITE } from './mock-party-rooms'
 import { failPlayback, installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
-import { expect, exposeExtension, hideFknNotice, test } from './test'
+import { expect, exposeExtension, hideFknNotice, openWatchTogether, test } from './test'
 
 const WORDS = /^Videos stop within a minute in this (?:app|browser)/
 
@@ -93,7 +93,7 @@ test('the link of a party has its invite', async ({ page }) => {
   await catchCopies(page)
   await installMockPartyRooms(page)
   await open(page)
-  await page.getByRole('button', { name: /Watch together/ }).click()
+  await openWatchTogether(page)
   await page.getByRole('button', { name: 'Start a room', exact: true }).click()
   await expect(page.getByRole('button', { name: /Hosting/ })).toBeVisible()
   await page.keyboard.press('Escape')

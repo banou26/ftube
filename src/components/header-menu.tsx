@@ -14,6 +14,7 @@ import { updateSettings, useSetting } from '../settings'
 import { signIn } from '../sign-in'
 import { useExtensionExposed } from './extension-notice'
 import { FknMark } from './fkn-mark'
+import { usePartyPanel } from './party-widget'
 import { useBackCloses } from './ui/back-closes'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
@@ -83,6 +84,7 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
   const kbNav = useSetting('keyboardNavigation')
   const settingsChord = chordForRoute('/settings')
   const fkn = useFkn()
+  const room = usePartyPanel()
   const session = useSession()
   const signInHere = !useExtensionExposed() && !readSignedIn() && !session.signedIn
   const panelRef = useRef<HTMLDivElement>(null)
@@ -136,7 +138,16 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
         ariaKeyShortcuts={kbNav ? GLOBAL_SHORTCUTS.shortcutsDialog.ariaKeyShortcuts : undefined}
         onSelect={onShortcuts}
       />
-      <MenuItem icon={Groups} label='Watch together' href='/party' />
+      <MenuItem
+        icon={Groups}
+        label='Watch together'
+        href='/party'
+        onSelect={(event: MouseEvent) => {
+          if (room.state.status !== 'idle') return
+          event.preventDefault()
+          room.show('more')
+        }}
+      />
       {compact && (
         <>
           <MenuSeparator />
@@ -158,6 +169,7 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
 
 /** The compact header keeps Settings in More when the search box collapses. */
 export const HeaderMenu = ({ compact }: { compact: boolean }) => {
+  const room = usePartyPanel()
   const [shortcuts, setShortcuts] = useState(false)
   const closeShortcuts = useCallback(() => setShortcuts(false), [])
 
@@ -176,6 +188,7 @@ export const HeaderMenu = ({ compact }: { compact: boolean }) => {
     <>
       <Menu
         label='More'
+        buttonRef={room.more}
         trigger={
           <button type='button' className='icon-button' aria-label='More'>
             <More size={24} />

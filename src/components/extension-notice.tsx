@@ -1,6 +1,6 @@
 import { css } from '@emotion/react'
-import { Gauge, Link2, Palette, SlidersHorizontal, Zap } from 'lucide-react'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { Gauge, Link2, Palette, SlidersHorizontal, Users, Zap } from 'lucide-react'
+import { useEffect, useState } from 'preact/hooks'
 import { useLocation } from 'wouter'
 
 import { promptExtensionInstall } from '../engine/platform'
@@ -10,6 +10,7 @@ import { settingsHref } from '../routes/settings-sections'
 import { getSettings, updateSettings, useSetting } from '../settings'
 import { signIn } from '../sign-in'
 import { useYoutubeLinks, YOUTUBE_LINK_HOSTS, YOUTUBE_LINK_REASON } from '../url-handlers'
+import { usePartyPanel } from './party-widget'
 import { showToast } from './ui/toast'
 
 // the marketing page rather than a store listing: it picks the right store per browser, so this app never carries an extension id
@@ -161,14 +162,17 @@ type Offer = { label: string, icon: typeof Zap, run: () => void }
 
 const HeaderTips = ({ offer, busy }: { offer?: Offer, busy: boolean }) => {
   const [, navigate] = useLocation()
-  const button = useRef<HTMLButtonElement>(null)
+  const { state, from, show, tip: button } = usePartyPanel()
   const [index, setIndex] = useState(0)
-  const tips = offer ? [offer, ...features] : features
-  const tip = tips[index]!
+  const together = { label: 'Watch together', icon: Users, run: () => show(from === 'tip' ? undefined : 'tip') }
+  const choices = offer ? [offer, ...features] : features
+  const tips = state.status === 'idle' ? [...choices, together] : choices
+  const tip = tips[index % tips.length]!
+  const expanded = tip === together && from === 'tip'
   const Icon = tip.icon
 
   useEffect(() => {
-    if (busy) return
+    if (busy || expanded) return
     const timer = setInterval(() => {
       const target = button.current
       if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -176,7 +180,7 @@ const HeaderTips = ({ offer, busy }: { offer?: Offer, busy: boolean }) => {
       setIndex(current => (current + 1) % tips.length)
     }, 15_000)
     return () => clearInterval(timer)
-  }, [busy, tips.length])
+  }, [busy, expanded, tips.length])
 
   return (
     <div css={style}>
@@ -186,6 +190,8 @@ const HeaderTips = ({ offer, busy }: { offer?: Offer, busy: boolean }) => {
         className='pill'
         aria-label={tip.label}
         aria-disabled={busy || undefined}
+        aria-haspopup={tip === together ? 'dialog' : undefined}
+        aria-expanded={tip === together ? expanded : undefined}
         onClick={() => {
           if (busy) return
           if ('href' in tip) navigate(tip.href)

@@ -32,6 +32,14 @@ test('uses real links across header menu, settings navigation, guide, search fil
   const partyItem = page.getByRole('menuitem', { name: 'Watch together', exact: true })
   await expect(partyItem).toHaveAttribute('href', '/party')
   expect(await partyItem.evaluate(el => el.tagName)).toBe('A')
+  const [partyTab] = await Promise.all([
+    context.waitForEvent('page'),
+    partyItem.click({ modifiers: [NEW_TAB_MODIFIER] }),
+  ])
+  await expect(partyTab).toHaveURL(/\/party$/)
+  await partyTab.close()
+  await expect(page).toHaveURL(/\/privacy$/)
+  await expect(page.getByRole('dialog', { name: 'Watch together' })).toHaveCount(0)
   await page.getByRole('menuitem', { name: /Appearance:/ }).click()
   const customItem = page.getByRole('menuitem', { name: 'Custom appearance', exact: true })
   await expect(customItem).toHaveAttribute('href', '/settings?section=appearance')

@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { installMockPlayback } from './mock-playback'
-import { expect, hideFknNotice, test } from './test'
+import { expect, hideFknNotice, openWatchTogether, test } from './test'
 
 const leaveCard = async (page: Page, card: Locator) => {
   const box = (await card.boundingBox())!
@@ -187,7 +187,7 @@ test('a card preview keeps its sound while a party plays in the miniplayer, whic
   try {
     await host.goto('/watch?v=dockvid0001')
     await expect.poll(async () => (await videoState(host)).watch?.audible, { timeout: 60_000 }).toBe(true)
-    await host.getByRole('button', { name: 'Watch together' }).click()
+    await openWatchTogether(host)
     await host.getByRole('button', { name: 'Start a room', exact: true }).click()
     await guest.goto(await host.getByRole('textbox', { name: 'Invite link' }).inputValue({ timeout: 30_000 }))
     await expect.poll(async () => (await videoState(guest)).watch?.audible, { timeout: 60_000 }).toBe(true)

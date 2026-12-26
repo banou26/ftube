@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { installEngineHook } from './mock-engine'
 import { installMockPartyRooms } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
-import { expect, hideFknNotice, test } from './test'
+import { expect, hideFknNotice, openWatchTogether, test } from './test'
 
 /* The chat of a party, open or not, lies on nothing one presses in the player (APP-2466). T goes from the default view to theater mode, then to
    the one that fills the window. */
@@ -29,7 +29,7 @@ for (const [name, width, height, presses, live] of [
     for (let press = 0; press < presses; press += 1) await page.keyboard.press('t')
     await expect(page.locator('[data-watch-player-stage]')).toHaveAttribute('data-watch-player-stage', presses === 2 ? 'full' : presses || width < 1000 ? 'wide' : 'beside')
 
-    await page.getByRole('button', { name: /^Watch together/ }).click()
+    await openWatchTogether(page)
     await page.getByRole('button', { name: 'Start a room', exact: true }).click()
     const chat = page.locator('[data-party-chat-root]')
     await expect(chat).toBeAttached({ timeout: 30_000 })

@@ -2,10 +2,12 @@ import type { PartyMember, PartyState, PartyStore, Suggestion } from '../../../s
 
 import { css, Global } from '@emotion/react'
 import { render } from 'preact'
+import { Client, Provider } from 'urql'
 import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 
-import { PartyWidget } from '../../../src/components/party-widget'
+import { HeaderMenu } from '../../../src/components/header-menu'
+import { PartyPanelProvider, PartyWidget } from '../../../src/components/party-widget'
 import { createPartyStore } from '../../../src/party/store'
 import { partyOf } from '../../party-state'
 
@@ -121,7 +123,12 @@ export const mountPartyWidgetHarness = () => {
     <Router hook={hook} searchHook={searchHook}>
       <Global styles={themeStyles} />
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <PartyWidget store={store} />
+        <Provider value={new Client({ url: '/party-harness', exchanges: [] })}>
+          <PartyPanelProvider store={store}>
+            <PartyWidget />
+            <HeaderMenu compact={false} />
+          </PartyPanelProvider>
+        </Provider>
       </div>
     </Router>,
     host,

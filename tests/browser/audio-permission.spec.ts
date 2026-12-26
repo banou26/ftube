@@ -4,7 +4,7 @@ import { installKeptPlayback } from './kept-playback'
 import { installEngineHook } from './mock-engine'
 import { installMockPartyRooms } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
-import { expect, hideFknNotice, test } from './test'
+import { expect, hideFknNotice, openWatchTogether, test } from './test'
 
 const VIDEO_ID = 'dQw4w9WgXcQ'
 
@@ -100,7 +100,7 @@ restrictedTest('the press that starts a party gives the sound back: Chrome stops
   await waitForGestureFreePlayback(page)
   const prompt = page.getByRole('region', { name: 'Audio permission' })
   await expect(prompt).toBeVisible()
-  await page.getByRole('button', { name: /^Watch together/ }).click()
+  await openWatchTogether(page)
   // a press on the page alone is not one for the sound
   await expect(prompt).toBeVisible()
   await page.getByRole('button', { name: 'Start a room', exact: true }).click()

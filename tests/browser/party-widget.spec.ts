@@ -38,8 +38,8 @@ test('makes Watch Together room creation, connecting state, playback control cop
   const host = await mount(page)
 
   // 1. Opening Watch Together while idle explains playback rules and does NOT silently create a room.
-  const trigger = host.getByRole('button', { name: /Watch together/ })
-  await trigger.click()
+  await host.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Watch together' }).click()
   const dialog = page.getByRole('dialog', { name: 'Watch together', exact: true })
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText('The host controls playback and video switching; guests stay in sync.')
@@ -94,8 +94,9 @@ test('makes Watch Together room creation, connecting state, playback control cop
 test('opened with a key, the panel is reached by Tab', async ({ page }) => {
   await page.goto('/privacy')
   const host = await mount(page)
-  await host.getByRole('button', { name: /Watch together/ }).focus()
-  await page.keyboard.press('Enter')
+  const trigger = host.getByRole('button', { name: 'More' })
+  await trigger.press('Enter')
+  await page.getByRole('menuitem', { name: 'Watch together' }).press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Watch together', exact: true })
   await expect(dialog).toBeFocused()
   await page.keyboard.press('Tab')
@@ -110,11 +111,10 @@ test('opened with a key, the panel is reached by Tab', async ({ page }) => {
   await page.keyboard.press('Tab')
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
-  const trigger = host.getByRole('button', { name: /Watch together/ })
   await expect(trigger).toBeFocused()
 
   await page.evaluate(invite => window.__partyWidgetHarness?.setParty('peer-host', ['peer-host', 'peer-guest'], invite), VALID_INVITE)
-  await page.keyboard.press('Enter')
+  await host.getByRole('button', { name: /Hosting/ }).press('Enter')
   const leave = dialog.getByRole('button', { name: 'Leave room' })
   for (let i = 0; i < 12 && !await leave.evaluate(button => button === document.activeElement); i++) await page.keyboard.press('Tab')
   await expect(leave).toBeFocused()
