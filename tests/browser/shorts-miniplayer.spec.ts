@@ -226,11 +226,13 @@ test('continues an active Short in a vertical 9:16 miniplayer on leave, supports
   ).toBeGreaterThanOrEqual(Math.max(1.0, dockedTimeBeforeExpand - 0.5))
 
   // Leaving Shorts while paused does NOT spawn a miniplayer.
+  const closing = await resumedVideo.elementHandle()
   await page.locator('[data-short-id="shortvid001"][data-active="true"] .top-bar').getByRole('button', { name: 'Pause', exact: true }).click()
   await expect.poll(() => resumedVideo.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
   await expect(mini).toHaveCount(0)
+  expect(await closing!.evaluate(el => ['muted', 'volume'].filter(key => Object.hasOwn(el, key)))).toEqual([])
 
   // Play a Short again, dock on Home, and verify Close miniplayer shuts it down cleanly.
   await page.getByRole('link', { name: 'Shorts', exact: true }).click()

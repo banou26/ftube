@@ -22,6 +22,7 @@ import type { UpNext } from './up-next'
 // must stay type-only: a value import puts the on-demand shaka chunk back in the entry
 import type { startShakaPlayback } from './shaka'
 
+import { borrowPress } from '@banou/ponyfill/media-element'
 import { AlertCircle, Play, Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
 import { cannotStart, FKN_SILENT, isComing, playbackRefusal, UNPLAYABLE, YOUTUBE_REFUSES } from '../frame/protocol'
@@ -40,7 +41,6 @@ import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from '.
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
 import { CLEAR_POSTER, showFirstFrame } from './clear-poster'
 import { followRefusal } from './coming'
-import { borrowPress } from './document-pip'
 import { PlaybackVideo } from './playback-video'
 import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-early'
 import { warmShaka } from './prefetch'
@@ -608,11 +608,11 @@ const VideoPlayer = (
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null)
   const bindVideo = useCallback((node: HTMLVideoElement | null) => {
-    if (node) borrowPress(node)
     videoRef.current = node
     setVideoElement(node)
     onVideoElement?.(node)
   }, [onVideoElement])
+  useLayoutEffect(() => videoElement ? borrowPress(videoElement) : undefined, [videoElement])
   // the leader of a party says where the others are
   const [opensAt] = useState(() => startAt ?? (isEmbed || isShort || clip || party.follow.leads(videoId) ? undefined : placeOf(videoId)) ?? 0)
   const resumeAt = useRef(opensAt)
