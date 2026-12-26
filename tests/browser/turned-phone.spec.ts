@@ -114,6 +114,18 @@ test('a Short\'s comments show two of them at once on a phone on its side', asyn
   await expect(page.locator('.compact-scroll')).toHaveCount(0)
 })
 
+test('a Short has the whole height of a phone on its side', async ({ page }) => {
+  await setInsets(page, { right: CAMERA, bottom: 20, left: CAMERA })
+  await setupShortsRoutes(page)
+  await page.goto('/shorts/shortvid001')
+  const short = page.locator('[data-active="true"] [data-shorts-player-root]')
+  await expect(short).toBeVisible()
+  await expect(page.locator('[data-phone-bar]')).toHaveCount(0)
+  await expect(page.locator('header[data-site-header]')).toBeHidden()
+  await expect.poll(async () => (await short.boundingBox())!.height).toBeGreaterThan(338 * 0.9)
+  await expect(short).toBeInViewport({ ratio: 1 })
+})
+
 test('a party\'s chat stands over the player\'s buttons on a phone on its side, whole', async ({ page }) => {
   await createRelayRoom().seat(page, 'me')
   await openVideo(page)

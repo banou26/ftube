@@ -22,12 +22,12 @@ import { useChannelSpeed } from './channel-speed'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { AmbientBars } from './ambient-glow'
 import { AudioPermissionPrompt } from './audio-prompt'
+import { captionBase, CaptionOverlay, drawsOwnCaptions, nativeCueStyle } from './caption-overlay'
 import { captionDeclarations } from './caption-style'
 import { CLEAR_POSTER, showFirstFrame } from './clear-poster'
 import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-early'
 import { isTypingTarget } from './controls'
 import { borrowPress } from './document-pip'
-import { pictureOf } from './end-screen-layout'
 import { getFullscreenElement, isVideoFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { GetExtension } from './get-extension'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
@@ -35,7 +35,7 @@ import { NoConnection, useLineGone } from './no-connection'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { warmShaka } from './prefetch'
 import { toRate } from './rates'
-import { isStreamRefusal } from './restart'
+import { createRestartBudget, isStreamRefusal } from './restart'
 import { ShortsScrubber } from './shorts-scrubber'
 import { keepVoice, planPlayerSettingsSync } from './settings-sync'
 import { ShortsOptionsMenu } from './shorts-menu'
@@ -85,9 +85,7 @@ const playerStyle = css`
       background: linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent);
     }
 
-    video::-webkit-media-text-track-container {
-      transform: translateY(-2.4rem);
-    }
+    .caption-layer { bottom: 2.4rem; }
   }
 
   video,
@@ -108,10 +106,8 @@ const playerStyle = css`
     -webkit-touch-callout: none;
   }
 
-  /* Lifts native WebVTT cues above the bottom metadata overlay and scrubber. */
-  video::-webkit-media-text-track-container {
-    transform: translateY(calc(-1 * var(--caption-lift, 13.6rem)));
-  }
+  /* over the names and the seek bar at the foot */
+  .caption-layer { bottom: var(--caption-lift, 13.6rem); }
 
   .poster {
     position: absolute;
@@ -379,18 +375,6 @@ const VolumeIcon = ({ muted, volume }: { muted: boolean, volume: number }) => {
 const ACTIVE_BUFFER_GOAL = 30
 const PRELOAD_BUFFER_GOAL = 4
 
-// Chrome sizes cues to 5% of the smaller side of the picture drawn, not of the element
-const captionBase = (video: HTMLVideoElement) => {
-  const picture = pictureOf(video)
-  return 0.05 * Math.min(picture.width, picture.height)
-}
-
-const captionStyle = (declarations: string) => css`
-  video::cue {
-    ${declarations};
-  }
-`
-
 /**
  * The Shorts player.
  *
@@ -533,7 +517,7 @@ const ShortsPlayer = (
   // whether a menu was open as the pointer went down, since the press closes it before the click comes
   const openAtPress = useRef(false)
   const [attempt, setAttempt] = useState(0)
-  const failures = useRef(0)
+  const restarts = useMemo(() => createRestartBudget(2), [videoId])
   const [captionTracks, setCaptionTracks] = useState<CaptionTrack[]>([])
   const captionTracksRef = useRef<CaptionTrack[]>([])
   captionTracksRef.current = captionTracks
@@ -551,15 +535,27 @@ const ShortsPlayer = (
   const [audioTrackId, setAudioTrackId] = useState<string | undefined>(undefined)
   const selectAudioRef = useRef<((trackId: string | undefined, drc: boolean) => Promise<void>) | undefined>(undefined)
   const [cueStyle, setCueStyle] = useState('')
+  const [captionBaseSize, setCaptionBaseSize] = useState(0)
 
   useEffect(() => {
-    if (!shouldLoad) failures.current = 0
+    if (!shouldLoad) restarts.reset()
   }, [shouldLoad])
+
+  // one that failed while it was loaded ahead is asked for anew once it is seen
+  useEffect(() => {
+    if (!active || !status) return
+    restarts.reset()
+    setAttempt((value) => value + 1)
+  }, [active])
 
   useEffect(() => {
     const video = videoRef.current
     if (!video || !active) return
-    const update = () => setCueStyle(captionDeclarations(getSettings(), captionBase(video)))
+    const update = () => {
+      const base = captionBase(video)
+      setCaptionBaseSize(base)
+      setCueStyle(captionDeclarations(getSettings(), base))
+    }
     update()
     const observer = new ResizeObserver(update)
     observer.observe(video)
@@ -630,17 +626,24 @@ const ShortsPlayer = (
         return
       }
       failing = true
-      // a try over a line that is gone tells nothing
-      const hopeless = isStreamRefusal(error) && endsEarly() ? ENDS_EARLY : cannotStart(error)
-      if (hopeless || !await lineIsToBlame()) failures.current += 1
-      if (abort.signal.aborted) return
-      if (hopeless || failures.current > 2) {
-        setStatus(hopeless ?? (isStreamRefusal(error) ? YOUTUBE_REFUSES : fknIsSilent() ? FKN_SILENT : UNPLAYABLE))
+      const tryAgain = (wait: number) => { retryTimer = setTimeout(() => setAttempt((value) => value + 1), wait) }
+      if (isStreamRefusal(error)) {
+        // one refused before it played was not cut off
+        const early = endsEarly() && video.currentTime > 0
+        const wait = early ? undefined : restarts.refused()
+        setStatus(early ? ENDS_EARLY : wait === undefined ? YOUTUBE_REFUSES : `${YOUTUBE_REFUSES}. Trying again`)
+        if (wait !== undefined) tryAgain(wait)
         return
       }
-      retryTimer = setTimeout(() => {
-        if (!abort.signal.aborted) setAttempt((value) => value + 1)
-      }, 400)
+      const hopeless = cannotStart(error)
+      // a try over a line that is gone tells nothing
+      const lineGone = !hopeless && await lineIsToBlame()
+      if (abort.signal.aborted) return
+      if (hopeless || (!lineGone && !restarts.spend())) {
+        setStatus(hopeless ?? (fknIsSilent() ? FKN_SILENT : UNPLAYABLE))
+        return
+      }
+      tryAgain(400)
     }
     const shakaModule = warmShaka()
     void shakaModule.catch(() => {})
@@ -1290,7 +1293,8 @@ const ShortsPlayer = (
   return (
     <div
       ref={rootRef}
-      css={cueStyle ? [playerStyle, captionStyle(cueStyle)] : playerStyle}
+      css={[playerStyle, nativeCueStyle(cueStyle)]}
+      className={drawsOwnCaptions(videoEl) ? undefined : 'custom-captions'}
       data-shorts-player-root=''
       onPointerDown={(event: TargetedPointerEvent<HTMLDivElement>) => {
         openAtPress.current = menuOpen || songOpen
@@ -1337,6 +1341,9 @@ const ShortsPlayer = (
           if (canAdvance && !video.error) onNext?.()
         }}
       />
+      {videoEl && active && !visibleStatus && !drawsOwnCaptions(videoEl)
+        ? <CaptionOverlay video={videoEl} cueStyle={cueStyle} baseSize={captionBaseSize} controlsVisible={false} docked={false} draggable={false} persist={false} />
+        : undefined}
       {active && !visibleStatus && (!hasFrame || lineGone) ? <div className='spinner' /> : undefined}
       {active ? <NoConnection gone={lineGone} /> : undefined}
       {active && longPress.boosted ? <SpeedBoostPill placement='shorts' /> : undefined}
@@ -1352,7 +1359,7 @@ const ShortsPlayer = (
                   className='retry'
                   onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
                     event.stopPropagation()
-                    failures.current = 0
+                    restarts.reset()
                     setAttempt((value) => value + 1)
                   }}
                 >

@@ -4,6 +4,9 @@ import { css } from '@emotion/react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { updateSettings, useSetting } from '../settings'
+import { pictureOf } from './end-screen-layout'
+import { isVideoFullscreen } from './fullscreen'
+import { isVideoInPip } from './pip'
 import {
   CAPTION_CONTROLS_INSET_REM,
   CAPTION_LINE_HEIGHT,
@@ -94,6 +97,30 @@ const layerStyle = css`
     pointer-events: none;
   }
 `
+
+/** Whether the browser's own player shows `video`, in picture-in-picture or over an iPhone's whole screen, and draws its lines. */
+export const drawsOwnCaptions = (video: HTMLVideoElement | null | undefined) => isVideoInPip(video) || isVideoFullscreen(video)
+
+/** How the lines look that the browser draws, which nobody sees under the overlay's (`custom-captions`). */
+export const nativeCueStyle = (declarations: string) => css`
+  video::cue {
+    ${declarations};
+  }
+
+  &.custom-captions video::cue {
+    visibility: hidden;
+    opacity: 0;
+    color: transparent;
+    background-color: transparent;
+    text-shadow: none;
+  }
+`
+
+/** Chrome sizes cues to 5% of the smaller side of the picture drawn, not of the element. */
+export const captionBase = (video: HTMLVideoElement) => {
+  const picture = pictureOf(video)
+  return 0.05 * Math.min(picture.width, picture.height)
+}
 
 const cueLookStyle = (declarations: string) => css`
   .caption-cue,

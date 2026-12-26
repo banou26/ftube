@@ -333,7 +333,7 @@ const MainApp = () => {
   const backdropActive = isPageBackgroundActive(pageBackground, bgScope, bgImage.status)
   const easterEggOverlay = useEasterEggOverlay()
   const showPhoneBar = tiny && !easterEggOverlay.open && location !== '/easter-egg'
-    && !(isWatch && (shortViewport || theater === 'fullscreen'))
+    && !((isWatch || isShorts) && shortViewport) && !(isWatch && theater === 'fullscreen')
 
   useLayoutEffect(() => {
     const root = document.documentElement

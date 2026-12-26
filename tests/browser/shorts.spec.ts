@@ -397,6 +397,35 @@ test('active Short sets document.title and updates when moving to the next Short
   await expect(page).toHaveTitle('Vertical Short Two - FTube')
 })
 
+// Firefox has nothing that lifts the lines it draws itself, so they lay at the very foot there, under the title
+test('a Short\'s subtitles stand over the name of its channel, drawn by the page', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await page.goto('/shorts/shortvid001')
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  await expect(slide.locator('.byline')).toBeVisible({ timeout: 30_000 })
+  await playing(slide)
+  await slide.locator('video').evaluate((video: HTMLVideoElement) => {
+    const track = video.addTextTrack('subtitles', 'English', 'en')
+    track.mode = 'showing'
+    Object.defineProperty(track, 'activeCues', { get: () => [new VTTCue(0, 60, 'A line of subtitles')] })
+    track.dispatchEvent(new Event('cuechange'))
+  })
+  const line = slide.locator('[data-caption-cue]')
+  await expect(line).toHaveText('A line of subtitles')
+  const [subtitle, channel, picture] = await Promise.all([line, slide.locator('.byline'), slide.locator('video')].map(async part => (await part.boundingBox())!))
+  expect(subtitle!.y + subtitle!.height).toBeLessThan(channel!.y)
+  expect(subtitle!.y).toBeGreaterThan(picture!.y + picture!.height / 2)
+  // an iPhone's own full screen shows nothing of the page
+  for (const [mode, drawn] of [['inline', 1], ['fullscreen', 0], ['inline', 1]] as const) {
+    await slide.locator('video').evaluate((video, mode) => {
+      Object.defineProperty(video, 'webkitPresentationMode', { configurable: true, value: mode })
+      video.dispatchEvent(new Event('webkitpresentationmodechanged'))
+    }, mode)
+    await expect(line).toHaveCount(drawn)
+    await expect(slide.locator('.custom-captions')).toHaveCount(drawn)
+  }
+})
+
 test('captions toggle in Shorts top bar turns captions on and off with zero page errors', async ({ page }) => {
   const pageErrors: Error[] = []
   page.on('pageerror', error => pageErrors.push(error))

@@ -175,7 +175,7 @@ const style = css`
 
   /* a video has the whole window there, and only a search that is being typed lies over it */
   @media ${PHONE_SIDEWAYS} {
-    html:has([data-watch-player-stage]) &:not(:has(input:focus)) { display: none; }
+    html:has([data-watch-player-stage], [data-short-id]) &:not(:has(input:focus)) { display: none; }
   }
 
   html[data-page-backdrop='true'] &:not(.transparent) {
@@ -665,6 +665,14 @@ const style = css`
     .sign-in {
       font-size: 1.3rem;
     }
+  }
+
+  /* a phone with the browser's text at double size: the name gives way, never a button */
+  @media (max-width: 15em) {
+    .start, .brand, .brand > a { min-width: 0; }
+    .brand > a { overflow: hidden; }
+    .search-box { padding-left: 0.8rem; }
+    .search-box .clear, .search-box:focus-within .search-icon { display: none; }
   }
 `
 

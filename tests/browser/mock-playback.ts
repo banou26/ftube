@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import type { EndScreenElement } from '../../src/frame/end-screen'
 import type { AudioTrack } from '../../src/frame/protocol'
@@ -138,9 +138,7 @@ const installVideoController = (video, options) => {
       listeners.clear()
     },
   }
-  if (options.preview) {
-    video.addEventListener('mock-preview-failure', () => options.onError(new Error('Preview unavailable')), { signal: options.signal })
-  }
+  video.addEventListener('mock-failure', (event) => options.onError(new Error(event.detail)), { signal: options.signal })
   const begin = () => {
     if (options.signal?.aborted) return
     hasFrame = true
@@ -301,6 +299,10 @@ export const keepFknAway = async (page: Page) => {
   return () => page.route('https://fkn.app/**', route =>
     route.fulfill({ contentType: 'text/html', body: '<script>parent.postMessage("here", "*")</script>' }))
 }
+
+/** What plays in `video` fails there with `words`. */
+export const failPlayback = (video: Locator, words: string) =>
+  video.evaluate((element, detail) => { element.dispatchEvent(new CustomEvent('mock-failure', { detail })) }, words)
 
 /** Reject inside the frame so the real frame logger, player and retry budget all see the same error. */
 export const rejectFramePlayback = async (page: Page, message: string) => {

@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test'
 
-import { STREAM_REFUSED } from '../../src/frame/protocol'
+import { STREAM_REFUSED, YOUTUBE_REFUSES } from '../../src/frame/protocol'
 import { installEngineHook } from './mock-engine'
 import { installMockPartyRooms, MOCK_PARTY_INVITE } from './mock-party-rooms'
-import { installMockPlayback } from './mock-playback'
+import { failPlayback, installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
 import { expect, exposeExtension, hideFknNotice, test } from './test'
 
@@ -101,26 +101,39 @@ test('the link of a party has its invite', async ({ page }) => {
   await expect.poll(() => copied(page)).toBe(`${new URL(page.url()).origin}/party?v=dockvid0001#${MOCK_PARTY_INVITE}`)
 })
 
+const REFUSED = `${STREAM_REFUSED} (SABR stream status 2 after 3 attempts)`
+
 for (const [kind, path, root, setUp] of [
   ['video', '/watch?v=dockvid0001', '[data-player-root]', (page: Page) => installMockPlayback(page, { waitsForEngine: true })],
   ['Short', '/shorts/shortvid001', '[data-shorts-player-root]', setupShortsRoutes],
 ] as const) {
-  test(`a ${kind} that has stopped there says so at once, with the way out in place of Retry`, async ({ page }) => {
+  test(`a ${kind} that stops there says so at once, with the way out in place of Retry`, async ({ page }) => {
+    await withoutWorkers(page)
+    await hideFknNotice(page)
+    await setUp(page)
+    await page.goto(path)
+    const player = page.locator(root).first()
+    const video = player.locator('video').first()
+    await expect.poll(() => video.evaluate((video: HTMLVideoElement) => video.currentTime), { timeout: 60_000 }).toBeGreaterThan(0.2)
+    await failPlayback(video, REFUSED)
+    await expect(player.locator('.playback-status, .status')).toHaveText('Videos stop within a minute in this browserCopy link')
+    await expect(player.getByRole('button', { name: 'Copy link' })).toBeVisible()
+  })
+
+  test(`a ${kind} that YouTube refuses before it plays says that there too`, async ({ page }) => {
     await withoutWorkers(page)
     await hideFknNotice(page)
     await setUp(page)
     await installEngineHook(page, ({ words }) => ({
       call: ({ method, args, next }) => {
         if (method !== 'openPlayback') return next(...args)
-        document.documentElement.dataset.asked = String(Number(document.documentElement.dataset.asked ?? 0) + 1)
         throw new Error(words)
       },
-    }), { words: `${STREAM_REFUSED} (SABR stream status 2 after 3 attempts)` })
+    }), { words: REFUSED })
     await page.goto(path)
     const player = page.locator(root).first()
-    await expect(player.locator('.playback-status, .status')).toHaveText('Videos stop within a minute in this browserCopy link', { timeout: 30_000 })
-    await expect(player.getByRole('button', { name: 'Copy link' })).toBeVisible()
-    if (kind === 'video') await expect(page.locator('html')).toHaveAttribute('data-asked', '1')
+    await expect(player.locator('.playback-status, .status')).toContainText(`${YOUTUBE_REFUSES}. Trying again`, { timeout: 30_000 })
+    await expect(player.getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
   })
 }
 

@@ -14,6 +14,7 @@ import { DataFailure } from '../components/data-failure'
 import { dismissChannel, dismissVideo, undismissChannel, undismissVideo, useDismissed } from '../components/dismissed-videos'
 import { formatCompact, parseWatchStartSeconds, safeDecode } from '../components/format'
 import { LinkImageCover } from '../components/link-image-cover'
+import { PHONE_SIDEWAYS } from '../components/phone-navigation'
 import { RateGlyph, useRateVideo } from '../components/rate-video'
 import { SaveDialog } from '../components/save-menu'
 import ShareDialog from '../components/share-dialog'
@@ -560,6 +561,11 @@ const style = css`
       width: 2.8rem;
       height: 2.8rem;
     }
+  }
+
+  /* The Short has the whole height there, without the header (components/header.tsx) and the bar. */
+  @media ${PHONE_SIDEWAYS} {
+    html:has(& [data-short-id]) { --header-height: 0px; }
   }
 
   /* Landscape phone viewports have plenty of horizontal room beside the 9:16 stage: lay the rail out in two short columns beside it. */

@@ -107,6 +107,7 @@ const installVideoController = (video, options) => {
       if (video.__mockTimer === timer) video.__mockTimer = undefined
     },
   }
+  video.addEventListener('mock-failure', (event) => options.onError(new Error(event.detail)), { signal: options.signal })
   queueMicrotask(() => {
     if (options.signal?.aborted) return
     video.dispatchEvent(new Event('loadedmetadata'))
