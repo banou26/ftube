@@ -100,14 +100,19 @@ export const throughFkn = async <Answer>(request: Promise<Answer>) => {
   return answer
 }
 
-// when something came for each playback, by its session
 const broughtAt = new Map<string, number>()
 
-/** Tells that a bit of a piece came from there just now for a playback. Over a slow line every other answer waits behind it. */
-export const noteFkn = (sessionId: string) => {
+/** Headers tell us the line works. Only bytes of a segment count toward its player's progress. */
+export const noteFkn = (sessionId?: string) => {
   noteLine()
-  broughtAt.set(sessionId, Date.now())
-  silentSince &&= Date.now()
+  const now = Date.now()
+  if (silentSince !== undefined) silentSince = now
+  if (!sessionId) return
+  // A long visit can open hundreds of previews. Discard old sessions when a new one starts.
+  if (!broughtAt.has(sessionId)) {
+    for (const [id, at] of broughtAt) if (now - at >= SILENT_MS) broughtAt.delete(id)
+  }
+  broughtAt.set(sessionId, now)
 }
 
 /** Whether a piece for this playback is on its way from there, however slowly. */

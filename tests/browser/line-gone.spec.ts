@@ -15,13 +15,13 @@ type Line = 'gone' | 'slow' | 'silent' | 'refused' | 'fine'
 type Told = { opened: number, engines: number, line: Line }
 
 /** Opens a page whose video, for the real Shaka, has its first seconds and nothing after them, or not even opens. */
-const openOver = async (page: Page, path: string, { line, opens = true }: { line: Line, opens?: boolean }) => {
+const openOver = async (page: Page, path: string, { line, opens = true, holdFirst = false }: { line: Line, opens?: boolean, holdFirst?: boolean }) => {
   let now = line
   await hideFknNotice(page)
   await (path.startsWith('/shorts') ? setupShortsRoutes(page) : installMockPlayback(page))
   await page.unroute('**/src/player/shaka.ts*')
   await installKeptPlayback(page)
-  await installEngineHook(page, ({ line, opens }) => {
+  await installEngineHook(page, ({ line, opens, holdFirst }) => {
     const told: Told = { opened: 0, engines: 0, line }
     Object.assign(window, { told })
     return {
@@ -30,7 +30,7 @@ const openOver = async (page: Page, path: string, { line, opens = true }: { line
         told.engines = generation
         // the Short after it opens too
         if (method === 'openPlayback' && location.href.includes(args[0] as string)) told.opened += 1
-        const waits = method === 'openPlayback' ? !opens : method === 'requestSegment' && request.range.start > 30_000
+        const waits = method === 'openPlayback' ? !opens : method === 'requestSegment' && (holdFirst || request.range.start > 30_000)
         // over a line that is fine, a start that fails like this takes a new engine
         if (waits && told.line === 'gone') throw new Error(method === 'openPlayback' ? 'youtube: playback startup timed out' : 'Request failed with error code 7: Could not connect to server')
         while (waits && told.line === 'slow') {
@@ -49,7 +49,7 @@ const openOver = async (page: Page, path: string, { line, opens = true }: { line
         return next(...args)
       },
     }
-  }, { line, opens })
+  }, { line, opens, holdFirst })
   await page.route(url => url.pathname === '/', (route) => {
     if (route.request().method() !== 'HEAD' || (now !== 'gone' && now !== 'slow')) return route.fallback()
     // behind all that a slow line has to bring first
@@ -57,7 +57,7 @@ const openOver = async (page: Page, path: string, { line, opens = true }: { line
   })
   await page.goto(path)
   // on a busy machine it can say so before the video begins as well
-  if (opens) await expect.poll(async () => (await shown(page)).currentTime, { timeout: 40_000 }).toBeGreaterThan(1)
+  if (opens && !holdFirst) await expect.poll(async () => (await shown(page)).currentTime, { timeout: 40_000 }).toBeGreaterThan(1)
   return {
     comesBack: async () => {
       now = 'fine'
@@ -121,6 +121,18 @@ for (const [name, path, opens] of [['a video', '/watch?v=dockvid0001', true], ['
     expect(await line.told()).toMatchObject({ opened: 1, engines: 1 })
   })
 }
+
+test('a first piece that keeps arriving slowly outlasts the startup timer without starting over', async ({ page }) => {
+  await page.clock.install()
+  const line = await openOver(page, '/watch?v=dockvid0001', { line: 'slow', holdFirst: true })
+  await expect(page.locator('html')).toHaveAttribute('data-frame-progress', 'body', { timeout: 40_000 })
+  // Past even the longer timeout when the page itself loaded slowly.
+  await page.clock.runFor(185_000)
+  expect((await shown(page)).currentTime).toBe(0)
+  await line.comesBack()
+  await expect.poll(async () => (await shown(page)).currentTime, { timeout: 20_000 }).toBeGreaterThan(1)
+  expect(await line.told()).toMatchObject({ opened: 1, engines: 1 })
+})
 
 test('a video opened while the line is gone is asked for until it comes, and says why it does not', async ({ page }) => {
   const line = await openOver(page, '/watch?v=dockvid0001', { line: 'gone', opens: false })

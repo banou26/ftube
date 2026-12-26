@@ -109,7 +109,8 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
     const onProgress = (phase: string) => {
       if (closed || !pending.has(id)) return
       document.documentElement.dataset.frameProgress = phase
-      if (phase === 'headers' || phase === 'body') noteFkn((args[0] as SegmentRequest).sessionId)
+      if (phase === 'headers') noteFkn()
+      if (phase === 'body') noteFkn((args[0] as SegmentRequest).sessionId)
       armTimeout(id, request)
     }
     const run = method === 'requestSegment'
