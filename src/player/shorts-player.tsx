@@ -22,6 +22,7 @@ import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } fro
 import { AmbientBars } from './ambient-glow'
 import { AudioPermissionPrompt } from './audio-prompt'
 import { captionDeclarations } from './caption-style'
+import { CLEAR_POSTER, showFirstFrame } from './clear-poster'
 import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-early'
 import { isTypingTarget } from './controls'
 import { borrowPress } from './document-pip'
@@ -1307,9 +1308,11 @@ const ShortsPlayer = (
       <video
         key={attempt}
         ref={bindVideo}
+        poster={hasFrame ? undefined : CLEAR_POSTER}
         playsInline
         preload='auto'
         loop={!canAdvance}
+        onLoadedMetadata={(event: TargetedEvent<HTMLVideoElement>) => showFirstFrame(event.currentTarget)}
         onPlay={() => { playingToEnd.current = true }}
         onPause={(event: TargetedEvent<HTMLVideoElement>) => {
           // Natural completion sends pause before ended. A deliberate pause cancels advancement.

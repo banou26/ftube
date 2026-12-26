@@ -37,6 +37,7 @@ import { fknIsSilent, lineIsToBlame } from '../engine/line'
 import { freeLine, lineIsBusy, startedSlowly } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
+import { CLEAR_POSTER, showFirstFrame } from './clear-poster'
 import { followRefusal } from './coming'
 import { borrowPress } from './document-pip'
 import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-early'
@@ -2403,11 +2404,13 @@ const VideoPlayer = (
       <video
         key={attempt}
         ref={bindVideo}
+        poster={hasFrame ? undefined : CLEAR_POSTER}
         playsInline={embed?.playsInline ?? true}
         preload='auto'
         loop={useNativeLoop}
         disablePictureInPicture={isChromeless || embed?.allowPip === false}
         disableRemotePlayback={isChromeless || embed?.allowPip === false}
+        onLoadedMetadata={(event: TargetedEvent<HTMLVideoElement>) => showFirstFrame(event.currentTarget)}
         onLoadedData={() => setHasFrame(true)}
         onPlaying={() => {
           setHasFrame(true)
