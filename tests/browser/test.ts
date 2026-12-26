@@ -117,16 +117,17 @@ export const test = base.extend({
  * 2026-11-06, status 1 once the agent names plain Chrome).
  */
 export const plainTest = test.extend<object, object>({
-  userAgent: async ({ browser }, use) => {
+  userAgent: async ({ browser, browserName }, use) => {
+    if (browserName !== 'chromium') return use(undefined)
     await use(`Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36`)
   },
   browser: [async ({ playwright, browserName, headless, launchOptions }, use) => {
-    const browser = await playwright[browserName].launch({
-      ...launchOptions,
-      headless,
+    // Linux WebKit stops before opening a page if it receives Chromium flags.
+    const options = browserName === 'chromium' ? {
       args: [...(launchOptions.args ?? []), '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-blink-features=AutomationControlled'],
       ignoreDefaultArgs: ['--enable-automation'],
-    })
+    } : {}
+    const browser = await playwright[browserName].launch({ ...launchOptions, headless, ...options })
     await use(browser)
     await browser.close()
   }, { scope: 'worker' }],

@@ -257,10 +257,11 @@ test('subtitles can be dragged around the player, persist across reloads, and re
 
   // A plain click on the caption window toggles playback without moving the caption box.
   const boxBeforeClick = (await captionWindow.boundingBox())!
-  await page.mouse.click(boxBeforeClick.x + boxBeforeClick.width / 2, boxBeforeClick.y + boxBeforeClick.height / 2)
-  expect(await page.locator('video').evaluate(video => (video as HTMLVideoElement).paused)).toBe(!wasPaused)
-  await page.mouse.click(boxBeforeClick.x + boxBeforeClick.width / 2, boxBeforeClick.y + boxBeforeClick.height / 2)
-  expect(await page.locator('video').evaluate(video => (video as HTMLVideoElement).paused)).toBe(wasPaused)
+  const video = page.locator('[data-player-root] video')
+  await captionWindow.click()
+  await expect(video).toHaveJSProperty('paused', !wasPaused)
+  await captionWindow.click()
+  await expect(video).toHaveJSProperty('paused', wasPaused)
   const boxAfterClick = (await captionWindow.boundingBox())!
   expect(Math.abs(boxAfterClick.x - boxBeforeClick.x)).toBeLessThanOrEqual(2)
   expect(Math.abs(boxAfterClick.y - boxBeforeClick.y)).toBeLessThanOrEqual(2)
