@@ -76,7 +76,7 @@ import { InfoCards } from './info-cards'
 import { pictureOf } from './end-screen-layout'
 import type { NativeTransitionController } from './ios-playback'
 
-import { getFullscreenElement, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
+import { followTurns, getFullscreenElement, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { bindNativeTransitionResume } from './ios-playback'
 import { endLouder } from './louder'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
@@ -1711,6 +1711,7 @@ const VideoPlayer = (
 
   // the menu is drawn on the fullscreen element or the body, so a switch between the two or into Document PiP would strand it
   useEffect(() => subscribeFullscreen(closeMenu, videoElement), [closeMenu, videoElement])
+  useEffect(() => videoElement && !isEmbed && !docked ? followTurns(videoElement) : undefined, [videoElement, isEmbed, docked])
   useEffect(() => {
     closeMenu()
   }, [inDocumentPip, closeMenu])

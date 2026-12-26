@@ -39,6 +39,7 @@ import LiveChat, { LiveChatTeaser } from '../components/live-chat'
 import { useOverScreenSettings } from '../components/over-screen-messages'
 import { openDownloadDialog } from '../downloads/store'
 import { PlaylistCard } from '../components/playlist-card'
+import { PHONE_SIDEWAYS } from '../components/phone-navigation'
 import PlaylistPanel from '../components/playlist-panel'
 import { QueuePanel } from '../components/queue-panel'
 import { Rail } from '../components/rail'
@@ -1124,7 +1125,7 @@ const style = css`
 
     .stage :is([data-player-root]:not(:fullscreen), .player-place),
     &.theater .stage :is([data-player-root]:not(:fullscreen), .player-place) {
-      max-height: calc(100vh - 113px - var(--header-bottom));
+      max-height: calc(100svh - var(--below-player, 113px) - var(--header-bottom));
       min-height: 240px;
       border-radius: 0;
     }
@@ -1137,6 +1138,14 @@ const style = css`
       min-height: 24rem;
       aspect-ratio: auto;
       border-radius: 0;
+    }
+  }
+
+  /* The video has the whole window there, without the header (components/header.tsx). */
+  @media ${PHONE_SIDEWAYS} {
+    html:has(&) {
+      --header-height: 0px;
+      --below-player: 0px;
     }
   }
 

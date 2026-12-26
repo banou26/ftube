@@ -77,7 +77,11 @@ describe('player fullscreen helpers', () => {
     await open(1080, 1920)
     expect(steps.splice(0)).toEqual(['full screen'])
     await open(1920, 1080)
-    expect(steps).toEqual(['full screen', 'landscape'])
+    expect(steps.splice(0)).toEqual(['full screen', 'landscape'])
+    // held sideways already, it stays free to be turned back
+    Object.assign(doc.defaultView.screen.orientation, { type: 'landscape-primary' })
+    await open(1920, 1080)
+    expect(steps).toEqual(['full screen'])
   })
 
   it('falls back synchronously to WebKit video fullscreen on iPhone Safari when element fullscreen is disabled', async () => {

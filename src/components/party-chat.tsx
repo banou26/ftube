@@ -130,7 +130,7 @@ const style = css`
 
   /* over the picture where nothing stands beside it, and not on the player's bar, 7.2rem high */
   html:has([data-watch-player-stage='wide']):not(:has([data-phone-bar])) & .panel {
-    --bar-top: calc(max(113px, 100vh - var(--header-bottom) - 56.25vw) + 7.6rem);
+    --bar-top: calc(max(var(--below-player, 113px), 100vh - var(--header-bottom) - 56.25vw) + 7.6rem);
     height: min(38rem, calc(100vh - var(--header-bottom) - 1rem - var(--bar-top)));
     margin-bottom: calc(var(--bar-top) - 7.8rem);
   }

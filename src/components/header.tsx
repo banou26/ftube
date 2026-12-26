@@ -17,6 +17,7 @@ import { HeaderMenu } from './header-menu'
 import { MOBILE_SEARCH_MAX_WIDTH, registerHeaderSearchFocus, setMobileSearchOpen, useMobileSearchOpen } from './mobile-search'
 import { NotificationsMenu } from './notifications-menu'
 import { PartyWidget } from './party-widget'
+import { PHONE_SIDEWAYS } from './phone-navigation'
 import { readSavedSearchFilters, searchQueryHref } from './search-filters'
 import { splitSuggestion } from './suggestion'
 import { useBackCloses } from './ui/back-closes'
@@ -169,6 +170,11 @@ const style = css`
   padding: 0 1.6rem;
   background: var(--bg-base);
   transition: background 0.2s ease;
+
+  /* a video has the whole window there, and only a search that is being typed lies over it */
+  @media ${PHONE_SIDEWAYS} {
+    html:has([data-watch-player-stage]) &:not(:has(input:focus)) { display: none; }
+  }
 
   html[data-page-backdrop='true'] &:not(.transparent) {
     background: ${PAGE_BACKDROP_CHROME_BG};

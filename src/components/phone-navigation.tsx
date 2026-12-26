@@ -13,6 +13,9 @@ import { Home, Library, Search, Shorts, Subscriptions } from './symbols'
 /** The overlay guide breakpoint, including phones rotated to landscape. */
 export const PHONE_VIEWPORT = '(max-width: 792px), (pointer: coarse) and (max-width: 999px) and (max-height: 500px)'
 
+/** A phone held sideways, which has room for a video alone. Held upright none is that wide, also when its keyboard makes the window low. */
+export const PHONE_SIDEWAYS = '(pointer: coarse) and (min-width: 500px) and (max-width: 999px) and (max-height: 440px)'
+
 const style = css`
   position: fixed;
   z-index: var(--z-guide);
