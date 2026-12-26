@@ -182,22 +182,24 @@ export const Menu = (
     else triggerRef.current?.focus()
   }, [change])
 
+  // When a loading row disappears, use the same focus order as on entry. The first button can dismiss every notification.
+  const byKey = useRef<boolean | undefined>(undefined)
   useLayoutEffect(() => {
-    if (!open) return
-    const search = entry.current === 'first' ? searchInputOf(panelRef.current) : null
-    if (search) {
-      search.focus()
+    const panel = panelRef.current
+    if (!open || !panel) {
+      byKey.current = undefined
       return
     }
-    const preferred = entry.current === 'first'
-      ? panelRef.current?.querySelector<HTMLElement>('[data-menu-initial-focus="true"]')
-      : null
-    if (preferred) {
-      preferred.focus()
+    if (byKey.current === undefined) {
+      byKey.current = triggerRef.current?.matches(':focus-visible') ?? false
+    } else if (!byKey.current || suspendDismiss || panel.ownerDocument.activeElement !== panel.ownerDocument.body) {
       return
     }
-    focusAt(panelRef.current, entry.current === 'last' ? -1 : 0)
-  }, [open])
+    if (entry.current === 'last') return focusAt(panel, -1)
+    const preferred = searchInputOf(panel) ?? panel.querySelector<HTMLElement>('[data-menu-initial-focus="true"]')
+    if (preferred) preferred.focus()
+    else focusAt(panel, 0)
+  })
 
   const onKeyDown = (event: KeyboardEvent) => {
     const tag = (event.target as HTMLElement | null)?.tagName

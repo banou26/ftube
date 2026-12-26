@@ -129,11 +129,21 @@ test('keyboard opening focuses the first notification (including after async loa
   await page.keyboard.press('Enter')
   const asyncMenu = page.getByRole('menu', { name: 'Notifications' })
   await expect(asyncMenu.getByRole('menuitem', { name: 'Loading…' })).toBeVisible()
+  await expect(asyncMenu.getByRole('menuitem', { name: 'Loading…' })).toBeFocused()
+  // A second Enter must never land on bulk dismissal, even briefly as the rows appear.
+  const focus = await asyncMenu.evaluateHandle(panel => {
+    const targets: string[] = []
+    panel.addEventListener('focusin', ({ target }) => {
+      if (target instanceof HTMLElement) targets.push(target.getAttribute('aria-label') ?? target.innerText)
+    })
+    return targets
+  })
   await page.evaluate(() => (window as unknown as { __resolveNotifs?: () => void }).__resolveNotifs?.())
 
   const asyncFirst = asyncMenu.getByRole('menuitem', { name: 'Alpha channel uploaded a video' })
   await expect(asyncFirst).toBeVisible()
   await expect(asyncFirst).toBeFocused()
+  expect(await focus.jsonValue()).toEqual(['Alpha channel uploaded a video'])
   await page.keyboard.press('Escape')
   await expect(asyncMenu).toHaveCount(0)
   await expect(bell).toBeFocused()

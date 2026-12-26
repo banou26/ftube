@@ -260,13 +260,12 @@ export const Popup = (
   useLayoutEffect(() => {
     const panel = panelRef?.current
     const trigger = anchor?.current
-    if (!panel || !trigger) return
-    const entering = byKey.current === undefined && role === 'dialog'
+    if (role !== 'dialog' || !panel || !trigger) return
+    const entering = byKey.current === undefined
     byKey.current ??= trigger.matches(':focus-visible')
     const { activeElement, body } = panel.ownerDocument
     if (!byKey.current || (!entering && activeElement !== body)) return
-    const target = panel.querySelector<HTMLElement>('[role^="menuitem"]') ?? panel
-    target.focus({ preventScroll: true })
+    panel.focus({ preventScroll: true })
   })
 
   const panel = (
