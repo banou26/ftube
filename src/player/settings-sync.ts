@@ -1,12 +1,22 @@
+import type { AudioTrack } from '../frame/protocol'
 import type { Settings } from '../settings'
 
-import { languageMatches } from '../frame/captions'
+import { languageMatches, ORIGINAL_VOICE, preferredVoice } from '../frame/captions'
+import { updateSettings } from '../settings'
 import { toRate } from './rates'
+
+/** Keeps the voice picked under Audio track for the videos after this one. */
+export const keepVoice = (tracks: readonly AudioTrack[], trackId: string) => {
+  const track = tracks.find(({ id }) => id === trackId)
+  const audioLanguage = track?.original ? ORIGINAL_VOICE : track?.language
+  if (audioLanguage) updateSettings({ audioLanguage })
+}
 
 export type PlayerSettingsSyncPlan = {
   playbackRate?: number
   volume?: number
   muted?: boolean
+  audioTrackId?: string
   clearAutoMuted: boolean
   captionAction: 'none' | 'disable' | 'enable-default' | 'refresh'
 }
@@ -24,7 +34,7 @@ const isLanguageSkipped = (videoLanguage: string | undefined, skipList: readonly
 export const planPlayerSettingsSync = (
   prev: Settings,
   next: Settings,
-  current: { hasCaption: boolean, selfWrite?: boolean, manualOverride?: boolean, videoLanguage?: string },
+  current: { hasCaption: boolean, selfWrite?: boolean, manualOverride?: boolean, videoLanguage?: string, audioTracks?: readonly AudioTrack[] },
 ): PlayerSettingsSyncPlan => {
   const volumeChanged = next.volume !== prev.volume
   const mutedChanged = next.muted !== prev.muted
@@ -52,6 +62,7 @@ export const planPlayerSettingsSync = (
       : undefined,
     volume: volumeChanged ? next.volume : undefined,
     muted: mutedChanged ? next.muted : undefined,
+    audioTrackId: next.audioLanguage !== prev.audioLanguage ? preferredVoice(current.audioTracks ?? [], next.audioLanguage)?.id : undefined,
     clearAutoMuted: (volumeChanged || mutedChanged) && !next.muted && next.volume > 0,
     captionAction,
   }

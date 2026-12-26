@@ -14,6 +14,7 @@ import { freshHeaders } from '../engine/relay-nonce'
 import { readAuthSource, readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { lineIsBusy } from '../engine/slow-start'
 import { keepOnSuccess } from '../keep-on-success'
+import { getSettings } from '../settings'
 import { WEB_APP_SWITCHES, WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
 import { askThroughFrame } from './ask-frame'
@@ -1446,6 +1447,7 @@ export const getSabrSource = async (
     )
     const selectedAudio = pickAudioFormat(
       playbackFormats.filter((format) => !format.width && MediaSource.isTypeSupported(format.mimeType)),
+      { language: getSettings().audioLanguage },
     )
     if (selectedVideo && selectedAudio) {
       allowedKeys = new Set([selectedVideo.key, selectedAudio.key])

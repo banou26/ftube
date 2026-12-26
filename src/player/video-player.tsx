@@ -24,7 +24,7 @@ import type { startShakaPlayback } from './shaka'
 import { AlertCircle, Play, Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
 import { cannotStart, FKN_SILENT, isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
-import { captionToTurnOn, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
+import { captionToTurnOn, defaultTrack, detectVideoLanguage, ORIGINAL_VOICE, startingCaption } from '../frame/captions'
 import { EMBED_ERROR_CODE, refusalErrorCode } from './embed-api'
 
 import { css } from '@emotion/react'
@@ -91,7 +91,7 @@ import { RefusalScreen } from './refusal-screen'
 import { MAX_RATE, stepRate } from './rates'
 import { PlayerMenu } from './player-menu'
 import { StatsForNerds } from './stats-for-nerds'
-import { planPlayerSettingsSync } from './settings-sync'
+import { keepVoice, planPlayerSettingsSync } from './settings-sync'
 import { bindShortsMiniplayerWheel, type ShortsWheelStep } from './shorts-miniplayer-wheel'
 import { ShortcutsDialog } from './shortcuts'
 import { endSleepTimer, getSleepTimer, useSleepTimer } from './sleep-timer'
@@ -1347,12 +1347,14 @@ const VideoPlayer = (
         : openingAutoMaxHeight(elementHeight, cssHeight, startTime)
       const startTimeMs = Number.isFinite(startTime) && startTime > 0 ? Math.round(startTime * 1_000) : undefined
       const audioTrackId = before?.audioTrackId
-      const openOptions = soundOnly || pinned || startTimeMs !== undefined || audioTrackId !== undefined
+      const openOptions = soundOnly || pinned || startTimeMs !== undefined || audioTrackId !== undefined || !settings
         ? {
             ...(soundOnly ? { soundOnly } : {}),
             ...(pinned ? { pinnedHeight: storedQuality } : {}),
             ...(startTimeMs !== undefined ? { startTimeMs } : {}),
             ...(audioTrackId !== undefined ? { audioTrackId } : {}),
+            // or the frame takes the voice picked on FTube's own pages
+            ...(settings ? {} : { audioLanguage: ORIGINAL_VOICE }),
           }
         : undefined
       const stableVol = settings ? settings.stableVolume : false
@@ -1598,7 +1600,9 @@ const VideoPlayer = (
         selfWrite: selfCaptionWriteRef.current,
         manualOverride: manualCaptionRef.current,
         videoLanguage,
+        audioTracks: audioTracksRef.current,
       })
+      if (sync.audioTrackId) playAudioTrack(sync.audioTrackId)
       const el = videoRef.current
       if (el) {
         if (sync.playbackRate !== undefined) {
@@ -1654,11 +1658,17 @@ const VideoPlayer = (
   // after the listeners above, so a closing video no longer hears what the tab takes over as it closes
   useEffect(() => isolateSettings ? undefined : holdVideoSettings(), [isolateSettings])
 
-  const applyAudioTrack = useCallback((trackId: string) => {
+  const playAudioTrack = useCallback((trackId: string) => {
     setAudioTrackId(trackId)
     audioTrackIdRef.current = trackId
     setHasDrc(hasDrcRef.current?.(trackId) ?? false)
     void selectAudioRef.current?.(trackId, stableVolumeRef.current).catch(() => {})
+  }, [])
+
+  const applyAudioTrack = useCallback((trackId: string) => {
+    // first, since a changed setting plays the first voice in its language, and that need not be the one picked
+    if (!embedRef.current?.isolateSettings) keepVoice(audioTracksRef.current, trackId)
+    playAudioTrack(trackId)
   }, [])
 
   const applyAudioChannels = useCallback((channels: number) => {

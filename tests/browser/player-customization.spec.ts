@@ -68,7 +68,7 @@ test('the preview and player use the same saved bar and menu without a second ed
   expect(await readPreviewIds(section, 'left')).toEqual(['play', 'volume', 'time', 'chapter'])
   const player = await mountPlayerHarness(page)
   await expect(player.locator('[data-control-id="next"]')).toHaveCount(0)
-  expect(await readPlayerMenu(player)).toEqual(['More options', 'Sleep timer', 'Subtitles', 'Quality'])
+  expect(await readPlayerMenu(player)).toEqual(['More options', 'Sleep timer', 'Subtitles', 'Audio track', 'Quality'])
   await expect(player.getByRole('button', { name: 'Edit player layout' })).toHaveCount(0)
   await player.getByRole('menuitem', { name: 'More options' }).click()
   const more = player.getByRole('menu', { name: 'More options' })

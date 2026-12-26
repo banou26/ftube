@@ -17,12 +17,16 @@ const mount = async (page: Page, audioLayout: AudioLayoutState) => {
   }, [harness, audioLayout] as const)
 }
 
-const openMoreOptions = async (page: Page) => {
+const openSettings = async (page: Page) => {
   const player = page.locator('[data-player-customization-harness]')
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
-  const root = player.getByRole('menu', { name: 'Player settings' })
+  return player.getByRole('menu', { name: 'Player settings' })
+}
+
+const openMoreOptions = async (page: Page) => {
+  const root = await openSettings(page)
   await root.getByRole('menuitem', { name: 'More options', exact: true }).click()
-  const more = player.getByRole('menu', { name: 'More options' })
+  const more = page.getByRole('menu', { name: 'More options' })
   await expect(more).toBeVisible()
   return more
 }
@@ -51,9 +55,7 @@ test('Audio Channel checks the active layout, returns to More options and follow
   await openMoreOptions(page)
   await expect(row).toContainText('6 channels')
   const stable = more.getByRole('menuitemcheckbox', { name: /^Stable Volume/ })
-  const track = more.getByRole('menuitem', { name: /^Audio track/ })
   await expect(stable).toHaveAttribute('aria-checked', 'false')
-  await expect(track).toContainText('English')
   await row.click()
   await expect(stereo.locator('svg')).toHaveCount(0)
   await expect(six.locator('svg')).toHaveCount(1)
@@ -62,10 +64,15 @@ test('Audio Channel checks the active layout, returns to More options and follow
   await expect(row).toHaveCount(0)
   await stable.click()
   await expect(row).toContainText('6 channels')
+  await more.getByRole('button', { name: 'Back' }).click()
+  const track = page.getByRole('menu', { name: 'Player settings' }).getByRole('menuitem', { name: /^Audio track/ })
+  await expect(track).toContainText('English')
   await track.click()
   await page.getByRole('menu', { name: 'Audio track' }).getByRole('menuitem', { name: /^Japanese/ }).click()
-  await openMoreOptions(page)
+  await openSettings(page)
   await expect(track).toContainText('Japanese')
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  await expect(stable).toBeVisible()
   await expect(row).toHaveCount(0)
   expect(documents.map(url => new URL(url).pathname)).toEqual(['/privacy'])
 })

@@ -473,7 +473,7 @@ export const createSabrSession = (
   stableVolume = false,
   callbacks?: LiveSessionCallbacks,
   videoSelection?: Omit<VideoSelection, 'maxHeight'>,
-  { soundOnly = false, audioTrackId }: { soundOnly?: boolean, audioTrackId?: string } = {},
+  { soundOnly = false, audioTrackId, audioLanguage }: { soundOnly?: boolean, audioTrackId?: string, audioLanguage?: string } = {},
 ) => {
   const videoFormats = shownFormats(source.playbackFormats).filter((format) => format.width && format.height)
   const audioFormats = source.playbackFormats.filter((format) => !format.width)
@@ -484,7 +484,7 @@ export const createSabrSession = (
   )
   const supportedAudio = audioFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
   if (audioFormats.length && !supportedAudio.length) throw new Error(NO_SOUND_FORMAT)
-  const initialAudioFormat = pickAudioFormat(supportedAudio, { trackId: audioTrackId, drc: !source.isLive && stableVolume })
+  const initialAudioFormat = pickAudioFormat(supportedAudio, { trackId: audioTrackId, language: audioLanguage, drc: !source.isLive && stableVolume })
   if (!initialVideoFormat || !initialAudioFormat) throw new Error('youtube: no supported audio and video formats')
   let videoFormat: PlaybackFormat = initialVideoFormat
   let audioFormat: PlaybackFormat = initialAudioFormat

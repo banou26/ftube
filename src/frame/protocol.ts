@@ -194,8 +194,10 @@ export type OpenPlaybackOptions = {
   unwatched?: boolean
   /** Asks YouTube for the sound alone. The session still lists its video formats. */
   soundOnly?: boolean
-  /** The sound track to open on, such as a dub, where the video has it. Defaults to the original. */
+  /** The sound track to open on, such as a dub, where the video has it. */
   audioTrackId?: string
+  /** The voice to open on otherwise, as `Settings.audioLanguage`, which it defaults to. */
+  audioLanguage?: string
 }
 
 /** Optional intent controls for `prefetchPlayback`. */
@@ -226,6 +228,7 @@ export type DownloadFormatOption = {
   audioTrackName?: string
   isOriginal?: boolean
   isAutoDubbed?: boolean
+  language?: string
 }
 
 /** Available downloadable streams for a video, or `isLive: true` when still broadcasting. */

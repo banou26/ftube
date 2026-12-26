@@ -4,10 +4,16 @@ import { expect, plainTest as test, startCaptionsOff } from './test'
 
 /* Dubbed audio track switching and Stable Volume (DRC) against live YouTube videos:
    - `0e3GPea1Tyg` publishes 24 audio tracks (English US original with DRC + VB, plus 23 dubs).
+   - `IfgwFLCGEQw` publishes 4 (English original, German, Portuguese and Spanish).
    - `UjtOGPJ0URM` is a single-track video with plain, DRC, and VB audio formats. */
 
 const DUBBED_ID = '0e3GPea1Tyg'
+const NEXT_DUBBED_ID = 'IfgwFLCGEQw'
 const SINGLE_DRC_ID = 'UjtOGPJ0URM'
+
+// how a format's xtags begin: acont=dubbed with lang=es, and acont=original
+const SPANISH_DUB = 'Cg8KBWFjb250EgZkdWJiZWQKCgoEbGFuZxICZXM'
+const ORIGINAL = 'ChEKBWFjb250EghvcmlnaW5hb'
 
 type TraceEntry = {
   at: number
@@ -33,12 +39,20 @@ const audioMediaKeys = (page: Page) =>
       .map((entry) => entry.formatKey),
   )
 
-const openMoreOptions = async (page: Page) => {
+const openSettings = async (page: Page) => {
   await page.locator('[data-player-root]').hover()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  const root = page.getByRole('menu', { name: 'Player settings' })
-  await root.getByRole('menuitem', { name: 'More options' }).click()
+  return page.getByRole('menu', { name: 'Player settings' })
+}
+
+const openMoreOptions = async (page: Page) => {
+  await (await openSettings(page)).getByRole('menuitem', { name: 'More options' }).click()
   return page.getByRole('menu', { name: 'More options' })
+}
+
+const back = async (page: Page) => {
+  await page.getByRole('menu', { name: 'More options' }).getByRole('button', { name: 'Back' }).click()
+  return page.getByRole('menu', { name: 'Player settings' })
 }
 
 const expectPlayingForward = async (page: Page, deltaSeconds = 0.8) => {
@@ -68,16 +82,15 @@ test('switches dubbed audio tracks and Stable Volume mid-playback, back-to-back 
 
   const settings = await openMoreOptions(page)
   const stableRow = settings.getByRole('menuitemcheckbox', { name: /^Stable Volume/ })
-  const audioRow = settings.getByRole('menuitem', { name: /^Audio track/ })
   await expect(stableRow).toBeVisible()
   await expect(stableRow).toHaveAttribute('aria-checked', 'false')
   await expect(stableRow).toContainText('Off')
-  await expect(audioRow).toBeVisible()
-  await expect(audioRow).toContainText('English (US) original')
 
   // Stable Volume ON, the Spanish dub and a seek back-to-back, while the init and index of the track before are still
   // on their way: these come first, since a track that has played once has them already
   await stableRow.click()
+  const audioRow = (await back(page)).getByRole('menuitem', { name: /^Audio track/ })
+  await expect(audioRow).toContainText('English (US) original')
   await audioRow.click()
   const audioMenu = page.getByRole('menu', { name: 'Audio track' })
   await audioMenu.getByRole('menuitem', { name: 'Spanish', exact: true }).click()
@@ -90,18 +103,18 @@ test('switches dubbed audio tracks and Stable Volume mid-playback, back-to-back 
   await expect.poll(async () => (await audioMediaKeys(page)).at(-1), {
     timeout: 60_000,
     message: 'did not settle on Spanish audio after rapid switch + seek',
-  }).toContain('Cg8KBWFjb250EgZkdWJiZWQKCgoEbGFuZxICZXM')
+  }).toContain(SPANISH_DUB)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').stableVolume)).toBe(true)
   const spanishKey = (await audioMediaKeys(page)).at(-1)!
   await expectPlayingForward(page)
 
   // On Spanish (no DRC variant), Stable Volume is hidden and Audio track shows Spanish
   const afterDubSettings = await openMoreOptions(page)
-  await expect(afterDubSettings.getByRole('menuitem', { name: /^Audio track/ })).toContainText('Spanish')
   await expect(afterDubSettings.getByRole('menuitemcheckbox', { name: /^Stable Volume/ })).toHaveCount(0)
+  await back(page)
+  await expect(audioRow).toContainText('Spanish')
 
   // Manual quality change + seek keeps the selected Spanish audio track
-  await afterDubSettings.getByRole('button', { name: 'Back' }).click()
   await page.getByRole('menu', { name: 'Player settings' }).getByRole('menuitem', { name: /^Quality/ }).click()
   await page.getByRole('menu', { name: 'Quality' }).getByRole('menuitem', { name: '360p', exact: true }).click()
   const beforeSeekCount = (await audioMediaKeys(page)).length
@@ -117,8 +130,8 @@ test('switches dubbed audio tracks and Stable Volume mid-playback, back-to-back 
   await expectPlayingForward(page)
 
   // Switch back to English (US) original -> resumes DRC since Stable Volume is still persisted ON
-  const returnSettings = await openMoreOptions(page)
-  await returnSettings.getByRole('menuitem', { name: /^Audio track/ }).click()
+  await openSettings(page)
+  await audioRow.click()
   // Original track is listed first, and the one playing is checked
   await expect(audioMenu.getByRole('button', { name: 'Back' })).toBeVisible()
   const original = audioMenu.getByRole('menuitem').first()
@@ -159,6 +172,34 @@ test('switches dubbed audio tracks and Stable Volume mid-playback, back-to-back 
   expect(errors).toEqual([])
 })
 
+test('opens the next video in the dub picked before, and in the original again once that is picked', async ({ page }) => {
+  test.setTimeout(300_000)
+  await startCaptionsOff(page)
+  const audioRow = page.getByRole('menu', { name: 'Player settings' }).getByRole('menuitem', { name: /^Audio track/ })
+  const pick = async (name: RegExp) => {
+    await openSettings(page)
+    await audioRow.click()
+    await page.getByRole('menu', { name: 'Audio track' }).getByRole('menuitem', { name }).click()
+  }
+  const voices = async () => (await audioMediaKeys(page)).map((key) => key.includes(SPANISH_DUB) ? 'Spanish' : key.includes(ORIGINAL) ? 'original' : key)
+
+  await page.goto(`/watch?v=${DUBBED_ID}`)
+  await startPlayback(page)
+  await pick(/^Spanish/)
+  await expect.poll(async () => (await voices()).at(-1), { timeout: 60_000 }).toBe('Spanish')
+
+  // from its first second
+  await page.goto(`/watch?v=${NEXT_DUBBED_ID}`)
+  await startPlayback(page)
+  expect([...new Set(await voices())]).toEqual(['Spanish'])
+  await pick(/original/)
+  await expect.poll(async () => (await voices()).at(-1), { timeout: 60_000 }).toBe('original')
+
+  await page.goto(`/watch?v=${DUBBED_ID}`)
+  await startPlayback(page)
+  expect([...new Set(await voices())]).toEqual(['original'])
+})
+
 test('shows Stable Volume without Audio track on a single-track DRC video and remembers it across reloads', async ({ page }) => {
   test.setTimeout(300_000)
   const errors: string[] = []
@@ -171,8 +212,9 @@ test('shows Stable Volume without Audio track on a single-track DRC video and re
   const initialKey = (await audioMediaKeys(page)).at(-1)!
   expect(initialKey).not.toContain('CggKA2RyYxIBMQ')
 
-  const settings = await openMoreOptions(page)
-  await expect(settings.getByRole('menuitem', { name: /^Audio track/ })).toHaveCount(0)
+  await expect((await openSettings(page)).getByRole('menuitem', { name: /^Audio track/ })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: 'More options' }).click()
+  const settings = page.getByRole('menu', { name: 'More options' })
   const stableRow = settings.getByRole('menuitemcheckbox', { name: /^Stable Volume/ })
   await expect(stableRow).toBeVisible()
   await expect(stableRow).toHaveAttribute('aria-checked', 'false')

@@ -145,10 +145,10 @@ export const detectVideoLanguage = (
   return undefined
 }
 
-export const preferredTrack = (tracks: CaptionTrack[], language: string | undefined) => {
+export const preferredTrack = <Track extends Pick<CaptionTrack, 'languageCode' | 'auto'>>(tracks: Track[], language: string | undefined) => {
   if (tracks.length === 0) return undefined
-  const rank = (track: CaptionTrack) => (track.auto ? 1 : 0)
-  const byRank = (a: CaptionTrack, b: CaptionTrack) => rank(a) - rank(b)
+  const rank = (track: Track) => (track.auto ? 1 : 0)
+  const byRank = (a: Track, b: Track) => rank(a) - rank(b)
   if (language) {
     const base = language.split('-')[0]?.toLowerCase()
     const exact = tracks.filter((track) => track.languageCode.toLowerCase() === language.toLowerCase())
@@ -159,6 +159,17 @@ export const preferredTrack = (tracks: CaptionTrack[], language: string | undefi
     return undefined
   }
   return [...tracks].sort(byRank)[0]
+}
+
+/** What a pick of the creator's own voice is kept as, where one of a dub is kept as its language. */
+export const ORIGINAL_VOICE = 'original'
+
+/** The voice a video opens in: one in the language picked before, a person's before an automatic one, else the creator's own. */
+export const preferredVoice = (tracks: readonly AudioTrack[], language: string | undefined): AudioTrack | undefined => {
+  const picked = language
+    ? preferredTrack(tracks.map((track) => ({ track, languageCode: track.language ?? '', auto: track.autoDubbed })), language)
+    : undefined
+  return picked?.track ?? tracks.find((track) => track.original) ?? tracks.find((track) => !track.autoDubbed) ?? tracks[0]
 }
 
 /** The track captions turn on with when no language was picked: the one YouTube recommends, else one in the browser's language, else the first listed. */

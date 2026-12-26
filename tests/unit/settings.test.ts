@@ -235,11 +235,11 @@ describe('settings in two open tabs', () => {
     const { a, b, saved } = await openTabs({ volume: 0.8 })
     const close = b.holdVideoSettings()
     a.save({
-      volume: 0.1, muted: true, stableVolume: true, playbackRate: 2, quality: 480, captionsEnabled: true, captionsLanguage: 'fr',
-      theater: 'theater', shortsAutoplay: false,
+      volume: 0.1, muted: true, stableVolume: true, audioLanguage: 'fr', playbackRate: 2, quality: 480, captionsEnabled: true,
+      captionsLanguage: 'fr', theater: 'theater', shortsAutoplay: false,
     })
     const own = {
-      volume: 0.8, muted: false, stableVolume: false, playbackRate: 1, quality: 'auto', captionsEnabled: false,
+      volume: 0.8, muted: false, stableVolume: false, audioLanguage: undefined, playbackRate: 1, quality: 'auto', captionsEnabled: false,
       captionsLanguage: undefined, theater: 'default',
     }
     expect(b.getSettings()).toMatchObject({ ...own, shortsAutoplay: false })
@@ -260,7 +260,9 @@ describe('settings in two open tabs', () => {
     b.listener.mockClear()
     close()
     await nextTask()
-    expect(b.getSettings()).toMatchObject({ volume: 0.5, muted: true, stableVolume: true, quality: 480, captionsEnabled: true, theater: 'theater' })
+    expect(b.getSettings()).toMatchObject({
+      volume: 0.5, muted: true, stableVolume: true, audioLanguage: 'fr', quality: 480, captionsEnabled: true, theater: 'theater',
+    })
     expect(b.listener.mock.calls.every(([, elsewhere]) => elsewhere)).toBe(true)
   })
 
@@ -916,6 +918,22 @@ describe('the Stable Volume setting', () => {
     updateSettings({ stableVolume: true })
     expect(JSON.parse(written.at(-1)!).stableVolume).toBe(true)
     expect((await load(JSON.parse(written.at(-1)!))).getSettings().stableVolume).toBe(true)
+  })
+})
+
+describe('the audio language setting', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('is unset until a voice is picked, and keeps the pick of the original as well as a language', async () => {
+    const { getSettings, updateSettings } = await load()
+    expect(getSettings().audioLanguage).toBeUndefined()
+    for (const [picked, kept] of [['de_de', 'de-DE'], ['original', 'original'], ['es-419', 'es-419'], ['not a language!', undefined]] as const) {
+      expect(updateSettings({ audioLanguage: picked }).audioLanguage).toBe(kept)
+      expect((await load({ audioLanguage: picked })).getSettings().audioLanguage).toBe(kept)
+    }
+    expect((await load({ audioLanguage: 7 })).getSettings().audioLanguage).toBeUndefined()
   })
 })
 

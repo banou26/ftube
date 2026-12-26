@@ -1,6 +1,7 @@
 import { MediaSource } from '@banou/ponyfill'
 import { BinaryReader, WireType } from '@bufbuild/protobuf/wire'
 
+import { preferredVoice } from './captions'
 import { codecsOf } from './protocol'
 import { qualityTierHeight } from './quality-tier'
 
@@ -234,32 +235,17 @@ export const trackHasDrc = (audioFormats: readonly AudioFormatLike[], trackId?: 
 }
 
 /**
- * Picks the best audio format for a logical track and Stable Volume (DRC) preference.
- * When `trackId` is omitted, always prefers the original track rather than a dub or auto-dub.
+ * Picks the best audio format for a logical track and Stable Volume (DRC) preference. Without a `trackId` that the video
+ * has, the voice in `language`, else the original track rather than a dub or auto-dub.
  */
 export const pickAudioFormat = <Format extends AudioFormatLike>(
   audioFormats: readonly Format[],
-  { trackId, drc = false }: { trackId?: string, drc?: boolean } = {},
+  { trackId, language, drc = false }: { trackId?: string, language?: string, drc?: boolean } = {},
 ): Format | undefined => {
-  if (audioFormats.length === 0) return undefined
-  let trackGroup: Format[]
-  if (trackId !== undefined) {
-    trackGroup = audioFormats.filter((format) => format.audioTrackId === trackId)
-  } else {
-    trackGroup = []
-  }
-  if (trackGroup.length === 0) {
-    if (audioFormats.some((format) => format.audioTrackId)) {
-      const preferred = audioFormats.find((format) => format.audioTrackId && format.isOriginal && !format.isAutoDubbed)
-        ?? audioFormats.find((format) => format.audioTrackId && !format.isAutoDubbed)
-        ?? audioFormats.find((format) => format.audioTrackId)
-      trackGroup = preferred
-        ? audioFormats.filter((format) => format.audioTrackId === preferred.audioTrackId)
-        : [...audioFormats]
-    } else {
-      trackGroup = [...audioFormats]
-    }
-  }
+  const inTrack = (id: string | undefined) => audioFormats.filter((format) => id !== undefined && format.audioTrackId === id)
+  let trackGroup = inTrack(trackId)
+  if (trackGroup.length === 0) trackGroup = inTrack(preferredVoice(audioTracksOf(audioFormats), language)?.id)
+  if (trackGroup.length === 0) trackGroup = [...audioFormats]
   const drcMatched = trackGroup.filter((format) => Boolean(format.isDrc) === drc)
   const pool = drcMatched.length > 0 ? drcMatched : trackGroup
   // Shaka opens on preferredAudioChannelCount (2), so stereo/mono must beat surround regardless of codec or bitrate.

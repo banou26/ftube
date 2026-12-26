@@ -248,7 +248,7 @@ describe('player control layout', () => {
 describe('gear menu order', () => {
   it('splits stock settings after applying visibility and keeps every available action exactly once', () => {
     const shown = playerMenuSections(DEFAULT_PLAYER_MENU_ORDER, id => id !== 'timedComments')
-    expect(shown.primary).toEqual(['sleepTimer', 'subtitles', 'playbackSpeed', 'quality'])
+    expect(shown.primary).toEqual(['sleepTimer', 'subtitles', 'audioTrack', 'playbackSpeed', 'quality'])
     expect(shown.more.slice(0, 3)).toEqual(['audioChannel', 'stickyOnScroll', 'annotations'])
     expect([...shown.primary, ...shown.more].sort()).toEqual(DEFAULT_PLAYER_MENU_ORDER.filter(id => id !== 'timedComments').sort())
     expect(playerMenuSections(DEFAULT_PLAYER_MENU_ORDER, id => id === 'quality')).toEqual({ primary: ['quality'], more: [] })

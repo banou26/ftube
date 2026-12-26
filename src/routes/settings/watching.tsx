@@ -6,11 +6,12 @@ import { css } from '@emotion/react'
 import { ArrowUpRight, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { formatCommentLanguageName } from '../../comments/translate'
 import { AmbientPreview } from '../../components/ambient-preview'
 import { SegmentSettings } from '../../components/segment-settings'
 import { CheckboxRow, Disclosure, SelectRow, SettingsGroup } from '../../components/settings-fields'
 import { showToast } from '../../components/ui/toast'
-import { COMMON_CAPTION_LANGUAGES, normalizeLanguageCode } from '../../frame/captions'
+import { COMMON_CAPTION_LANGUAGES, normalizeLanguageCode, ORIGINAL_VOICE } from '../../frame/captions'
 import {
   AMBIENT_AREA_OPTIONS, AMBIENT_FILL_MODE_OPTIONS, AMBIENT_SPREAD_MAX, AMBIENT_SPREAD_MIN, AMBIENT_SPREAD_PRESETS,
 } from '../../player/ambient-options'
@@ -206,6 +207,7 @@ const subtitles = css`
 
 const languages = COMMON_CAPTION_LANGUAGES.map(item => ({ value: item.code, label: `${item.label} (${item.code})` }))
 const custom = { value: '__custom__', label: 'Custom code…' }
+const voices = [{ value: ORIGINAL_VOICE, label: 'Original' }, ...languages]
 
 const Language = ({ skip, settings, onUpdate }: PreferenceProps & { skip?: boolean }) => {
   const preferred = settings.captionsLanguage
@@ -276,6 +278,8 @@ const Language = ({ skip, settings, onUpdate }: PreferenceProps & { skip?: boole
 /** Use the player's own typography and opacity choices for the persistent subtitle preview. */
 export const SubtitleSettings = (props: PreferenceProps) => {
   const { settings, onUpdate } = props
+  const voice = settings.audioLanguage ?? ORIGINAL_VOICE
+  const voiceOptions = voices.some(({ value }) => value === voice) ? voices : [...voices, { value: voice, label: formatCommentLanguageName(voice) }]
   return (
     <div css={subtitles}>
       <SettingsGroup title='Languages'>
@@ -283,6 +287,8 @@ export const SubtitleSettings = (props: PreferenceProps) => {
           onChange={() => onUpdate({ captionsEnabled: !settings.captionsEnabled })} />
         <Language {...props} />
         <Language {...props} skip />
+        <SelectRow id='audio-language' label='Preferred audio language' options={voiceOptions} value={voice}
+          onChange={(audioLanguage: string) => onUpdate({ audioLanguage })} />
       </SettingsGroup>
       <SettingsGroup title='Subtitle appearance' action={
         <button className='text-action' type='button' data-setting-target='caption-reset' onClick={() => {

@@ -75,6 +75,7 @@ const olderMenu = DEFAULT_PLAYER_MENU_ORDER.filter(id => id !== 'stickyOnScroll'
 /** What an older or a newer build, or an account written by several devices, can have stored. */
 const FOUND: Record<string, readonly unknown[]> = {
   theme: ['dark', 'light', 'sepia'], themeChosen: [true], captionsEnabled: [true, false], captionsLanguage: ['en-us'],
+  audioLanguage: ['original', 'de_de'],
   theater: [true, 'cinema'], quality: [720, 'highest'], playbackRate: [1.5, 3, 9], maxPlaybackRate: [1.5, 2, 3],
   playerBarLayout: [
     { left, right: olderRight, hidden: [] }, { left, right: olderRight, hidden: ['pip'] },

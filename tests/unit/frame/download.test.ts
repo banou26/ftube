@@ -10,6 +10,8 @@ import { CompositeBuffer, UmpWriter } from 'googlevideo/ump'
 import { concatenateChunks, EnabledTrackTypes, FormatKeyUtils } from 'googlevideo/utils'
 import { describe, expect, it, vi } from 'vite-plus/test'
 
+import { pickAudioFormat } from '../../../src/frame/formats'
+
 vi.mock('../../../src/frame/innertube', () => ({ getSabrSource: vi.fn() }))
 vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn() }))
 
@@ -29,9 +31,9 @@ describe('selectDownloadFormats', () => {
       { key: FormatKeyUtils.fromFormat(sabrFormats[1] as never)!, itag: 399, mimeType: 'video/mp4; codecs="av01.0.08M.08"', bitrate: 1_200_000, width: 1920, height: 1080, qualityLabel: '1080p' },
       { key: '134:', itag: 134, mimeType: 'video/mp4; codecs="avc1.4d401e"', bitrate: 600_000, width: 640, height: 360, qualityLabel: '360p' },
       { key: '140-drc', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, isDrc: true, isOriginal: true },
-      { key: FormatKeyUtils.fromFormat(sabrFormats[2] as never)!, itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, isOriginal: true, audioTrackId: 'en.4', audioTrackName: 'English original' },
-      { key: '251:', itag: 251, mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, isOriginal: true, audioTrackId: 'en.4', audioTrackName: 'English original' },
-      { key: '140-es', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, isAutoDubbed: true, audioTrackId: 'es.4', audioTrackName: 'Spanish (auto-dubbed)' },
+      { key: FormatKeyUtils.fromFormat(sabrFormats[2] as never)!, itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, isOriginal: true, audioTrackId: 'en.4', audioTrackName: 'English original', language: 'en' },
+      { key: '251:', itag: 251, mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, isOriginal: true, audioTrackId: 'en.4', audioTrackName: 'English original', language: 'en' },
+      { key: '140-es', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, isAutoDubbed: true, audioTrackId: 'es.10', audioTrackName: 'Spanish (US)', language: 'es-US' },
     ]
 
     const { videoFormats, audioFormats, effectiveDurationMs } = selectDownloadFormats(
@@ -54,6 +56,8 @@ describe('selectDownloadFormats', () => {
       [FormatKeyUtils.fromFormat(sabrFormats[2] as never), 'm4a', 'AAC'],
       ['140-es', 'm4a', 'AAC'],
     ])
+    // the dialog opens on the voice picked before
+    expect(pickAudioFormat(audioFormats, { language: 'es' })?.audioTrackId).toBe('es.10')
   })
 })
 

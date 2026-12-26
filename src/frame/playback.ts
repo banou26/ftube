@@ -3,6 +3,7 @@ import type { OpenPlaybackOptions, SegmentEnvelope, SegmentRequest } from './pro
 import type { LiveSessionCallbacks } from './sabr'
 
 import { clearLastPlayer } from '../engine/last-player'
+import { getSettings } from '../settings'
 import { getSabrSource } from './innertube'
 import { COLD_START_MAX_MS, SEGMENT_CANCELLED, STREAM_REFUSED } from './protocol'
 import { createSabrSession, isSabrSessionRefreshError } from './sabr'
@@ -100,7 +101,10 @@ export const openPlaybackEntry = async (
   stableVolume?: boolean,
   options?: boolean | OpenPlaybackOptions,
 ) => {
-  const { preview = false, prewarm = true, startTimeMs: rawStartTimeMs, cover, pinnedHeight, soundOnly, audioTrackId } = normalizeOpenOptions(options)
+  const {
+    preview = false, prewarm = true, startTimeMs: rawStartTimeMs, cover, pinnedHeight, soundOnly, audioTrackId,
+    audioLanguage = getSettings().audioLanguage,
+  } = normalizeOpenOptions(options)
   const startTimeMs = typeof rawStartTimeMs === 'number' && Number.isFinite(rawStartTimeMs) && rawStartTimeMs > 0
     ? Math.round(rawStartTimeMs)
     : 0
@@ -122,7 +126,7 @@ export const openPlaybackEntry = async (
           if (ref.entry && ref.session) handleLiveRefresh(ref.entry, ref.session, reason, status)
         },
       }, undefined, { soundOnly })
-    : createSabrSession(source, maxHeight, undefined, stableVolume, undefined, videoSelection, { soundOnly, audioTrackId })
+    : createSabrSession(source, maxHeight, undefined, stableVolume, undefined, videoSelection, { soundOnly, audioTrackId, audioLanguage })
   const entry: PlaybackEntry = {
     videoId,
     maxHeight,

@@ -19,7 +19,7 @@ import {
   coerceEmojiPickerSettings,
   DEFAULT_EMOJI_PICKER_SETTINGS,
 } from './components/emoji-picker-settings'
-import { normalizeLanguageCode } from './frame/captions'
+import { normalizeLanguageCode, ORIGINAL_VOICE } from './frame/captions'
 import { fill, merge, record, same, WHOLE } from './merge'
 import {
   AMBIENT_AREA_DEFAULT,
@@ -85,6 +85,8 @@ export type Settings = PlayerProfileDraft & {
   // a ceiling on the video height, not an exact pick: ABR still moves below it
   quality: QualityPreference
   stableVolume: boolean
+  // the language last picked under Audio track, or ORIGINAL_VOICE; unset until then, which plays the original as well
+  audioLanguage?: string
   captionsEnabled: boolean
   // a track's language, or the language of the last Auto-translate, which youtube.com remembers the same way
   captionsLanguage?: string
@@ -211,6 +213,9 @@ const STORAGE_KEY = 'yt-client:settings'
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
+const coerceAudioLanguage = (value: unknown) =>
+  value === ORIGINAL_VOICE ? ORIGINAL_VOICE : typeof value === 'string' ? normalizeLanguageCode(value) : undefined
+
 const coerceSkipLanguages = (value: unknown): string[] => {
   if (!Array.isArray(value)) return []
   const seen = new Set<string>()
@@ -263,6 +268,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
       ? quality
       : DEFAULT_SETTINGS.quality,
     stableVolume: typeof stored.stableVolume === 'boolean' ? stored.stableVolume : DEFAULT_SETTINGS.stableVolume,
+    audioLanguage: coerceAudioLanguage(stored.audioLanguage),
     captionsEnabled: typeof stored.captionsEnabled === 'boolean' ? stored.captionsEnabled : DEFAULT_SETTINGS.captionsEnabled,
     captionsLanguage: typeof captionsLanguage === 'string' ? normalizeLanguageCode(captionsLanguage) : undefined,
     captionsSkipLanguages: coerceSkipLanguages(stored.captionsSkipLanguages),
@@ -412,7 +418,7 @@ export const readStoredSettings = (): Settings => {
 
 // what a tab keeps from one video to the next: its sound, captions and view
 const TAB_KEYS = [
-  'volume', 'muted', 'stableVolume', 'captionsEnabled', 'captionsLanguage', 'captionsChosen', 'theater',
+  'volume', 'muted', 'stableVolume', 'audioLanguage', 'captionsEnabled', 'captionsLanguage', 'captionsChosen', 'theater',
 ] as const satisfies readonly (keyof Settings)[]
 // and what only the open video keeps, since a later one starts with the defaults set meanwhile
 const VIDEO_KEYS = [...TAB_KEYS, 'quality', 'playbackRate', 'maxPlaybackRate'] as const satisfies readonly (keyof Settings)[]
@@ -500,6 +506,7 @@ const applyPatch = (base: Settings, patch: Partial<Settings>): Settings => {
   const normalizedPatch: Partial<Settings> = {
     ...patch,
     ...('maxPlaybackRate' in patch ? { maxPlaybackRate: coerceMaxRate(patch.maxPlaybackRate) } : {}),
+    ...('audioLanguage' in patch ? { audioLanguage: coerceAudioLanguage(patch.audioLanguage) } : {}),
     ...('captionsLanguage' in patch ? { captionsLanguage: normalizeLanguageCode(patch.captionsLanguage) } : {}),
     ...('commentTranslateLanguage' in patch ? { commentTranslateLanguage: normalizeLanguageCode(patch.commentTranslateLanguage) } : {}),
     ...('defaultCommentView' in patch ? { defaultCommentView: commentView(patch.defaultCommentView) } : {}),

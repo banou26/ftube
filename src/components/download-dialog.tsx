@@ -18,13 +18,14 @@ import {
 import { closeDownloadDialog, formatBytes, pickDefaultAudioForVideo, startVideoDownload, useDownloadDialogTarget } from '../downloads/store'
 import { estimateTrimmedBytes, formatClipLabel, formatTimestamp, isFullRange } from '../downloads/trim'
 import { startEngine } from '../engine/client'
-import { audioTracksOf } from '../frame/formats'
+import { audioTracksOf, pickAudioFormat } from '../frame/formats'
 import { playbackRefusal } from '../frame/protocol'
 import { qualityTierHeight } from '../frame/quality-tier'
 import { canKeep } from '../offline/files'
 import { keepVideo } from '../offline/keep'
 import { useKeptVideos } from '../offline/store'
 import { getPlayerSession, usePlayerSession } from '../player/session'
+import { getSettings } from '../settings'
 import { ClipRangeEditor, clipEditorStyle, useWatchClipPreview } from './clip-range-editor'
 import { Dialog } from './ui/dialog'
 
@@ -338,8 +339,7 @@ export const DownloadDialog = (
         setVideoFormats(result.videoFormats)
         setAudioFormats(result.audioFormats)
         setStoryboards(result.storyboards ?? [])
-        const tracks = audioTracksOf(result.audioFormats)
-        const defaultTrackId = (tracks.find((track) => track.original) ?? tracks[0])?.id
+        const defaultTrackId = pickAudioFormat(result.audioFormats, { language: getSettings().audioLanguage })?.audioTrackId
         setSelectedTrackId(defaultTrackId)
         const preference = readDownloadFormatPreference()
         const livePlayer = getPlayerSession()

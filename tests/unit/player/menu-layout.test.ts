@@ -20,7 +20,7 @@ describe('player option pages', () => {
   it('opens the original More options and leaves an existing custom order flat', () => {
     const [more, ...main] = stock()
     expect(more).toMatchObject({ id: 'page:more', name: 'More options' })
-    expect(main).toEqual(['sleepTimer', 'subtitles', 'playbackSpeed', 'quality'])
+    expect(main).toEqual(['sleepTimer', 'subtitles', 'audioTrack', 'playbackSpeed', 'quality'])
     const order = [...DEFAULT_PLAYER_MENU_ORDER].reverse()
     expect(playerMenuLayout({ playerMenuOrder: order })).toEqual(order)
     expect(playerProfileDraft().playerMenuLayout).toBeUndefined()

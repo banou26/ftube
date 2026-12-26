@@ -1,9 +1,37 @@
+import type { AudioTrack } from '../../../src/frame/protocol'
+import type { Settings } from '../../../src/settings'
+
 import { describe, expect, it } from 'vite-plus/test'
 
-import { planPlayerSettingsSync } from '../../../src/player/settings-sync'
-import { DEFAULT_SETTINGS } from '../../../src/settings'
+import { keepVoice, planPlayerSettingsSync } from '../../../src/player/settings-sync'
+import { DEFAULT_SETTINGS, getSettings } from '../../../src/settings'
+
+const track = (id: string, more: Partial<AudioTrack> = {}): AudioTrack =>
+  ({ id, label: id, language: id.split('.')[0], original: false, autoDubbed: false, hasDrc: false, ...more })
+
+describe('keepVoice', () => {
+  const tracks = [track('en-US.4', { original: true }), track('de-DE.10', { autoDubbed: true }), track('es.3'), track('und.3', { language: undefined })]
+
+  it('keeps a dub as its language, the creator\'s voice as such, and nothing for one without a language', () => {
+    for (const [id, kept] of [['de-DE.10', 'de-DE'], ['es.3', 'es'], ['und.3', 'es'], ['gone.3', 'es'], ['en-US.4', 'original']] as const) {
+      keepVoice(tracks, id)
+      expect(getSettings().audioLanguage).toBe(kept)
+    }
+  })
+})
 
 describe('planPlayerSettingsSync', () => {
+  it('changes the voice with the language for it, and only then', () => {
+    const audioTracks = [track('en-US.4', { original: true }), track('de-DE.3')]
+    const german = { ...DEFAULT_SETTINGS, audioLanguage: 'de' }
+    const voice = (prev: Settings, next: Settings) => planPlayerSettingsSync(prev, next, { hasCaption: false, audioTracks }).audioTrackId
+    expect(voice(DEFAULT_SETTINGS, german)).toBe('de-DE.3')
+    expect(voice(german, { ...german, audioLanguage: 'original' })).toBe('en-US.4')
+    expect(voice(german, { ...german, audioLanguage: 'fr' })).toBe('en-US.4')
+    expect(voice(german, { ...german, volume: 0.2 })).toBeUndefined()
+    expect(planPlayerSettingsSync(DEFAULT_SETTINGS, german, { hasCaption: false, audioTracks: [] }).audioTrackId).toBeUndefined()
+  })
+
   it('never clears autoMuted on unrelated setting changes', () => {
     const prev = { ...DEFAULT_SETTINGS, volume: 1, muted: false }
     for (const patch of [

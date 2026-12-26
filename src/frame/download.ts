@@ -150,6 +150,7 @@ export const selectDownloadFormats = (
         audioTrackName: format.audioTrackName,
         isOriginal: format.isOriginal,
         isAutoDubbed: format.isAutoDubbed,
+        language: format.language,
       }
     })
     .sort((a, b) =>

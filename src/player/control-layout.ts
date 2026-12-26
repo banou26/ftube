@@ -200,7 +200,7 @@ export const coercePlayerMenuHidden = (value: unknown, storedOrder?: unknown): P
 /** Default order of the player settings popup menu entries, the order of `PLAYER_SETTINGS_MENU_ITEMS`. */
 export const DEFAULT_PLAYER_MENU_ORDER: readonly PlayerSettingsMenuItemId[] = MENU_ITEM_IDS
 
-const PRIMARY: readonly PlayerSettingsMenuItemId[] = ['sleepTimer', 'subtitles', 'playbackSpeed', 'quality']
+const PRIMARY: readonly PlayerSettingsMenuItemId[] = ['sleepTimer', 'subtitles', 'audioTrack', 'playbackSpeed', 'quality']
 const MORE_FIRST: readonly PlayerSettingsMenuItemId[] = ['audioChannel', 'stickyOnScroll', 'annotations']
 
 /**

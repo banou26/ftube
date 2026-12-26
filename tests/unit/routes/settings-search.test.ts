@@ -85,6 +85,10 @@ describe('settings search', () => {
     expect(searchSettings('gear menu order').map(item => item.id)).toContain('edit-player-layout')
   })
 
+  it('finds the language of the sound', () => {
+    for (const query of ['audio language', 'audio track', 'dub', 'original voice']) expect(searchSettings(query)[0]?.id, query).toBe('audio-language')
+  })
+
   it('returns empty results for blank or non-matching queries', () => {
     expect(searchSettings('')).toEqual([])
     expect(searchSettings('   ')).toEqual([])

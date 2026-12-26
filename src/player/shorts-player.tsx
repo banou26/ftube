@@ -37,7 +37,7 @@ import { warmShaka } from './prefetch'
 import { toRate } from './rates'
 import { isStreamRefusal } from './restart'
 import { ShortsScrubber } from './shorts-scrubber'
-import { planPlayerSettingsSync } from './settings-sync'
+import { keepVoice, planPlayerSettingsSync } from './settings-sync'
 import { ShortsOptionsMenu } from './shorts-menu'
 import { canListen } from './song'
 import { SongNote } from './song-note'
@@ -978,7 +978,10 @@ const ShortsPlayer = (
         selfWrite: selfCaptionWriteRef.current,
         manualOverride: manualCaptionRef.current,
         videoLanguage: detectedVideoLanguage,
+        audioTracks: audioTracksRef.current,
       })
+      // also in the next Short, which has opened ahead
+      if (sync.audioTrackId) playAudioTrack(sync.audioTrackId)
       const el = videoRef.current
       if (sync.playbackRate !== undefined) {
         const effectiveRate = getEffectivePlaybackRate(next)
@@ -1178,9 +1181,15 @@ const ShortsPlayer = (
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [active, shortcutsDisabled])
 
-  const applyAudioTrack = useCallback((trackId: string) => {
+  const playAudioTrack = useCallback((trackId: string) => {
     setAudioTrackId(trackId)
     void selectAudioRef.current?.(trackId, getSettings().stableVolume).catch(() => {})
+  }, [])
+
+  const applyAudioTrack = useCallback((trackId: string) => {
+    // first, since a changed setting plays the first voice in its language, and that need not be the one picked
+    keepVoice(audioTracksRef.current, trackId)
+    playAudioTrack(trackId)
   }, [])
 
   const applyPlaybackRate = useCallback((rate: number) => {

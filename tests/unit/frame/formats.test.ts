@@ -139,6 +139,17 @@ describe('audioTracksOf, trackHasDrc, and pickAudioFormat', () => {
     expect(pickAudioFormat(singleWithDrc, { drc: true })?.key).toBe('251:drc')
   })
 
+  it('takes the track asked for, else the voice in the language picked before, else the original', () => {
+    expect(pickAudioFormat(multi, { language: 'es' })?.key).toBe('251:es')
+    expect(pickAudioFormat(multi, { language: 'es', drc: true })?.key).toBe('251:es')
+    expect(pickAudioFormat(multi, { language: 'fr' })?.key).toBe('251:en')
+    expect(pickAudioFormat(multi, { language: 'original', drc: true })?.key).toBe('251:en-drc')
+    expect(pickAudioFormat(multi, { trackId: 'en-US.4', language: 'es' })?.key).toBe('251:en')
+    expect(pickAudioFormat(multi, { trackId: 'fr.3', language: 'es' })?.key).toBe('251:es')
+    expect(pickAudioFormat(singleWithDrc, { language: 'es' })?.key).toBe('251:')
+    expect(pickAudioFormat([], { language: 'es' })).toBeUndefined()
+  })
+
   it('prefers stereo or mono audio ahead of surround formats even when surround has higher bitrate or Opus', () => {
     const aacStereoVsSurround = [
       { key: '258:', itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6 },

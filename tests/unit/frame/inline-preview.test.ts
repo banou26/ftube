@@ -242,6 +242,34 @@ it('trims VOD hover preview manifests to the single selected video and audio for
   expect(preview.manifest).not.toContain('id="140"')
 })
 
+it('gives a hover preview the voice picked before, in its manifest as in its session', async () => {
+  vi.stubGlobal('MediaSource', { isTypeSupported: () => true })
+  const video = { approxDurationMs: '120000', initRange: { start: '0', end: '700' }, indexRange: { start: '701', end: '1400' } }
+  const sound = { ...video, itag: 251, mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, audioQuality: 'AUDIO_QUALITY_MEDIUM' }
+  respond = () => page({
+    playabilityStatus: { status: 'OK' },
+    videoDetails: { videoId: 'vod-voices', title: 'VOD', lengthSeconds: '120', isLive: false },
+    streamingData: {
+      serverAbrStreamingUrl: 'https://rr1.googlevideo.com/videoplayback?id=2',
+      adaptiveFormats: [
+        { ...video, itag: 396, mimeType: 'video/mp4; codecs="av01.0.01M.08"', bitrate: 200_000, width: 640, height: 360, qualityLabel: '360p' },
+        { ...sound, xtags: 'Cg8KBWFjb250EgZkdWJiZWQKCgoEbGFuZxICZXM', audioTrack: { id: 'es.3', displayName: 'Spanish', audioIsDefault: false } },
+        { ...sound, xtags: 'ChEKBWFjb250EghvcmlnaW5hbAoNCgRsYW5nEgVlbi1VUw', audioTrack: { id: 'en-US.4', displayName: 'English (US) original', audioIsDefault: true } },
+      ],
+    },
+    playerConfig: { mediaCommonConfig: { mediaUstreamerRequestConfig: { videoPlaybackUstreamerConfig: 'config' } } },
+  })
+  const { closePlaybackEntry, openPlaybackEntry } = await import('../../../src/frame/playback')
+  const { updateSettings } = await import('../../../src/settings')
+  for (const [audioLanguage, id] of [[undefined, 'en-US.4'], ['es', 'es.3'], ['original', 'en-US.4']] as const) {
+    updateSettings({ audioLanguage })
+    const { source, entry } = await openPlaybackEntry('vod-voices', 360, undefined, false, { preview: true, prewarm: false })
+    closePlaybackEntry(entry)
+    expect(source.manifest.match(/id="251-[^"]*"/g)).toEqual([`id="251-${id}"`])
+    expect(entry.player.audioFormat.audioTrackId).toBe(id)
+  }
+})
+
 it('trims VOD hover preview manifests using ManagedMediaSource when MediaSource is absent', async () => {
   vi.stubGlobal('ManagedMediaSource', { isTypeSupported: (mime: string) => mime.includes('mp4') })
   const vodResponse = {

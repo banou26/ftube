@@ -9,6 +9,7 @@ import { cancelTrackMediaRequests, closePlaybackEntry, openPlaybackEntry, reques
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
 import { createSabrSession } from '../../../src/frame/sabr'
 import { createRestartBudget, isStreamRefusal } from '../../../src/player/restart'
+import { updateSettings } from '../../../src/settings'
 
 vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn() }))
 vi.mock('../../../src/frame/innertube', () => ({ GVS_ORIGIN_KEY: 'gvs-origin', getSabrSource: vi.fn() }))
@@ -251,20 +252,39 @@ describe('a playback YouTube keeps refusing', () => {
     expect(reads).toHaveLength(2)
   })
 
-  it('preserves a switched dubbed or DRC audio format across a session refresh', async () => {
-    const audioEs = { itag: 251, lastModified: '1', xtags: 'es', mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, audioTrackId: 'es.3', approxDurationMs: 213_000 }
-    const audioEnDrc = { itag: 251, lastModified: '1', xtags: 'en-drc', mimeType: 'audio/webm; codecs="opus"', bitrate: 131_000, audioTrackId: 'en-US.4', isOriginal: true, isDrc: true, approxDurationMs: 213_000 }
-    const audioEn = { itag: 251, lastModified: '1', xtags: 'en', mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, audioTrackId: 'en-US.4', isOriginal: true, approxDurationMs: 213_000 }
-    const multi: SabrSource = {
-      ...source,
-      formats: [video, audioEs, audioEnDrc, audioEn],
-      playbackFormats: [
-        { key: '399:', itag: 399, mimeType: video.mimeType, bitrate: 1, width: 1_920, height: 1_080 },
-        { key: '251:es', itag: 251, mimeType: audioEs.mimeType, bitrate: 130_000, audioTrackId: 'es.3', audioTrackName: 'Spanish', language: 'es' },
-        { key: '251:en-drc', itag: 251, mimeType: audioEnDrc.mimeType, bitrate: 131_000, audioTrackId: 'en-US.4', audioTrackName: 'English (US) original', language: 'en-US', isOriginal: true, isDrc: true },
-        { key: '251:en', itag: 251, mimeType: audioEn.mimeType, bitrate: 130_000, audioTrackId: 'en-US.4', audioTrackName: 'English (US) original', language: 'en-US', isOriginal: true },
-      ],
+  const audioEs = { itag: 251, lastModified: '1', xtags: 'es', mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, audioTrackId: 'es.3', approxDurationMs: 213_000 }
+  const audioEnDrc = { itag: 251, lastModified: '1', xtags: 'en-drc', mimeType: 'audio/webm; codecs="opus"', bitrate: 131_000, audioTrackId: 'en-US.4', isOriginal: true, isDrc: true, approxDurationMs: 213_000 }
+  const audioEn = { itag: 251, lastModified: '1', xtags: 'en', mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, audioTrackId: 'en-US.4', isOriginal: true, approxDurationMs: 213_000 }
+  const multi: SabrSource = {
+    ...source,
+    formats: [video, audioEs, audioEnDrc, audioEn],
+    playbackFormats: [
+      { key: '399:', itag: 399, mimeType: video.mimeType, bitrate: 1, width: 1_920, height: 1_080 },
+      { key: '251:es', itag: 251, mimeType: audioEs.mimeType, bitrate: 130_000, audioTrackId: 'es.3', audioTrackName: 'Spanish', language: 'es' },
+      { key: '251:en-drc', itag: 251, mimeType: audioEnDrc.mimeType, bitrate: 131_000, audioTrackId: 'en-US.4', audioTrackName: 'English (US) original', language: 'en-US', isOriginal: true, isDrc: true },
+      { key: '251:en', itag: 251, mimeType: audioEn.mimeType, bitrate: 130_000, audioTrackId: 'en-US.4', audioTrackName: 'English (US) original', language: 'en-US', isOriginal: true },
+    ],
+  }
+
+  it('opens in the voice picked before, unless the page asks for another', async () => {
+    vi.mocked(getSabrSource).mockResolvedValue(multi)
+    const voiceOf = async (options?: Parameters<typeof openPlaybackEntry>[4]) => {
+      const { entry } = await openPlaybackEntry('video-1', undefined, undefined, false, options)
+      closePlaybackEntry(entry)
+      return entry.player.audioFormat.key
     }
+    expect(await voiceOf()).toBe('251:en')
+    updateSettings({ audioLanguage: 'es' })
+    expect(await voiceOf()).toBe('251:es')
+    expect(await voiceOf({ preview: true })).toBe('251:es')
+    expect(await voiceOf({ audioTrackId: 'en-US.4' })).toBe('251:en')
+    // an embed, which keeps to itself
+    expect(await voiceOf({ audioLanguage: 'original' })).toBe('251:en')
+    updateSettings({ audioLanguage: 'original' })
+    expect(await voiceOf()).toBe('251:en')
+  })
+
+  it('preserves a switched dubbed or DRC audio format across a session refresh', async () => {
     vi.mocked(getSabrSource).mockImplementation(async () => {
       reads.push(Date.now())
       return multi

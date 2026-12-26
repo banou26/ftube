@@ -318,13 +318,19 @@ describe('a multi-track and DRC SABR session', () => {
     vi.unstubAllGlobals()
   })
 
-  it('starts on the original non-DRC track by default, on a track asked for that the video has, and on DRC when stableVolume is enabled', () => {
+  it('starts on the original non-DRC track by default, on a track or language asked for that the video has, and on DRC when stableVolume is enabled', () => {
     const plain = createSabrSession(multiSource, 1_080, undefined, false)
     expect(plain.audioFormat.key).toBe('251:en')
     plain.close()
 
-    for (const [audioTrackId, key] of [['es.3', '251:es'], ['fr.3', '251:en']] as const) {
-      const opened = createSabrSession(multiSource, 1_080, undefined, false, undefined, undefined, { audioTrackId })
+    for (const [voice, key] of [
+      [{ audioTrackId: 'es.3' }, '251:es'],
+      [{ audioTrackId: 'fr.3' }, '251:en'],
+      [{ audioLanguage: 'es-US' }, '251:es'],
+      [{ audioLanguage: 'fr' }, '251:en'],
+      [{ audioTrackId: 'en-US.4', audioLanguage: 'es' }, '251:en'],
+    ] as const) {
+      const opened = createSabrSession(multiSource, 1_080, undefined, false, undefined, undefined, voice)
       expect(opened.audioFormat.key).toBe(key)
       opened.close()
     }
