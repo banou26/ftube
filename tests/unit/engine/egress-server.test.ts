@@ -5,10 +5,13 @@ import type { EgressApi } from '../../../src/engine/protocol'
 import { EGRESS_KEY } from '../../../src/engine/protocol'
 
 type Listener = (...args: unknown[]) => void
+type Transport = { readyState: number, onopen: () => void, onerror: (error: unknown) => void }
 
 const SERVERS = ['one', 'two']
 const expose = vi.fn()
 const sockets: { server: string, destroyed: boolean }[] = []
+const idle: Transport[] = []
+let slow = false
 
 // FKN takes the first of its servers that the choice leaves, and refuses a choice that leaves none
 const connect = vi.fn(({ relay }: { relay?: { exclude: string[] } }) => {
@@ -22,11 +25,17 @@ const connect = vi.fn(({ relay }: { relay?: { exclude: string[] } }) => {
     write: () => true,
     destroy: () => {
       socket.destroyed = true
-      emit('close')
+      // FKN ends the connection first, and says so then
+      setTimeout(() => emit('close'), 5)
     },
   }
   queueMicrotask(() => {
-    if (!server) return emit('error', Object.assign(new Error('no relay is left'), { name: 'RelayUnavailableError' }))
+    if (!server) {
+      emit('end')
+      emit('error', Object.assign(new Error('no relay is left'), { name: 'RelayUnavailableError' }))
+      return emit('close')
+    }
+    if (slow) return
     sockets.push(socket)
     emit('connect')
   })
@@ -36,18 +45,23 @@ const connect = vi.fn(({ relay }: { relay?: { exclude: string[] } }) => {
 vi.mock('@fkn/lib', () => ({ relayOf: (socket: { server: string }) => socket.server }))
 vi.mock('@fkn/lib/net', () => ({ connect }))
 vi.mock('osra', () => ({ expose, transfer: <T>(value: T) => value }))
-// each request opens a connection of its own through what the worker gave it
+// as curl: a request goes over a connection that is still there from one before, or opens its own through what the worker gave it
 vi.mock('libcurl.js', () => {
   const libcurl = {
     load_wasm: async () => {},
     set_websocket: () => {},
-    transport: class { onopen = () => {}; onerror = (_error: unknown) => {} } as new (url: string) => { onopen: () => void, onerror: (error: unknown) => void },
+    transport: class { readyState = 0; onopen = () => {}; onerror = (_error: unknown) => {} } as new (url: string) => Transport,
     fetch: async (url: string) => {
-      const socket = new libcurl.transport(`wss://webvpn.invalid/${new URL(url).host}:443`)
-      await new Promise<void>((resolve, reject) => {
+      const kept = idle.splice(0).filter(({ readyState }) => readyState === 1)
+      const socket = kept.pop() ?? new libcurl.transport(`wss://webvpn.invalid/${new URL(url).host}:443`)
+      idle.push(...kept)
+      if (socket.readyState !== 1) await new Promise<void>((resolve, reject) => {
         socket.onopen = resolve
         socket.onerror = reject
       })
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      if (socket.readyState !== 1) throw new Error('Failed sending data to the peer')
+      idle.push(socket)
       return new Response('answer')
     },
   }
@@ -63,6 +77,8 @@ describe('the server of FKN that the tunnel goes by (APP-2508)', () => {
   beforeEach(async () => {
     vi.resetModules()
     sockets.length = 0
+    idle.length = 0
+    slow = false
     connect.mockClear()
     const listeners: ((event: { data: unknown }) => void)[] = []
     vi.stubGlobal('self', { addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
@@ -77,11 +93,12 @@ describe('the server of FKN that the tunnel goes by (APP-2508)', () => {
   it('is the one that FKN picks, until it is left for another', async () => {
     await ask()
     expect(connect.mock.lastCall![0].relay).toBeUndefined()
-    expect(await api.leaveServer()).toBe(true)
+    // two videos refused at once both hear that the next try goes by another
+    expect(await Promise.all([api.leaveServer(), api.leaveServer()])).toEqual([true, true])
     expect(sockets[0]!.destroyed).toBe(true)
     await ask()
     await ask()
-    expect(used()).toEqual(['one', 'two', 'two'])
+    expect(used()).toEqual(['one', 'two'])
   })
 
   it('is the first again once each of them was left', async () => {
@@ -90,6 +107,23 @@ describe('the server of FKN that the tunnel goes by (APP-2508)', () => {
       await api.leaveServer()
     }
     expect(used()).toEqual(['one', 'two', 'one', 'two'])
+  })
+
+  it('is the first again for all that ask at once', async () => {
+    for (let tries = 0; tries < 2; tries += 1) {
+      await ask()
+      await api.leaveServer()
+    }
+    await Promise.all([ask(), ask(), ask()])
+    expect(used()).toEqual(['one', 'two', 'one', 'one', 'one'])
+  })
+
+  it('takes a request with it that still waits for its connection', async () => {
+    slow = true
+    const asked = ask().then(() => 'answered', () => 'failed')
+    await vi.waitFor(() => expect(connect).toHaveBeenCalled())
+    expect(await api.leaveServer()).toBe(true)
+    expect(await Promise.race([asked, new Promise((resolve) => setTimeout(() => resolve('waits for good'), 500))])).toBe('failed')
   })
 
   it('is not left where nothing came by it', async () => {

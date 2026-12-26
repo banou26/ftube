@@ -31,11 +31,11 @@ type Pipe = {
 /* For minutes at a time YouTube refuses the videos that come by one of FKN's servers, while the same ones begin by another:
    3 of 30 by Prague and 43 of 43 by Hong Kong, side by side for 23 minutes (measured 2026-12-26). */
 const left = new Set<string>()
-const sockets = new Set<net.Socket>()
+// each connection, and what ends it for curl
+const open = new Map<net.Socket, () => void>()
 
 const connect = (host: string, port: number) => new Promise<Pipe>((resolve, reject) => {
   const socket = net.connect({ host, port, relay: left.size > 0 ? { exclude: [...left] } : undefined })
-  sockets.add(socket)
   const chunks: (Uint8Array | null)[] = []
   let waiting: ((chunk: Uint8Array | null) => void) | undefined
   let closed = false
@@ -53,6 +53,11 @@ const connect = (host: string, port: number) => new Promise<Pipe>((resolve, reje
     closed = true
     push(null)
   }
+  open.set(socket, () => {
+    finish()
+    // heard only where the connection is still being made
+    reject(new Error('webvpn: the server was left'))
+  })
   socket.on('connect', () => resolve({
     read: () => new Promise((receive) => {
       if (chunks.length) return receive(chunks.shift() ?? null)
@@ -66,13 +71,14 @@ const connect = (host: string, port: number) => new Promise<Pipe>((resolve, reje
     const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
     push(bytes.slice())
   })
+  // of a connection that could not be made it says `end` before `error`
   socket.on('end', finish)
   socket.on('close', () => {
-    sockets.delete(socket)
+    open.delete(socket)
     finish()
   })
   socket.on('error', (error: unknown) => {
-    sockets.delete(socket)
+    open.delete(socket)
     finish()
     reject(error)
   })
@@ -80,7 +86,7 @@ const connect = (host: string, port: number) => new Promise<Pipe>((resolve, reje
 
 // once every server was left there is none to go by, and the first has its turn again
 const dial = (host: string, port: number) => connect(host, port).catch((error: unknown) => {
-  if (left.size === 0 || !(error instanceof Error) || error.name !== 'RelayUnavailableError') throw error
+  if (!(error instanceof Error) || error.name !== 'RelayUnavailableError') throw error
   left.clear()
   return connect(host, port)
 })
@@ -220,13 +226,15 @@ const api = {
   },
   leaveServer: async () => {
     const { relayOf } = await import('@fkn/lib')
-    const open = [...sockets]
-    for (const socket of open) {
+    const connections = [...open]
+    for (const [socket, end] of connections) {
       const server = relayOf(socket)
       if (server) left.add(server)
       socket.destroy()
+      // the socket says so only later, and curl would send its next request over it
+      end()
     }
-    return open.length > 0
+    return connections.length > 0
   },
 } satisfies EgressApi
 
