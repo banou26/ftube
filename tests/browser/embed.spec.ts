@@ -837,6 +837,18 @@ test.describe('until somebody wants the video', () => {
     })
   }
 
+  test('the title comes and goes with the player\'s buttons, wherever the mouse rests', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    const { embed } = await open(page, baseURL!)
+    const title = embed.locator('[data-embed-title-bar]')
+    await embed.getByRole('button', { name: 'Play' }).click()
+    await plays(embed)
+    await expect(title).toHaveCSS('opacity', '0')
+    await page.mouse.move(300, 200)
+    await expect(title).toHaveCSS('opacity', '1')
+    await expect(title).toHaveCSS('opacity', '0')
+  })
+
   test('a finger starts it with its first touch, and shows that it loads until it plays', async ({ page, baseURL }) => {
     await installOfflineEmbedEnv(page)
     let arrive = () => {}

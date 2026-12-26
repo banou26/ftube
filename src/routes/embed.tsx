@@ -75,7 +75,7 @@ const embedStyle = css`
   }
 
   .embed-frame[data-embed-paused='true'] .embed-title-bar,
-  .embed-frame:hover .embed-title-bar,
+  .embed-frame:has(.visible) .embed-title-bar,
   .embed-frame:focus-within .embed-title-bar,
   .embed-facade .embed-title-bar {
     opacity: 1;
