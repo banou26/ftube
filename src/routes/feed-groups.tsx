@@ -20,6 +20,7 @@ const style = css`
   /* not .head or .heading: the confirmation Dialog renders inside this page and uses both */
   .bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 1.6rem;
     margin-bottom: 1.6rem;

@@ -181,6 +181,7 @@ const style = css`
 
   .shelf-title {
     margin: 0;
+    overflow-wrap: anywhere;
     font-size: 2rem;
     font-weight: 700;
     line-height: 2.8rem;

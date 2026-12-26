@@ -415,9 +415,9 @@ const style = css`
     display: inline-flex;
     align-items: center;
     gap: 0.8rem;
-    height: 3.6rem;
+    min-height: 3.6rem;
     margin: 1.6rem 0.4rem 0;
-    padding: 0 1.5rem;
+    padding: 0.4rem 1.5rem;
     border: 1px solid var(--border-strong);
     border-radius: 1.8rem;
     background: transparent;

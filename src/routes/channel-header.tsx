@@ -223,6 +223,13 @@ const style = css`
     .subscribe-row > div > button,
     .subscribe-row .subscribe { padding-inline: 1rem; }
   }
+
+  /* a phone with the browser's text at double size: beside the portrait there is no room for the name, nor for the links */
+  @container channel-header (max-width: 24rem) {
+    .identity { grid-template-columns: minmax(0, 1fr); }
+    .artwork + .identity .avatar-wrap { margin-top: 0; }
+    .artwork .links { position: static; max-width: 100%; margin-top: 0.8rem; }
+  }
 `
 
 // Use the destination host for service marks. Rendering a banner never fetches icons from third-party sites.

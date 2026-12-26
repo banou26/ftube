@@ -177,6 +177,14 @@ for (const orientation of ORIENTATIONS) {
       await expect(dialog.getByRole('button', { name: 'Preview', exact: true })).toBeVisible()
     }
 
+    // the narrowest phone, where Start's plus lay under End's minus
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect.poll(() => dialog.locator('.crop-fields').evaluate((fields) => {
+      const buttons = Array.from(fields.querySelectorAll('.crop-time-row button'), button => button.getBoundingClientRect())
+      return buttons.filter(({ left }, index) => index && left < buttons[index - 1]!.right).length
+    }), 'buttons over each other').toBe(0)
+    await page.setViewportSize(VIEWPORTS.at(-1)!)
+
     const sampleCenterPixel = () =>
       page.evaluate<PixelSample>(() => {
         const canvas = document.querySelector<HTMLCanvasElement>('[data-crop-preview-canvas="true"]')

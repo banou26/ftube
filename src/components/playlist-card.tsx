@@ -24,7 +24,8 @@ export const playlistCardStyle = css`
     aspect-ratio: 16 / 9;
     border-radius: 1.2rem;
     display: flex;
-    justify-content: center;
+    flex-wrap: wrap;
+    place-content: center;
     align-items: center;
     gap: 0.6rem;
     color: var(--text-on-media);

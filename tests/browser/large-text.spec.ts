@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { installEngineHook } from './mock-engine'
+import { createRelayRoom } from './relay-room'
 import { expect, hideFknNotice, test } from './test'
 
 /** An engine without videos for Home, which then shows a row of Explore for each topic, and with one channel for every search. */
@@ -32,6 +33,7 @@ for (const width of [320, 390]) {
   test(`every page fits a phone of ${width} pixels with the browser's text at double size`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await hideFknNotice(page)
+    await createRelayRoom().seat(page, 'me')
     await answer(page)
     const browser = await page.context().newCDPSession(page)
     await browser.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
@@ -79,13 +81,29 @@ for (const width of [320, 390]) {
     await expect(page.getByRole('heading', { name: 'Recommendations' })).toBeVisible({ timeout: 30_000 })
     await fits()
 
-    // in a party the bar has a sixth word
+    for (const [path, words] of [
+      ['/feed/groups', 'New group'], ['/feed/playlists', 'No playlists yet'], ['/feed/channels', /^Follow channels/], ['/nothing/here', /isn't available/],
+    ] as const) {
+      await page.goto(path)
+      await expect(page.locator('main').getByText(words).first()).toBeVisible({ timeout: 30_000 })
+      await fits()
+      // the buttons over a playlist's cover stay on it
+      expect(await page.locator('.cover-actions').evaluateAll(all => all.filter(one => one.scrollWidth > one.clientWidth).length)).toBe(0)
+    }
+    const header = page.locator('header[data-site-header]')
+    await header.getByRole('button', { name: 'Search', exact: true }).click()
+    await page.keyboard.type('bread')
+    await expect(header.getByRole('button', { name: 'Search', exact: true })).toBeInViewport({ ratio: 1 })
+
+    // in a party the bar has a sixth word, and the header its button
     await page.goto('/privacy')
+    await fits()
     await page.evaluate(async (path) => {
-      const { mountPartyOverScreenHarness } = await import(path) as typeof import('./fixtures/party-over-screen-harness')
-      await mountPartyOverScreenHarness()
-    }, '/tests/browser/fixtures/party-over-screen-harness.tsx')
+      const { party } = await import(path) as typeof import('../../src/party')
+      await party.create()
+    }, '/src/party/index.ts')
     await expect(page.locator('[data-party-chat-root] .bar-label')).toBeVisible()
     await barFits('Chat')
+    for (const name of [/^Hosting/, /^Search/, /^More/]) await expect(header.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
   })
 }

@@ -59,6 +59,7 @@ const style = css`
 
   .row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
     width: 44rem;
@@ -67,7 +68,7 @@ const style = css`
   }
 
   form {
-    flex: 1;
+    flex: 1 1 16rem;
     display: flex;
     min-width: 0;
   }

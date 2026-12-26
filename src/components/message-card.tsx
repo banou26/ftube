@@ -15,6 +15,7 @@ const style = css`
     font-size: 2rem;
     font-weight: 700;
     color: var(--text-primary);
+    overflow-wrap: anywhere;
   }
 `
 

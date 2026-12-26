@@ -463,11 +463,11 @@ export const clipEditorStyle = css`
   }
 
   .playhead-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    min-width: 0;
     height: 2.6rem;
-    padding: 0 0.6rem;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     border: none;
     border-radius: 0.6rem;
     background: transparent;

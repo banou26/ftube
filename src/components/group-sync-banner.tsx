@@ -23,12 +23,11 @@ const style = css`
   }
 
   .action {
-    flex: none;
     display: inline-flex;
     align-items: center;
     gap: 0.6rem;
-    height: 3.2rem;
-    padding: 0 1.4rem;
+    min-height: 3.2rem;
+    padding: 0.4rem 1.4rem;
     border: none;
     border-radius: 1.6rem;
     background: var(--bg-chip);

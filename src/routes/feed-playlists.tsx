@@ -8,6 +8,7 @@ import { Like, Playlists, WatchLater } from '../components/symbols'
 import { useDocumentTitle } from '../app'
 import { DataFailure } from '../components/data-failure'
 import { GroupSyncBanner } from '../components/group-sync-banner'
+import { MessageCard } from '../components/message-card'
 import { LIKED_VIDEOS_ID, WATCH_LATER_ID } from '../components/playlist'
 import { PlaylistCard } from '../components/playlist-card'
 import { SignedOutPrompt } from '../components/signed-out-prompt'
@@ -69,22 +70,6 @@ const style = css`
     font-size: 1.4rem;
     color: var(--text-secondary);
     text-align: center;
-  }
-
-  .prompt {
-    max-width: 56rem;
-    margin: 4.8rem auto 0;
-    padding: 2.4rem;
-    border-radius: 1.2rem;
-    background: var(--bg-subtle);
-    text-align: center;
-  }
-
-  .prompt h2 {
-    margin: 0;
-    font-size: 2rem;
-    font-weight: 700;
-    color: var(--text-primary);
   }
 
   @media (max-width: 500px) {
@@ -226,11 +211,7 @@ const PlaylistsFeedPage = () => {
           : undefined}
       </div>
       {data && !fetching && !error && playlists.length === 0
-        ? (
-          <div className='prompt'>
-            <h2>No playlists yet</h2>
-          </div>
-        )
+        ? <MessageCard title='No playlists yet' />
         : undefined}
       {fetching && playlists.length > 0 ? <p className='notice'>Loading more…</p> : undefined}
       {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
