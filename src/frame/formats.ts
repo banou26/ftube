@@ -177,6 +177,15 @@ export const playableFormats = <Format extends AdaptiveFormat>(
   return formats.filter((format) => !isAudioOnly(format) || keep.has(format))
 }
 
+/** Read once, so that a playback keeps its formats when its session is renewed. Firefox answers for video alone. */
+const SHOWS_HDR = globalThis.matchMedia?.('(dynamic-range: high), (video-dynamic-range: high)').matches
+
+/** What there is to play: pictures in HDR only on a screen that has it, as on YouTube. A browser shows them dull elsewhere. */
+export const shownFormats = <Format extends { width?: number, hdr?: boolean }>(formats: Format[]): Format[] => {
+  const plain = formats.filter((format) => !format.hdr)
+  return SHOWS_HDR || !plain.some((format) => format.width) ? formats : plain
+}
+
 /**
  * Gives the sound of every language the highest data rate of its format. Shaka asks the browser about each pair of picture
  * and sound, one after the other, and knows an answer again only by the data rates: 946 questions for 21 languages, of which

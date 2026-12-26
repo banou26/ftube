@@ -131,7 +131,12 @@ it('lists only the best audio of each kind in the manifest while SABR keeps ever
   for (const itag of [139, 249, 250]) expect(source.manifest).not.toContain(`id="${itag}"`)
 })
 
-it('preserves fps and HDR color metadata on parsed video formats', async () => {
+it.each([
+  ['a screen without HDR', false, [248]],
+  ['a screen with HDR', true, [337, 248]],
+])('plays on %s only the pictures that it shows, and keeps them all for a download', async (_, matches, shown) => {
+  vi.stubGlobal('matchMedia', () => ({ matches }))
+  vi.stubGlobal('MediaSource', { isTypeSupported: () => true })
   const range = { initRange: { start: '0', end: '265' }, indexRange: { start: '266', end: '900' }, approxDurationMs: '120000' }
   const vodResponse = {
     playabilityStatus: { status: 'OK' },
@@ -160,6 +165,7 @@ it('preserves fps and HDR color metadata on parsed video formats', async () => {
           qualityLabel: '1080p',
           ...range,
         },
+        { itag: 251, mimeType: 'audio/webm; codecs="opus"', bitrate: 137_000, audioQuality: 'AUDIO_QUALITY_MEDIUM', ...range },
       ],
     },
     playerConfig: { mediaCommonConfig: { mediaUstreamerRequestConfig: { videoPlaybackUstreamerConfig: 'config' } } },
@@ -170,7 +176,11 @@ it('preserves fps and HDR color metadata on parsed video formats', async () => {
   expect(source.playbackFormats.map(format => ({ itag: format.itag, fps: format.fps, hdr: format.hdr }))).toEqual([
     { itag: 337, fps: 60, hdr: true },
     { itag: 248, fps: 30, hdr: undefined },
+    { itag: 251, fps: undefined, hdr: undefined },
   ])
+  expect([337, 248].filter(itag => source.manifest.includes(`id="${itag}"`))).toEqual(shown)
+  const { createSabrSession } = await import('../../../src/frame/sabr')
+  expect(createSabrSession(source).videoFormats.map(({ itag }) => itag)).toEqual(shown)
 })
 
 it('parses post-live DVR VOD streams with rangeless targetDurationSec formats without failing decipher (APP-1439)', async () => {

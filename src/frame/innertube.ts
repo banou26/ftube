@@ -25,7 +25,7 @@ import type { Storyboard } from './storyboard'
 import { parseCaptionTracks, parseTranslationLanguages } from './captions'
 import { egressFetch } from './egress'
 import { parseEndScreen } from './end-screen'
-import { evenAudioBitrates, manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
+import { evenAudioBitrates, manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats, shownFormats } from './formats'
 import { DIRECT_PATIENCE_MS, directPauses, simpleRequest } from './lanes'
 import { buildVodManifest } from './live-manifest'
 import { COLD_START_MAX_MS, isComing, isWatchPageNotFound, NOT_IN_FTUBE, PLAYBACK_REFUSED } from './protocol'
@@ -1434,13 +1434,14 @@ export const getSabrSource = async (
   const durationMs = Number.isFinite(rawDurationMs) && rawDurationMs > 0 ? rawDurationMs : approxDurationMs
   const { microformat } = raw as { microformat?: { playerMicroformatRenderer?: { lengthSeconds?: string } } }
   // The manifest must advertise EXACTLY the formats the SABR session can serve, so it is filtered by format KEY rather than by itag: a DRC or dubbed audio track shares itag 251 with the plain one and differs only in xtags.
-  // Only the best audio per track goes in the manifest (see manifestFormats); SABR and downloads keep every format.
-  let allowedKeys = new Set(manifestFormats(playbackFormats).map((format) => format.key))
+  // Only the best audio per track goes in the manifest (see manifestFormats); SABR keeps every audio format, and downloads every format.
+  const shown = shownFormats(playbackFormats)
+  let allowedKeys = new Set(manifestFormats(shown).map((format) => format.key))
   // Hover previews are pinned to one video + one audio format (ABR off, no quality/track menu), so emit a 2-track DASH
   // manifest instead of serializing and probing ~35 unused representations.
   if (preview && !isLive && previewMaxHeight !== undefined) {
     const selectedVideo = pickInitialVideoFormat(
-      playbackFormats.filter((format) => format.width && format.height),
+      shown.filter((format) => format.width && format.height),
       { maxHeight: previewMaxHeight },
     )
     const selectedAudio = pickAudioFormat(

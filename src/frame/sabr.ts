@@ -19,7 +19,7 @@ import { FormatKeyUtils } from 'googlevideo/utils'
 import { GVS_ORIGIN_KEY } from './innertube'
 import { NO_SOUND_FORMAT } from './protocol'
 import { egressFetch } from './egress'
-import { pickAudioFormat, pickInitialVideoFormat, type VideoSelection } from './formats'
+import { pickAudioFormat, pickInitialVideoFormat, shownFormats, type VideoSelection } from './formats'
 
 type AdapterState = {
   snapshot: PlaybackSnapshot
@@ -475,7 +475,7 @@ export const createSabrSession = (
   videoSelection?: Omit<VideoSelection, 'maxHeight'>,
   { soundOnly = false, audioTrackId }: { soundOnly?: boolean, audioTrackId?: string } = {},
 ) => {
-  const videoFormats = source.playbackFormats.filter((format) => format.width && format.height)
+  const videoFormats = shownFormats(source.playbackFormats).filter((format) => format.width && format.height)
   const audioFormats = source.playbackFormats.filter((format) => !format.width)
   const initialVideoFormat = pickInitialVideoFormat(
     videoFormats,
