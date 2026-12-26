@@ -17,6 +17,15 @@ test.afterAll(() => closeServer?.())
 // one of the files that the app's first file imports
 const FILE = /\/assets\/hooks-[\w-]+\.js$/
 
+test('an older browser says what it needs even when the app cannot start', async ({ page }) => {
+  await page.addInitScript(() => { Reflect.deleteProperty(Promise, 'withResolvers') })
+  await page.goto(`${origin}/feed/history`)
+  const message = page.getByRole('alert')
+  await expect(message).toHaveText('FTube needs a newer browser.')
+  await expect(message).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Reload' })).toHaveCount(0)
+})
+
 test('a page one of whose first files does not arrive loads again by itself', async ({ page }) => {
   let back = false
   await page.route(FILE, (route) => {

@@ -39,7 +39,12 @@
          hands a failed file on to the next document until a fetch of it works (src/warm-code.ts). A file that is missing
          belongs to the version before, or to a new one that is still going up, for some seconds (2026-12-26). -->
     <script>
-      addEventListener('error', async ({ target }) => {
+      if (typeof Promise.withResolvers !== 'function') {
+        addEventListener('DOMContentLoaded', () => {
+          document.documentElement.style.colorScheme = 'light dark'
+          document.body.innerHTML = '<p role="alert" style="margin: 25vh 16px; text-align: center; font: 16px sans-serif">FTube needs a newer browser.</p>'
+        })
+      } else addEventListener('error', async ({ target }) => {
         if (target.type !== 'module') return
         const files = [...document.querySelectorAll('[type=module], [rel=modulepreload]')].map(({ src, href }) => src || href)
         const ask = () => Promise.all(files.map(file => fetch(file)))
