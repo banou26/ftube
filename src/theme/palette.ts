@@ -251,7 +251,7 @@ export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePa
     const textInverse = ensureContrast(h, bgSat * 0.3, 0.07, [bgInverse, bgInverseHover], 7.0, 'darker')
 
     const accent = ensureContrast(h, accentSat, 0.68, primarySurfaces, 4.5, 'lighter')
-    const accentHover = ensureContrast(h, accentSat, 0.76, primarySurfaces, 4.8, 'lighter')
+    const transcriptTintText = ensureContrast(h, accentSat, 0.76, primarySurfaces, 4.8, 'lighter')
     const accentFocus = ensureContrast(h, accentSat, 0.62, [bgBase, bgInput], 3.0, 'lighter')
     const accentInverse = ensureContrast(h, neutral ? 0 : clamp(s, 0.65, 0.95), 0.42, [bgInverse], 4.5, 'darker')
     const borderStrong = ensureContrast(h, bgSat * 0.4, 0.46, [bgBase], 3.0, 'lighter')
@@ -289,12 +289,12 @@ export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePa
       '--text-placeholder': textTertiary,
       '--text-inverse': textInverse,
       '--accent': accent,
-      '--accent-hover': accentHover,
+      '--accent-hover': rgba(accent, 0.1),
       '--accent-focus': accentFocus,
       '--accent-inverse': accentInverse,
       '--accent-tint': accentTint,
       '--transcript-tint': rgba(accent, 0.14),
-      '--transcript-tint-text': accentHover,
+      '--transcript-tint-text': transcriptTintText,
       '--theme-color': themeColor,
       '--theme-color-ink': '#ffffff',
       '--action-fill': actionFill,
@@ -322,7 +322,7 @@ export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePa
   const textInverse = ensureContrast(h, bgSat * 0.2, 0.96, [bgInverse, bgInverseHover], 7.0, 'lighter')
 
   const accent = ensureContrast(h, accentSat, 0.44, primarySurfaces, 4.5, 'darker')
-  const accentHover = ensureContrast(h, accentSat, 0.36, primarySurfaces, 5.2, 'darker')
+  const transcriptTintText = ensureContrast(h, accentSat, 0.36, primarySurfaces, 5.2, 'darker')
   const accentFocus = ensureContrast(h, accentSat, 0.52, [bgBase, bgInput], 3.0, 'darker')
   const accentInverse = ensureContrast(h, neutral ? 0 : clamp(s, 0.65, 0.95), 0.72, [bgInverse], 4.5, 'lighter')
   const borderStrong = ensureContrast(h, bgSat * 0.5, 0.52, [bgBase], 3.0, 'darker')
@@ -360,12 +360,12 @@ export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePa
     '--text-placeholder': textTertiary,
     '--text-inverse': textInverse,
     '--accent': accent,
-    '--accent-hover': accentHover,
+    '--accent-hover': rgba(accent, 0.08),
     '--accent-focus': accentFocus,
     '--accent-inverse': accentInverse,
     '--accent-tint': accentTint,
     '--transcript-tint': rgba(accent, 0.1),
-    '--transcript-tint-text': accentHover,
+    '--transcript-tint-text': transcriptTintText,
     '--theme-color': themeColor,
     '--theme-color-ink': '#ffffff',
     '--action-fill': actionFill,

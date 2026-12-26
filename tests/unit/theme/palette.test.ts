@@ -57,6 +57,11 @@ describe('theme palette generator', () => {
         expect(p['--bg-base']).not.toBe(p['--bg-elevated'])
         expect(p['--bg-chip']).not.toBe(p['--bg-chip-hover'])
 
+        // a button's words in the accent stay legible over the wash that the mouse brings, a little less so in a menu
+        for (const [bg, least] of [[p['--bg-base'], 4.5], [p['--bg-menu'], 3.9]] as const) {
+          expect(contrastRatio(p['--accent'], blendOver(p['--accent-hover'], bg)), `${hex} ${mode} accent on its hover over ${bg}`).toBeGreaterThanOrEqual(least)
+        }
+
         // Accent tint holds primary text legibly
         const tintHex = blendOver(p['--accent-tint'], p['--bg-base'])
         expect(contrastRatio(p['--text-primary'], tintHex), `${hex} ${mode} text on tint`).toBeGreaterThanOrEqual(4.5)
