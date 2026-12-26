@@ -19,8 +19,7 @@ const sourceFor = (client: object) => createYoutubeSource({ fetch: globalThis.fe
 
 describe("a card's inline playback params", () => {
   it('are read off a search row\'s inline-playback endpoint, decoded, and absent on a row with none', async () => {
-    const parsed = new YT.Search(undefined as never, Parser.parseResponse(search as never), true)
-    const { results } = await sourceFor({ search: async () => parsed }).search('guitar lesson')
+    const { results } = await sourceFor({ actions: { execute: async () => Parser.parseResponse(search as never) } }).search('guitar lesson')
     expect(results.map((result) => result.kind === 'video' ? [result.id, result.inlinePlayerParams] : result.kind)).toEqual([
       ['BBz-Jyr23M4', 'YAHIAQGiBhUBqHapM4pS7yURthtEeAtKvDyfuqPSBwkJ7hwBhyohjO8='],
       ['jq0ZAc97cAY', 'YAHIAQGiBhUBqHapM460cO611cWYYNLC7NuOcLk='],

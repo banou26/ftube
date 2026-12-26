@@ -78,10 +78,10 @@ test('keeps paged matches together, uses real watched progress and ignores a sup
   await expect(results.getByText('First match VIDEO')).toBeVisible()
 })
 
-test('an explicitly unrelated shelf alone leaves an empty search without unsupported watch choices', async ({ page }) => {
+test('an explicitly unrelated shelf alone leaves an empty search, where nothing is watched', async ({ page }) => {
   const tools = await start(page, 'search_query=empty')
   await expect(page.getByText('No results found.')).toBeVisible()
-  await expect(tools.getByRole('link', { name: /watched/i })).toHaveCount(0)
+  await expect(tools.getByRole('link', { name: 'Watched', exact: true })).toHaveCount(0)
   await expect(page.getByText('Unrelated recommendation')).toHaveCount(0)
 })
 

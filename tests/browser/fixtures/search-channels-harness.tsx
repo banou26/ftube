@@ -88,7 +88,6 @@ const answer = {
     help: null,
     emptyNotice: null,
     cursor: null,
-    unwatchedChip: false,
   },
 }
 

@@ -240,7 +240,7 @@ const createPlaybackHook = ({ thumbUrl, useFrame }: { thumbUrl: string, useFrame
         case 'session':
           return { signedIn: false, accounts: [] }
         case 'search':
-          return { results, refinements: [], unwatchedChip: false }
+          return { results, refinements: [] }
         case 'watch':
           return watchMeta(typeof args[0] === 'string' ? args[0] : 'dockvid0001')
         case 'video':

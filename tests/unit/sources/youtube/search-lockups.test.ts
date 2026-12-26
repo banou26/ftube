@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { Parser, YT } from 'youtubei.js'
+import { Parser } from 'youtubei.js'
 
 import { createYoutubeSource } from '../../../../src/sources/youtube'
 import { normalizeChannelLockup, normalizeLockupVideo } from '../../../../src/sources/youtube/normalize'
@@ -573,7 +573,7 @@ describe('YouTube search lockups (APP-1318)', () => {
     const source = createYoutubeSource({
       fetch: globalThis.fetch,
       createClient: async () => ({
-        search: async () => new YT.Search(undefined as never, Parser.parseResponse(searchLockupsResponse(false) as never), true),
+        actions: { execute: async () => Parser.parseResponse(searchLockupsResponse(false) as never) },
       }) as never,
     })
 
@@ -652,7 +652,7 @@ describe('YouTube search lockups (APP-1318)', () => {
     const source = createYoutubeSource({
       fetch: globalThis.fetch,
       createClient: async () => ({
-        search: async () => new YT.Search(undefined as never, Parser.parseResponse(searchLockupsResponse(true) as never), true),
+        actions: { execute: async () => Parser.parseResponse(searchLockupsResponse(true) as never) },
       }) as never,
     })
 
@@ -796,8 +796,8 @@ describe('YouTube search lockups (APP-1318)', () => {
   })
 
   it('hydrates Shelf videos, OfficialCard channel & videos, and collaborators from page-known channels', async () => {
-    const mockFeed = {
-      results: [
+    const section = {
+      contents: [
         {
           type: 'LockupView',
           content_id: 'UCshared',
@@ -895,7 +895,7 @@ describe('YouTube search lockups (APP-1318)', () => {
     const source = createYoutubeSource({
       fetch: globalThis.fetch,
       createClient: async () => ({
-        search: async () => mockFeed,
+        actions: { execute: async () => ({ contents_memo: new Map([['ItemSection', [section]]]) }) },
       }) as never,
     })
 

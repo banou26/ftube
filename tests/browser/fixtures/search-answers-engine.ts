@@ -24,7 +24,7 @@ const MIX: SourcePlaylist = {
 
 const answers: Record<string, (filters?: SourceSearchFilters) => Partial<SourceSearchPage>> = {
   'hard time': filters => filters?.anyway
-    ? { help: HELP, results: [video('talk0000001', 'How to talk about it')], unwatchedChip: true }
+    ? { help: HELP, results: [video('talk0000001', 'How to talk about it')] }
     : {
         help: {
           ...HELP,
@@ -114,7 +114,7 @@ export const startLocalEngine = async () => ({
   api: {
     session: async () => ({ signedIn: false, accounts: [] }),
     search: async (query: string, filters?: SourceSearchFilters): Promise<SourceSearchPage> => ({
-      results: [], refinements: [], unwatchedChip: false, ...answers[query]?.(filters),
+      results: [], refinements: [], ...answers[query]?.(filters),
     }),
     channel,
     openPlayback: async (...asked: unknown[]) => {

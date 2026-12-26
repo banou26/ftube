@@ -74,7 +74,7 @@ test('names both channels of a collaboration in search: its avatars open the cho
             byline: [{ text: 'Cleo Abram', isVerified: true }, { text: 'and Marques Brownlee', isVerified: true }],
             collaborators: [cleo, mkbhd],
           }],
-          refinements: [], unwatchedChip: false,
+          refinements: [],
         }
       }
       if (method === 'channelAbout') return { links: [] }

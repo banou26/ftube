@@ -138,7 +138,6 @@ const SEARCH_RESULTS_QUERY = gql(`
         body
       }
       cursor
-      unwatchedChip
     }
   }
 
@@ -1088,7 +1087,6 @@ const SearchPage = () => {
           <SearchTools
             params={params}
             hideShorts={hideShorts}
-            unwatched={Boolean(first?.unwatchedChip)}
             watched={watched || hasWatchedResult(visibleItems)}
           />
         )}

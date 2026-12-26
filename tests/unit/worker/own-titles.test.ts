@@ -21,7 +21,6 @@ const tab = async (videoTitles: (ids: string[]) => Promise<Titles>) => {
         { kind: 'shelf', title: 'People also watched', videos: [video('shelved')], shorts: [] },
       ],
       refinements: [],
-      unwatchedChip: false,
     }),
     videoTitles: (ids: string[]) => {
       asked.push(ids.join(' '))

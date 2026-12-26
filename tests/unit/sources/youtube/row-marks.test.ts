@@ -1,20 +1,18 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 // via the package surface: `exports` does not publish dist/, so a deep import does not resolve
-import { Parser, YT } from 'youtubei.js'
+import { Parser } from 'youtubei.js'
 
 import { createYoutubeSource } from '../../../../src/sources/youtube'
 import { normalizeWatchMeta } from '../../../../src/sources/youtube/normalize'
 import related from '../../fixtures/related-lockups.json'
 import search from '../../fixtures/search-never-gonna.json'
-import searchNoShorts from '../../fixtures/search-python-tutorial.json'
 
 /* related-lockups.json is two rows of the related column youtube.com's own watch page read for dQw4w9WgXcQ signed out
    on 2026-11-10 (English, United States): a song, whose length badge carries a music note, and a new upload, whose still
    carries the New badge. search-never-gonna.json is the signed-out search for "never gonna give you up" captured the
-   same day, cut to two rows, with the answer its Unwatched chip brings, cut to two other rows. Both are stripped of
-   tracking, menus and playback fields and run through the real upstream parser. search-python-tutorial.json is the same
-   for "python tutorial", whose chip bar has no Shorts chip, captured the same way that day. */
+   same day, cut to two rows. Both are stripped of tracking, menus and playback fields and run through the real upstream
+   parser. */
 
 const SONG = 'yPYZpwSpKmA'
 const NEW_UPLOAD = 'LO5iHyYa0XM'
@@ -24,34 +22,18 @@ const relatedRows = (answer: unknown = related) =>
 
 const without = (answer: unknown, key: string) => JSON.parse(JSON.stringify(answer).replaceAll(`"${key}"`, '"dropped"'))
 
-type Sent = { path: string, continuation?: unknown }
-
-const searchSource = (answers: { all: unknown, unwatched: unknown } = search) => {
-  const sent: Sent[] = []
+const searchSource = (answer: unknown = search) => {
+  const sent: unknown[] = []
   const actions = {
-    session: { logged_in: false },
-    execute: async (path: string, args: Record<string, unknown>) => {
-      sent.push({ path, continuation: args.continuation })
-      return Parser.parseResponse(answers.unwatched as never)
+    execute: async (path: string, { params }: { params?: string }) => {
+      sent.push([path, params])
+      return Parser.parseResponse(answer as never)
     },
   }
-  const source = createYoutubeSource({
-    fetch: globalThis.fetch,
-    createClient: async () => ({ search: async () => new YT.Search(actions as never, Parser.parseResponse(answers.all as never), true) }) as never,
-  })
-  return { source, sent }
+  return { source: createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => ({ actions }) as never }), sent }
 }
 
 const videos = (results: { kind: string, id?: string }[]) => results.filter((result) => result.kind === 'video')
-
-type Chip = { chipCloudChipRenderer: { text: { simpleText: string }, navigationEndpoint?: { continuationCommand: { token: string } } } }
-
-type ChipAnswer = { header: { searchHeaderRenderer: { chipBar: { chipCloudRenderer: { chips: Chip[] } } } } }
-
-const chipsOf = (answer: ChipAnswer) => answer.header.searchHeaderRenderer.chipBar.chipCloudRenderer.chips
-
-const chipToken = (label: string, answer: ChipAnswer = search.all) =>
-  chipsOf(answer).find((chip) => chip.chipCloudChipRenderer.text.simpleText === label)?.chipCloudChipRenderer.navigationEndpoint?.continuationCommand.token
 
 describe('the related column\'s marks', () => {
   it('reads the New badge off the top corner of the still that carries it', () => {
@@ -106,65 +88,19 @@ describe('a search row\'s marks', () => {
   it('marks a song by the music note on its length overlay', async () => {
     const [official] = videos((await searchSource().source.search('never gonna give you up')).results)
     expect(official).toMatchObject({ id: 'dQw4w9WgXcQ', durationSeconds: 214, isMusic: true })
-    const plain = searchSource({ all: without(search.all, 'icon'), unwatched: search.unwatched })
+    const plain = searchSource(without(search, 'icon'))
     const [unmarked] = videos((await plain.source.search('never gonna give you up')).results)
     expect(unmarked).toMatchObject({ id: 'dQw4w9WgXcQ', durationSeconds: 214 })
     expect((unmarked as { isMusic?: boolean }).isMusic).toBeUndefined()
   })
 })
 
-describe('the Unwatched search chip', () => {
-  it('asks for nothing more without it', async () => {
+describe('a search for what was not watched', () => {
+  it('says so in the one question it asks, beside its other filters', async () => {
     const { source, sent } = searchSource()
-    const page = await source.search('never gonna give you up')
-    expect(videos(page.results).map((video) => video.id)).toEqual(['dQw4w9WgXcQ', 'XGxIE1hr0w4'])
-    expect(page.unwatchedChip).toBe(true)
-    expect(sent).toEqual([])
-  })
-
-  it('applies upstream\'s own Unwatched chip and lists what it brings', async () => {
-    const { source, sent } = searchSource()
-    const page = await source.search('never gonna give you up', { unwatched: true })
-    expect(sent).toEqual([{ path: 'search', continuation: chipToken('Unwatched') }])
-    expect(videos(page.results).map((video) => video.id)).toEqual(['LLFhKaqnWwk', 'nsCIeklgp1M'])
-    expect(page.unwatchedChip).toBe(true)
-  })
-
-  it('finds it in a bar without Shorts', async () => {
-    const { source, sent } = searchSource(searchNoShorts)
-    expect(chipsOf(searchNoShorts.all).map((chip) => chip.chipCloudChipRenderer.text.simpleText))
-      .toEqual(['All', 'Unwatched', 'Videos', 'Recently uploaded', 'Live'])
-    const page = await source.search('python tutorial', { unwatched: true })
-    expect(sent).toEqual([{ path: 'search', continuation: chipToken('Unwatched', searchNoShorts.all) }])
-    expect(videos(page.results).map((video) => video.id)).toEqual(['kqtD5dpn9C8', 'Rq5gJVxz55Q'])
-  })
-
-  it('finds it by the filter its token asks for, whatever its label or place', async () => {
-    const japanese = JSON.parse(JSON.stringify(search.all)
-      .replace('"simpleText":"All"', '"simpleText":"すべて"')
-      .replace('"simpleText":"Unwatched"', '"simpleText":"未視聴"')) as typeof search.all
-    chipsOf(japanese).reverse()
-    const { source, sent } = searchSource({ all: japanese, unwatched: search.unwatched })
     await source.search('never gonna give you up', { unwatched: true })
-    expect(sent).toEqual([{ path: 'search', continuation: chipToken('Unwatched') }])
-  })
-
-  it('lists the plain results and says so on a search that has no Unwatched chip', async () => {
-    const { header: _, ...bare } = search.all
-    const { source, sent } = searchSource({ all: bare, unwatched: search.unwatched })
-    const page = await source.search('election results', { unwatched: true })
-    expect(sent).toEqual([])
-    expect(videos(page.results).map((video) => video.id)).toEqual(['dQw4w9WgXcQ', 'XGxIE1hr0w4'])
-    expect(page.unwatchedChip).toBe(false)
-  })
-
-  it('takes no other chip in its place', async () => {
-    const other = structuredClone(search.all)
-    const chips = chipsOf(other)
-    chips[2] = structuredClone(chips[3]!)
-    const { source, sent } = searchSource({ all: other, unwatched: search.unwatched })
-    const page = await source.search('never gonna give you up', { unwatched: true })
-    expect(sent).toEqual([])
-    expect(page.unwatchedChip).toBe(false)
+    await source.search('never gonna give you up', { unwatched: true, uploadDate: 'YEAR', type: 'VIDEO' })
+    // youtube.com's answer to either of them calls its Unwatched chip chosen (2026-12-26)
+    expect(sent).toEqual([['/search', 'EgmSAQY6BBoCGAE='], ['/search', 'Eg0IBRABkgEGOgQaAhgB']])
   })
 })

@@ -168,16 +168,20 @@ const EXACT_FEATURE_CODE: Record<string, number> = {
   PURCHASED: 9,
 }
 
-/** Encodes what youtubei.js cannot ask for, a verbatim search (`QgIIAQ==`), one that shows the results held back (`8AEB`) or one for under four minutes, with any filters, as youtube.com's `sp=`. */
+/**
+ * Encodes the filters of a search as youtube.com's `sp=`. A verbatim one is `QgIIAQ==`, one that shows the results held back `8AEB`,
+ * and `unwatched` what its Unwatched chip applies (measured 2026-12-26: its answer calls that chip chosen, beside every other filter).
+ */
 export const encodeSearchParams = (filters: {
   uploadDate?: string
   type?: string
   duration?: string
   sortBy?: string
   features?: readonly string[]
+  unwatched?: boolean
   exact?: boolean
   anyway?: boolean
-}): string => {
+} = {}): string => {
   const writer = new BinaryWriter()
   const sortCode = filters.sortBy ? EXACT_SORT_CODE[filters.sortBy] : undefined
   if (sortCode !== undefined) writer.tag(1, WireType.Varint).int32(sortCode)
@@ -189,12 +193,16 @@ export const encodeSearchParams = (filters: {
     .map(feature => EXACT_FEATURE_CODE[feature])
     .filter((code): code is number => code !== undefined)
 
-  if (uploadCode !== undefined || typeCode !== undefined || durationCode !== undefined || featureCodes.length > 0) {
+  if (uploadCode !== undefined || typeCode !== undefined || durationCode !== undefined || featureCodes.length > 0 || filters.unwatched) {
     writer.tag(2, WireType.LengthDelimited).fork()
     if (uploadCode !== undefined) writer.tag(1, WireType.Varint).int32(uploadCode)
     if (typeCode !== undefined) writer.tag(2, WireType.Varint).int32(typeCode)
     if (durationCode !== undefined) writer.tag(3, WireType.Varint).int32(durationCode)
     for (const code of featureCodes) writer.tag(code, WireType.Varint).int32(1)
+    if (filters.unwatched) {
+      writer.tag(18, WireType.LengthDelimited).fork().tag(7, WireType.LengthDelimited).fork().tag(3, WireType.LengthDelimited).fork()
+      writer.tag(3, WireType.Varint).int32(1).join().join().join()
+    }
     writer.join()
   }
 

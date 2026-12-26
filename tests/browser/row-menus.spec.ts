@@ -49,7 +49,7 @@ const answerWithRows = async (page: Page) => {
               { kind: 'card', channel, videos: videos('Top', 6) },
               ...videos('Result', 8).map(video => ({ ...video, kind: 'video' })),
             ],
-            refinements: [], unwatchedChip: false,
+            refinements: [],
           }
           case 'channelTags': return []
           case 'channel': return {

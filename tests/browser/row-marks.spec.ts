@@ -6,13 +6,13 @@ import { expect, hideFknNotice, test } from './test'
 
 test.use({ colorScheme: 'light' })
 
-const mountMarks = async (page: Page, options: { unwatchedChip?: boolean } = {}) => {
+const mountMarks = async (page: Page) => {
   await page.goto('/privacy?search_query=never+gonna+give+you+up')
-  await page.evaluate(async (options) => {
+  await page.evaluate(async () => {
     const harness = '/tests/browser/fixtures/marks-harness.tsx'
-    const { mountMarks } = await import(harness) as { mountMarks: (options: { unwatchedChip?: boolean }) => void }
-    mountMarks(options)
-  }, options)
+    const { mountMarks } = await import(harness) as { mountMarks: () => void }
+    mountMarks()
+  })
   return page.locator('[data-marks-harness]')
 }
 
@@ -111,17 +111,6 @@ test('a compact, a grid and a search row draw the marks their answer names, and 
   }
 })
 
-// youtube.com shows no chip bar at all on some searches ("election results", measured 2026-11-10)
-test('the Unwatched chip shows only on a search whose answer offers it', async ({ page }) => {
-  const chips = (await mountMarks(page, { unwatchedChip: false })).locator('[data-marks="search"] .filter-chips a.filter-chip')
-  await expect(page.locator('[data-marks="search"] article.result')).toBeVisible()
-  await expect(chips).toHaveText(['All', 'Videos', 'Shorts', 'Recently uploaded', 'Live'])
-
-  const offered = (await mountMarks(page)).locator('[data-marks="search"] .filter-chips a.filter-chip')
-  await expect(page.locator('[data-marks="search"] article.result')).toBeVisible()
-  await expect(offered).toHaveText(['All', 'Videos', 'Shorts', 'Unwatched', 'Recently uploaded', 'Live'])
-})
-
 /** Answers every page that lists videos with one song that has youtube.com's marks. */
 const answerWithSong = async (page: Page) => {
   await hideFknNotice(page)
@@ -138,7 +127,7 @@ const answerWithSong = async (page: Page) => {
           case 'watch': return { ...await next(...args) as object, related: [song] }
           case 'search': return {
             results: [{ ...song, kind: 'video', snippetRuns: [{ text: 'All about ' }, { text: 'a new song', bold: true }] }],
-            refinements: [], unwatchedChip: false,
+            refinements: [],
           }
           case 'playlist': return { playlist: { id: args[0], title: 'Songs', channel }, items: [{ video: song, index: 1 }] }
           case 'channelTags': return []

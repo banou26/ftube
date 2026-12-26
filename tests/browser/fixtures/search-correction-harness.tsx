@@ -85,7 +85,6 @@ export const mountSearchCorrectionHarness = () => {
             originalQuery: 'mincraft',
           },
           refinements: [],
-          unwatchedChip: false,
         }
       }
       if (query === 'mincraft' && filters?.exact) {
@@ -97,7 +96,6 @@ export const mountSearchCorrectionHarness = () => {
             correctedQuery: 'minecraft',
           },
           refinements: [],
-          unwatchedChip: false,
         }
       }
       if (query === '"zxqvnvxxqq7459201845"') {
@@ -108,13 +106,11 @@ export const mountSearchCorrectionHarness = () => {
             body: 'Try different keywords or remove search filters',
           },
           refinements: [],
-          unwatchedChip: false,
         }
       }
       return {
         results: [videoRow(`plain-${query}`, `Ordinary match for ${query}`)],
         refinements: [],
-        unwatchedChip: false,
       }
     },
   } as unknown as SourceApi

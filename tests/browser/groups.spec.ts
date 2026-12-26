@@ -203,7 +203,7 @@ test('shows group suggestions on channel pages with null tags, on watch pages, a
   await installMockPlayback(page)
   await installEngineHook(page, ({ blender }) => ({
     call: ({ method, args, next }) => {
-      if (method === 'search') return { results: [{ kind: 'channel', id: blender, name: 'Blender' }], refinements: [], unwatchedChip: false }
+      if (method === 'search') return { results: [{ kind: 'channel', id: blender, name: 'Blender' }], refinements: [] }
       if (method === 'channelTags') return args[0] === blender ? ['blender', 'Blender Foundation', '3d', 'tutorials'] : ['music']
       return next(...args)
     },

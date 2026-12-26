@@ -161,7 +161,7 @@ const installBrowseFeedMock = async (page: import('@playwright/test').Page, { si
           case 'subscriptions':
             return { items: subVideos, playlists: [] }
           case 'search':
-            return { results: searchVideos, refinements: [], unwatchedChip: false }
+            return { results: searchVideos, refinements: [] }
           case 'watch': {
             const id = typeof args[0] === 'string' ? args[0] : 'homevid01'
             const found = allVideos.find(item => (item as { id?: string }).id === id) as { title?: string } | undefined

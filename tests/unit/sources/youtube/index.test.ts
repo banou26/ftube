@@ -15,15 +15,6 @@ type FakeFeed = {
   getContinuation(): Promise<FakeFeed>
 }
 
-type FakeSearch = {
-  videos: unknown[]
-  results: unknown[]
-  refinements: string[]
-  estimated_results: number
-  has_continuation: boolean
-  getContinuation(): Promise<FakeSearch>
-}
-
 type FakeCommand = { call(actions: unknown, args?: Record<string, unknown>): Promise<unknown> }
 
 type FakeComments = {
@@ -64,16 +55,16 @@ const feed = (id: string, next?: () => Promise<FakeFeed>): FakeFeed => ({
   getContinuation: next ?? (() => Promise.reject(new Error('no continuation'))),
 })
 
-const search = (id: string, next?: () => Promise<FakeSearch>): FakeSearch => ({
-  videos: [],
-  results: [
-    { video_id: id, title: { text: id } },
-    { id: 'UCchannel', author: { id: 'UCchannel', name: 'A Channel' }, subscriber_count: { text: '1M subscribers' } },
-  ],
+const search = (id: string, next?: string): object => ({
+  contents_memo: new Map<string, unknown[]>([
+    ['ItemSection', [{ contents: [
+      { video_id: id, title: { text: id } },
+      { id: 'UCchannel', author: { id: 'UCchannel', name: 'A Channel' }, subscriber_count: { text: '1M subscribers' } },
+    ] }]],
+    ['ContinuationItem', next ? [{ endpoint: { call: async () => search(next) } }] : []],
+  ]),
   refinements: ['refined query'],
   estimated_results: 1234,
-  has_continuation: Boolean(next),
-  getContinuation: next ?? (() => Promise.reject(new Error('no continuation'))),
 })
 
 const commentCalls: string[] = []
@@ -194,7 +185,6 @@ const createFakeClient = (accountAnswer = accountsListAnswer(twoChannels('own'))
   }
 
   const payloads: FakeCall[] = []
-  const searchFilters: unknown[] = []
   return {
     calls,
     setNextChatToken,
@@ -205,12 +195,7 @@ const createFakeClient = (accountAnswer = accountsListAnswer(twoChannels('own'))
     setSendChatHandler: (fn: typeof sendChatHandler) => { sendChatHandler = fn },
     setPollActionHandler: (fn: typeof pollActionHandler) => { pollActionHandler = fn },
     payloads,
-    searchFilters,
     getHomeFeed: async () => feed('first', async () => feed('second')),
-    search: async (_query: string, filters?: unknown) => {
-      searchFilters.push(filters)
-      return search('search', async () => search('search-2'))
-    },
     getBasicInfo: async () => ({ basic_info: undefined }),
     // getWatchNextContinuation MUTATES this object and returns `this` rather than handing back a fresh page
     getShortsVideoInfo: async (id: string) => {
@@ -319,6 +304,7 @@ const createFakeClient = (accountAnswer = accountsListAnswer(twoChannels('own'))
             data: (resultPromise ? await resultPromise : {}) as never,
           }
         }
+        if (endpoint === '/search') return search('search', 'search-2') as never
         if (endpoint === '/get_panel' && panelHandler) {
           return { success: true, data: (await panelHandler(args)) as never }
         }
@@ -974,14 +960,8 @@ describe('youtube search', () => {
     const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
     await source.search('query', { uploadDate: 'WEEK', sortBy: 'POPULARITY', features: ['FOUR_K', 'CREATIVE_COMMONS'] })
     await source.search('query', { uploadDate: 'ALL', type: 'ALL' })
-    expect(client.searchFilters[0]).toEqual({
-      upload_date: 'week',
-      type: undefined,
-      duration: undefined,
-      prioritize: 'popularity',
-      features: ['4k', 'creative_commons'],
-    })
-    expect(client.searchFilters[1]).toBeUndefined()
+    // as youtube.com asks for them
+    expect(client.payloads.map(({ args }) => args?.params)).toEqual(['CAMSBggDcAEwAQ==', ''])
   })
 
   it('refuses a cursor minted under a different filter set', async () => {
@@ -998,29 +978,6 @@ describe('youtube search', () => {
 
   it('sends QgIIAQ== for verbatim exact search and surfaces corrections and empty notices', async () => {
     const client = createFakeClient()
-    const baseSearch = client.search
-    client.search = async (query, filters) => {
-      if (query === 'mincraft') {
-        return {
-          videos: [],
-          results: [
-            {
-              type: 'ShowingResultsFor',
-              showing_results_for: { text: 'Showing results for' },
-              corrected_query: { text: 'minecraft' },
-              search_instead_for: { text: 'Search instead for' },
-              original_query: { text: 'mincraft' },
-            },
-            { video_id: 'mc1', title: { text: 'Minecraft' } },
-          ],
-          refinements: [],
-          estimated_results: 100,
-          has_continuation: false,
-          getContinuation: async () => { throw new Error('none') },
-        }
-      }
-      return baseSearch(query, filters)
-    }
     const baseExecute = client.actions.execute
     client.actions.execute = async (endpoint, args) => {
       if (endpoint === '/search') {
@@ -1030,10 +987,21 @@ describe('youtube search', () => {
           contents_memo: query === 'mincraft'
             ? new Map<string, unknown[]>([
                 ['ItemSection', [{
-                  contents: [
-                    { type: 'DidYouMean', text: 'Did you mean:', corrected_query: { text: 'minecraft' } },
-                    { video_id: 'raw1', title: { text: 'Mincraft clip' } },
-                  ],
+                  contents: args?.params
+                    ? [
+                        { type: 'DidYouMean', text: 'Did you mean:', corrected_query: { text: 'minecraft' } },
+                        { video_id: 'raw1', title: { text: 'Mincraft clip' } },
+                      ]
+                    : [
+                        {
+                          type: 'ShowingResultsFor',
+                          showing_results_for: { text: 'Showing results for' },
+                          corrected_query: { text: 'minecraft' },
+                          search_instead_for: { text: 'Search instead for' },
+                          original_query: { text: 'mincraft' },
+                        },
+                        { video_id: 'mc1', title: { text: 'Minecraft' } },
+                      ],
                 }]],
               ])
             : new Map<string, unknown[]>([
@@ -1064,7 +1032,7 @@ describe('youtube search', () => {
     expect(corrected.emptyNotice).toBeUndefined()
 
     const verbatim = await source.search('mincraft', { exact: true })
-    expect(client.payloads.find(p => p.endpoint === '/search')?.args).toMatchObject({
+    expect(client.payloads.at(-1)?.args).toMatchObject({
       query: 'mincraft',
       params: 'QgIIAQ==',
     })

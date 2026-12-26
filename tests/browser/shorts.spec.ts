@@ -277,7 +277,7 @@ const answerWithShorts = (page: Page) => installEngineHook(page, () => {
         }
       }
       if (method === 'search') {
-        return { results: [{ kind: 'shelf', title: 'Shorts', videos: [], shorts: shorts('search', 10) }], refinements: [], unwatchedChip: false }
+        return { results: [{ kind: 'shelf', title: 'Shorts', videos: [], shorts: shorts('search', 10) }], refinements: [] }
       }
       if (method === 'shorts') {
         return { items: [{ id: args[0] }, ...shorts(args[2] === 'seq-channel' ? 'channel' : 'other', 6).slice(2)] }

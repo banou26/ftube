@@ -20,7 +20,7 @@ const answer = (page: Page) => installEngineHook(page, () => {
         }
         case 'search': return {
           results: [{ kind: 'channel', id: 'UCbakers', name: 'The Bakers', handle: '@thebakers', subscriberCountText: '1.55M subscribers', description: 'Bread of all kinds' }],
-          refinements: [], unwatchedChip: false,
+          refinements: [],
         }
         default: return next(...args)
       }

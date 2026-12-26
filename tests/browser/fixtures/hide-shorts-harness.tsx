@@ -194,7 +194,6 @@ const answers: Record<string, unknown> = {
       help: null,
       emptyNotice: null,
       cursor: null,
-      unwatchedChip: false,
     },
   },
   SubscriptionsFeed: {

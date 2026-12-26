@@ -1,0 +1,249 @@
+{
+  "first": {
+    "estimatedResults": "11312518",
+    "contents": {
+      "twoColumnSearchResultsRenderer": {
+        "primaryContents": {
+          "sectionListRenderer": {
+            "contents": [
+              {
+                "itemSectionRenderer": {
+                  "contents": [
+                    {
+                      "videoRenderer": {
+                        "videoId": "n61ULEU7CO0",
+                        "thumbnail": {
+                          "thumbnails": [
+                            {
+                              "url": "https://i.ytimg.com/vi/n61ULEU7CO0/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBsbMTx1evh72jfc4JDtfDXYVhYNg",
+                              "width": 360,
+                              "height": 202
+                            },
+                            {
+                              "url": "https://i.ytimg.com/vi/n61ULEU7CO0/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLAi4TCpAtbxLFIBULRlcZHudl1uFw",
+                              "width": 720,
+                              "height": 404
+                            }
+                          ]
+                        },
+                        "title": {
+                          "runs": [
+                            {
+                              "text": "Best of lofi hip hop 2021 ✨ [beats to relax/study to]"
+                            }
+                          ]
+                        },
+                        "longBylineText": {
+                          "runs": [
+                            {
+                              "text": "Lofi Girl",
+                              "navigationEndpoint": {
+                                "browseEndpoint": {
+                                  "browseId": "UCSJ4gkVC6NrvII8umztf0Ow",
+                                  "canonicalBaseUrl": "/channel/UCSJ4gkVC6NrvII8umztf0Ow"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "publishedTimeText": {
+                          "simpleText": "4 years ago"
+                        },
+                        "lengthText": {
+                          "simpleText": "6:10:58"
+                        },
+                        "viewCountText": {
+                          "simpleText": "59,468,869 views"
+                        },
+                        "navigationEndpoint": {
+                          "watchEndpoint": {
+                            "videoId": "n61ULEU7CO0",
+                            "playlistId": "RDn61ULEU7CO0",
+                            "loggingContext": {
+                              "vssLoggingContext": {
+                                "serializedContextData": "Gg1SRG42MVVMRVU3Q08w"
+                              }
+                            }
+                          }
+                        },
+                        "ownerText": {
+                          "runs": [
+                            {
+                              "text": "Lofi Girl",
+                              "navigationEndpoint": {
+                                "browseEndpoint": {
+                                  "browseId": "UCSJ4gkVC6NrvII8umztf0Ow",
+                                  "canonicalBaseUrl": "/channel/UCSJ4gkVC6NrvII8umztf0Ow"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "shortBylineText": {
+                          "runs": [
+                            {
+                              "text": "Lofi Girl",
+                              "navigationEndpoint": {
+                                "browseEndpoint": {
+                                  "browseId": "UCSJ4gkVC6NrvII8umztf0Ow",
+                                  "canonicalBaseUrl": "/channel/UCSJ4gkVC6NrvII8umztf0Ow"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "shortViewCountText": {
+                          "simpleText": "59M views"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "continuationItemRenderer": {
+                  "trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
+                  "continuationEndpoint": {
+                    "continuationCommand": {
+                      "token": "SECOND",
+                      "request": "CONTINUATION_REQUEST_TYPE_SEARCH"
+                    },
+                    "commandMetadata": {
+                      "webCommandMetadata": {
+                        "sendPost": true,
+                        "apiUrl": "/youtubei/v1/search"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "next": {
+    "estimatedResults": "11312373",
+    "onResponseReceivedCommands": [
+      {
+        "appendContinuationItemsAction": {
+          "continuationItems": [
+            {
+              "itemSectionRenderer": {
+                "contents": [
+                  {
+                    "videoRenderer": {
+                      "videoId": "AMcVJmb5mvk",
+                      "thumbnail": {
+                        "thumbnails": [
+                          {
+                            "url": "https://i.ytimg.com/vi/AMcVJmb5mvk/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDj00EPRdJkgCTZFOz3inOYSc951g",
+                            "width": 360,
+                            "height": 202
+                          },
+                          {
+                            "url": "https://i.ytimg.com/vi/AMcVJmb5mvk/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBWZSWUW3_Qmr1yC0R3SW7I17UmZg",
+                            "width": 720,
+                            "height": 404
+                          }
+                        ]
+                      },
+                      "title": {
+                        "runs": [
+                          {
+                            "text": "𝐏𝐥𝐚𝐲𝐥𝐢𝐬𝐭 90s Japanese Lofi Hiphop ☕️Nostalgic Chill Vibes"
+                          }
+                        ]
+                      },
+                      "longBylineText": {
+                        "runs": [
+                          {
+                            "text": "LoFi Tokyo",
+                            "navigationEndpoint": {
+                              "browseEndpoint": {
+                                "browseId": "UCkK2B6D3imy6EnpqfrYm-5A",
+                                "canonicalBaseUrl": "/channel/UCkK2B6D3imy6EnpqfrYm-5A"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "publishedTimeText": {
+                        "simpleText": "1 year ago"
+                      },
+                      "lengthText": {
+                        "simpleText": "3:02:18"
+                      },
+                      "viewCountText": {
+                        "simpleText": "2,921,997 views"
+                      },
+                      "navigationEndpoint": {
+                        "watchEndpoint": {
+                          "videoId": "AMcVJmb5mvk",
+                          "playlistId": "RDAMcVJmb5mvk",
+                          "loggingContext": {
+                            "vssLoggingContext": {
+                              "serializedContextData": "Gg1SREFNY1ZKbWI1bXZr"
+                            }
+                          }
+                        }
+                      },
+                      "ownerText": {
+                        "runs": [
+                          {
+                            "text": "LoFi Tokyo",
+                            "navigationEndpoint": {
+                              "browseEndpoint": {
+                                "browseId": "UCkK2B6D3imy6EnpqfrYm-5A",
+                                "canonicalBaseUrl": "/channel/UCkK2B6D3imy6EnpqfrYm-5A"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "shortBylineText": {
+                        "runs": [
+                          {
+                            "text": "LoFi Tokyo",
+                            "navigationEndpoint": {
+                              "browseEndpoint": {
+                                "browseId": "UCkK2B6D3imy6EnpqfrYm-5A",
+                                "canonicalBaseUrl": "/channel/UCkK2B6D3imy6EnpqfrYm-5A"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "shortViewCountText": {
+                        "simpleText": "2.9M views"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "continuationItemRenderer": {
+                "trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
+                "continuationEndpoint": {
+                  "continuationCommand": {
+                    "token": "THIRD",
+                    "request": "CONTINUATION_REQUEST_TYPE_SEARCH"
+                  },
+                  "commandMetadata": {
+                    "webCommandMetadata": {
+                      "sendPost": true,
+                      "apiUrl": "/youtubei/v1/search"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "targetId": "search-feed"
+        }
+      }
+    ]
+  }
+}

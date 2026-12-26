@@ -103,7 +103,6 @@ export const mountSearchFilterMemoryHarness = () => {
           },
         ],
         refinements: [`${query} live`],
-        unwatchedChip: true,
       }
     },
   } as unknown as SourceApi

@@ -70,7 +70,7 @@ const liveCard = { id: 'live-1', title: 'A live Home card', inlinePlayerParams: 
 
 const answerSearch = (rows: object[]) => async (_url: RequestInfo | URL, init?: RequestInit) => {
   const { operationName } = JSON.parse(init?.body as string) as { operationName: string }
-  const data = operationName === 'SearchResults' ? { search: { results: rows, refinements: [], cursor: null, unwatchedChip: false } } : null
+  const data = operationName === 'SearchResults' ? { search: { results: rows, refinements: [], cursor: null } } : null
   return new Response(JSON.stringify({ data }), { headers: { 'content-type': 'application/json' } })
 }
 

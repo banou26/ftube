@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 // via the package surface: `exports` does not publish dist/, so a deep import does not resolve
-import { Parser, YT } from 'youtubei.js'
+import { Parser } from 'youtubei.js'
 
 import { createYoutubeSource } from '../../../../src/sources/youtube'
 import fixture from '../../fixtures/search-minecraft.json'
@@ -12,11 +12,9 @@ import fixture from '../../fixtures/search-minecraft.json'
    and runs through the real upstream parser, so it fails without the youtubei.js patch in patches/ as much as without
    the normalizers. */
 
-const parse = (response: unknown) => new YT.Search(undefined as never, Parser.parseResponse(response as never), true)
-
 const search = async (response: unknown = fixture) => createYoutubeSource({
   fetch: globalThis.fetch,
-  createClient: async () => ({ search: async () => parse(response) }) as never,
+  createClient: async () => ({ actions: { execute: async () => Parser.parseResponse(response as never) } }) as never,
 }).search('minecraft')
 
 // the topic card as upstream sends it for a game whose videos are out rather than scheduled ("roblox", 2026-11-10)

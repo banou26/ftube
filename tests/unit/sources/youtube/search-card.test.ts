@@ -16,9 +16,9 @@ import fixture from '../../fixtures/search-rick-astley.json'
 
 const parse = (response: unknown = fixture) => new YT.Search(undefined as never, Parser.parseResponse(response as never), true)
 
-const sourceFor = (response?: unknown) => createYoutubeSource({
+const sourceFor = (response: unknown = fixture) => createYoutubeSource({
   fetch: globalThis.fetch,
-  createClient: async () => ({ search: async () => parse(response) }) as never,
+  createClient: async () => ({ actions: { execute: async () => Parser.parseResponse(response as never) } }) as never,
 })
 
 const search = async (response?: unknown) => (await sourceFor(response).search('rick astley')).results

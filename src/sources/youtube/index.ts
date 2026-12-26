@@ -1,4 +1,4 @@
-import type { Source, SourceAccountSettingsPageKind, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceHomeFeed, SourceHomeNewsShelf, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceSubscriptionDirectory, SourceVideo, SourceVideoPage } from '../types'
+import type { Source, SourceAccountSettingsPageKind, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceHomeFeed, SourceHomeNewsShelf, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceSubscriptionDirectory, SourceVideo, SourceVideoPage } from '../types'
 import type { ParsedCommunityPost, PostActionTokens } from './community'
 import type { AccountSettingAction, EntityMutation } from './normalize'
 import type { NotificationIdentity } from './notification-target'
@@ -129,22 +129,12 @@ type ChannelsFeed = {
   getContinuation?(): Promise<ChannelsFeed>
 }
 
-export type YoutubeSearchFilters = {
-  upload_date?: string
-  type?: string
-  duration?: string
-  prioritize?: string
-  features?: string[]
-}
-
-type SearchFeed = Feed & {
-  results?: Iterable<unknown>
+type SearchAnswer = {
+  contents_memo?: Map<string, unknown[]>
+  on_response_received_commands_memo?: Map<string, unknown[]>
   refinements?: string[]
   estimated_results?: number
-  watch_card?: unknown
-  page?: { entity_mutations?: EntityMutation[], contents_memo?: Map<string, unknown[]> }
-  header?: { chip_bar?: { chips?: SearchChip[] } }
-  applyRefinement?: (chip: SearchChip) => Promise<SearchFeed>
+  entity_mutations?: EntityMutation[]
 }
 
 type ChannelFeed = Feed & {
@@ -551,7 +541,6 @@ export type YoutubeClient = {
   getSubscriptionsFeed(): Promise<SectionedFeed>
   getHistory(): Promise<SectionedFeed>
   getChannelsFeed(): Promise<ChannelsFeed>
-  search(query: string, filters?: YoutubeSearchFilters): Promise<SearchFeed>
   getBasicInfo(id: string): Promise<{ basic_info?: unknown }>
   // `sequenceParams` is patched in: youtubei.js 18.3.0 always builds its own, which reads the general Shorts feed
   getShortsVideoInfo(id: string, client?: undefined, sequenceParams?: string): Promise<ShortsSequence>
@@ -882,35 +871,6 @@ const extractHomeChips = (feed: HomeFeedResponse): { raw: FilterChip[], chips: S
   return { raw, chips }
 }
 
-const UPSTREAM_FEATURE = {
-  HD: 'hd',
-  SUBTITLES: 'subtitles',
-  CREATIVE_COMMONS: 'creative_commons',
-  THREE_D: '3d',
-  LIVE: 'live',
-  PURCHASED: 'purchased',
-  FOUR_K: '4k',
-  THREE_SIXTY: '360',
-  LOCATION: 'location',
-  HDR: 'hdr',
-  VR180: 'vr180',
-} as const satisfies Record<SourceSearchFeature, string>
-
-const unlessAll = (value: string | undefined) =>
-  value === undefined || value === 'ALL' ? undefined : value.toLowerCase()
-
-const upstreamFilters = (filters: SourceSearchFilters | undefined): YoutubeSearchFilters | undefined => {
-  if (!filters) return undefined
-  const mapped: YoutubeSearchFilters = {
-    upload_date: unlessAll(filters.uploadDate),
-    type: unlessAll(filters.type),
-    duration: unlessAll(filters.duration),
-    prioritize: unlessAll(filters.sortBy),
-    features: filters.features?.map((feature) => UPSTREAM_FEATURE[feature]),
-  }
-  return Object.values(mapped).some((value) => value !== undefined && value.length !== 0) ? mapped : undefined
-}
-
 const filterKey = (filters: SourceSearchFilters | undefined) =>
   [
     filters?.uploadDate ?? '',
@@ -922,30 +882,6 @@ const filterKey = (filters: SourceSearchFilters | undefined) =>
     filters?.exact ? 'exact' : '',
     filters?.anyway ? 'anyway' : '',
   ].join('|')
-
-type SearchChip = {
-  endpoint?: {
-    payload?: { token?: unknown }
-    call?: (caller: unknown, args: { parse: true }) => Promise<unknown>
-  }
-}
-
-// A search chip's token carries the search's params, base64 in its field 2.3, and their field 2.18.7 is the filter the
-// chip applies. Unwatched's is {3: {3: 1}}, and no other chip's: measured 2026-11-10 on bars of 6 and 5 chips (with and
-// without Shorts, which varies by query), in English, Japanese and French. Its label is localized and its place varies.
-const isUnwatchedChip = (chip: SearchChip) => {
-  const token = chip.endpoint?.payload?.token
-  if (typeof token !== 'string') return false
-  try {
-    const params = protoField(base64Bytes(token), [2, 3])
-    if (!(params instanceof Uint8Array)) return false
-    return protoField(base64Bytes(new TextDecoder().decode(params)), [2, 18, 7, 3, 3]) === 1
-  } catch {
-    return false
-  }
-}
-
-const findUnwatchedChip = (feed: SearchFeed) => feed.header?.chip_bar?.chips?.find(isUnwatchedChip)
 
 // Upstream's display order, which is also the order the tab strip renders in. `path` is the last word of the tab's URL.
 // Home has no opener: the browse lands on it.
@@ -1517,9 +1453,12 @@ export const createYoutubeSource = (
     return result
   }
 
-  // Search rows are read off `results` rather than the `videos` getter, which emits only videos and would drop channel and playlist hits.
-  const searchPage = (kind: string, feed: SearchFeed, unwatchedChip: boolean): SourceSearchPage => {
-    const rawResults = [...(feed.results ?? [])]
+  // Read by FTube itself: the library's own reader fails at the second page wherever a phone's browser asks (measured 2026-12-26)
+  const searchPage = (kind: string, answer: unknown): SourceSearchPage => {
+    const response = answer as SearchAnswer
+    const memo = response.contents_memo ?? response.on_response_received_commands_memo
+    const sections = (memo?.get('ItemSection') ?? []) as { contents?: unknown[] }[]
+    const rawResults = sections.flatMap((section) => section.contents ?? [])
     const results: SourceSearchResult[] = []
     const seen = new Set<string>()
     for (const node of rawResults) {
@@ -1537,14 +1476,14 @@ export const createYoutubeSource = (
         results.push({ ...playlist, kind: 'playlist' })
         continue
       }
-      const channel = normalizeSearchChannel(node) ?? normalizeChannelLockup(node, feed.page?.entity_mutations)
+      const channel = normalizeSearchChannel(node) ?? normalizeChannelLockup(node, response.entity_mutations)
       if (channel) {
         if (seen.has(`channel:${channel.id}`)) continue
         seen.add(`channel:${channel.id}`)
         results.push({ ...channel, kind: 'channel' })
         continue
       }
-      const card = normalizeSearchCard(node, feed.page?.entity_mutations)
+      const card = normalizeSearchCard(node, response.entity_mutations)
       if (card) {
         results.push({ ...card, kind: 'card' })
         continue
@@ -1648,56 +1587,24 @@ export const createYoutubeSource = (
       }
     }
     const correction = normalizeSearchCorrection(rawResults)
-    const emptyNotice = results.length === 0 ? normalizeSearchEmptyNotice(rawResults, feed.page?.contents_memo) : undefined
+    const emptyNotice = results.length === 0 ? normalizeSearchEmptyNotice(rawResults, memo) : undefined
     const result: SourceSearchPage = {
       results,
       help: normalizeSearchHelp(rawResults),
-      topic: normalizeSearchTopic(feed.watch_card),
+      topic: normalizeSearchTopic(memo?.get('UniversalWatchCard')?.[0]),
       ...(correction ? { correction } : {}),
       ...(emptyNotice ? { emptyNotice } : {}),
-      refinements: feed.refinements ?? [],
-      estimatedResults: feed.estimated_results,
-      unwatchedChip,
+      refinements: response.refinements ?? [],
+      estimatedResults: response.estimated_results,
     }
-    if (feed.has_continuation) {
+    const continuation = findContinuation(memo?.get('ContinuationItem') ?? [])
+    if (continuation) {
       result.cursor = searchContinuations.register(
         kind,
-        async () => searchPage(kind, await feed.getContinuation() as SearchFeed, unwatchedChip),
+        async () => searchPage(kind, await continuation.call((await client).actions, { parse: true })),
       )
     }
     return result
-  }
-
-  type ParsedSearchResponse = {
-    contents_memo?: Map<string, unknown[]>
-    on_response_received_commands_memo?: Map<string, unknown[]>
-    header?: { item?: () => { chip_bar?: { chips?: SearchChip[] } } }
-    refinements?: string[]
-    estimated_results?: number
-    entity_mutations?: EntityMutation[]
-  }
-
-  const parsedSearchFeed = (activeClient: YoutubeClient, raw: unknown): SearchFeed => {
-    const response = raw as ParsedSearchResponse
-    const memo = response.contents_memo ?? response.on_response_received_commands_memo
-    const sections = (memo?.get('ItemSection') ?? []) as { contents?: unknown[] }[]
-    const continuation = findContinuation(memo?.get('ContinuationItem') ?? [])
-    const headerItem = response.header?.item?.()
-    return {
-      videos: [],
-      results: sections.flatMap((section) => section.contents ?? []),
-      refinements: response.refinements ?? [],
-      estimated_results: response.estimated_results,
-      watch_card: memo?.get('UniversalWatchCard')?.[0],
-      header: headerItem,
-      page: { entity_mutations: response.entity_mutations, contents_memo: memo },
-      has_continuation: continuation !== undefined,
-      getContinuation: async () => parsedSearchFeed(activeClient, await continuation!.call(activeClient.actions, { parse: true })),
-      applyRefinement: async (chip) => {
-        if (!chip.endpoint?.call) return parsedSearchFeed(activeClient, response)
-        return parsedSearchFeed(activeClient, await chip.endpoint.call(activeClient.actions, { parse: true }))
-      },
-    }
   }
 
   const hashtagHeader = (headerNode: unknown, fallbackTag: string) => {
@@ -2695,20 +2602,7 @@ export const createYoutubeSource = (
     search: async (query, filters, cursor) => {
       const kind = `search:${query}:${filterKey(filters)}`
       if (cursor) return searchContinuations.resolve(kind, cursor)
-      const activeClient = await client
-      const feed = filters?.exact || filters?.anyway || filters?.duration === 'UNDER_FOUR_MINS'
-        ? parsedSearchFeed(
-            activeClient,
-            await activeClient.actions.execute('/search', {
-              query,
-              params: encodeSearchParams(filters),
-              parse: true,
-            }),
-          )
-        : await activeClient.search(query, upstreamFilters(filters))
-      const chip = findUnwatchedChip(feed)
-      const shown = filters?.unwatched && chip && feed.applyRefinement ? await feed.applyRefinement(chip) : feed
-      return searchPage(kind, shown, chip !== undefined)
+      return searchPage(kind, await (await client).actions.execute('/search', { query, params: encodeSearchParams(filters), parse: true }))
     },
     hashtag: async (rawTag, tab = 'ALL', cursor) => {
       const normalized = rawTag.trim().replace(/^#/, '').toLowerCase()

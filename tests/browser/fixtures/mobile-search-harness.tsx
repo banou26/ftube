@@ -146,7 +146,6 @@ const mixedAnswer = {
       'artemis mission update',
     ],
     cursor: null,
-    unwatchedChip: true,
   },
 }
 

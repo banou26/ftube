@@ -198,10 +198,9 @@ const filterOptions = (params: URLSearchParams, group: FilterGroup, hideShorts: 
 }
 
 /** Search values stay in the address bar. Only actual picks update preferences for the next query. */
-export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
+export const SearchTools = ({ params, hideShorts, watched }: {
   params: URLSearchParams
   hideShorts: boolean
-  unwatched: boolean
   watched: boolean
 }) => {
   const mobile = useMediaQuery('(max-width: 760px)')
@@ -278,8 +277,7 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
         )}
         <div className='filter-chips'>
           {SEARCH_CHIPS.map(entry => {
-            if ((entry.id === 'shorts' && hideShorts) || (entry.id === 'unwatched' && !unwatched)
-              || (entry.id === 'watched' && !watched)) return null
+            if ((entry.id === 'shorts' && hideShorts) || (entry.id === 'watched' && !watched)) return null
             const query = chipSearch(params, entry)
             const selected = chipSelected(params, entry)
             return (

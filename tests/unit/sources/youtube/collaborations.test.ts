@@ -28,7 +28,7 @@ const CLEO = 'UC415bOPUcGSamy543abLmRA'
 const searchFor = async (answer: unknown) => {
   const source = createYoutubeSource({
     fetch: globalThis.fetch,
-    createClient: async () => ({ search: async () => new YT.Search(undefined as never, Parser.parseResponse(answer as never), true) }) as never,
+    createClient: async () => ({ actions: { execute: async () => Parser.parseResponse(answer as never) } }) as never,
   })
   const { results } = await source.search('query')
   return (id: string) => results.find((result): result is SourceVideo & { kind: 'video' } => result.kind === 'video' && result.id === id)

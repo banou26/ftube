@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 // via the package surface: `exports` does not publish dist/, so a deep import does not resolve
-import { Parser, YT } from 'youtubei.js'
+import { Parser } from 'youtubei.js'
 
 import { createYoutubeSource } from '../../../../src/sources/youtube'
 import fixture from '../../fixtures/search-chapters.json'
@@ -14,7 +14,7 @@ const search = async () => {
   const source = createYoutubeSource({
     fetch: globalThis.fetch,
     createClient: async () => ({
-      search: async () => new YT.Search(undefined as never, Parser.parseResponse(fixture as never), true),
+      actions: { execute: async () => Parser.parseResponse(fixture as never) },
     }) as never,
   })
   return (await source.search('moen 1225')).results

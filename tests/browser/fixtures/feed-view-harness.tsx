@@ -324,7 +324,6 @@ const answers = (operationName: string, variables: Record<string, unknown> = {})
         help: null,
         emptyNotice: null,
         cursor: null,
-        unwatchedChip: false,
       },
     }
   }
