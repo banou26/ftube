@@ -500,6 +500,30 @@ describe('live pump refresh detection and backfill buffer tracking', () => {
     vi.unstubAllGlobals()
   })
 
+  it.each(['caller', 'session'])('ends a wait for a live segment when the %s cancels', async (who) => {
+    vi.stubGlobal('navigator', { vendor: 'Apple Computer, Inc.' })
+    vi.mocked(egressFetch).mockImplementation(() => new Promise(() => {}))
+    const session = createSabrSession(liveSource, 360)
+    const request = new AbortController()
+    const progress = vi.fn()
+    let failure: unknown
+    const pending = session.requestSegment({
+      requestId: 'waiting', sessionId: 's', generation: 0, track: 'video', kind: 'media',
+      formatKey: '134:', sequenceNumber: HEAD, startTimeMs: startMsOf(HEAD), snapshot,
+    }, progress, request.signal)
+    void pending.catch(error => { failure = error })
+    try {
+      await vi.advanceTimersByTimeAsync(1)
+      expect(progress).toHaveBeenCalledWith('live-wait')
+      if (who === 'caller') request.abort(new Error('caller stopped'))
+      else session.close()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(failure).toMatchObject({ message: who === 'caller' ? 'caller stopped' : 'youtube: playback session closed' })
+    } finally {
+      session.close()
+    }
+  })
+
   it('calls onLiveRefresh after consecutive status 3 refusals without skipping liveStartMs or looping BotGuard', async () => {
     const onLiveRefresh = vi.fn()
     const onLiveMedia = vi.fn()
