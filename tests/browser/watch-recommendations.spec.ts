@@ -75,7 +75,7 @@ test('a stream failing after the first frame restores the recommendation and rel
   await expect(primary).toHaveJSProperty('paused', true)
   await preview.getByRole('slider', { name: 'Seek preview' }).click()
   await preview.locator('video').evaluate(el => {
-    el.dispatchEvent(new Event('mock-preview-failure'))
+    el.dispatchEvent(new CustomEvent('mock-failure', { detail: 'Preview unavailable' }))
     el.dispatchEvent(new Event('playing'))
   })
   await expect(preview).toHaveCount(0)
@@ -88,6 +88,15 @@ test('a stream failing after the first frame restores the recommendation and rel
   await expect(preview).toBeVisible()
   await expect(preview.locator('video')).toHaveJSProperty('muted', true)
   await expect(primary).toHaveJSProperty('paused', false)
+})
+
+test.describe('with a touch screen', () => {
+  test.use({ hasTouch: true })
+
+  test('a suggestion shows the dots of its menu, which a mouse brings out', async ({ page }) => {
+    const { first } = await openWatch(page)
+    await expect(first.getByRole('button', { name: /^More actions/ })).toHaveCSS('opacity', '1')
+  })
 })
 
 test('the hover setting, scheduled videos and explicit keyboard previews also apply to Watch', async ({ page }) => {

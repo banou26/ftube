@@ -188,6 +188,11 @@ const style = css`
     opacity: 1;
   }
 
+  /* a finger brings nothing out, on a laptop with a touch screen either */
+  @media (any-pointer: coarse) {
+    .more { opacity: 1; }
+  }
+
   .more:hover {
     background: var(--bg-hover);
   }

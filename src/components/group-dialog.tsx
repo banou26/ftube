@@ -117,22 +117,13 @@ const style = css`
     color: var(--text-secondary);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     cursor: pointer;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+    visibility: hidden;
   }
 
-  .emoji-item:hover .emoji-remove,
-  .emoji-item:focus-within .emoji-remove {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
-  @media (hover: none) {
-    .emoji-remove {
-      opacity: 1;
-      pointer-events: auto;
-    }
+  /* a finger on an icon counts as a mouse over it, and would press a cross that is there at once */
+  .emoji-item:is(:hover, :focus-within, :has([aria-checked='true'])) .emoji-remove {
+    visibility: visible;
+    transition: visibility 0s 0.2s;
   }
 
   .emoji-remove:hover {

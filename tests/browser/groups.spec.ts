@@ -322,12 +322,12 @@ test('allows removing icons on hover in the group dialog, persists across reload
     const remove = dialog.getByRole('button', { name: `Remove ${icon} icon` })
     await expect(async () => {
       await dialog.getByRole('radio', { name: icon }).hover()
-      await expect(remove).toHaveCSS('opacity', '1', { timeout: 1_000 })
       await remove.click({ timeout: 1_000 })
     }).toPass({ timeout: 30_000 })
     await expect(dialog.getByRole('radio', { name: icon })).toHaveCount(0)
   }
-  await expect(dialog.getByRole('button', { name: 'Remove ⭐ icon' })).toHaveCSS('opacity', '0')
+  await expect(dialog.getByRole('button', { name: 'Remove 🎮 icon' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Remove ⭐ icon' })).toBeHidden()
   await removeIcon('⭐')
 
   // Removing the currently active icon falls back to the first remaining icon cleanly.
@@ -350,6 +350,22 @@ test('allows removing icons on hover in the group dialog, persists across reload
   })
   await expect(dialog.getByRole('radio', { name: '📁' })).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Remove 📁 icon' })).toHaveCount(0)
+})
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true })
+
+  test('a tap on the corner of an icon chooses it, and one on the cross that then shows removes it', async ({ page }) => {
+    await page.goto('/feed/groups')
+    await page.getByRole('main').getByRole('button', { name: 'New group' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New group' })
+    const icon = dialog.getByRole('radio', { name: '⭐' })
+    const { width } = (await icon.boundingBox())!
+    await icon.tap({ position: { x: width - 3, y: 3 } })
+    await expect(icon).toHaveAttribute('aria-checked', 'true')
+    await dialog.getByRole('button', { name: 'Remove ⭐ icon' }).tap()
+    await expect(icon).toHaveCount(0)
+  })
 })
 
 test('finds the tags of a real channel', { tag: '@youtube' }, async ({ page }) => {

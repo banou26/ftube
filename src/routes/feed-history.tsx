@@ -516,7 +516,7 @@ const style = css`
     color: var(--text-on-media);
   }
 
-  @media (hover: none) {
+  @media (any-pointer: coarse) {
     .entry { --card-hover-inset: 0; }
     .remove { opacity: 1; }
   }
