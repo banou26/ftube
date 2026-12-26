@@ -67,6 +67,32 @@ const INLINE_COOKIE_COMMIT_MS = 250
 const MODAL_ABORTED = Symbol('modal-aborted')
 const PERMISSION_DECLINED = Symbol('permission-declined')
 
+// The link must stay laid out for FKN to find it. Scope the cover to YouTube's app even if a navigation overtakes
+// addStyleTag. A fresh document drops the style, and a stalled handoff reveals the page for manual use.
+const YOUTUBE_APP = 'html:has(ytd-app, ytm-app)'
+const SIGN_IN_LOADING = `
+  ${YOUTUBE_APP}::before, ${YOUTUBE_APP}::after {
+    position: fixed; inset: 0; z-index: 2147483647;
+    color-scheme: light dark; cursor: progress;
+    animation: ftube-reveal 0s 30s forwards;
+  }
+  ${YOUTUBE_APP}::before {
+    content: "Opening Google sign-in…";
+    display: grid; place-items: center;
+    background: Canvas; color: CanvasText;
+    padding-top: 52px; font: 500 16px/1.4 system-ui, sans-serif;
+  }
+  ${YOUTUBE_APP}::after {
+    content: ""; width: 26px; height: 26px; margin: auto; bottom: 42px;
+    border: 3px solid #8886; border-top-color: CanvasText; border-radius: 50%;
+  }
+  @keyframes ftube-reveal { to { visibility: hidden } }
+  @keyframes ftube-spin { to { transform: rotate(1turn) } }
+  @media (prefers-reduced-motion: no-preference) {
+    ${YOUTUBE_APP}::after { animation: ftube-spin 0.9s linear infinite, ftube-reveal 0s 30s forwards }
+  }
+`
+
 // every tab's engine reads the session and the channel once at boot, so a sign-in, a sign-out or a switch in any tab reloads them all
 const SIGNED_IN_CHANNEL = 'yt-client-signed-in'
 const SIGNED_IN = 'signed-in'
@@ -352,6 +378,7 @@ const createYouTubeAdapter = (
     cookies: OWN_JAR,
     ...options,
   })
+  let openingGoogle = options.entryUrl === SIGN_IN_URL
   let assistDisabled = false
   let consecutiveLocatorUnsupported = 0
 
@@ -363,6 +390,13 @@ const createYouTubeAdapter = (
 
   return {
     ...base,
+    onDocument: async (ctx, origin) => {
+      if (origin === 'https://accounts.google.com') openingGoogle = false
+      if (openingGoogle && !assistDisabled && !ctx.signal.aborted && origin && isYouTubeOrigin(origin)) {
+        await ctx.frame.addStyleTag({ content: SIGN_IN_LOADING }).catch(() => {})
+      }
+      await base.onDocument?.(ctx, origin)
+    },
     isSignedIn: async (frame, ctx) => {
       try {
         const signedIn = isYouTubeOrigin(ctx.origin) && await base.isSignedIn(frame, ctx)

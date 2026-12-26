@@ -342,6 +342,43 @@ describe('the sign-in window', () => {
     expect(stored[SIGNED_IN_KEY]).toBe('1')
   })
 
+  it('covers only the initial YouTube pages while opening Google sign-in', async () => {
+    const login = fakeLogin()
+    install(login)
+    const { openSignInWindow } = await import('../../src/sign-in')
+    const opened = openSignInWindow()
+    await vi.advanceTimersByTimeAsync(0)
+    const navigate = async (origin: string) => {
+      login.emitDocument(origin)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    for (const origin of ['https://www.youtube.com', 'https://m.youtube.com']) {
+      await navigate(origin)
+      expect(styleTags.at(-1)).toContain('Opening Google sign-in')
+    }
+    await navigate('https://accounts.google.com')
+    await navigate('https://www.youtube.com')
+    expect(styleTags.filter(css => css.includes('Opening Google sign-in'))).toHaveLength(2)
+    expect(login.evaluate).not.toHaveBeenCalled()
+    login.end()
+    await expect(opened).resolves.toBe('closed')
+  })
+
+  it('keeps going when the loading style is unavailable', async () => {
+    const login = fakeLogin()
+    login.addStyleTag.mockRejectedValueOnce(new Error('No style'))
+    install(login)
+    const { openSignInWindow } = await import('../../src/sign-in')
+    const opened = openSignInWindow()
+    await vi.advanceTimersByTimeAsync(0)
+    login.emitDocument('https://www.youtube.com')
+    await poll()
+    expect(login.addStyleTag).toHaveBeenCalledOnce()
+    expect(calls).toContain(`click ${SIGN_IN}`)
+    login.end()
+    await expect(opened).resolves.toBe('closed')
+  })
+
   it('opens the mobile You tab on m.youtube.com, clicks Sign in there once, and finishes on mobile avatar', async () => {
     const login = fakeLogin()
     login.page.link = false
@@ -709,7 +746,7 @@ describe('the sign-in window', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
     expect(stored[SIGNED_IN_KEY]).toBe('1')
     expect(login.evaluate).not.toHaveBeenCalled()
-    expect(login.addStyleTag).not.toHaveBeenCalled()
+    expect(styleTags).toEqual([expect.stringContaining('Opening Google sign-in')])
   })
 
   // Mutation: count the way back from Google, and Back on its page closes the window as signed in
