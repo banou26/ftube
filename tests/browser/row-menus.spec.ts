@@ -88,7 +88,7 @@ test('a menu in the artist card opens whole, in the page colours, and follows it
 
   // youtube.com draws this menu in the page's theme, not in the card's dark one
   await expect(menu).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-  await expect(menu.getByRole('menuitem', { name: 'Share' })).toHaveCSS('color', 'rgb(15, 15, 15)')
+  await expect(menu.getByRole('menuitem', { name: 'Share' })).toHaveCSS('color', 'rgb(22, 19, 20)')
 
   await page.evaluate(() => scrollBy(0, 60))
   await expect.poll(() => anchored(menu, more), { message: 'the menu stayed put while the page scrolled' }).toBe(true)

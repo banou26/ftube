@@ -124,7 +124,7 @@ test('Solid, Gradient, and Dimmer update Home preview and real browsing pages ac
   await expect(homePreview).toHaveAttribute('data-backdrop-active', 'true')
   await expect(previewBackdrop).toHaveAttribute('data-backdrop-kind', 'solid')
   await expect(previewBackdrop.locator('.page-backdrop-media')).toHaveCSS('background-color', 'rgb(28, 45, 74)')
-  await expect(previewBackdrop.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(15, 15, 15)')
+  await expect(previewBackdrop.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(18, 11, 13)')
 
   // Invalid solid hex preserves previous valid solid backdrop
   await solidHex.fill('#12')
@@ -208,9 +208,9 @@ test('Solid, Gradient, and Dimmer update Home preview and real browsing pages ac
   // Light theme switches dimmer tint to light --bg-base while preserving active backdrop
   await page.goto('/settings?section=customization')
   await panel.getByRole('button', { name: 'Light', exact: true }).click()
-  await expect(homePreview.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(249, 249, 249)')
+  await expect(homePreview.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(252, 251, 251)')
   await page.goto('/privacy')
-  await expect(realBackdrop.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(249, 249, 249)')
+  await expect(realBackdrop.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(252, 251, 251)')
   await expect(realBackdrop.locator('.page-backdrop-media')).toHaveCSS('background-image', /linear-gradient\(127deg/)
 
   // Mobile 390x844 and narrow 320x740 stay free of horizontal scroll

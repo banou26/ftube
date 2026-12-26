@@ -94,7 +94,7 @@ test('nothing lies over the views and the age of a row, as a list and as a grid'
 
 test('the numbers of the rows are as dark as their other small text', async ({ page }) => {
   const main = await openFixture(page)
-  await expect(main.locator('.number').first()).toHaveCSS('color', 'rgb(96, 96, 96)')
+  await expect(main.locator('.number').first()).toHaveCSS('color', 'rgb(91, 83, 84)')
 })
 
 test('marks loaded runtimes, searches continuations explicitly and omits unavailable downloads', async ({ page }) => {

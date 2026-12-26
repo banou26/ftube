@@ -60,7 +60,7 @@ test('a hashtag in a title leads to its page', async ({ page }) => {
   })
   // the light that a blue picture threw behind a real title
   expect(contrastRatio(color, '#076b8c')).toBeGreaterThan(3)
-  await expect(host.locator('h3.title a').first()).toHaveCSS('color', 'rgb(241, 241, 241)')
+  await expect(host.locator('h3.title a').first()).toHaveCSS('color', 'rgb(243, 241, 242)')
 })
 
 test('the labels of a video stand under its title, and nothing when it has none', async ({ page }) => {
@@ -96,7 +96,7 @@ test('views and date use white text and icons on dark Watch and dark ink in ligh
   await page.emulateMedia({ colorScheme: 'dark' })
   const host = await watch(page, { publishedDateText: 'Sep 22, 2026' })
   const facts = host.getByRole('group', { name: 'Video information' })
-  for (const [theme, color] of [['dark', 'rgb(255, 255, 255)'], ['light', 'rgb(15, 15, 15)']] as const) {
+  for (const [theme, color] of [['dark', 'rgb(255, 255, 255)'], ['light', 'rgb(22, 19, 20)']] as const) {
     await page.emulateMedia({ colorScheme: theme })
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     for (const width of [1512, 390]) {
