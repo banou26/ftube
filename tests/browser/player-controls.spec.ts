@@ -483,7 +483,7 @@ test('keeps MediaSession metadata and playbackState across track handler changes
   // Involuntary pause inside a native transition recovers automatically
   await video.evaluate((element) => {
     const media = element as HTMLVideoElement
-    media.dispatchEvent(new Event('webkitendfullscreen'))
+    media.dispatchEvent(new Event('webkitbeginfullscreen'))
     media.pause()
   })
   await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).paused)).toBe(false)
@@ -498,7 +498,7 @@ test('keeps MediaSession metadata and playbackState across track handler changes
       })
     })
   }
-  const fireNativeTransition = () => video.evaluate(element => element.dispatchEvent(new Event('webkitendfullscreen')))
+  const fireNativeTransition = () => video.evaluate(element => element.dispatchEvent(new Event('webkitbeginfullscreen')))
 
   // 1. PlayerControls Pause button inside transition window stays paused past the 100ms retry
   await ensurePlaying()

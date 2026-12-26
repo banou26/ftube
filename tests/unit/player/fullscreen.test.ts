@@ -49,7 +49,7 @@ describe('player fullscreen helpers', () => {
       ...makeTarget(),
     }
     const container = { ownerDocument: doc, requestFullscreen: request } as unknown as Element
-    const video = { ownerDocument: doc, webkitEnterFullscreen: vi.fn() } as unknown as HTMLVideoElement
+    const video = { ...makeTarget(), ownerDocument: doc, webkitEnterFullscreen: vi.fn() } as unknown as HTMLVideoElement
 
     await togglePlayerFullscreen(container, video, doc as unknown as Document)
     expect(request).toHaveBeenCalledTimes(1)
@@ -99,6 +99,7 @@ describe('player fullscreen helpers', () => {
       mode = next
     })
     const video = {
+      ...makeTarget(),
       ownerDocument: doc,
       get webkitPresentationMode () {
         return mode
@@ -135,6 +136,7 @@ describe('player fullscreen helpers', () => {
     const doc = { fullscreenEnabled: false, webkitFullscreenEnabled: false } as unknown as Document
     const enter = vi.fn()
     const video = {
+      ...makeTarget(),
       ownerDocument: doc,
       readyState: 4,
       webkitSupportsPresentationMode: (mode: string) => mode === 'picture-in-picture',
@@ -150,7 +152,7 @@ describe('player fullscreen helpers', () => {
   it('tries the video if the page advertises fullscreen but refuses the player container', async () => {
     const doc = { fullscreenEnabled: true } as Document
     const enter = vi.fn()
-    const video = { ownerDocument: doc, webkitEnterFullscreen: enter } as unknown as HTMLVideoElement
+    const video = { ...makeTarget(), ownerDocument: doc, webkitEnterFullscreen: enter } as unknown as HTMLVideoElement
     const container = {
       ownerDocument: doc, requestFullscreen: vi.fn().mockRejectedValue(new TypeError('container unsupported')),
     } as unknown as Element
@@ -161,7 +163,7 @@ describe('player fullscreen helpers', () => {
   it('does not expand a video that left the page while fullscreen was pending', async () => {
     const doc = { fullscreenEnabled: true } as Document
     const enter = vi.fn()
-    const video = { ownerDocument: doc, isConnected: false, webkitEnterFullscreen: enter } as unknown as HTMLVideoElement
+    const video = { ...makeTarget(), ownerDocument: doc, isConnected: false, webkitEnterFullscreen: enter } as unknown as HTMLVideoElement
     const container = {
       ownerDocument: doc, requestFullscreen: vi.fn().mockRejectedValue(new TypeError('container detached')),
     } as unknown as Element
@@ -184,6 +186,7 @@ describe('player fullscreen helpers', () => {
       displaying = false
     })
     const video = {
+      ...makeTarget(),
       ownerDocument: doc,
       get webkitDisplayingFullscreen () {
         return displaying

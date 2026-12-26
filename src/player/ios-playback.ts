@@ -1,8 +1,4 @@
 const DEFAULT_TRANSITION_WINDOW_MS = 600
-// How Safari pauses a video that leaves full screen (iOS 26.5, measured 2026-12-23): 0.7 s after it said so when the page
-// closed it, and 0.07 s before when a person did
-const LEAVING_WINDOW_MS = 1_500
-const CLOSING_PAUSE_MS = 300
 const DEFAULT_RETRY_DELAY_MS = 100
 
 const VIDEO_TRANSITION_EVENTS = [
@@ -41,8 +37,8 @@ export interface NativeTransitionController {
 }
 
 /**
- * Resumes playback when iOS Safari fires an involuntary `pause` across native fullscreen, PiP, presentation-mode, or
- * background transitions, while honoring explicit pauses and natural playback completion.
+ * Restores playback across native player entry, PiP, presentation and background changes.
+ * The fullscreen ponyfill owns exit, including distinguishing Safari's pause from a viewer's.
  */
 export const bindNativeTransitionResume = (
   options: NativeTransitionResumeOptions,
@@ -55,7 +51,6 @@ export const bindNativeTransitionResume = (
   let destroyed = false
   let wasPlaying = !video.paused && !video.ended
   let resumesUntil = 0
-  let stoppedAt = -Infinity
   let retryTimer: ReturnType<typeof setTimeout> | null = null
 
   const clearRetry = () => {
@@ -88,13 +83,6 @@ export const bindNativeTransitionResume = (
     resumesUntil = Math.max(resumesUntil, now() + windowMs)
   }
 
-  const onLeave = () => {
-    resumesUntil = now() + LEAVING_WINDOW_MS
-    if (!video.paused || video.ended || now() - stoppedAt > CLOSING_PAUSE_MS) return
-    wasPlaying = true
-    resume()
-  }
-
   const onVisibilityChange = () => {
     if (doc && (doc.hidden || doc.visibilityState === 'hidden')) onTransition()
   }
@@ -112,7 +100,6 @@ export const bindNativeTransitionResume = (
     }
     if (now() > resumesUntil) {
       wasPlaying = false
-      stoppedAt = now()
       clearRetry()
       return
     }
@@ -120,7 +107,6 @@ export const bindNativeTransitionResume = (
   }
 
   for (const event of VIDEO_TRANSITION_EVENTS) video.addEventListener(event, onTransition)
-  video.addEventListener('webkitendfullscreen', onLeave)
   video.addEventListener('play', onPlaybackActive)
   video.addEventListener('playing', onPlaybackActive)
   video.addEventListener('pause', onPause)
@@ -129,7 +115,6 @@ export const bindNativeTransitionResume = (
   return {
     markExplicitPause () {
       wasPlaying = false
-      stoppedAt = -Infinity
       clearRetry()
     },
     destroy () {
@@ -137,7 +122,6 @@ export const bindNativeTransitionResume = (
       destroyed = true
       clearRetry()
       for (const event of VIDEO_TRANSITION_EVENTS) video.removeEventListener(event, onTransition)
-      video.removeEventListener('webkitendfullscreen', onLeave)
       video.removeEventListener('play', onPlaybackActive)
       video.removeEventListener('playing', onPlaybackActive)
       video.removeEventListener('pause', onPause)
