@@ -62,10 +62,11 @@ export const playlistCardStyle = css`
   @media (hover: hover) and (pointer: fine) {
     &:not(:hover, :focus-within) .cover-actions {
       opacity: 0;
-
-      /* a finger on a laptop with a touch screen gets the playlist that it sees */
-      .play-all { pointer-events: none; }
+      .play-all { visibility: hidden; }
     }
+
+    /* A tap first hovers, then clicks whatever appeared under the finger. Keep the original link there through the tap. */
+    &:hover:not(:has(:focus-visible)) .play-all { transition: visibility 0s 0.2s; }
 
     .cover-actions {
       background: var(--bg-scrim);

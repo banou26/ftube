@@ -18,10 +18,13 @@ test('a playlist cover provides two independent native links and reveals actions
   const view = card.getByRole('link', { name: 'View playlist Saved Demo' })
   const play = card.getByRole('link', { name: 'Play all in Saved Demo' })
   await expect(view).toHaveAttribute('href', '/playlist?list=PL-demo-1')
-  await expect(play).toHaveAttribute('href', '/playlist?list=PL-demo-1&play=1')
   await expect(card.locator('a a')).toHaveCount(0)
+  await card.hover()
+  await play.click({ trial: true })
+  await page.mouse.move(2, 2)
   await view.focus()
   await expect(card.locator('.cover-actions')).toHaveCSS('opacity', '1')
+  await expect(play).toHaveAttribute('href', '/playlist?list=PL-demo-1&play=1')
   const tab = process.platform === 'darwin' && browserName === 'webkit' ? 'Alt+Tab' : 'Tab'
   await page.keyboard.press(tab)
   await expect(play).toBeFocused()
@@ -30,16 +33,21 @@ test('a playlist cover provides two independent native links and reveals actions
   await expect(page).toHaveURL(/\/playlist\?list=PL-demo-1$/)
 })
 
-test('a press where Play all is not to be seen, as a finger on a laptop makes it, opens the playlist', async ({ page }) => {
+test('a tap on a laptop opens the playlist even where Play all appears on hover', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'A touch gesture with a mouse as the primary pointer needs CDP.')
   const card = await library(page)
-  const pressed = () => card.locator('.play-all').evaluate(button => {
-    const { x, y, width, height } = button.getBoundingClientRect()
-    return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('a')?.getAttribute('aria-label')
-  })
+  await card.scrollIntoViewIfNeeded()
   await expect(card.locator('.cover-actions')).toHaveCSS('opacity', '0')
-  expect(await pressed()).toBe('View playlist Saved Demo')
-  await card.hover()
-  await expect.poll(pressed).toBe('Play all in Saved Demo')
+  const point = await card.locator('.play-all').evaluate(button => {
+    const { x, y, width, height } = button.getBoundingClientRect()
+    return { x: x + width / 2, y: y + height / 2 }
+  })
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('a')?.className, point)).toBe('playlist-link')
+  // hasTouch would make touch the primary pointer and leave both links visible.
+  const session = await page.context().newCDPSession(page)
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect(page).toHaveURL(/\/playlist\?list=PL-demo-1$/)
 })
 
 test.describe('touch playlist actions', () => {
