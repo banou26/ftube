@@ -1,3 +1,4 @@
+import { installKeptPlayback } from './kept-playback'
 import { holdEnginePlayback } from './mock-engine'
 import { expect, test } from './test'
 
@@ -9,10 +10,10 @@ type HarnessApi = {
   pickedAudio: () => string[]
 }
 
-const openShortsMenuHarness = async (page: import('@playwright/test').Page, mode: 'full' | 'tracks') => {
+const openShortsMenuHarness = async (page: import('@playwright/test').Page, mode: 'full' | 'tracks', playback = holdEnginePlayback) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
-  await holdEnginePlayback(page)
+  await playback(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/privacy')
 
@@ -240,27 +241,34 @@ test('closing or leaving a Short with Description open keeps keyboard navigation
 })
 
 test('each Short plays at the speed picked for its channel, once that is on (APP-2014)', async ({ page }) => {
-  const root = await openShortsMenuHarness(page, 'full')
+  const root = await openShortsMenuHarness(page, 'full', installKeptPlayback)
   // the harness begins with the settings as they are at first
   await page.evaluate(async (path) => {
     const { updateSettings } = await import(path) as typeof import('../../src/settings')
     updateSettings({ channelSpeeds: {} })
   }, '/src/settings.ts')
   const row = page.getByRole('menu', { name: 'More options', exact: true }).getByRole('menuitem', { name: /Playback speed/ })
-  const short = (id: string) => root.locator(`[data-short-id="${id}"]`)
-  const openMenu = (id: string) => short(id).locator('.top-bar').getByRole('button', { name: 'More options', exact: true }).click()
+  const openMenu = async (id: string, channel: string, rate: number) => {
+    const slide = root.locator(`[data-short-id="${id}"]`)
+    // The controls mount at 60% visibility. Clicking them during the smooth scroll can interrupt the move.
+    await expect(slide).toBeInViewport({ ratio: 1, timeout: 25_000 })
+    await expect(slide).toHaveAttribute('data-active', 'true')
+    await expect(slide.locator('.byline .name')).toHaveText(channel)
+    await expect.poll(() => slide.locator('video').evaluate((video: HTMLVideoElement) =>
+      !video.paused && video.currentTime > 0 ? video.playbackRate : 0), { timeout: 20_000 }).toBe(rate)
+    await slide.locator('.top-bar').getByRole('button', { name: 'More options', exact: true }).click()
+  }
 
-  await expect(short('short-1').locator('.byline .name')).toHaveText('RTBF iXPé', { timeout: 25_000 })
-  await openMenu('short-1')
+  await openMenu('short-1', 'RTBF iXPé', 1)
   await row.click()
   await page.getByRole('menu', { name: 'Playback speed', exact: true }).getByRole('button', { name: '1.5', exact: true }).click()
   await page.keyboard.press('Escape')
 
   await root.getByRole('button', { name: 'Next short', exact: true }).click()
-  await openMenu('short-2')
+  await openMenu('short-2', 'Second Channel', 1)
   await expect(row).toContainText('Normal')
   await page.keyboard.press('Escape')
   await root.getByRole('button', { name: 'Previous short', exact: true }).click()
-  await openMenu('short-1')
+  await openMenu('short-1', 'RTBF iXPé', 1.5)
   await expect(row).toContainText('1.5')
 })
