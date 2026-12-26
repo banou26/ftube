@@ -25,8 +25,7 @@ const openWithJar = async (page: Page, state: 'partial' | 'empty' | 'unread' | '
   const html = page.locator('html')
   await expect(html).toHaveAttribute('data-jar', 'synced', { timeout: 20_000 })
   await expect(html).toHaveAttribute('data-engine', 'ready', { timeout: 20_000 })
-  // a sign-in that YouTube says has ended is none any more, and then it is in More
-  if (state !== 'logged-out') await expect(page.locator('header button.sign-in')).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('header button.sign-in')).toBeVisible({ timeout: 15_000 })
   return html
 }
 
@@ -134,7 +133,7 @@ test('an account response confirming sign-out prevents further restoration', asy
   await expect(page.locator('html')).toHaveAttribute('data-yt-signed-in', 'false')
   await page.locator('header').getByRole('button', { name: 'More', exact: true }).click()
   await expect(page.getByRole('menuitem', { name: 'Sign in to YouTube' })).toBeVisible()
-  await expect(page.locator('header button.sign-in')).toHaveCount(0)
+  await expect(page.locator('header button.sign-in')).toBeVisible()
 })
 
 for (const when of ['the page answers', 'the settings come after that', 'the tab comes to the front'] as const) {

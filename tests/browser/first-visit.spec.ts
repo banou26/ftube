@@ -41,16 +41,17 @@ for (const [device, size] of [
 ] as const) {
   test.describe(() => {
     test.use(size)
-    test(`on a ${device}, Sign in waits in More and on the You page, and stands in the header with the extension`, async ({ page }) => {
+    test(`on a ${device}, Sign in stays in the header with and without the extension`, async ({ page }) => {
       test.setTimeout(120_000)
       await page.goto('/feed/you')
       const header = page.getByRole('banner')
       const more = header.getByRole('button', { name: 'More', exact: true })
       const inMore = page.getByRole('menuitem', { name: 'Sign in to YouTube' })
-      const inHeader = header.getByRole('button', { name: 'Sign in' })
+      const inHeader = header.getByRole('button', { name: 'Sign in', exact: true })
       const onPage = page.getByRole('main').getByRole('button', { name: 'Sign in' })
       await expect(onPage).toBeVisible({ timeout: 90_000 })
-      await expect(inHeader).toHaveCount(0)
+      await expect(inHeader).toBeInViewport({ ratio: 1 })
+      await inHeader.click({ trial: true })
       await more.click()
       await expect(inMore).toBeVisible()
       if (device === 'phone') {
@@ -58,7 +59,7 @@ for (const [device, size] of [
           const { askToSignIn } = await import(path) as typeof import('../../src/sign-in')
           askToSignIn('Liking')
         }, '/src/sign-in.ts')
-        const heights = await Promise.all([inMore, onPage, page.locator('.toast').getByRole('button', { name: 'Sign in' })]
+        const heights = await Promise.all([inHeader, inMore, onPage, page.locator('.toast').getByRole('button', { name: 'Sign in' })]
           .map(async control => (await control.boundingBox())!.height))
         expect(Math.min(...heights), heights.join(', ')).toBeGreaterThanOrEqual(44)
       }

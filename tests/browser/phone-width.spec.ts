@@ -1,11 +1,9 @@
 import type { Locator } from '@playwright/test'
 
-import { expect, exposeExtension, test } from './test'
+import { expect, test } from './test'
 
 test('searches from the header\'s search icon at a phone\'s width', async ({ page }) => {
   test.setTimeout(180_000)
-  // Sign in is in the header with the extension, which makes it the fullest one of a signed-out visitor
-  await exposeExtension(page)
   const input = page.getByRole('combobox', { name: 'Search', exact: true })
   const home = page.getByRole('link', { name: 'FTube home' })
   const searchButton = page.getByRole('button', { name: 'Search', exact: true })
@@ -21,7 +19,6 @@ test('searches from the header\'s search icon at a phone\'s width', async ({ pag
 
   await page.setViewportSize({ width: 412, height: 860 })
   await expect(home).toBeVisible()
-  // the header is final once the session is known: before that it holds the bell's and the avatar's places
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 90_000 })
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 30_000 })
   for (const width of [360, 412]) {

@@ -62,8 +62,10 @@ test('signed out, the header keeps no places for a bell and an avatar, and its s
   await expect(box).toBeVisible({ timeout: 30_000 })
   const settings = header.getByRole('link', { name: 'Settings', exact: true })
   await expect(settings).toHaveAttribute('href', '/settings')
-  const account = header.locator('.pending-bell, .pending-avatar').or(header.getByRole('button', { name: /Notifications|Sign in/ }))
+  const account = header.locator('.pending-bell, .pending-avatar').or(header.getByRole('button', { name: 'Notifications' }))
+  const signIn = header.getByRole('button', { name: 'Sign in', exact: true })
   await expect(settings).toBeVisible()
+  await expect(signIn).toBeVisible()
   await expect(account).toHaveCount(0)
   const readSearchGeometry = () =>
     box.evaluate((el) => {
@@ -82,6 +84,7 @@ test('signed out, the header keeps no places for a bell and an avatar, and its s
   // the page asks to sign in once the session has answered
   await expect(page.getByRole('main').getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 90_000 })
   await expect(settings).toBeVisible()
+  await expect(signIn).toBeVisible()
   await expect(account).toHaveCount(0)
   expect(await readSearchGeometry()).toEqual(before)
 })

@@ -63,11 +63,8 @@ export const extensionArrives = (page: Page) => page.evaluate(() => {
   document.dispatchEvent(new CustomEvent('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY', { detail: { enabled: true } }))
 })
 
-/** Presses Sign in where it is without the extension, in the header's More menu. */
-export const pressSignIn = async (page: Page) => {
-  await page.locator('header').getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Sign in to YouTube' }).click()
-}
+export const pressSignIn = (page: Page) =>
+  page.getByRole('banner').getByRole('button', { name: 'Sign in', exact: true }).click()
 
 /**
  * Answers the watch page's third-party lookups with nothing, so no spec depends on their live data. Every fixture

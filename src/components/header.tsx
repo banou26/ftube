@@ -538,6 +538,13 @@ const style = css`
     border-color: transparent;
   }
 
+  @media (pointer: coarse) {
+    .sign-in {
+      min-height: 4.4rem;
+      border-radius: 2.2rem;
+    }
+  }
+
   .pending-bell,
   .pending-avatar {
     flex: none;
@@ -676,13 +683,11 @@ const style = css`
   }
 `
 
-// as the guide does, this keeps the signed-in shape until the session answers, with youtube.com's plain circles in the
-// bell's and the avatar's places, so a signed-in header never rearranges and a signed-out one never shows a bell
 const HeaderAccount = ({ compact }: { compact: boolean }) => {
   const [path] = useLocation()
   const session = useSession()
-  // with the extension Sign in is one press, and a stored sign-in can miss its session; for anybody else it is in More
-  const offered = useExtensionExposed() || readSignedIn()
+  // Reserve space for the bell and avatar only when there could be an account. A first visit can offer Sign in immediately.
+  const mayHaveAccount = useExtensionExposed() || readSignedIn()
   const settingsChord = useSetting('keyboardNavigation') ? chordForRoute('/settings') : undefined
   const [retried, setRetried] = useState(false)
   const retry = session.retry
@@ -701,7 +706,7 @@ const HeaderAccount = ({ compact }: { compact: boolean }) => {
     if (session.ready) checkSignInReturn(session.signedIn)
   }, [session.ready, session.signedIn])
   const retryCheck = !automatic ? retry : undefined
-  const pending = !session.ready && !retryCheck && offered
+  const pending = !session.ready && !retryCheck && mayHaveAccount
   const signedIn = session.ready && session.signedIn && !retryCheck
   return (
     <>
@@ -722,7 +727,7 @@ const HeaderAccount = ({ compact }: { compact: boolean }) => {
         ? <span className='pending-avatar' aria-hidden='true' />
         : signedIn
           ? <AccountMenu name={session.name} avatar={session.avatar} handle={session.handle} accounts={session.accounts} />
-          : (retryCheck || offered) && (
+          : (
             <button
               type='button'
               className='sign-in'
