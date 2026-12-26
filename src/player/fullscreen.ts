@@ -79,9 +79,10 @@ export const togglePlayerFullscreen = (
  */
 export const followTurns = (video: HTMLVideoElement) => {
   const { orientation } = screen
-  // a tablet has room for the page beside the video either way
-  if (!orientation?.addEventListener || Math.min(screen.width, screen.height) > 500) return
+  if (!orientation?.addEventListener) return
   const onTurn = () => {
+    // a tablet has room for the page beside the video either way, and so has a phone that folds while it is open
+    if (Math.min(screen.width, screen.height) > 500) return
     const sideways = isSideways(orientation)
     const player = video.closest('[data-player-root]')
     if (!isWide(video) || sideways === isPlayerFullscreen(video) || !canElementFullscreen(player, document)) return

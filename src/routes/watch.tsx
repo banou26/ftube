@@ -190,6 +190,7 @@ const style = css`
     grid-column: 1;
     grid-row: 3;
     min-width: 0;
+    scroll-margin-top: calc(var(--header-bottom) + 1.2rem);
   }
 
   .panel-slot {
@@ -1364,10 +1365,12 @@ const WatchPage = () => {
   const [commentsFor, setCommentsFor] = useState<string>()
   const closeComments = useCallback(() => setCommentsFor(undefined), [])
   const canDiscuss = Boolean(watch && !watch.commentsHidden)
-  const sheetOpen = oneColumn && canDiscuss && commentsFor === videoId
-  useEffect(() => {
-    if (!oneColumn || !canDiscuss) closeComments()
-  }, [oneColumn, canDiscuss, closeComments])
+  const reading = canDiscuss && commentsFor === videoId
+  const sheetOpen = oneColumn && reading
+  // a tablet that turns with the comments open has them on the page, and in their window again after the way back
+  useLayoutEffect(() => {
+    if (reading && !oneColumn) commentsSlotRef.current?.scrollIntoView()
+  }, [oneColumn])
   const commentCount = watch?.commentCountText?.replace(/\s*comments?$/i, '').trim()
   const compactCount = commentCount && /^\d{1,3}(,\d{3})+$/.test(commentCount)
     ? formatCompact(Number(commentCount.replaceAll(',', '')))

@@ -101,6 +101,20 @@ test.describe('on a touch screen', () => {
     await expect(page).toHaveURL(/\/results/)
   })
 
+  test('the comments stay in sight as a tablet turns, both ways', async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 1180 })
+    await openVideo(page)
+    await button(page, 'Comments').tap()
+    const comment = page.getByText('So good')
+    await expect(dialog(page, 'Comments').and(page.locator(':has-text("So good")'))).toBeVisible()
+    await page.setViewportSize({ width: 1180, height: 820 })
+    await expect(dialog(page, 'Comments')).toHaveCount(0)
+    await expect(comment).toBeInViewport()
+    await page.setViewportSize({ width: 820, height: 1180 })
+    await expect(dialog(page, 'Comments').getByText('So good')).toBeVisible()
+    await settled(page, 1)
+  })
+
   test('a link in the comments leads on, and Back from there finds them closed', async ({ page }) => {
     await openVideo(page)
     await button(page, 'Comments').tap()

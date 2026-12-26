@@ -42,6 +42,19 @@ test('turning a phone opens full screen while a video plays, and turning it back
   await expect.poll(() => asked(page)).toEqual(['open', 'close'])
 })
 
+test('a phone that folds asks for full screen as it is turned while closed, and not as it is opened', async ({ page }) => {
+  const open = { width: 840, height: 700 }
+  await page.setViewportSize(open)
+  await play(page)
+  await page.setViewportSize(UPRIGHT)
+  await page.setViewportSize(open)
+  await page.setViewportSize(UPRIGHT)
+  await expect.poll(() => page.evaluate(() => screen.orientation.type.startsWith('landscape'))).toBe(false)
+  expect(await asked(page)).toEqual([])
+  await page.setViewportSize(SIDEWAYS)
+  await expect.poll(() => asked(page)).toEqual(['open'])
+})
+
 /** Turns the phone, and lets the page hear of it. */
 const turn = async (page: Page, to: typeof UPRIGHT) => {
   await page.setViewportSize(to)
