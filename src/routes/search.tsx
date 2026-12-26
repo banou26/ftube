@@ -171,18 +171,14 @@ const SEARCH_RESULTS_QUERY = gql(`
 `)
 
 const style = css`
-  max-width: 109.6rem;
+  /* youtube.com caps the results, or them with the topic card's column, at 1280px in the middle of the page: measured signed out on
+     2026-11-10 and 2026-12-26 */
+  max-width: 131.2rem;
+  margin: 0 auto;
   padding: 2.4rem 1.6rem;
   /* youtube.com's More arrow hangs 16px past a carousel, so it stays inside
      the 16px gutter: measured from 800 to 1600px on 2026-11-10. */
   --rail-arrow-right: -1.6rem;
-
-  /* youtube.com caps the results and the topic card's column together at
-     1280px, the results 855px wide from 1600 to 1920px: measured signed out
-     on 2026-11-10. */
-  &.with-topic {
-    max-width: 131.2rem;
-  }
 
   .columns {
     display: flex;
@@ -1079,7 +1075,7 @@ const SearchPage = () => {
   }
 
   return (
-    <main css={style} className={topic ? 'with-topic' : undefined}>
+    <main css={style}>
       <h1 className='sr-only'>
         {correction?.kind === 'SHOWING_RESULTS_FOR'
           ? `Showing results for ${correction.correctedQuery} instead of ${query}`
@@ -1155,8 +1151,9 @@ const SearchPage = () => {
                   aria-labelledby={titleId}
                 >
                   <Link href={`/channel/${row.id}`} className='channel-avatar' tabIndex={-1} aria-hidden='true'>
+                    {/* the small one of a video's row by the same channel stands in the same place of the cache */}
                     {row.avatar
-                      ? <Thumbnail src={row.avatar} />
+                      ? <Thumbnail src={row.avatar.replace(/=s\d+/, '=s176')} />
                       : row.name.slice(0, 1).toUpperCase()}
                   </Link>
                   <div className='channel-body'>

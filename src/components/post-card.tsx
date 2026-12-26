@@ -842,7 +842,7 @@ export const PostCard = (
       <button
         ref={shareRef}
         type='button'
-        className='post-action post-share'
+        className='post-action'
         aria-label='Share post'
         title={copied ? 'Link copied' : 'Share post'}
         onClick={() => void sharePost()}

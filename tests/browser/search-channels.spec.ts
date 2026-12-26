@@ -19,7 +19,7 @@ test('search renders channel cards, video channel icons, and playlist channel ic
   const root = page.locator('[data-search-channels-harness]')
   const channelRow = root.locator('article.result.channel-row')
   await expect(channelRow).toBeVisible({ timeout: 60_000 })
-  await expect(channelRow.locator('.channel-avatar img')).toHaveAttribute('src', /^data:image\/svg\+xml,/)
+  await expect(channelRow.locator('.channel-avatar img')).toHaveAttribute('src', /^data:image\/svg\+xml,.*#=s176-c$/)
   await expect(channelRow.locator('.channel-name')).toContainText('TheFantasio974')
   await expect(channelRow.locator('.channel-name svg[aria-label="Verified"]')).toBeVisible()
   await expect(channelRow.locator('.meta')).toContainText('@TheFantasio974 • 1.55M subscribers')
@@ -45,4 +45,12 @@ test('search renders channel cards, video channel icons, and playlist channel ic
   const [narrow, below] = await parts()
   expect(below!.y, 'the buttons go under a text that would be too narrow').toBeGreaterThanOrEqual(narrow!.y + narrow!.height)
   expect(narrow!.width).toBeGreaterThan(300)
+
+  await page.setViewportSize({ width: 2560, height: 900 })
+  const { width, left, right } = await root.locator('main').evaluate((results) => {
+    const [own, room] = [results, results.parentElement!].map(one => one.getBoundingClientRect())
+    return { width: own!.width, left: own!.left - room!.left, right: room!.right - own!.right }
+  })
+  expect(width).toBe(1312)
+  expect(left, 'the results stand in the middle').toBe(right)
 })

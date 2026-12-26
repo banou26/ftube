@@ -6,6 +6,8 @@ import SearchPage from '../../../src/routes/search'
 
 const AVATAR_DATA =
   'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="68" height="68"><circle cx="34" cy="34" r="34" fill="#3a86ff"/></svg>')
+  // the size that a card of the channel asks for
+  + '#=s68-c'
 const THUMB_DATA =
   'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#222"/></svg>')
 
