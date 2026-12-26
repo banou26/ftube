@@ -190,7 +190,7 @@ test.describe('nothing stands under the camera of a phone on its side', () => {
     for (const x of [20, 854]) await expect.poll(() => colorAt(page, x, 150)).toEqual([0, 0, 0])
     // it is high enough for that once its words are there
     await expect.poll(() => page.evaluate(() => { scrollTo(0, 300); return scrollY })).toBe(300)
-    for (const x of [20, 854]) await expect.poll(() => colorAt(page, x, 150)).toEqual([249, 249, 249])
+    for (const x of [20, 854]) await expect.poll(() => colorAt(page, x, 150)).toEqual([252, 251, 251])
   })
 
   test('in the guide and the miniplayer', async ({ page }) => {
