@@ -33,7 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useHistoryState } from 'wouter/use-browser-location'
 
 import { askRefusal, resetEngine, startEngine } from '../engine/client'
-import { fknIsSilent, lineIsToBlame } from '../engine/line'
+import { fknBrings, fknIsSilent, lineIsToBlame } from '../engine/line'
 import { freeLine, lineIsBusy, startedSlowly } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
@@ -1180,6 +1180,7 @@ const VideoPlayer = (
     const abort = new AbortController()
     let controller: Awaited<ReturnType<typeof startShakaPlayback>> | undefined
     let ownedSession: { api: PlaybackApi, promise: Promise<PlaybackSession> } | undefined
+    let sessionId: string | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let settled = false
     let restarting = false
@@ -1189,6 +1190,7 @@ const VideoPlayer = (
     reopening.current = undefined
     let startupTimer: ReturnType<typeof setTimeout> | undefined
     let stopKeeping: (() => void) | undefined
+    let browserMutes = false
     let stopWatching: (() => number) | undefined
     const clearStartupTimer = () => {
       clearTimeout(startupTimer)
@@ -1203,6 +1205,7 @@ const VideoPlayer = (
         if (startupTimer === undefined) {
           startupTimer = setTimeout(() => {
             startupTimer = undefined
+            if (fknBrings(sessionId)) return onVisibility()
             if (!settled && !restarting && !abort.signal.aborted && document.visibilityState === 'visible') {
               void restart(new Error('youtube: playback startup timed out'))
             }
@@ -1341,7 +1344,7 @@ const VideoPlayer = (
       const sessionPromise = openOptions
         ? api.openPlayback(videoId, maxHeight, playerParams, stableVol, openOptions)
         : api.openPlayback(videoId, maxHeight, playerParams, stableVol)
-      void sessionPromise.catch(() => {})
+      void sessionPromise.then(({ id }) => { sessionId = id }, () => {})
       ownedSession = { api, promise: sessionPromise }
       const { startShakaPlayback } = await shakaModule
       if (abort.signal.aborted || restarting) {
@@ -1371,6 +1374,7 @@ const VideoPlayer = (
         onAudioLayouts: setAudioLayout,
         onDevice: () => fromDevice || Boolean(keptRef.current),
         onAutoplayMuted: () => {
+          browserMutes = true
           if (!abort.signal.aborted) setAutoMuted(true)
         },
         onAutoplayRefused: () => setStartsOnPress(true),
@@ -1394,7 +1398,8 @@ const VideoPlayer = (
         if (latestLive.volume !== undefined && Math.abs(video.volume - latestLive.volume) > 0.001) {
           video.volume = latestLive.volume
         }
-        if (latestLive.muted !== undefined && video.muted !== latestLive.muted) {
+        // with sound again, a video that the browser starts without it alone would stop
+        if (latestLive.muted !== undefined && !browserMutes && video.muted !== latestLive.muted) {
           video.muted = latestLive.muted
         }
         if (latestLive.playbackRate !== undefined && (video.playbackRate !== latestLive.playbackRate || video.defaultPlaybackRate !== latestLive.playbackRate)) {

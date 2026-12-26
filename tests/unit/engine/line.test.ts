@@ -179,6 +179,19 @@ it('leaves a file alone that comes late over a line that answers', async () => {
   expect(asked.filter(url => url === '/worker.js')).toHaveLength(1)
 })
 
+it('knows that a piece for one playback is on its way for 10 s after the last bit of it', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const { fknBrings, noteFkn } = await import('../../../src/engine/line')
+  noteFkn('a preview')
+  expect(fknBrings('the video')).toBe(false)
+  expect(fknBrings()).toBe(false)
+  noteFkn('the video')
+  vi.setSystemTime(Date.now() + 9_999)
+  expect(fknBrings('the video')).toBe(true)
+  vi.setSystemTime(Date.now() + 1)
+  expect(fknBrings('the video')).toBe(false)
+})
+
 it('knows that FKN\'s servers are silent once they were asked for 10 s and answered nothing since, by whatever a site says', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   const later = (ms: number) => vi.setSystemTime(Date.now() + ms)

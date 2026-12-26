@@ -100,11 +100,18 @@ export const throughFkn = async <Answer>(request: Promise<Answer>) => {
   return answer
 }
 
-/** Tells that a piece of a video came from there just now. Over a slow line every other answer waits behind it. */
-export const noteFkn = () => {
+// when something came for each playback, by its session
+const broughtAt = new Map<string, number>()
+
+/** Tells that a bit of a piece came from there just now for a playback. Over a slow line every other answer waits behind it. */
+export const noteFkn = (sessionId: string) => {
   noteLine()
+  broughtAt.set(sessionId, Date.now())
   silentSince &&= Date.now()
 }
+
+/** Whether a piece for this playback is on its way from there, however slowly. */
+export const fknBrings = (sessionId = '') => Date.now() - (broughtAt.get(sessionId) ?? -Infinity) < SILENT_MS
 
 /** Whether FKN's servers were asked for something a while ago and nothing came from them since. */
 export const fknIsSilent = () => silentSince !== undefined && Date.now() - silentSince > SILENT_MS

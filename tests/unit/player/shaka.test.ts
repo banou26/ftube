@@ -128,8 +128,10 @@ const fake = vi.hoisted(() => {
 
 vi.mock('shaka-player/dist/shaka-player.dash-es2021', () => ({ default: fake.shaka }))
 
-const line = vi.hoisted(() => ({ gone: false }))
-vi.mock('../../../src/engine/line', () => ({ lineWasGone: () => line.gone, lineIsToBlame: async () => line.gone }))
+const line = vi.hoisted(() => ({ gone: false, brings: false }))
+vi.mock('../../../src/engine/line', () => ({
+  fknBrings: (sessionId: string) => line.brings && sessionId === 'playback:1', lineWasGone: () => line.gone, lineIsToBlame: async () => line.gone,
+}))
 
 const { RECOVERABLE, CRITICAL } = fake.ShakaError.Severity
 
@@ -438,16 +440,29 @@ describe('VOD startup play timeout and stall watch in Shaka', () => {
     await previewVod.controller.destroy()
   })
 
-  it.each([{ isLive: false }, { isLive: true, manifest: '' }])('counts no second in which the line is gone, and the 30 s begin once it is back (%o)', async (session) => {
+  it.each([
+    { session: { isLive: false }, why: 'gone' }, { session: { isLive: true, manifest: '' }, why: 'gone' }, { session: { isLive: false }, why: 'brings' },
+  ] as const)('counts no second in which the line is gone or still brings a piece, and the 30 s begin after it (%o)', async ({ session, why }) => {
     vi.useFakeTimers()
     const { onError, controller } = await start(session)
-    line.gone = true
+    line[why] = true
     await vi.advanceTimersByTimeAsync(300_000)
     expect(onError).not.toHaveBeenCalled()
-    line.gone = false
+    line[why] = false
     await vi.advanceTimersByTimeAsync(29_000)
     expect(onError).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2_000)
+    expect(onError).toHaveBeenCalledOnce()
+    await controller.destroy()
+  })
+
+  // YouTube answers for a live piece that it does not have as well, which is asked for again and again
+  it('counts the seconds in which a live stream stands still though something comes', async () => {
+    vi.useFakeTimers()
+    const { onError, controller } = await start({ isLive: true, manifest: '' })
+    line.brings = true
+    await vi.advanceTimersByTimeAsync(31_000)
+    line.brings = false
     expect(onError).toHaveBeenCalledOnce()
     await controller.destroy()
   })

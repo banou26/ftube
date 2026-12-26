@@ -8,13 +8,13 @@ import { setupShortsRoutes } from './mock-shorts'
 import { createRelayRoom, RELAY_INVITE } from './relay-room'
 import { answerLookups, expect, hideFknNotice, test as base } from './test'
 
-// Firefox as LibreWolf sets it: a video starts by a press on it alone, also one without sound. The runner hands every browser the
-// config's launch options, so Chrome's are cleared.
-const refuses = () => firefox.launch({
+// Firefox as LibreWolf sets it: a video starts by a press on it alone, also one without sound. With `what` 1 it refuses only sound,
+// as every Firefox does. The runner hands every browser the config's launch options, so Chrome's are cleared.
+const refuses = (what = 5) => firefox.launch({
   headless: true,
   executablePath: undefined,
   args: [],
-  firefoxUserPrefs: { 'media.volume_scale': '0.0', 'media.autoplay.default': 5, 'media.autoplay.blocking_policy': 2 },
+  firefoxUserPrefs: { 'media.volume_scale': '0.0', 'media.autoplay.default': what, 'media.autoplay.blocking_policy': 2 },
 })
 const test = base.extend<object, object>({
   browser: [async ({}, use) => {
@@ -70,6 +70,24 @@ for (const [name, path] of [['an embed', '/embed/dockvid0001'], ['one that asks 
     await expect(start(page)).toHaveCount(0)
   })
 }
+
+test('an embed that asks to start by itself does so without sound where that alone is allowed', async () => {
+  const browser = await refuses(1)
+  try {
+    const context = await browser.newContext({ baseURL: test.info().project.use.baseURL })
+    await answerLookups(context)
+    const page = await context.newPage()
+    await installMockPlayback(page)
+    await playReally(page)
+    await page.goto('/embed/dockvid0001?autoplay=1')
+    await expect.poll(async () => (await now(page)).time, { timeout: 60_000 }).toBeGreaterThan(0.5)
+    expect(await now(page)).toMatchObject({ muted: true, paused: false })
+    await player(page).getByRole('button', { name: 'Tap for sound' }).click()
+    await playsWithSound(page)
+  } finally {
+    await browser.close()
+  }
+})
 
 test('a Short starts with sound at the first press', async ({ page }) => {
   await setupShortsRoutes(page)

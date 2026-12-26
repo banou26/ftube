@@ -4,7 +4,7 @@ import type { AudioLayoutState } from './audio-layout'
 import { MediaSource } from '@banou/ponyfill'
 import shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
-import { lineIsToBlame, lineWasGone } from '../engine/line'
+import { fknBrings, lineIsToBlame, lineWasGone } from '../engine/line'
 import { noteLineSpeed } from '../engine/slow-start'
 import { captionLabel } from '../frame/captions'
 import { audioManifestLabel, audioManifestRole, audioRepresentationId, audioTracksOf, pickAudioFormat, trackHasDrc } from '../frame/formats'
@@ -927,9 +927,10 @@ export const startShakaPlayback = async ({
       }, 1_000)
     } else if (!preview && !destroyed) {
       const stalled = createStallWatch()
+      // the first piece in 720p takes 40 s and more on 250 kbit/s, and a start that is thrown away then never gets further
       stallTimer = setInterval(() => {
         const atEnd = Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration - 0.5
-        const playing = !video.paused && !video.ended && !atEnd && document.visibilityState === 'visible' && !lineWasGone()
+        const playing = !video.paused && !video.ended && !atEnd && document.visibilityState === 'visible' && !lineWasGone() && !fknBrings(session.id)
         if (!destroyed && stalled(video.currentTime, playing, Date.now())) {
           failed = true
           void destroy()

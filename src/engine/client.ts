@@ -1,4 +1,4 @@
-import type { FrameApi, FrameMethod, PlaybackSession } from '../frame/protocol'
+import type { FrameApi, FrameMethod, PlaybackSession, SegmentRequest } from '../frame/protocol'
 
 import { FRAME_METHODS } from '../frame/protocol'
 import { onlyReloadHelps } from '../warm-code'
@@ -109,11 +109,11 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
     const onProgress = (phase: string) => {
       if (closed || !pending.has(id)) return
       document.documentElement.dataset.frameProgress = phase
-      if (phase === 'headers' || phase === 'body') noteFkn()
+      if (phase === 'headers' || phase === 'body') noteFkn((args[0] as SegmentRequest).sessionId)
       armTimeout(id, request)
     }
     const run = method === 'requestSegment'
-      ? rawApi.requestSegment(args[0] as Parameters<FrameApi['requestSegment']>[0], onProgress)
+      ? rawApi.requestSegment(args[0] as SegmentRequest, onProgress)
       : (rawApi[method] as (...params: unknown[]) => Promise<unknown>)(...args)
     // YouTube can well answer where not one piece of the video would come, so its answer alone tells nothing
     const needsLine = method === 'openPlayback' || method === 'requestSegment'
