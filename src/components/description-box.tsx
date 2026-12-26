@@ -1,4 +1,4 @@
-import type { ComponentChildren, TargetedPointerEvent } from 'preact'
+import type { ComponentChildren } from 'preact'
 
 import type { WatchMetaQuery } from '../generated/graphql'
 import type { PlayerChapter } from '../player/chapters'
@@ -11,7 +11,7 @@ import { Link } from 'wouter'
 
 import { registerCards } from '../player/cards'
 import { seekTo } from '../player/seek'
-import { cardHoverStyle, useCardHoverTint } from './card-hover-tint'
+import { cardHoverShown, cardHoverStyle, cardHoverTint } from './card-hover-tint'
 import { ChapterCards } from './chapters'
 import { descriptionHoverDetails, descriptionMeta, videoDetailsOf } from './format'
 import { OutLink } from './out-link'
@@ -39,7 +39,6 @@ const style = css`
   font-size: 1.4rem;
   line-height: 2rem;
   color: var(--text-primary);
-  transition: background 0.15s ease;
 
   html[data-page-backdrop='true'] & {
     background: ${PAGE_BACKDROP_CARD_BG};
@@ -48,12 +47,20 @@ const style = css`
   }
 
   &.collapsed {
+    position: relative;
+    isolation: isolate;
     cursor: pointer;
   }
 
-  &.collapsed:hover,
-  &.collapsed:has(:focus-visible) {
-    background: var(--card-hover-bg, var(--bg-hover-strong));
+  &.collapsed::before {
+    ${cardHoverTint}
+    inset: 0;
+    clip-path: inset(0 round 1.2rem);
+  }
+
+  &.collapsed:hover::before,
+  &.collapsed:has(:focus-visible)::before {
+    ${cardHoverShown}
   }
 
   .meta {
@@ -106,7 +113,6 @@ const style = css`
   }
 
   @media (prefers-reduced-motion: reduce) {
-    &,
     .counts-tooltip {
       transition: none;
     }
@@ -602,15 +608,12 @@ export const DescriptionBox = (
   const [expanded, setExpanded] = useState(false)
   // the panel's text fits its 20 lines, so it offers no ...more
   const [fits, setFits] = useState(false)
-  const [tintRequested, setTintRequested] = useState(false)
   const countsTooltipId = useId()
   const full = expanded || open
   const clamped = !expanded && !(open && fits)
   const snippetRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLElement>(null)
   const [revealed, setRevealed] = useState(0)
-  useEffect(() => setTintRequested(false), [thumbnail, full])
-  const hoverTint = useCardHoverTint(full ? undefined : thumbnail, !full && tintRequested)
   useEffect(() => {
     if (!channelCard || open) return
     return registerCards(() => {
@@ -647,13 +650,7 @@ export const DescriptionBox = (
     <div
       css={open ? [style, panelStyle] : style}
       className={full ? undefined : 'collapsed'}
-      style={full ? undefined : cardHoverStyle(hoverTint)}
-      onPointerEnter={full
-        ? undefined
-        : (event: TargetedPointerEvent<HTMLDivElement>) => {
-            if (event.pointerType === 'mouse' || event.pointerType === 'pen') setTintRequested(true)
-          }}
-      onFocusCapture={full ? undefined : () => setTintRequested(true)}
+      style={cardHoverStyle(thumbnail)}
       onClick={full ? undefined : expand}
     >
       {counts || hypeSummary || hashtags.length > 0 || superTitle?.length

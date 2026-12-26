@@ -27,7 +27,7 @@ import { useSession } from '../session'
 import { showUndoableToast } from '../undo'
 import { AvatarStack, BylineNames, CollaboratorsButton } from './byline'
 import { CardCover, covered } from './card-cover'
-import { useCardHover } from './card-hover-tint'
+import { cardHoverShown, cardHoverTint, useCardHover } from './card-hover-tint'
 import { ChannelLetter } from './channel-letter'
 import { CreatorLink } from './creator-link'
 import { lineFor } from './data-failure'
@@ -388,36 +388,25 @@ const style = css`
   min-width: 0;
 
   &::before {
-    content: '';
-    position: absolute;
+    ${cardHoverTint}
     inset: var(--card-hover-inset, -0.8rem);
-    z-index: -1;
-    border-radius: var(--card-hover-radius, 1.6rem);
-    background: transparent;
-    pointer-events: none;
-    transition: background-color 0.15s ease;
+    clip-path: inset(0 round var(--card-hover-radius, 1.6rem));
   }
 
   &.shelf::before,
   &.carousel::before {
     inset: var(--card-hover-inset, 0);
-    border-radius: var(--card-hover-radius, 1.2rem);
+    clip-path: inset(0 round var(--card-hover-radius, 1.2rem));
   }
 
   @media (hover: hover) {
     &:hover::before {
-      background: var(--card-hover-bg, var(--bg-hover));
+      ${cardHoverShown}
     }
   }
 
   &:has(:focus-visible)::before {
-    background: var(--card-hover-bg, var(--bg-hover));
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    &::before {
-      transition: none;
-    }
+    ${cardHoverShown}
   }
 
   .thumb-wrap,

@@ -59,7 +59,7 @@ export const THEME_TOKEN_KEYS = [
 export type ThemeTokenKey = (typeof THEME_TOKEN_KEYS)[number]
 export type ThemePalette = Record<ThemeTokenKey, string>
 
-export type Rgb = { r: number, g: number, b: number }
+type Rgb = { r: number, g: number, b: number }
 type Hsl = { h: number, s: number, l: number }
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
@@ -90,7 +90,7 @@ const rgbToHex = ({ r, g, b }: Rgb): string => {
   return `#${part(r)}${part(g)}${part(b)}`
 }
 
-export const rgbToHsl = ({ r, g, b }: Rgb): Hsl => {
+const rgbToHsl = ({ r, g, b }: Rgb): Hsl => {
   const rn = r / 255
   const gn = g / 255
   const bn = b / 255
@@ -109,7 +109,7 @@ export const rgbToHsl = ({ r, g, b }: Rgb): Hsl => {
   return { h, s, l }
 }
 
-export const hslToRgb = (h: number, s: number, l: number): Rgb => {
+const hslToRgb = (h: number, s: number, l: number): Rgb => {
   const sn = clamp(s, 0, 1)
   const ln = clamp(l, 0, 1)
   const c = (1 - Math.abs(2 * ln - 1)) * sn

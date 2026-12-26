@@ -31,7 +31,7 @@ test('the hover and focus tint surrounds the whole missed card at both ends with
   const regular = host.getByText('Ordinary recommendation', { exact: true }).locator('xpath=ancestor::article')
   const tint = await regular.evaluate(node => {
     const css = getComputedStyle(node, '::before')
-    return { inset: css.inset, radius: css.borderRadius }
+    return { inset: css.inset, clip: css.clipPath }
   })
   expect(parseFloat(tint.inset)).toBeLessThan(0)
   for (const surface of ['home', 'channel']) {
@@ -53,7 +53,7 @@ test('the hover and focus tint surrounds the whole missed card at both ends with
           const clip = node.closest('.track')!.getBoundingClientRect()
           const rect = node.getBoundingClientRect()
           return {
-            paint: { inset: css.inset, radius: css.borderRadius },
+            paint: { inset: css.inset, clip: css.clipPath },
             room: Math.min(rect.left - clip.left, clip.right - rect.right, rect.top - clip.top, clip.bottom - rect.bottom),
             overflow: document.documentElement.scrollWidth - innerWidth,
           }
@@ -62,8 +62,7 @@ test('the hover and focus tint surrounds the whole missed card at both ends with
         expect(metrics.room).toBeGreaterThanOrEqual(-parseFloat(tint.inset) - 1)
         expect(metrics.overflow).toBeLessThanOrEqual(0)
         expect(await card.boundingBox()).toEqual(before)
-        await expect.poll(() => card.evaluate(node => getComputedStyle(node, '::before').backgroundColor))
-          .not.toBe('rgba(0, 0, 0, 0)')
+        await expect.poll(() => card.evaluate(node => getComputedStyle(node, '::before').opacity)).not.toBe('0')
       }
     }
     await page.mouse.move(1, 1)
@@ -71,8 +70,7 @@ test('the hover and focus tint surrounds the whole missed card at both ends with
     const title = cards.first().locator('[data-kb-card-primary]')
     await title.focus()
     await expect(title).toBeFocused()
-    await expect.poll(() => cards.first().evaluate(node => getComputedStyle(node, '::before').backgroundColor))
-      .not.toBe('rgba(0, 0, 0, 0)')
+    await expect.poll(() => cards.first().evaluate(node => getComputedStyle(node, '::before').opacity)).not.toBe('0')
   }
 })
 

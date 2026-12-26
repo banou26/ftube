@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { SourceVideo } from '../../src/sources/types'
 import type { MockVideo } from './mock-playback'
 
+import { blendOver, contrastRatio } from '../../src/theme/palette'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, plainTest, test } from './test'
@@ -382,8 +383,7 @@ for (const tab of ['HOME', 'VIDEOS'] as const) {
     if (tab === 'HOME') {
       const hoverOverflow = await railTrack.evaluate((el) => el.scrollHeight - el.clientHeight)
       expect(hoverOverflow, 'channel Home rail has vertical scroll overflow on hover').toBe(0)
-      await expect.poll(() => card.evaluate((el) => getComputedStyle(el, '::before').backgroundColor))
-        .not.toBe('rgba(0, 0, 0, 0)')
+      await expect.poll(() => card.evaluate((el) => getComputedStyle(el, '::before').opacity)).not.toBe('0')
     }
     await expect.poll(() => page.evaluate(() => (window as unknown as Asked).asked.filter(({ method }) => method === 'openPlayback').map(({ args }) => args[0])))
       .toEqual(['moving-0'])
@@ -471,12 +471,12 @@ test('hovering a video card paints a stationary rounded backdrop without scaling
   const thumb = card.locator('a.thumb')
   await expect(thumb).toBeVisible({ timeout: 60_000 })
 
-  const backdropColor = () => card.evaluate((el) => getComputedStyle(el, '::before').backgroundColor)
-  expect(await backdropColor()).toBe('rgba(0, 0, 0, 0)')
+  const backdrop = () => card.evaluate((el) => getComputedStyle(el, '::before').opacity)
+  expect(await backdrop()).toBe('0')
 
   const beforeBox = (await thumb.boundingBox())!
   await card.locator('.details').hover()
-  await expect.poll(backdropColor).not.toBe('rgba(0, 0, 0, 0)')
+  await expect.poll(backdrop).not.toBe('0')
   const afterBox = (await thumb.boundingBox())!
   expect(afterBox.x).toBeCloseTo(beforeBox.x, 1)
   expect(afterBox.y).toBeCloseTo(beforeBox.y, 1)
@@ -485,11 +485,11 @@ test('hovering a video card paints a stationary rounded backdrop without scaling
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0)
 
   await page.mouse.move(0, 0)
-  await expect.poll(backdropColor).toBe('rgba(0, 0, 0, 0)')
+  await expect.poll(backdrop).toBe('0')
 
   await page.setViewportSize({ width: 360, height: 800 })
   await card.locator('.details').hover()
-  await expect.poll(backdropColor).not.toBe('rgba(0, 0, 0, 0)')
+  await expect.poll(backdrop).not.toBe('0')
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0)
 })
 
@@ -512,13 +512,13 @@ test('hovering or focusing a Shorts tile paints a stationary rounded backdrop wi
   const railTrack = page.locator('[data-previews="shorts-shelf"] .track')
   await expect(gridThumb).toBeVisible({ timeout: 60_000 })
 
-  const beforeOf = (loc: Locator) => loc.evaluate((el) => getComputedStyle(el, '::before').backgroundColor)
-  expect(await beforeOf(gridTile)).toBe('rgba(0, 0, 0, 0)')
-  expect(await beforeOf(shelfTile)).toBe('rgba(0, 0, 0, 0)')
+  const beforeOf = (loc: Locator) => loc.evaluate((el) => getComputedStyle(el, '::before').opacity)
+  expect(await beforeOf(gridTile)).toBe('0')
+  expect(await beforeOf(shelfTile)).toBe('0')
 
   const beforeBox = (await gridThumb.boundingBox())!
   await gridTile.locator('.details').hover()
-  await expect.poll(() => beforeOf(gridTile)).not.toBe('rgba(0, 0, 0, 0)')
+  await expect.poll(() => beforeOf(gridTile)).not.toBe('0')
   const afterBox = (await gridThumb.boundingBox())!
   expect(afterBox.x).toBeCloseTo(beforeBox.x, 1)
   expect(afterBox.y).toBeCloseTo(beforeBox.y, 1)
@@ -527,7 +527,7 @@ test('hovering or focusing a Shorts tile paints a stationary rounded backdrop wi
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0)
 
   await page.mouse.move(0, 0)
-  await expect.poll(() => beforeOf(gridTile)).toBe('rgba(0, 0, 0, 0)')
+  await expect.poll(() => beforeOf(gridTile)).toBe('0')
 
   // Shelf tile sits inside <Rail>, which must align flush with .shelf-title, keep padded hover headroom without clipping, and snap with left scroll padding.
   const shelfHeadBox = (await page.locator('[data-previews="shorts-shelf"] .shelf-head').boundingBox())!
@@ -535,7 +535,7 @@ test('hovering or focusing a Shorts tile paints a stationary rounded backdrop wi
   expect(Math.abs(firstTileBox.x - shelfHeadBox.x)).toBeLessThanOrEqual(2)
 
   await shelfTile.locator('.details').hover()
-  await expect.poll(() => beforeOf(shelfTile)).not.toBe('rgba(0, 0, 0, 0)')
+  await expect.poll(() => beforeOf(shelfTile)).not.toBe('0')
   const shelfInset = await shelfTile.evaluate((el) => {
     const cs = getComputedStyle(el, '::before')
     return {
@@ -552,16 +552,15 @@ test('hovering or focusing a Shorts tile paints a stationary rounded backdrop wi
   expect(await railTrack.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0)
 
-  // Skeleton tiles reuse shortsTileStyle with aria-hidden="true" and must stay transparent even after transition duration.
+  // Skeleton tiles reuse shortsTileStyle with aria-hidden="true"
   await skeleton.hover()
-  await page.waitForTimeout(300)
-  expect(await beforeOf(skeleton)).toBe('rgba(0, 0, 0, 0)')
+  expect(await skeleton.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none')
 
   // Keyboard focus inside the tile activates the backdrop via :focus-visible.
   await page.mouse.move(0, 0)
-  await expect.poll(() => beforeOf(gridTile)).toBe('rgba(0, 0, 0, 0)')
+  await expect.poll(() => beforeOf(gridTile)).toBe('0')
   await gridTile.locator('.title a').focus()
-  await expect.poll(() => beforeOf(gridTile)).not.toBe('rgba(0, 0, 0, 0)')
+  await expect.poll(() => beforeOf(gridTile)).not.toBe('0')
 
   const scrollPaddingLeft = await railTrack.evaluate((el) => Number.parseFloat(getComputedStyle(el).scrollPaddingLeft))
   expect(scrollPaddingLeft).toBeGreaterThanOrEqual(10)
@@ -578,7 +577,7 @@ test('hovering or focusing a Shorts tile paints a stationary rounded backdrop wi
 
   await page.setViewportSize({ width: 360, height: 800 })
   await gridTile.locator('.details').hover()
-  await expect.poll(() => beforeOf(gridTile)).not.toBe('rgba(0, 0, 0, 0)')
+  await expect.poll(() => beforeOf(gridTile)).not.toBe('0')
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0)
 })
 
@@ -653,13 +652,7 @@ test('Shorts tiles open hover previews, fall back to animatedThumbnail, and pres
   expect(await page.evaluate(() => (history.state as { sequence?: string } | null)?.sequence)).toBe('shorts-seq-1')
 })
 
-const parseRgba = (value: string) => {
-  const match = value.match(/rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)/)
-  if (!match) return undefined
-  return { r: Number(match[1]), g: Number(match[2]), b: Number(match[3]), a: match[4] === undefined ? 1 : Number(match[4]) }
-}
-
-test('video and Shorts cards adapt hover backdrop tint to their thumbnails in dark, light, focus, and reduced-motion modes', async ({ page }) => {
+test('a card under the mouse or in focus stands on the main color of its thumbnail, on which its texts stay readable', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
   await answerPlaybackHere(page)
@@ -673,86 +666,78 @@ test('video and Shorts cards adapt hover backdrop tint to their thumbnails in da
     module.mountHoverTints()
   })
 
-  const blueCard = page.locator('[data-previews="tinted-cards"] article').nth(0)
-  const orangeCard = page.locator('[data-previews="tinted-cards"] article').nth(1)
-  const grayCard = page.locator('[data-previews="tinted-cards"] article').nth(2)
-  const crimsonCard = page.locator('[data-previews="tinted-cards"] article').nth(3)
-  const emeraldShort = page.locator('[data-previews="tinted-shorts"] article.tile').nth(0)
-  const violetShort = page.locator('[data-previews="tinted-shorts"] article.tile').nth(1)
-  const searchCardVideo = page.locator('[data-previews="tinted-search-card"] article').first()
-  await expect(blueCard.locator('a.thumb')).toBeVisible({ timeout: 60_000 })
+  const [blue, orange, white, crimson, red, green] = Array.from({ length: 6 }, (_, i) => page.locator('[data-previews="tinted-cards"] article').nth(i)) as [Locator, Locator, Locator, Locator, Locator, Locator]
+  const [emerald, violet] = [0, 1].map(i => page.locator('[data-previews="tinted-shorts"] article.tile').nth(i)) as [Locator, Locator]
+  const searched = page.locator('[data-previews="tinted-search-card"] article').first()
+  await expect(blue.locator('a.thumb')).toBeVisible({ timeout: 60_000 })
 
-  // Lazy sampling check: before any hover or focus, no card should precompute or attach --card-hover-bg.
-  await page.waitForTimeout(200)
-  const inlineTintsAtRest = await page.locator('[data-preview-harness] article').evaluateAll((els) =>
-    els.map((el) => (el as HTMLElement).style.getPropertyValue('--card-hover-bg')))
-  expect(inlineTintsAtRest.every((v) => v === '')).toBe(true)
+  const tint = (card: Locator) => card.evaluate((el) => {
+    const { opacity, backgroundImage } = getComputedStyle(el, '::before')
+    return { opacity, picture: backgroundImage !== 'none' }
+  })
+  // no card asks for a thumbnail to take its color from before somebody points at it
+  for (const card of [blue, emerald, searched]) expect(await tint(card)).toEqual({ opacity: '0', picture: false })
 
-  const beforeBg = (loc: Locator) => loc.evaluate((el) => getComputedStyle(el, '::before').backgroundColor)
-  const hoverTint = async (loc: Locator, predicate?: (c: NonNullable<ReturnType<typeof parseRgba>>) => boolean) => {
-    await loc.locator('.details').hover()
-    await expect.poll(async () => {
-      const parsed = parseRgba(await beforeBg(loc))
-      if (!parsed || parsed.a === 0) return false
-      return predicate ? predicate(parsed) : true
-    }).toBe(true)
-    // Wait briefly so the 150ms background-color transition settles before comparing exact values.
-    await page.waitForTimeout(200)
-    const raw = await beforeBg(loc)
-    return { raw, rgba: parseRgba(raw)! }
+  const colorAt = async (x: number, y: number) => {
+    const png = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } })
+    return page.evaluate(async (src) => {
+      const image = Object.assign(new Image(), { src })
+      await image.decode()
+      const context = document.createElement('canvas').getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data
+      return { r, g, b }
+    }, `data:image/png;base64,${png.toString('base64')}`)
   }
 
-  // Dark mode: blue card leans blue (b > r), orange card leans warm (r > b), gray falls back to flat --bg-hover.
-  const darkBlue = await hoverTint(blueCard, (c) => c.b > c.r && c.a >= 0.2)
-  expect(darkBlue.rgba.b).toBeGreaterThan(darkBlue.rgba.r)
-  const darkOrange = await hoverTint(orangeCard, (c) => c.r > c.b && c.a >= 0.2)
-  expect(darkOrange.rgba.r).toBeGreaterThan(darkOrange.rgba.b)
-  expect(darkBlue.raw).not.toBe(darkOrange.raw)
+  /** What shows beside the text of the card under the mouse, where its second text has to be readable. */
+  const ground = async (card: Locator, opacity: string) => {
+    await card.locator('.details').hover()
+    await expect.poll(() => tint(card)).toEqual({ opacity, picture: true })
+    const { x, y, width, height } = (await card.locator('.details').boundingBox())!
+    const color = await colorAt(x + width + 2, y + height / 2)
+    const text = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text-secondary'))
+    expect(contrastRatio(text, blendOver(`rgba(${color.r}, ${color.g}, ${color.b}, 1)`, '#000000'))).toBeGreaterThanOrEqual(4.5)
+    return color
+  }
 
-  const darkGray = await hoverTint(grayCard, (c) => Math.abs(c.a - 0.1) < 0.01)
-  expect(darkGray.raw).toBe('rgba(255, 255, 255, 0.1)')
+  const checkColors = async (opacity: string) => {
+    const [onBlue, onOrange, onWhite, onEmerald, onViolet] = [
+      await ground(blue, opacity), await ground(orange, opacity), await ground(white, opacity), await ground(emerald, opacity), await ground(violet, opacity),
+    ]
+    expect(onBlue.b).toBeGreaterThan(onBlue.r + 15)
+    expect(onOrange.r).toBeGreaterThan(onOrange.b + 15)
+    expect(Math.max(onWhite.r, onWhite.g, onWhite.b) - Math.min(onWhite.r, onWhite.g, onWhite.b)).toBeLessThanOrEqual(2)
+    expect(onEmerald.g).toBeGreaterThan(onEmerald.r + 15)
+    expect(onViolet.b).toBeGreaterThan(onViolet.g + 15)
+    // the two that take the most from the gray text, on the dark page and on the light one
+    await ground(green, opacity)
+    await ground(red, opacity)
+  }
+  await checkColors('0.22')
 
-  // Shorts tiles also adapt: emerald leans green, violet leans violet/blue.
-  const darkEmerald = await hoverTint(emeraldShort, (c) => c.g > c.r && c.g > c.b && c.a >= 0.2)
-  expect(darkEmerald.rgba.g).toBeGreaterThan(darkEmerald.rgba.r)
-  expect(darkEmerald.rgba.g).toBeGreaterThan(darkEmerald.rgba.b)
-  const darkViolet = await hoverTint(violetShort, (c) => c.b > c.g && c.a >= 0.2)
-  expect(darkViolet.rgba.b).toBeGreaterThan(darkViolet.rgba.g)
-  expect(darkEmerald.raw).not.toBe(darkViolet.raw)
+  // 8px around the card, with sharp edges and round corners
+  await ground(orange, '0.22')
+  const { x, y, height } = (await orange.boundingBox())!
+  const outside = await colorAt(x - 10, y + height / 2)
+  expect((await colorAt(x - 7, y + height / 2)).r).toBeGreaterThan(outside.r + 10)
+  expect(await colorAt(x - 7, y + height + 6)).toEqual(outside)
 
-  // Keyboard focus (:focus-visible) on an unhovered crimson card triggers sampling and activates its tint.
   await page.mouse.move(0, 0)
-  await expect.poll(() => beforeBg(crimsonCard)).toBe('rgba(0, 0, 0, 0)')
-  await expect.poll(() => crimsonCard.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--card-hover-bg'))).toBe('')
-  await crimsonCard.locator('a.thumb').focus()
+  await expect.poll(() => tint(crimson)).toEqual({ opacity: '0', picture: false })
+  await crimson.locator('a.thumb').focus()
   await page.keyboard.press('Tab')
-  await expect.poll(async () => {
-    const c = parseRgba(await beforeBg(crimsonCard))
-    return c ? c.r > c.b && c.a >= 0.2 : false
-  }).toBe(true)
+  await expect.poll(() => tint(crimson)).toEqual({ opacity: '0.22', picture: true })
 
-  // Light mode uses lighter alpha tint while SearchCard keeps its dark-pinned 0.22 alpha.
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
-  const lightBlue = await hoverTint(blueCard, (c) => c.b > c.r && c.a > 0.11 && c.a < 0.15)
-  const lightOrange = await hoverTint(orangeCard, (c) => c.r > c.b && c.a > 0.11 && c.a < 0.15)
-  expect(lightBlue.rgba.b).toBeGreaterThan(lightBlue.rgba.r)
-  expect(lightOrange.rgba.r).toBeGreaterThan(lightOrange.rgba.b)
-  expect(lightBlue.rgba.a).toBeLessThan(darkBlue.rgba.a)
+  await checkColors('0.13')
+  // dark in both themes
+  await searched.locator('.details').hover()
+  await expect.poll(() => tint(searched)).toEqual({ opacity: '0.22', picture: true })
 
-  const searchCardTint = await hoverTint(searchCardVideo, (c) => c.b > c.r && c.a >= 0.2)
-  expect(searchCardTint.rgba.a).toBeGreaterThanOrEqual(0.2)
-
-  // prefers-reduced-motion keeps tinting active with zero transition duration.
-  await page.evaluate(() => document.documentElement.removeAttribute('data-theme'))
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await blueCard.locator('.details').hover()
-  const reduced = await blueCard.evaluate((el) => {
-    const cs = getComputedStyle(el, '::before')
-    return { bg: cs.backgroundColor, transitionDuration: cs.transitionDuration }
-  })
-  const reducedRgba = parseRgba(reduced.bg)!
-  expect(reducedRgba.b).toBeGreaterThan(reducedRgba.r)
-  expect(reduced.transitionDuration).toBe('0s')
+  expect(await blue.evaluate(el => getComputedStyle(el, '::before').transitionDuration)).toBe('0s')
+  await ground(blue, '0.13')
 })
 
 test('keeps custom icon and emoji seek handles visible and uncropped inside video and Shorts preview cards', async ({ page }) => {

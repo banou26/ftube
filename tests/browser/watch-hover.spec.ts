@@ -1,3 +1,5 @@
+import type { Locator } from '@playwright/test'
+
 import type { WatchHarnessOptions } from './fixtures/watch-harness'
 
 import { expect, hideFknNotice, test } from './test'
@@ -52,16 +54,18 @@ test('tints collapsed description and compact related card on hover and shows th
 
   await facts.hover()
   await expect.poll(() => tooltip.evaluate(el => getComputedStyle(el).visibility)).toBe('visible')
+  const tint = (card: Locator) => card.evaluate((el) => {
+    const { opacity, backgroundImage } = getComputedStyle(el, '::before')
+    return `${opacity} ${backgroundImage}`
+  })
   await desc.hover()
-  await expect.poll(() => desc.evaluate(el => el.style.getPropertyValue('--card-hover-bg'))).toMatch(/^rgba\(\d+, \d+, \d+,/)
+  await expect.poll(() => tint(desc)).toMatch(/^0\.13 url\("https:\/\/i\.ytimg\.com\/vi\/watch-hover-1\//)
 
   const relatedCard = host.locator('aside.secondary article').first()
   await expect(relatedCard).toBeVisible()
   await relatedCard.hover()
-  await expect.poll(() => relatedCard.evaluate(el => el.style.getPropertyValue('--card-hover-bg'))).toMatch(/^rgba\(\d+, \d+, \d+,/)
-  await expect.poll(() =>
-    relatedCard.evaluate(el => getComputedStyle(el, '::before').backgroundColor),
-  ).toMatch(/^rgba\(\d+, \d+, \d+,/)
+  await expect.poll(() => tint(relatedCard)).toMatch(/^0\.13 url\("data:image\/svg/)
+  await expect.poll(() => tint(desc)).toBe('0 none')
 
   // Exact totals remain available when the description expands.
   await desc.getByRole('button', { name: 'Show more', exact: true }).click()

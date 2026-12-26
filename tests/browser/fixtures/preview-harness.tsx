@@ -318,8 +318,10 @@ export const mountHoverTints = () => {
   const tintedVideos = [
     { id: 'tint-blue-0', title: 'Blue video', thumbnail: solidSvgThumb('#1d4ed8', 160, 90), durationSeconds: 180, channel, badges: [] },
     { id: 'tint-orange-0', title: 'Orange video', thumbnail: solidSvgThumb('#c2410c', 160, 90), durationSeconds: 180, channel, badges: [] },
-    { id: 'tint-gray-0', title: 'Gray video', thumbnail: solidSvgThumb('#808080', 160, 90), durationSeconds: 180, channel, badges: [] },
+    { id: 'tint-white-0', title: 'White video', thumbnail: solidSvgThumb('#ffffff', 160, 90), durationSeconds: 180, channel, badges: [] },
     { id: 'tint-crimson-0', title: 'Crimson video', thumbnail: solidSvgThumb('#dc2626', 160, 90), durationSeconds: 180, channel, badges: [] },
+    { id: 'tint-red-0', title: 'Red video', thumbnail: solidSvgThumb('#ff0000', 160, 90), durationSeconds: 180, channel, badges: [] },
+    { id: 'tint-green-0', title: 'Green video', thumbnail: solidSvgThumb('#00ff00', 160, 90), durationSeconds: 180, channel, badges: [] },
   ]
   const tintedShorts = [
     { id: 'tint-emerald-0', title: 'Emerald short', thumbnail: solidSvgThumb('#059669', 120, 180), viewCount: '10K views', isShort: true, badges: [] },

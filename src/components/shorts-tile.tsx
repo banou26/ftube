@@ -6,7 +6,7 @@ import { Link } from 'wouter'
 
 import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor } from '../player/links'
-import { useCardHover } from './card-hover-tint'
+import { cardHoverShown, cardHoverTint, useCardHover } from './card-hover-tint'
 import { CardCover, covered } from './card-cover'
 import { CreatorLink } from './creator-link'
 import { formatMeta } from './format'
@@ -35,30 +35,19 @@ export const shortsTileStyle = css`
   min-width: 0;
 
   &:not([aria-hidden='true'])::before {
-    content: '';
-    position: absolute;
+    ${cardHoverTint}
     inset: var(--card-hover-inset, -1rem);
-    z-index: -1;
-    border-radius: var(--card-hover-radius, 1.6rem);
-    background: transparent;
-    pointer-events: none;
-    transition: background-color 0.15s ease;
+    clip-path: inset(0 round var(--card-hover-radius, 1.6rem));
   }
 
   @media (hover: hover) {
     &:not([aria-hidden='true']):hover::before {
-      background: var(--card-hover-bg, var(--bg-hover));
+      ${cardHoverShown}
     }
   }
 
   &:not([aria-hidden='true']):has(:focus-visible)::before {
-    background: var(--card-hover-bg, var(--bg-hover));
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    &:not([aria-hidden='true'])::before {
-      transition: none;
-    }
+    ${cardHoverShown}
   }
 
   .thumb-wrap,
