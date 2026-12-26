@@ -291,7 +291,7 @@ test.describe('watching together', () => {
     await expect(host.page.getByRole('button', { name: /Hosting/ })).toBeVisible({ timeout: 60_000 })
     await expect.poll(async () => (await host.now()).time, { timeout: 30_000 }).toBeGreaterThan(12)
     await expect.poll(apart).toBeLessThan(1)
-    expect((await lowest.jsonValue()).time).toBeGreaterThan(10)
+    expect((await lowest.jsonValue()).time).toBeGreaterThan(13)
     await close()
   })
 

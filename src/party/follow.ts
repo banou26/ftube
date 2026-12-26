@@ -67,7 +67,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   let elsewhere: string | undefined
   let answering: ReturnType<typeof setTimeout> | undefined
   let repeating: ReturnType<typeof setInterval> | undefined
-  // It leads and its computer slept, so the others went on without it. It asks where they are, and tells nothing until it is there.
+  // It leads and its computer slept, or its page was loaded anew, so the others went on without it. It asks where they are, and
+  // tells nothing until it is there.
   let behind = false
   let others: PlaybackState | undefined
   // one of them stands still, as on a phone that is locked, which counts only when nobody plays
@@ -112,6 +113,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   }
   const goOn = () => {
     if (resting && !others) return join(resting)
+    // its video still loads
+    if (others && !ownPlayerHere()) return join(others)
     caughtUp()
     tell()
   }
@@ -159,6 +162,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   onActive(() => {
     // one that starts on /party begins nowhere, not where this tab was before it
     ownPage = here
+    // whoever leads a room with others in it from the start was here before
+    behind = party.isLeader() && party.roster().length > 1
     clearInterval(repeating)
     awakeAt = Date.now()
     repeating = setInterval(tell, REPEAT_EVERY_MS)
@@ -197,6 +202,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   }, { leaderOnly: true, ignoreSelf: true })
 
   onLeaderChange(({ previousLeaderId, leaderId, reason }) => {
+    // one that had been made the leader learns it from the others, a moment after its page was loaded anew
+    if (reason === 'sync' && party.isLeader()) behind = party.roster().length > 1
     const [left, was] = [page, player]
     // a place from before this tab was away is long out of date
     player = undefined
@@ -228,6 +235,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     setPage: (raw: string | undefined) => {
       const path = here = partyPath(raw)
       if (!path || path === ownPage) return
+      // where the others are in one video is no place in the next
+      if (ownPage && videoIdOfPath(path) !== videoIdOfPath(ownPage)) caughtUp()
       ownPage = path
       if (!party.isLeader()) return
       send({ t: 'nav', path } satisfies Told)
@@ -242,6 +251,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
       ownPlayer = state && { videoId, state }
       const s = ownPlayerHere()
       if (!s) { if (had) tell() }
+      // the others told where they are before its video was there
+      else if (!had && others) join(others)
       else if (speaks() || isThere(s)) send({ t: 'playback', s } satisfies Told)
     },
     /** Where the leader's player is now, for somebody who follows it on the same video. */

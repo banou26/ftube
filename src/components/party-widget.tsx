@@ -326,7 +326,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   const viewers = active ? state.members.length : 0
   const ended = state.status === 'ended' || state.status === 'failed'
   const label = active
-    ? (leads ? 'Hosting' : 'Following')
+    ? (leads ? 'Hosting' : following ? 'Following' : 'Party')
     : state.status === 'joining'
       ? 'Joining…'
       : ended
@@ -382,14 +382,18 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                     ? (
                       <>
                         <div className='head'>
-                          <span className='title'>{leads ? 'Hosting room' : 'Following host'}</span>
+                          <span className='title'>{leads ? 'Hosting room' : following ? 'Following host' : 'Not following host'}</span>
                           <span className='meta'>{viewers === 1 ? '1 viewer' : `${viewers} viewers`}</span>
                         </div>
-                        <div className='message'>
-                          {leads
-                            ? 'You control playback and video switching for the room.'
-                            : 'Host controls playback and video switching. Your player stays in sync.'}
-                        </div>
+                        {leads || following
+                          ? (
+                            <div className='message'>
+                              {leads
+                                ? 'You control playback and video switching for the room.'
+                                : 'Host controls playback and video switching. Your player stays in sync.'}
+                            </div>
+                          )
+                          : undefined}
                         <ul className='people' aria-label='In the room'>
                           {hostFirst(store.roster()).map((member) => {
                             const { id, name = defaultName(id), person, leader, self } = member

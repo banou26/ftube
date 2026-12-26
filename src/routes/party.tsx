@@ -353,7 +353,7 @@ const PartyPage = () => {
               : waits
                 ? 'Connected. Waiting for the host to open a video…'
                 : active
-                  ? <>Following host. Host controls playback and video switching. <Link href='/'>Go home</Link></>
+                  ? <>{following ? 'Following host. Host controls playback and video switching.' : 'Not following host.'} <Link href='/'>Go home</Link></>
                   : broken
                     ? 'This invite link is invalid.'
                     : state.status === 'failed'

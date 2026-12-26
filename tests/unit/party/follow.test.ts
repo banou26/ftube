@@ -308,6 +308,61 @@ describe('following whoever leads', () => {
     expect(guest.follow.player('abc')).toMatchObject({ paused: false })
   })
 
+  /** A page of `who`, who leads, is loaded anew while the other one is at 1:00 of the video. Its own video starts a few seconds before that. */
+  const loadedAnew = async ({ who = 'host', after = 3_000, paused = false }) => {
+    const { room, host, guest } = await pair(WATCH)
+    const other = who === 'host' ? guest : host
+    if (who === 'guest') await host.party.transferLeader('guest')
+    const at = (time: number, paused = false) => ({ paused, time, rate: 1, at: Date.now() })
+    other.follow.setPlayer('abc', at(60, paused))
+    other.heard.length = 0
+    const leader = tab(room, who)
+    const places: number[] = []
+    let started = false
+    leader.follow.onPlace(({ time, paused }) => {
+      places.push(Math.round(time))
+      // one that is not there yet goes nowhere
+      if (started) leader.follow.setPlayer('abc', at(time, paused))
+    })
+    leader.follow.setPage(WATCH)
+    await leader.party.join(room.invite)
+    await pass(after)
+    places.length = 0
+    started = true
+    leader.follow.setPlayer('abc', at(57))
+    await pass()
+    return { places, told: other.heard.flatMap(({ at }) => at === undefined ? [] : [Math.round(at)]) }
+  }
+
+  it.each([
+    ['', {}, 63],
+    [', also where its video needs long to start', { after: 25_000 }, 85],
+    [', also where they had been paused and its video starts by itself', { paused: true }, 60],
+    [', also where it had only been made the host', { who: 'guest' }, 63],
+  ])('joins the others once its page is loaded anew, rather than taking them back to where its video starts%s', async (_, how, place) => {
+    const { places, told } = await loadedAnew(how)
+    expect({ places, told }).toEqual({ places: [place], told: [place] })
+  })
+
+  it('starts another video where that begins, not where the others were in the one before', async () => {
+    const { room, guest } = await pair(WATCH)
+    const at = (time: number) => ({ paused: false, time, rate: 1, at: Date.now() })
+    guest.follow.setPlayer('abc', at(60))
+    const host = tab(room, 'host')
+    const places: number[] = []
+    host.follow.onPlace(({ time }) => places.push(time))
+    host.follow.setPage(WATCH)
+    await host.party.join(room.invite)
+    await pass(2_000)
+    places.length = 0
+    host.follow.setPage('/watch?v=next')
+    host.follow.setPlayer('next', at(0))
+    await pass()
+    expect(places).toEqual([])
+    expect(guest.went.at(-1)).toBe('/watch?v=next')
+    expect(guest.follow.player('next')!.time).toBeCloseTo(1, 0)
+  })
+
   it('joins them too where it had left the video paused, once they were free to go on', async () => {
     const { places, told } = await slept({ ms: 300_000, later: 200, paused: true })
     // its next repeat, which comes every ten seconds, and the party is a second old

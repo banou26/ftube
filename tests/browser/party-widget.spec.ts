@@ -91,6 +91,26 @@ test('makes Watch Together room creation, connecting state, playback control cop
   await expect(dialog).toHaveCount(0)
 })
 
+test('says it once a guest stops following the host', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.goto('/privacy')
+  const host = await mount(page)
+  await page.evaluate(invite => window.__partyWidgetHarness?.setParty('peer-guest', ['peer-host', 'peer-guest'], invite), VALID_INVITE)
+  await host.getByRole('button', { name: /^Following/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Watch together', exact: true })
+  const follow = dialog.getByRole('checkbox', { name: 'Follow host' })
+  await expect(dialog).toContainText('Your player stays in sync.')
+
+  await follow.uncheck()
+  await expect(dialog).toContainText('Not following host')
+  await expect(dialog).not.toContainText('in sync')
+  await expect(host.getByRole('button', { name: /^Party/ })).toBeVisible()
+
+  await follow.check()
+  await expect(dialog).toContainText('Your player stays in sync.')
+  await expect(host.getByRole('button', { name: /^Following/ })).toBeVisible()
+})
+
 test('lists everyone in the room by name, with who hosts and who you are', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.goto('/privacy')
