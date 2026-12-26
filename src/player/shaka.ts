@@ -321,7 +321,8 @@ const installScheme = () => {
       if (requestType !== shaka.net.NetworkingEngine.RequestType.SEGMENT) {
         throw new Error(`shaka: unsupported SABR request type ${requestType}`)
       }
-      const track = url.hostname
+      // not `url.hostname`, which Chrome before 130 and Firefox 128 leave empty for a scheme of one's own
+      const track = /^sabr:\/\/(\w+)/.exec(uri)?.[1]
       if (track !== 'audio' && track !== 'video') throw new Error(`shaka: unknown track ${track}`)
       const formatKey = url.searchParams.get('key')
       if (!formatKey) throw new Error('shaka: SABR format key is missing')
@@ -1223,8 +1224,10 @@ export const startShakaPlayback = async ({
         await api.selectAudioFormat(session.id, key)
         activeAudioKey = key
       }
+      const otherVoice = session.audioFormats.find(({ key }) => key === activeAudioKey)?.audioTrackId !== format.audioTrackId
       const drained = await drainAndSelect(bridge, stopped, () => selectFormat(format.key))
-      const safeMargin = video.paused ? 0 : SAFE_MARGIN_SECONDS
+      // with a margin Shaka keeps what was played, and somebody who goes back there would hear the old voice
+      const safeMargin = video.paused || otherVoice ? 0 : SAFE_MARGIN_SECONDS
       if (choice && count) {
         // ABR can change the active video during the frame round trip. Re-read its playable pair and
         // check the actual switch because Shaka silently declines a newly restricted variant.

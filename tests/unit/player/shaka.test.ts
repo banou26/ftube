@@ -729,7 +729,8 @@ describe('audio track and Stable Volume selection in Shaka', () => {
 
     await controller.selectAudio('es.3', true)
     expect(api.selectAudioFormat).toHaveBeenCalledWith('playback:1', '251:es')
-    expect(player.selectedAudioCalls.at(-1)).toEqual([esTrack, 1])
+    // what was played of the old voice goes too, a margin would keep it
+    expect(player.selectedAudioCalls.at(-1)).toEqual([esTrack, 0])
 
     // Manual quality change keeps the active Spanish audio stream (audioId 12) rather than highest-bandwidth English DRC
     await controller.selectQuality(1_080)
@@ -750,6 +751,19 @@ describe('audio track and Stable Volume selection in Shaka', () => {
     }
     await vi.waitFor(() => expect(requestSegment).toHaveBeenCalledTimes(2))
     expect(requestSegment.mock.calls).toMatchObject([[{ range: { start: 36455, end: undefined } }], [{ range: { start: 0, end: 255 } }]])
+    await controller.destroy()
+  })
+
+  it('finds the track in a browser that reads no host in an address of a scheme of one\'s own, as Firefox 128', async () => {
+    const { api, controller, player } = await start({ videoFormats, audioFormats, selectedVideoKey: '399:', selectedAudioKey: '251:en' })
+    const requestSegment = vi.fn(() => new Promise(() => {}))
+    Object.assign(api, { requestSegment })
+    vi.spyOn(URL.prototype, 'hostname', 'get').mockReturnValue('')
+    for (const track of ['audio?key=251%3Aen', 'video?key=399%3A']) {
+      void player.networking.request(fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, { uris: [`sabr://${track}`], headers: { Range: 'bytes=0-255' } }, {})
+    }
+    await vi.waitFor(() => expect(requestSegment.mock.calls).toMatchObject([[{ track: 'audio' }], [{ track: 'video' }]]))
+    vi.restoreAllMocks()
     await controller.destroy()
   })
 
@@ -815,7 +829,7 @@ describe('audio track and Stable Volume selection in Shaka', () => {
     await switching
 
     expect(api.selectAudioFormat).toHaveBeenCalledExactlyOnceWith('playback:1', '251:es')
-    expect(player.selectedAudioCalls).toEqual([[esTrack, 1]])
+    expect(player.selectedAudioCalls).toEqual([[esTrack, 0]])
   })
 
   it('waits across index retry backoff before switching audio or quality, does not hang on exhausted retries, and skips media retries', async () => {
@@ -882,7 +896,7 @@ describe('audio track and Stable Volume selection in Shaka', () => {
     await initOp1.promise
     await switchingAudio
     expect(api.selectAudioFormat).toHaveBeenCalledExactlyOnceWith('playback:1', '251:es')
-    expect(player.selectedAudioCalls).toEqual([[esTrack, 1]])
+    expect(player.selectedAudioCalls).toEqual([[esTrack, 0]])
 
     // 2. selectQuality also waits across a retry backoff gap before calling selectVideoFormat / selectVariantTrack
     const qAttempt1 = defer<unknown>()
