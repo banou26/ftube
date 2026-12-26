@@ -1,8 +1,7 @@
 import { options } from 'preact'
 
-// A browser's translator takes a text off the page and puts a <font> with the translation in its place. What Preact writes from then
-// on goes into the text that nobody sees, so the player's clock stands still and "Follow" stays "Follow", and one that it takes away
-// leaves its translation behind (Chrome 159 and Google's widget, 2026-12-26).
+// Chrome 159 and Google's widget replace text with a <font> (measured 2026-12-26). Preact keeps updating the detached text.
+// This handles those wrappers only. A translator that substitutes plain text nodes has no such marker.
 const translations = new WeakMap<Node, Element>()
 
 const isTranslation = (node?: Node | null): node is Element => node?.nodeName === 'FONT'
@@ -22,7 +21,7 @@ const watcher = new MutationObserver((changes) => {
   }
 })
 
-/** Keeps the page's texts up to date while the browser translates it. */
+/** Keeps changing text in sync with translations wrapped in <font>. */
 export const followTranslation = () => {
   watcher.observe(document, { childList: true, subtree: true })
   const { unmount } = options
