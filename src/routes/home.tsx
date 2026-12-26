@@ -13,6 +13,9 @@ import { chipStyle, pillStyle } from '../components/ui/choice-styles'
 import { LateDialog } from '../components/ui/late-dialog'
 import { ChevronLeft, ChevronRight, Filter, Search } from '../components/symbols'
 import { PlaylistCard } from '../components/playlist-card'
+import { type PostCardData, PostCard } from '../components/post-card'
+import { Rail } from '../components/rail'
+import { keepsPostAttachment, postItem } from '../feeds/post-filter'
 import { HomeTopicRow } from '../components/home-topic-row'
 import { HomeNewsShelf } from '../components/news-shelf'
 import { bindTopicScroll } from '../components/topic-scroll'
@@ -44,12 +47,25 @@ import { useSetting } from '../settings'
 import { showUndoableToast } from '../undo'
 import { homeFeedFilters, homeFeedPages } from './home-feed'
 
-const newsStackStyle = css`
+const shelfStackStyle = css`
   grid-column: 1 / -1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2.8rem;
+
+  .community-posts {
+    min-width: 0;
+    --rail-gap: 1.6rem;
+    --rail-arrow-top: 8.5rem;
+    --rail-arrow-right: 0;
+  }
+
+  .community-posts h2 {
+    margin: 0 0 1.6rem;
+    font-size: 2rem;
+    line-height: 2.8rem;
+  }
 `
 
 type NewsShelfEntry = {
@@ -117,6 +133,7 @@ const HOME_FEED_QUERY = gql(`
         notInterestedToken
         dontRecommendToken
       }
+      posts { ...PostRow }
       playlists { id title thumbnail videoCountText channel { id name } pageLabel mixVideoId mixNames }
       newsShelves {
         title
@@ -423,6 +440,9 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   const playlists = useInfiniteFeed({
     pages: feed.videos.map(part => ({ items: part.playlists ?? [], cursor: part.cursor })), key: list => list.id,
   }).items
+  const posts = useInfiniteFeed({
+    pages: feed.videos.map(part => ({ items: part.posts ?? [], cursor: part.cursor })), key: post => post.id,
+  }).items
   const [panelOpen, setPanelOpen] = useState(false)
   const layout = feedSettings.layouts.home
   const cardStyle = feedSettings.cardStyles[layout]
@@ -433,6 +453,12 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   const keepCard = (video: VideoCardData) => keepsVideo(video) && matches(video)
   const keepList = (list: typeof playlists[number]) => matches(list, false, true)
     && !matchesBlockedChannels(list, feedSettings.blockedChannels) && !matchesBlockedKeywords(list, feedSettings.blockedKeywords)
+  const keepPost = (post: PostCardData) => {
+    const item = postItem(post)
+    return matches(item, true) && passesFilters(item) && !(item.channel && dismissed.channels.has(item.channel.id))
+      && keepsPostAttachment(post, feedSettings, hideShorts || feedSettings.hide.homeShorts, dismissed)
+  }
+  const visiblePosts = posts.filter(keepPost)
   const visibleShorts = shorts.filter(keepShort)
   const { allNewsIds, newsShelves } = useMemo(() => collectHomeNews(feed.videos), [feed.videos])
   const visibleItems = items.filter(video => !allNewsIds.has(video.id) && keepCard(video))
@@ -445,6 +471,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
       ? !part.playlists?.some(keepList)
       : !part.items.some(video => !allNewsIds.has(video.id) && keepCard(video))
         && !part.shorts.some(keepShort)
+        && !part.posts?.some(keepPost)
         && (feedSettings.hide.homeNews || !(part.newsShelves?.some(shelf => shelf.videos.some(keepCard)) ?? false)))
 
   useEffect(() => {
@@ -465,7 +492,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
 
   const chips = rail.chips.filter(entry => entry.id !== rail.allId)
   const hasFeedContent = items.some(video => !allNewsIds.has(video.id))
-    || newsShelves.some(shelf => shelf.videos.length > 0) || shorts.length > 0 || playlists.length > 0
+    || newsShelves.some(shelf => shelf.videos.length > 0) || shorts.length > 0 || playlists.length > 0 || posts.length > 0
   const all = chip === undefined && !showSubscriptions && !active.length
   const showDisplayControls = hasFeedContent || chips.length > 0 || signedIn || Boolean(follows?.length) || home.tags.length > 0
     || home.excluded.length > 0 || !all || editing || panelOpen
@@ -492,7 +519,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
     refreshed: forceNetwork,
   })
   const hasVisibleContent = uploads.videos.length > 0 || visibleItems.length > 0 || visibleNewsShelves.length > 0
-    || visibleShorts.length > 0 || visibleLists.length > 0
+    || visibleShorts.length > 0 || visibleLists.length > 0 || visiblePosts.length > 0
   const empty = !fetching && !error && !hasVisibleContent && !uploads.waiting && !uploads.more && (stalled || !cursor)
   const isStart = empty && all && !hasFeedContent && !uploads.hasUploads
   const selectTopic = (id?: string) => {
@@ -513,7 +540,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
       : undefined
     if (topic) return selectTopic(chip === topic.id ? undefined : topic.id)
     if (tag.kind === 'format' && tag.value === 'Playlists') setSubscriptions(false)
-    if (tag.kind === 'format' && tag.value === 'Posts') setSubscriptions(true)
+    if (tag.kind === 'format' && tag.value === 'Posts' && signedIn) setSubscriptions(true)
     setChip(undefined)
     setSelected(prev => prev.includes(key) ? prev.filter(id => id !== key)
       : [...prev.filter(id => tag.kind !== 'format' || !id.startsWith('format:')), key])
@@ -657,7 +684,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
                     return (
                       <button key={key} type='button' className='chip' title={tag.kind}
                         aria-pressed={selected.includes(key) || isTopic}
-                        disabled={tag.kind === 'format' && tag.value === 'Posts' && !signedIn}
+                        disabled={tag.kind === 'format' && tag.value === 'Posts' && !signedIn && !posts.length}
                         onClick={() => showTag(tag)}>
                         {labelForTag(tag, groups)}
                       </button>
@@ -768,11 +795,21 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
                           onDismiss={() => decideTopic(suggestion.topic, false)}
                         />
                       )}
-                      {visibleNewsShelves.length > 0 && (
+                      {(visiblePosts.length > 0 || visibleNewsShelves.length > 0) && (
                         <div
-                          css={newsStackStyle}
+                          css={shelfStackStyle}
                           style={{ gridRow: suggestion ? 4 : (uploads.videos.length > 0 ? 2 : 1) + (visibleShorts.length > 0 ? 1 : 0) }}
                         >
+                          {visiblePosts.length > 0 && (
+                            <section className='community-posts' aria-label='Community posts'>
+                              <h2>Community posts</h2>
+                              <Rail label='community posts' count={visiblePosts.length} cardGutter>
+                                {visiblePosts.map(post => (
+                                  <PostCard key={post.id} post={post} variant='shelf' readMore={false} showCommentLink interactive />
+                                ))}
+                              </Rail>
+                            </section>
+                          )}
                           {visibleNewsShelves.map(shelf => (
                             <HomeNewsShelf
                               key={shelf.title}

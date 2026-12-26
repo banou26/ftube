@@ -7,7 +7,8 @@ import type { FeedFilter } from '../groups/filter'
 import type { UploadDateRange } from '../routes/feed-channels-filter'
 
 import { isDismissedVideo } from '../components/dismissed-videos'
-import { matchesFeedViewFilter, matchesGlobalFeedRules, parseRelativeAgeMs } from '../feeds/filter'
+import { matchesFeedViewFilter, parseRelativeAgeMs } from '../feeds/filter'
+import { keepsPostAttachment, postItem } from '../feeds/post-filter'
 import { matchesFilter } from '../groups/filter'
 import { formatLocalDateInput, parseDateRange } from '../routes/feed-channels-filter'
 
@@ -69,15 +70,6 @@ export const subscriptionDayLabel = (day: string | undefined, now: number, local
   return new Date(day + 'T00:00:00').toLocaleDateString(locale, { dateStyle: 'medium' })
 }
 
-const postItem = (post: PostCardData) => ({
-  id: post.id,
-  title: post.text,
-  description: post.attachedVideo?.title ?? post.attachedPlaylist?.title,
-  descriptionSnippet: post.poll?.choices.map(choice => choice.text).join(' '),
-  publishedText: post.publishedText,
-  channel: post.author,
-})
-
 const randomRank = (key: string, seed: number) => {
   let value = seed
   for (let i = 0; i < key.length; i++) value = Math.imul(value ^ key.charCodeAt(i), 16777619)
@@ -99,9 +91,7 @@ export const subscriptionSections = (pages: readonly Page[], options: Options) =
     if (range.toMs !== undefined && (entry.time === undefined || entry.time > range.toMs)) return false
     if (entry.kind === 'post') {
       if (type !== 'All' && type !== 'Posts') return false
-      const attached = entry.post.attachedVideo
-      if (attached && (!matchesGlobalFeedRules(attached, settings, !!options.hideShorts)
-        || (dismissed && isDismissedVideo(dismissed, attached)))) return false
+      if (!keepsPostAttachment(entry.post, settings, !!options.hideShorts, dismissed)) return false
     } else {
       const videoType = entry.video.isShort ? 'Shorts' : entry.video.isLive ? 'Live' : 'Videos'
       if (type !== 'All' && type !== videoType) return false

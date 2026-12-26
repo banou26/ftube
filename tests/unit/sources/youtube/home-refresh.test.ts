@@ -49,6 +49,17 @@ const memoryStorage = () => {
 }
 
 describe('selectFreshHomeFeed', () => {
+  for (const ids of [['c', 'd'], ['b', 'c'], ['a', 'b']]) {
+    it(`keeps posts once across a refresh that found videos ${ids.join(', ')}`, async () => {
+      const initialPage = { ...makePage(['a', 'b']), posts: [{ id: 'a', text: 'First' }] }
+      const next = { ...makePage(ids), posts: [...initialPage.posts, { id: 'second', text: 'Second' }] }
+      const { page } = await selectFreshHomeFeed({
+        initialFeed: makeFeedChain([initialPage, next]), initialPage, seenIds: ['a', 'b'], extractPage: feed => feed.page,
+      })
+      expect(page.posts).toEqual(next.posts)
+    })
+  }
+
   it('returns page 1 unchanged with zero continuations on first load', async () => {
     const p1 = makePage(['a', 'b', 'c', 'd'], [{ id: 'c1', label: 'All', selected: true }])
     const p2 = makePage(['e', 'f', 'g', 'h'])

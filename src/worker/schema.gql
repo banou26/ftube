@@ -234,6 +234,7 @@ type HomeNewsShelf {
 }
 
 type HomeFeed {
+  posts: [Post!]
   playlists: [Playlist!]
   newsShelves: [HomeNewsShelf!]
   items: [Video!]!

@@ -24,6 +24,16 @@ test.beforeEach(async ({ page }) => {
           case 'unseenNotificationCount': return 0
           case 'subscribedChannels': return []
           case 'playlists': return { items: [], playlists: [] }
+          case 'home': {
+            const more = !!args[1]
+            calls.push(more ? 'more home' : 'home')
+            return {
+              items: more ? [] : [{ id: 'home-0', title: 'Home video', badges: [], durationSeconds: 30 }],
+              shorts: [], chips: [],
+              posts: more ? [post('home-0'), post('home-2'), post('hidden')] : [post('home-0'), post('home-1')],
+              cursor: more ? undefined : 'next',
+            }
+          }
           case 'subscriptions': {
             const more = !!args[0]
             calls.push(more ? 'next' : 'first')
@@ -188,6 +198,59 @@ test('a channel query stays in place behind the post, including an unavailable o
   await expect(newest).toHaveAttribute('aria-pressed', 'true')
   await expect(page).toHaveURL(path)
   expect(await trail(page)).toEqual(['channel:Newest'])
+})
+
+test('Home shows community posts once across pages and returns to the same card', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt-client:feed-view', JSON.stringify({ blockedKeywords: ['hidden'] })))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const shelf = page.getByRole('region', { name: 'Community posts' })
+  await expect(shelf).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('Home video', { exact: true }).first()).toBeVisible()
+  await expect(shelf.locator('article.post')).toHaveCount(3)
+  await expect(shelf).not.toContainText('Field notes hidden')
+  const link = shelf.locator('a.post-date[href="/post/home-2"]')
+  await link.scrollIntoViewIfNeeded()
+  await link.click()
+  await expect(page).toHaveURL(/\/post\/home-2$/)
+  await backButton(page).click()
+  await expect(link).toBeFocused()
+  await expect(link).toBeInViewport()
+  expect(await trail(page)).toEqual(['home', 'more home'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+})
+
+test('a signed-out Home can show just posts and respects hidden authors and attached videos', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt-client:feed-view', JSON.stringify({
+    blockedChannels: ['UCblocked'], home: { tags: [{ kind: 'format', value: 'Posts' }] },
+  })))
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => {
+      if (method === 'session') return { signedIn: false, accounts: [] }
+      if (method !== 'home') return next(...args)
+      const author = { id: 'UCjournal', name: 'The Journal' }
+      const blocked = { id: 'UCblocked', name: 'Hidden studio' }
+      return {
+        items: [{ id: 'video', title: 'From this channel', badges: [] }], shorts: [], chips: [],
+        posts: [
+          { id: 'visible', text: 'A new issue', author },
+          { id: 'hidden', text: 'Hidden by author', author: blocked },
+          { id: 'attached', text: 'Hidden by video', author, attachedVideo: { id: 'clip', title: 'A clip', channel: blocked } },
+        ],
+      }
+    },
+  }))
+  await page.goto('/')
+  const shelf = page.getByRole('region', { name: 'Community posts' })
+  await expect(shelf).toBeVisible({ timeout: 30_000 })
+  await expect(shelf.locator('article.post')).toHaveCount(1)
+  await expect(shelf.getByText('A new issue')).toBeVisible()
+  const video = page.getByText('From this channel', { exact: true }).first()
+  await expect(video).toBeVisible()
+  await page.getByRole('button', { name: 'Posts', exact: true }).click()
+  await expect(video).toHaveCount(0)
+  await expect(shelf.getByText('A new issue')).toBeVisible()
+  await expect(page.getByText('Filters hide everything on this page.')).toHaveCount(0)
 })
 
 test('View post returns to the originating shelf and its action button', async ({ page }) => {

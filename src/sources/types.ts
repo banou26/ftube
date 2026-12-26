@@ -164,6 +164,7 @@ export type SourceHomeNewsShelf = {
 }
 
 export type SourceHomePage = {
+  posts?: SourcePost[]
   playlists?: SourcePlaylist[]
   newsShelves?: SourceHomeNewsShelf[]
   items: SourceVideo[]
