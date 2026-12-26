@@ -823,7 +823,8 @@ test.describe('until somebody wants the video', () => {
       await route.continue()
     })
     const { embed } = await open(page, baseURL!)
-    await embed.getByRole('button', { name: 'Play' }).tap()
+    // on a small embed the bar of the title reaches over half of the button
+    await embed.locator('[data-embed-title-bar]').tap({ position: { x: 320, y: 70 } })
     await expect(embed.locator('.embed-spinner')).toBeVisible()
     await expect(embed.locator('.embed-poster')).toBeVisible()
     await expect(embed.locator('[data-embed-title-bar]')).toHaveCSS('opacity', '1')
@@ -831,6 +832,7 @@ test.describe('until somebody wants the video', () => {
     arrive()
     await plays(embed)
     await expect(embed.locator('.embed-spinner')).toHaveCount(0)
+    await expect(embed.locator('[data-embed-title-bar]')).toHaveCSS('opacity', '0')
   })
 
   for (const [func, args, id] of [

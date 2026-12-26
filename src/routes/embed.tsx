@@ -969,7 +969,9 @@ export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player,
               ))
           : !started && !config.chromeless
             ? (
+              // without its key Preact turns it into the title bar below, which the finger goes on hovering, so the title stays over the video
               <div
+                key='facade'
                 className='embed-facade'
                 data-embed-facade='true'
                 onClick={refused ? undefined : (event: MouseEvent) => { if (!(event.target as Element).closest('a')) startPlayback() }}
