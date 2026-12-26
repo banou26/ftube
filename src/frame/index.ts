@@ -2,14 +2,14 @@ import type { FrameApi, OpenPlaybackOptions } from './protocol'
 
 import type { YoutubeClient } from '../sources/youtube'
 
-import type { CaptionSource } from './captions'
+import type { CaptionSource, Cue } from './captions'
 import type { PlaybackEntry } from './playback'
 
 import { createYoutubeSource } from '../sources/youtube'
 import { createSessionHomeSeenStore } from '../sources/youtube/home-refresh'
 import { readAuthUser, readChannel } from '../engine/signed-in'
 import { getSettings } from '../settings'
-import { json3ToWebVtt, signedTextUrl, timedTextUrl } from './captions'
+import { combineCues, parseJson3, signedTextUrl, timedTextUrl, toWebVtt } from './captions'
 import { cancelAllDownloadSessions, cancelDownloadSession, getDownloadFormats, pollDownloadSession, startDownloadSession } from './download'
 import { parseEndScreen } from './end-screen'
 import { logFrameFailure } from './failure-log'
@@ -88,6 +88,40 @@ const cueSourceFor = async (entry: PlaybackEntry, track: CaptionSource) => {
     ?? sources.find((source) => source.languageCode === track.languageCode)
   if (!match) throw new Error(`youtube: caption track ${track.id} has no servable address`)
   return match
+}
+
+const readCues = async (entry: PlaybackEntry, track: CaptionSource, translateTo?: string) => {
+  const subject = translateTo ? 'Auto-translate' : `caption track ${track.id}`
+  let primaryFailure: unknown
+  try {
+    const source = await cueSourceFor(entry, track)
+    const response = await youtubeFetch(timedTextUrl(source.url, translateTo))
+    if (response.ok) {
+      const cues = parseJson3(await response.text())
+      if (cues.length) return cues
+    } else {
+      primaryFailure = new Error(`youtube: ${subject} answered ${response.status}`)
+    }
+  } catch (error) {
+    primaryFailure = error
+  }
+  const fallback = await youtubeFetch(signedTextUrl(track.url, await entry.mint(), translateTo))
+  if (!fallback.ok) throw new Error(`youtube: ${subject} answered ${fallback.status}`)
+  const cues = parseJson3(await fallback.text())
+  if (cues.length) return cues
+  if (primaryFailure instanceof Error) throw primaryFailure
+  throw new Error(`youtube: ${subject} was answered with no cues`)
+}
+
+// A second language is usually picked after the original is on screen. Keep that
+// track only for the life of its source. A failed read is free to try again.
+const originals = new WeakMap<CaptionSource, Cue[]>()
+const originalCues = async (entry: PlaybackEntry, track: CaptionSource) => {
+  const saved = originals.get(track)
+  if (saved) return saved
+  const cues = await readCues(entry, track)
+  originals.set(track, cues)
+  return cues
 }
 
 /* the anchor is carried on the entry rather than recomputed, so every refresh hangs off the same presentation zero, and
@@ -295,7 +329,7 @@ const buildApi = (): FrameApi => {
       if (entry.lastLiveManifest) return entry.lastLiveManifest
       throw new Error(`youtube: live session ${id} has no delivered segments`)
     },
-    captionCues: async (id, trackId, translateTo) => {
+    captionCues: async (id, trackId, translateTo, withOriginal) => {
       const entry = sessions.get(id)
       if (!entry) throw new Error(`youtube: unknown playback session ${id}`)
       const track = entry.captions.find((candidate) => candidate.id === trackId)
@@ -303,26 +337,11 @@ const buildApi = (): FrameApi => {
       if (translateTo && (!track.translatable || !entry.translations.some((language) => language.languageCode === translateTo))) {
         throw new Error(`youtube: no Auto-translate into ${translateTo}`)
       }
-      const subject = translateTo ? 'Auto-translate' : `caption track ${trackId}`
-      let primaryFailure: unknown
-      try {
-        const source = await cueSourceFor(entry, track)
-        const response = await youtubeFetch(timedTextUrl(source.url, translateTo))
-        if (response.ok) {
-          const body = await response.text()
-          if (body) return json3ToWebVtt(body)
-        } else {
-          primaryFailure = new Error(`youtube: ${subject} answered ${response.status}`)
-        }
-      } catch (error) {
-        primaryFailure = error
-      }
-      const fallback = await youtubeFetch(signedTextUrl(track.url, await entry.mint(), translateTo))
-      if (!fallback.ok) throw new Error(`youtube: ${subject} answered ${fallback.status}`)
-      const body = await fallback.text()
-      if (body) return json3ToWebVtt(body)
-      if (primaryFailure instanceof Error) throw primaryFailure
-      throw new Error(`youtube: ${subject} was answered with no cues`)
+      if (!translateTo) return toWebVtt(await originalCues(entry, track))
+      const translated = readCues(entry, track, translateTo)
+      if (!withOriginal) return toWebVtt(await translated)
+      const [original, second] = await Promise.all([originalCues(entry, track), translated])
+      return toWebVtt(combineCues(original, second))
     },
     cancelSegment: async (id, requestId, withStream) => {
       const entry = sessions.get(id)

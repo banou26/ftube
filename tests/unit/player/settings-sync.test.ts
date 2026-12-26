@@ -67,6 +67,10 @@ describe('planPlayerSettingsSync', () => {
   it('refreshes captions when external Settings change language or flip the current video skip match, while respecting self-writes and manual overrides', () => {
     const enabledEn = { ...DEFAULT_SETTINGS, captionsEnabled: true, captionsLanguage: 'en', captionsSkipLanguages: [] }
     const enabledFr = { ...enabledEn, captionsLanguage: 'fr' }
+    const pair = { ...enabledEn, captionsSecondLanguage: 'fr' }
+    expect(planPlayerSettingsSync(enabledEn, pair, { hasCaption: true }).captionAction).toBe('refresh')
+    expect(planPlayerSettingsSync(pair, enabledEn, { hasCaption: true }).captionAction).toBe('refresh')
+    expect(planPlayerSettingsSync(pair, enabledEn, { hasCaption: true, selfWrite: true }).captionAction).toBe('none')
     const skipFr = { ...enabledEn, captionsSkipLanguages: ['fr'] }
     const skipEn = { ...enabledEn, captionsSkipLanguages: ['en'] }
 

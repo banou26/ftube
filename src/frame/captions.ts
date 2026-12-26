@@ -17,8 +17,8 @@ export type CaptionSource = CaptionTrack & { url: string }
 /** A language YouTube's Auto-translate turns the video's translatable tracks into. */
 export type TranslationLanguage = { languageCode: string, label: string }
 
-/** What the captions show: a track, or YouTube's Auto-translate of it into `translateTo`. */
-export type CaptionPick = { trackId: string, translateTo?: string }
+/** A translation replaces the source unless the viewer asks for both lines. */
+export type CaptionPick = { trackId: string, translateTo?: string, withOriginal?: boolean }
 
 type RawTracklist = {
   caption_tracks?: {
@@ -175,6 +175,7 @@ type CaptionChoice = {
   captionsChosen?: boolean
   captionsEnabled: boolean
   captionsLanguage?: string
+  captionsSecondLanguage?: string
   captionsSkipLanguages?: readonly string[]
 }
 
@@ -203,6 +204,21 @@ export const preferredCaption = (
   return target && source ? { trackId: source.id, translateTo: target.languageCode } : undefined
 }
 
+const rememberedCaption = (
+  tracks: CaptionTrack[], translations: TranslationLanguage[], language?: string, second?: string,
+): CaptionPick | undefined => {
+  if (second) {
+    const track = preferredTrack(tracks, language) ?? preferredTrack(tracks, undefined)
+    const target = translations.find(item => item.languageCode.toLowerCase() === second.toLowerCase())
+      ?? translations.find(item => languageMatches(item.languageCode, second))
+    if (track?.translatable && target && !languageMatches(track.languageCode, target.languageCode)) {
+      return { trackId: track.id, translateTo: target.languageCode, withOriginal: true }
+    }
+    if (track) return { trackId: track.id }
+  }
+  return language ? preferredCaption(tracks, translations, language) : undefined
+}
+
 /**
  * The captions a video starts with: none in a language the viewer skips, else their choice, else YouTube's recommendation. A
  * remembered language without a track of its own falls back to Auto-translate.
@@ -220,7 +236,7 @@ export const startingCaption = (
     return recommended ? { trackId: recommended.id } : undefined
   }
   if (!choice.captionsEnabled) return undefined
-  if (choice.captionsLanguage) return preferredCaption(tracks, translations, choice.captionsLanguage)
+  if (choice.captionsLanguage) return rememberedCaption(tracks, translations, choice.captionsLanguage, choice.captionsSecondLanguage)
   const fallback = defaultTrack(tracks, browserLanguage)
   return fallback ? { trackId: fallback.id } : undefined
 }
@@ -235,18 +251,19 @@ export const captionToTurnOn = (
   previous: CaptionPick | undefined,
   pickedLanguage: string | undefined,
   browserLanguage: string | undefined,
+  secondLanguage?: string,
 ): CaptionPick | undefined => {
   if (
     previous
     && tracks.some((track) => track.id === previous.trackId)
     && (!previous.translateTo || translations.some((language) => language.languageCode === previous.translateTo))
   ) return previous
-  const picked = pickedLanguage ? preferredCaption(tracks, translations, pickedLanguage) : undefined
+  const picked = rememberedCaption(tracks, translations, pickedLanguage, secondLanguage)
   const track = defaultTrack(tracks, browserLanguage)
   return picked ?? (track && { trackId: track.id })
 }
 
-/** youtube.com's name for a caption pick: the track's label, or `<track> >> <language>` for Auto-translate. */
+/** Name both languages for a pair, keeping the arrow for a translation on its own. */
 export const captionLabel = (
   tracks: CaptionTrack[],
   translations: TranslationLanguage[],
@@ -254,7 +271,8 @@ export const captionLabel = (
 ) => {
   const track = tracks.find((candidate) => candidate.id === pick?.trackId)
   const target = translations.find((candidate) => candidate.languageCode === pick?.translateTo)
-  return track && (target ? `${track.label} >> ${target.label}` : track.label)
+  if (!track || !target) return track?.label
+  return `${track.label} ${pick?.withOriginal ? '+' : '>>'} ${target.label}`
 }
 
 /** Accessible label, tooltip title, and keyboard shortcut hint for player caption toggle buttons. */
@@ -323,6 +341,31 @@ export const parseJson3 = (body: string): Cue[] => {
       return { ...cue, endMs }
     })
     .filter((cue) => cue.endMs > cue.startMs)
+}
+
+/** Both inputs come from parseJson3, ordered with overlaps removed. A translation
+ * can join or split sentences, so change the displayed text at either track's boundaries. */
+export const combineCues = (original: readonly Cue[], translation: readonly Cue[]): Cue[] => {
+  const lines: Cue[] = []
+  let i = 0, j = 0, startMs = 0
+  while (i < original.length || j < translation.length) {
+    const a = original[i], b = translation[j]
+    const first = a && a.startMs <= startMs ? a : undefined
+    const second = b && b.startMs <= startMs ? b : undefined
+    const endMs = Math.min(first?.endMs ?? a?.startMs ?? Infinity, second?.endMs ?? b?.startMs ?? Infinity)
+    const text = first && second && first.text !== second.text
+      ? `${first.text}\n${second.text}`
+      : first?.text ?? second?.text
+    if (text) {
+      const last = lines.at(-1)
+      if (last && last.endMs === startMs && last.text === text) last.endMs = endMs
+      else lines.push({ startMs, endMs, text })
+    }
+    if (a?.endMs === endMs) i++
+    if (b?.endMs === endMs) j++
+    startMs = endMs
+  }
+  return lines
 }
 
 export const toWebVtt = (cues: Cue[]) =>

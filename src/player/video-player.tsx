@@ -26,7 +26,7 @@ import { borrowPress } from '@banou/ponyfill/media-element'
 import { AlertCircle, Play, Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
 import { cannotStart, FKN_SILENT, isComing, playbackRefusal, UNPLAYABLE, YOUTUBE_REFUSES } from '../frame/protocol'
-import { captionToTurnOn, defaultTrack, detectVideoLanguage, ORIGINAL_VOICE, startingCaption } from '../frame/captions'
+import { defaultTrack, detectVideoLanguage, ORIGINAL_VOICE, startingCaption } from '../frame/captions'
 import { EMBED_ERROR_CODE, refusalErrorCode } from './embed-api'
 
 import { css } from '@emotion/react'
@@ -39,6 +39,7 @@ import { fknBrings, fknIsSilent, lineIsToBlame } from '../engine/line'
 import { freeLine, lineIsBusy, startedSlowly } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
+import { createCaptionSelection } from './caption-selection'
 import { CLEAR_POSTER, showFirstFrame } from './clear-poster'
 import { followRefusal } from './coming'
 import { PlaybackVideo } from './playback-video'
@@ -691,18 +692,13 @@ const VideoPlayer = (
   const stableVolumeRef = useRef(stableVolume)
   const selectAudioRef = useRef<((trackId: string | undefined, drc: boolean, channels?: number) => Promise<void>) | undefined>(undefined)
   const lastSettingsRef = useRef(getSettings())
-  const selfCaptionWriteRef = useRef(false)
-  const manualCaptionRef = useRef(false)
   const [captionTracks, setCaptionTracks] = useState<CaptionTrack[]>([])
   const captionTracksRef = useRef<CaptionTrack[]>([])
   captionTracksRef.current = captionTracks
   const [translationLanguages, setTranslationLanguages] = useState<TranslationLanguage[]>([])
-  const translationLanguagesRef = useRef<TranslationLanguage[]>([])
-  translationLanguagesRef.current = translationLanguages
   const [caption, setCaption] = useState<CaptionPick | undefined>(undefined)
-  const captionRef = useRef<CaptionPick | undefined>(undefined)
-  captionRef.current = caption
-  const selectCaptionRef = useRef<((trackId: string | undefined, translateTo?: string) => Promise<void>) | undefined>(undefined)
+  const [captions] = useState(() => createCaptionSelection(setCaption))
+  const { choose: applyCaption, toggle: toggleCaption } = captions
   const [active, setActive] = useState(true)
   const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [cancelled, setCancelled] = useState(false)
@@ -1165,7 +1161,6 @@ const VideoPlayer = (
   useChannelSpeed(!isEmbed, channelId)
 
   const applyQualityCbRef = useRef<(value: 'auto' | number) => void>(() => {})
-  const applyCaptionCbRef = useRef<(next: CaptionPick | undefined) => void>(() => {})
 
   useEffect(() => {
     const video = videoRef.current
@@ -1464,8 +1459,6 @@ const VideoPlayer = (
       selectAudioRef.current = controller.selectAudio
       setCaptionTracks(controller.captionTracks)
       setTranslationLanguages(controller.translationLanguages)
-      selectCaptionRef.current = controller.selectCaption
-      manualCaptionRef.current = false
       let wanted: CaptionPick | undefined
       if (latestEmbed?.ccLoadPolicy === 0) {
         wanted = undefined
@@ -1480,31 +1473,13 @@ const VideoPlayer = (
         const videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks, current.audioLanguage)
         wanted = startingCaption(controller.captionTracks, controller.translationLanguages, current, navigator.language, videoLanguage)
       }
-      captionRef.current = wanted
-      setCaption(wanted)
-      if (wanted) {
-        const selectCaption = controller.selectCaption
-        void selectCaption(wanted.trackId, wanted.translateTo).catch(() => {
-          if (!wanted.translateTo) {
-            setCaption((current) => (current?.trackId === wanted.trackId && !current.translateTo ? undefined : current))
-            return
-          }
-          // if a remembered Auto-translate is refused, open on its source track instead of leaving captions off
-          const fallback: CaptionPick = { trackId: wanted.trackId }
-          setCaption((current) => (
-            current?.trackId === wanted.trackId && current.translateTo === wanted.translateTo ? fallback : current
-          ))
-          void selectCaption(fallback.trackId).catch(() => {
-            setCaption((current) => (current?.trackId === fallback.trackId && !current.translateTo ? undefined : current))
-          })
-        })
-      }
+      captions.start(controller, wanted, latestEmbed?.isolateSettings)
       latestEmbed?.onControllerReady?.({
         player: controller.player,
         heights: controller.heights,
         captionTracks: controller.captionTracks,
         selectQuality: (value) => applyQualityCbRef.current(value),
-        selectCaption: (choice) => applyCaptionCbRef.current(choice),
+        selectCaption: applyCaption,
       })
     })().catch((error) => {
       if (!abort.signal.aborted && !restarting) void restart(error)
@@ -1539,12 +1514,9 @@ const VideoPlayer = (
       hasDrcRef.current = undefined
       setHasDrc(false)
       selectAudioRef.current = undefined
-      setCaption(undefined)
+      captions.clear()
       setCaptionTracks([])
       setTranslationLanguages([])
-      selectCaptionRef.current = undefined
-      manualCaptionRef.current = false
-      captionRef.current = undefined
       setAutoMuted(false)
       closeOwnedSession()
       const detached = controller?.destroy()
@@ -1586,9 +1558,7 @@ const VideoPlayer = (
       }
       const videoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current, next.audioLanguage)
       const sync = planPlayerSettingsSync(prev, next, {
-        hasCaption: Boolean(captionRef.current),
-        selfWrite: selfCaptionWriteRef.current,
-        manualOverride: manualCaptionRef.current,
+        ...captions.state,
         videoLanguage,
         audioTracks: audioTracksRef.current,
       })
@@ -1606,23 +1576,7 @@ const VideoPlayer = (
         if (sync.muted !== undefined && el.muted !== sync.muted) el.muted = sync.muted
         if (sync.clearAutoMuted) setAutoMuted(false)
       }
-      if (sync.captionAction === 'disable') {
-        captionRef.current = undefined
-        setCaption(undefined)
-        void selectCaptionRef.current?.(undefined).catch(() => {})
-      } else if (sync.captionAction === 'enable-default' || sync.captionAction === 'refresh') {
-        const videoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current, next.audioLanguage)
-        const wanted = startingCaption(captionTracksRef.current, translationLanguagesRef.current, next, navigator.language, videoLanguage)
-        if (wanted) {
-          captionRef.current = wanted
-          setCaption(wanted)
-          void selectCaptionRef.current?.(wanted.trackId, wanted.translateTo).catch(() => {})
-        } else if (sync.captionAction === 'refresh' && captionRef.current) {
-          captionRef.current = undefined
-          setCaption(undefined)
-          void selectCaptionRef.current?.(undefined).catch(() => {})
-        }
-      }
+      captions.sync(sync.captionAction, next, videoLanguage)
     })
     const unsubTab = subscribeTabPlayback((next, prev) => {
       const settings = getSettings()
@@ -1674,61 +1628,6 @@ const VideoPlayer = (
     }
     updateSettings({ stableVolume: value })
   }, [])
-
-  // stores the LANGUAGE rather than the track id, since ids are per video and the next video would not recognize one. Only a
-  // language picked in the menu is stored: the button turns on what the video has, and the next one may have the viewer's own
-  const applyCaption = useCallback((next: CaptionPick | undefined, fromMenu = true) => {
-    manualCaptionRef.current = true
-    const updateCaptionSettings = (patch: Partial<Pick<ReturnType<typeof getSettings>, 'captionsEnabled' | 'captionsLanguage'>>) => {
-      if (embedRef.current?.isolateSettings) return
-      selfCaptionWriteRef.current = true
-      try {
-        updateSettings(patch)
-      } finally {
-        selfCaptionWriteRef.current = false
-      }
-    }
-    const keepOn = (captionsLanguage: string) =>
-      updateCaptionSettings({ captionsEnabled: true, ...(fromMenu ? { captionsLanguage } : {}) })
-    if (!next) {
-      captionRef.current = undefined
-      setCaption(undefined)
-      updateCaptionSettings({ captionsEnabled: false })
-      void selectCaptionRef.current?.(undefined).catch(() => {})
-      return
-    }
-    if (next.translateTo) {
-      void selectCaptionRef.current?.(next.trackId, next.translateTo).then(
-        () => {
-          captionRef.current = next
-          setCaption(next)
-          keepOn(next.translateTo!)
-        },
-        () => {
-          showToast('Auto-translate is not available right now')
-        },
-      )
-      return
-    }
-    captionRef.current = next
-    setCaption(next)
-    const track = captionTracks.find((candidate) => candidate.id === next.trackId)
-    if (track) keepOn(track.languageCode)
-    void selectCaptionRef.current?.(next.trackId).catch(() => {
-      setCaption((current) => (current?.trackId === next.trackId && !current.translateTo ? undefined : current))
-      showToast('Subtitles are not available for this video right now')
-    })
-  }, [captionTracks])
-  applyCaptionCbRef.current = applyCaption
-
-  // remembering the last pick is what makes c and the CC button a toggle rather than a reset
-  const lastCaption = useRef<CaptionPick | undefined>(undefined)
-  if (caption) lastCaption.current = caption
-  const toggleCaption = () => {
-    if (caption) return applyCaption(undefined)
-    const next = captionToTurnOn(captionTracks, translationLanguages, lastCaption.current, getSettings().captionsLanguage, navigator.language)
-    if (next) applyCaption(next, false)
-  }
 
   const wake = useCallback(() => {
     setActive(true)

@@ -90,6 +90,7 @@ export type Settings = PlayerProfileDraft & {
   captionsEnabled: boolean
   // a track's language, or the language of the last Auto-translate, which youtube.com remembers the same way
   captionsLanguage?: string
+  captionsSecondLanguage?: string
   // normalized BCP-47 languages where captions stay suppressed automatically unless toggled manually
   captionsSkipLanguages: string[]
   // set once a person turns captions on or off; until then each video shows the track YouTube recommends for it, if any
@@ -271,6 +272,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     audioLanguage: coerceAudioLanguage(stored.audioLanguage),
     captionsEnabled: typeof stored.captionsEnabled === 'boolean' ? stored.captionsEnabled : DEFAULT_SETTINGS.captionsEnabled,
     captionsLanguage: typeof captionsLanguage === 'string' ? normalizeLanguageCode(captionsLanguage) : undefined,
+    captionsSecondLanguage: typeof stored.captionsSecondLanguage === 'string' ? normalizeLanguageCode(stored.captionsSecondLanguage) : undefined,
     captionsSkipLanguages: coerceSkipLanguages(stored.captionsSkipLanguages),
     // an off stored without the mark is the default every write saves, not a choice; an on could only have been chosen
     captionsChosen: stored.captionsChosen === true || stored.captionsEnabled === true ? true : undefined,
@@ -418,7 +420,7 @@ export const readStoredSettings = (): Settings => {
 
 // what a tab keeps from one video to the next: its sound, captions and view
 const TAB_KEYS = [
-  'volume', 'muted', 'stableVolume', 'audioLanguage', 'captionsEnabled', 'captionsLanguage', 'captionsChosen', 'theater',
+  'volume', 'muted', 'stableVolume', 'audioLanguage', 'captionsEnabled', 'captionsLanguage', 'captionsSecondLanguage', 'captionsChosen', 'theater',
 ] as const satisfies readonly (keyof Settings)[]
 // and what only the open video keeps, since a later one starts with the defaults set meanwhile
 const VIDEO_KEYS = [...TAB_KEYS, 'quality', 'playbackRate', 'maxPlaybackRate'] as const satisfies readonly (keyof Settings)[]
@@ -508,6 +510,7 @@ const applyPatch = (base: Settings, patch: Partial<Settings>): Settings => {
     ...('maxPlaybackRate' in patch ? { maxPlaybackRate: coerceMaxRate(patch.maxPlaybackRate) } : {}),
     ...('audioLanguage' in patch ? { audioLanguage: coerceAudioLanguage(patch.audioLanguage) } : {}),
     ...('captionsLanguage' in patch ? { captionsLanguage: normalizeLanguageCode(patch.captionsLanguage) } : {}),
+    ...('captionsSecondLanguage' in patch ? { captionsSecondLanguage: normalizeLanguageCode(patch.captionsSecondLanguage) } : {}),
     ...('commentTranslateLanguage' in patch ? { commentTranslateLanguage: normalizeLanguageCode(patch.commentTranslateLanguage) } : {}),
     ...('defaultCommentView' in patch ? { defaultCommentView: commentView(patch.defaultCommentView) } : {}),
     ...('captionsSkipLanguages' in patch ? { captionsSkipLanguages: coerceSkipLanguages(patch.captionsSkipLanguages) } : {}),

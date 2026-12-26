@@ -230,7 +230,7 @@ const Language = ({ skip, settings, onUpdate }: PreferenceProps & { skip?: boole
     }
     if (skip) {
       if (value && !skipped.includes(value)) onUpdate({ captionsSkipLanguages: [...skipped, value] })
-    } else onUpdate({ captionsLanguage: value || undefined })
+    } else onUpdate({ captionsLanguage: value || undefined, captionsSecondLanguage: undefined })
     if (draft !== undefined) closeEditor()
   }
   useEffect(() => { if (draft !== undefined) input.current?.focus() }, [draft !== undefined])

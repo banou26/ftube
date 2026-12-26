@@ -23,6 +23,7 @@ import type { TheaterMode } from './theater'
 import type { PlayerState } from './use-player-state'
 
 import { formatClockSeconds } from '../downloads/trim'
+import { CaptionLanguages, type TranslationPanel, translationTitle } from './caption-languages'
 import { captionControlCopy, captionLabel } from '../frame/captions'
 import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
 
@@ -70,7 +71,7 @@ const BAR_PANELS = {
   sleepTimer: 'sleep', subtitles: 'captions', profile: 'profile',
 } as const
 type BarPicker = keyof typeof BAR_PANELS
-type Panel = typeof BAR_PANELS[BarPicker] | 'root' | MenuPageId | 'caption-translate' | 'caption-options' | CaptionOption | 'repeat'
+type Panel = typeof BAR_PANELS[BarPicker] | 'root' | MenuPageId | TranslationPanel | 'caption-options' | CaptionOption | 'repeat'
 type SettingsPopup = { panel: Panel, from?: BarPicker }
 
 const MENU_ROWS = '.sheet-back, .panel-back, [role^="menuitem"]:not(:disabled)'
@@ -2397,7 +2398,7 @@ export const PlayerControls = (
   const pageAbove = (panel?: Panel): Panel | undefined => {
     if (!panel || panel === 'root' || (directControl && panel === BAR_PANELS[directControl])) return
     if (typeof panel === 'object') return 'caption-options'
-    if (panel === 'caption-options' || panel === 'caption-translate') return 'captions'
+    if (panel === 'caption-options' || panel === 'caption-translate' || panel === 'caption-second') return 'captions'
     return menuParent(menuRows, MENU_ENTRIES[panel] as PlayerSettingsMenuItemId)
   }
   let pagesDeep = 0
@@ -2427,7 +2428,7 @@ export const PlayerControls = (
     else if (menu === 'quality' && !isMenuEntryVisible('quality')) setMenu(undefined)
     else if (menu === 'sleep' && !isMenuEntryVisible('sleepTimer')) setMenu(undefined)
     else if (menu === 'repeat' && !isMenuEntryVisible('repeat')) setMenu(undefined)
-    else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
+    else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-second' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
       setMenu(undefined)
     }
   }, [menu, directControl, captionTracks.length, isLive, profile, activePage?.id, hasAnyRootMenuItem, hasAudioLayouts, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, canPickQuality, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
@@ -2761,9 +2762,12 @@ export const PlayerControls = (
                 {track.label}
               </MenuItem>
             ))}
-            {canTranslate
-              ? <MenuItem onSelect={() => setMenu('caption-translate')}>Auto-translate</MenuItem>
-              : undefined}
+            {canTranslate && (
+              <>
+                <MenuItem onSelect={() => setMenu('caption-second')}>Second language</MenuItem>
+                <MenuItem onSelect={() => setMenu('caption-translate')}>Auto-translate</MenuItem>
+              </>
+            )}
             {caption?.translateTo && activeCaptionLabel
               ? <MenuItem icon={Check} onSelect={finishSelection}>{activeCaptionLabel}</MenuItem>
               : undefined}
@@ -2772,23 +2776,15 @@ export const PlayerControls = (
         ),
       }
     }
-    if (menu === 'caption-translate' && caption) {
+    if ((menu === 'caption-translate' || menu === 'caption-second') && caption && activeTrack) {
       return {
-        label: 'Auto-translate',
+        label: translationTitle(menu),
         onBack: () => setMenu('captions'),
         desktopBackRow: true,
-        body: translationLanguages.map(language => (
-          <MenuItem
-            key={language.languageCode}
-            icon={caption.translateTo === language.languageCode ? Check : undefined}
-            onSelect={() => {
-              onCaption({ trackId: caption.trackId, translateTo: language.languageCode })
-              finishSelection()
-            }}
-          >
-            {language.label}
-          </MenuItem>
-        )),
+        body: (
+          <CaptionLanguages panel={menu} track={activeTrack} caption={caption} languages={translationLanguages}
+            choose={(next: CaptionPick) => { onCaption(next); finishSelection() }} />
+        ),
       }
     }
     if (menu === 'quality') {

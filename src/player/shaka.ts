@@ -1302,7 +1302,7 @@ export const startShakaPlayback = async ({
     const captionIds = new Map<string, number>()
     let captionChain: Promise<unknown> = Promise.resolve()
 
-    const applyCaption = async (trackId: string | undefined, translateTo: string | undefined) => {
+    const applyCaption = async (trackId: string | undefined, translateTo?: string, withOriginal?: boolean) => {
       if (destroyed) return
       if (!trackId) {
         activePlayer.setTextTrackVisibility(false)
@@ -1310,13 +1310,13 @@ export const startShakaPlayback = async ({
       }
       const track = session.captionTracks.find((candidate) => candidate.id === trackId)
       if (!track) return
-      const key = translateTo ? `${trackId}>>${translateTo}` : trackId
+      const key = JSON.stringify([trackId, translateTo, !!withOriginal])
       if (!captionIds.has(key)) {
-        const vtt = await api.captionCues(session.id, trackId, translateTo)
+        const vtt = await api.captionCues(session.id, trackId, translateTo, withOriginal)
         if (destroyed) return
         const url = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }))
         captionUrls.push(url)
-        const label = captionLabel(session.captionTracks, session.translationLanguages, { trackId, translateTo }) ?? track.label
+        const label = captionLabel(session.captionTracks, session.translationLanguages, { trackId, translateTo, withOriginal }) ?? track.label
         const added = await activePlayer.addTextTrackAsync(url, translateTo ?? track.languageCode, 'subtitles', 'text/vtt', undefined, label)
         if (destroyed) return
         captionIds.set(key, added.id)
@@ -1328,8 +1328,8 @@ export const startShakaPlayback = async ({
     }
 
     // serialized so two quick picks cannot race to decide which track ends up visible
-    const selectCaption = (trackId: string | undefined, translateTo?: string) => {
-      const run = captionChain.then(() => applyCaption(trackId, translateTo))
+    const selectCaption = (trackId: string | undefined, translateTo?: string, withOriginal?: boolean) => {
+      const run = captionChain.then(() => applyCaption(trackId, translateTo, withOriginal))
       captionChain = run.catch(() => {})
       return run
     }

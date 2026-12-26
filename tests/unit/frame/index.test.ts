@@ -340,6 +340,42 @@ describe('an Auto-translate of a caption track', () => {
     expect(session.captionTracks[0]).toMatchObject({ id: '.en', translatable: true })
   })
 
+  const cue = (utf8: string) => new Response(JSON.stringify({
+    events: [{ tStartMs: 0, dDurationMs: 2_000, segs: [{ utf8 }] }],
+  }))
+
+  it('uses the original already on screen and fetches only the translation for a pair', async () => {
+    vi.mocked(youtubeFetch).mockResolvedValueOnce(cue('Welcome')).mockResolvedValueOnce(cue('Bienvenue'))
+    const id = await open(untilCancelled)
+    expect((await call('captionCues', id, '.en')).result).toContain('Welcome')
+    expect((await call('captionCues', id, '.en', 'fr', true)).result).toContain('Welcome\nBienvenue')
+    expect(youtubeFetch).toHaveBeenCalledTimes(2)
+    expect(new URL(urlOf(vi.mocked(youtubeFetch).mock.calls[1]![0])).searchParams.get('tlang')).toBe('fr')
+  })
+
+  it('retries a translation with no readable lines and keeps the original available', async () => {
+    const id = await open(untilCancelled)
+    vi.mocked(youtubeFetch)
+      .mockResolvedValueOnce(cue('Welcome'))
+      .mockResolvedValueOnce(new Response('{"events":[]}'))
+      .mockResolvedValueOnce(cue('Bienvenue'))
+    await call('captionCues', id, '.en')
+    expect((await call('captionCues', id, '.en', 'fr', true)).result).toContain('Welcome\nBienvenue')
+    expect(youtubeFetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('never replaces a readable track with an empty translation', async () => {
+    const id = await open(untilCancelled)
+    vi.mocked(youtubeFetch)
+      .mockResolvedValueOnce(cue('Welcome'))
+      .mockResolvedValueOnce(new Response('{"events":[]}'))
+      .mockResolvedValueOnce(new Response('not JSON'))
+    await call('captionCues', id, '.en')
+    expect(await call('captionCues', id, '.en', 'fr')).toHaveProperty('error')
+    expect((await call('captionCues', id, '.en')).result).toContain('Welcome')
+    expect(youtubeFetch).toHaveBeenCalledTimes(3)
+  })
+
   it('loads native and translated tracks via anonymousCueTracks without calling catalogInnertube', async () => {
     vi.mocked(youtubeFetch).mockResolvedValue(new Response(JSON.stringify({
       events: [{ tStartMs: 0, dDurationMs: 2_000, segs: [{ utf8: 'Bonjour' }] }],

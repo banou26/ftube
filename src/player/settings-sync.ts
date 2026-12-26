@@ -46,7 +46,7 @@ export const planPlayerSettingsSync = (
       captionAction = 'enable-default'
     }
   } else if (next.captionsEnabled && !current.selfWrite && !current.manualOverride) {
-    if (next.captionsLanguage !== prev.captionsLanguage) {
+    if (next.captionsLanguage !== prev.captionsLanguage || next.captionsSecondLanguage !== prev.captionsSecondLanguage) {
       captionAction = 'refresh'
     } else if (!sameLanguageList(next.captionsSkipLanguages, prev.captionsSkipLanguages)) {
       const skippedBefore = isLanguageSkipped(current.videoLanguage, prev.captionsSkipLanguages)

@@ -236,11 +236,11 @@ describe('settings in two open tabs', () => {
     const close = b.holdVideoSettings()
     a.save({
       volume: 0.1, muted: true, stableVolume: true, audioLanguage: 'fr', playbackRate: 2, quality: 480, captionsEnabled: true,
-      captionsLanguage: 'fr', theater: 'theater', shortsAutoplay: false,
+      captionsLanguage: 'fr', captionsSecondLanguage: 'ja', theater: 'theater', shortsAutoplay: false,
     })
     const own = {
       volume: 0.8, muted: false, stableVolume: false, audioLanguage: undefined, playbackRate: 1, quality: 'auto', captionsEnabled: false,
-      captionsLanguage: undefined, theater: 'default',
+      captionsLanguage: undefined, captionsSecondLanguage: undefined, theater: 'default',
     }
     expect(b.getSettings()).toMatchObject({ ...own, shortsAutoplay: false })
 
@@ -898,6 +898,14 @@ describe('the captions on or off choice', () => {
 
   it('reads a stored on as a choice', async () => {
     expect((await load({ captionsEnabled: true, captionsLanguage: 'en' })).getSettings()).toMatchObject({ captionsEnabled: true, captionsChosen: true })
+  })
+
+  it('keeps a second subtitle language across visits and rejects invalid saved values', async () => {
+    const pair = await saved({ captionsEnabled: true, captionsLanguage: 'ja', captionsSecondLanguage: 'pt_br' })
+    expect((await load(pair)).getSettings()).toMatchObject({ captionsLanguage: 'ja', captionsSecondLanguage: 'pt-BR' })
+    for (const value of ['unknown', 23, null]) {
+      expect((await load({ captionsSecondLanguage: value })).getSettings().captionsSecondLanguage).toBeUndefined()
+    }
   })
 
   it('keeps captions turned off as a choice for the next visit', async () => {

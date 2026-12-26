@@ -12,11 +12,10 @@ import { Captions, CaptionsOff, Maximize, Minimize, MoreVertical, Pause, Picture
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { clearOfCamera } from '../components/ui/clear-of-camera'
-import { showToast } from '../components/ui/toast'
 import { startEngine } from '../engine/client'
 import { fknIsSilent, lineIsToBlame } from '../engine/line'
 import { startedSlowly } from '../engine/slow-start'
-import { captionControlCopy, captionToTurnOn, detectVideoLanguage, startingCaption } from '../frame/captions'
+import { captionControlCopy, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { cannotStart, FKN_SILENT, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE, YOUTUBE_REFUSES } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { useChannelSpeed } from './channel-speed'
@@ -25,6 +24,7 @@ import { AmbientBars } from './ambient-glow'
 import { AudioPermissionPrompt } from './audio-prompt'
 import { captionBase, CaptionOverlay, drawsOwnCaptions, nativeCueStyle } from './caption-overlay'
 import { captionDeclarations } from './caption-style'
+import { createCaptionSelection } from './caption-selection'
 import { CLEAR_POSTER, showFirstFrame } from './clear-poster'
 import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-early'
 import { isTypingTarget } from './controls'
@@ -506,8 +506,6 @@ const ShortsPlayer = (
   const playbackRateRef = useRef(playbackRate)
   playbackRateRef.current = playbackRate
   const lastSettingsRef = useRef(getSettings())
-  const selfCaptionWriteRef = useRef(false)
-  const manualCaptionRef = useRef(false)
   const [muted, setMuted] = useState(() => getSettings().muted)
   const [volume, setVolume] = useState(() => getSettings().volume)
   const [fullscreen, setFullscreen] = useState(false)
@@ -524,13 +522,9 @@ const ShortsPlayer = (
   const captionTracksRef = useRef<CaptionTrack[]>([])
   captionTracksRef.current = captionTracks
   const [translationLanguages, setTranslationLanguages] = useState<TranslationLanguage[]>([])
-  const translationLanguagesRef = useRef<TranslationLanguage[]>([])
-  translationLanguagesRef.current = translationLanguages
   const [caption, setCaption] = useState<CaptionPick | undefined>(undefined)
-  const captionRef = useRef<CaptionPick | undefined>(undefined)
-  captionRef.current = caption
-  const lastCaption = useRef<CaptionPick | undefined>(undefined)
-  if (caption) lastCaption.current = caption
+  const [captions] = useState(() => createCaptionSelection(setCaption))
+  const { choose: applyCaption, toggle: toggleCaption } = captions
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([])
   const audioTracksRef = useRef<AudioTrack[]>([])
   audioTracksRef.current = audioTracks
@@ -606,11 +600,10 @@ const ShortsPlayer = (
     setCanEndEarly(false)
     setCaptionTracks([])
     setTranslationLanguages([])
-    setCaption(undefined)
+    captions.clear()
     setAudioTracks([])
     setAudioTrackId(undefined)
     selectAudioRef.current = undefined
-    lastCaption.current = undefined
     const onFrame = () => {
       if (!abort.signal.aborted && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         setHasFrame(true)
@@ -722,11 +715,10 @@ const ShortsPlayer = (
       setAutoMuted(false)
       setCaptionTracks([])
       setTranslationLanguages([])
-      setCaption(undefined)
+      captions.clear()
       setAudioTracks([])
       setAudioTrackId(undefined)
       selectAudioRef.current = undefined
-      lastCaption.current = undefined
       onReadyRef.current?.(false)
       if (ownedSession) {
         const { api, promise } = ownedSession
@@ -746,7 +738,7 @@ const ShortsPlayer = (
       if (video.currentTime > 0) video.currentTime = 0
       setProgress(0)
       setAutoMuted(false)
-      setCaption(undefined)
+      captions.clear()
       void controller.selectCaption(undefined).catch(() => {})
       controller.player.configure({ streaming: { bufferingGoal: PRELOAD_BUFFER_GOAL } })
       return
@@ -763,31 +755,10 @@ const ShortsPlayer = (
     setAutoMuted(false)
     setPaused(false)
     controller.player.configure({ streaming: { bufferingGoal: ACTIVE_BUFFER_GOAL } })
-    manualCaptionRef.current = false
     const videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks, settings.audioLanguage)
     const wanted = startingCaption(controller.captionTracks, controller.translationLanguages, settings, navigator.language, videoLanguage)
-    captionRef.current = wanted
-    setCaption(wanted)
-    if (wanted) {
-      const selectCaption = controller.selectCaption
-      void selectCaption(wanted.trackId, wanted.translateTo).catch(() => {
-        if (cancelled) return
-        if (!wanted.translateTo) {
-          setCaption((current) => (current?.trackId === wanted.trackId && !current.translateTo ? undefined : current))
-          return
-        }
-        const fallback: CaptionPick = { trackId: wanted.trackId }
-        setCaption((current) => (
-          current?.trackId === wanted.trackId && current.translateTo === wanted.translateTo ? fallback : current
-        ))
-        void selectCaption(fallback.trackId).catch(() => {
-          if (cancelled) return
-          setCaption((current) => (current?.trackId === fallback.trackId && !current.translateTo ? undefined : current))
-        })
-      })
-    } else {
-      void controller.selectCaption(undefined).catch(() => {})
-    }
+    captions.start(controller, wanted)
+    if (!wanted) void controller.selectCaption(undefined).catch(() => {})
     const resumeAt = preserveInitialTimeRef.current ? initialTimeRef.current : undefined
     preserveInitialTimeRef.current = false
     if (resumeAt !== undefined && resumeAt > 0) {
@@ -979,9 +950,7 @@ const ShortsPlayer = (
       lastSettingsRef.current = next
       const detectedVideoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current, next.audioLanguage)
       const sync = planPlayerSettingsSync(prev, next, {
-        hasCaption: Boolean(captionRef.current),
-        selfWrite: selfCaptionWriteRef.current,
-        manualOverride: manualCaptionRef.current,
+        ...captions.state,
         videoLanguage: detectedVideoLanguage,
         audioTracks: audioTracksRef.current,
       })
@@ -1003,24 +972,7 @@ const ShortsPlayer = (
           setMuted(sync.muted)
         }
       }
-      const controller = controllerRef.current
-      if (sync.captionAction === 'disable') {
-        captionRef.current = undefined
-        setCaption(undefined)
-        void controller?.selectCaption(undefined).catch(() => {})
-      } else if (sync.captionAction === 'enable-default' || sync.captionAction === 'refresh') {
-        const videoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current, next.audioLanguage)
-        const wanted = startingCaption(captionTracksRef.current, translationLanguagesRef.current, next, navigator.language, videoLanguage)
-        if (wanted) {
-          captionRef.current = wanted
-          setCaption(wanted)
-          void controller?.selectCaption(wanted.trackId, wanted.translateTo).catch(() => {})
-        } else if (sync.captionAction === 'refresh' && captionRef.current) {
-          captionRef.current = undefined
-          setCaption(undefined)
-          void controller?.selectCaption(undefined).catch(() => {})
-        }
-      }
+      captions.sync(sync.captionAction, next, detectedVideoLanguage)
     })
     const unsubscribeTab = subscribeTabPlayback(() => {
       const effectiveRate = getEffectivePlaybackRate()
@@ -1085,60 +1037,6 @@ const ShortsPlayer = (
   const toggleFullscreen = useCallback(() => {
     void togglePlayerFullscreen(rootRef.current, videoRef.current).catch(() => {})
   }, [])
-
-  // only a language picked in the menu is kept, as in the watch page's player
-  const applyCaption = useCallback((next: CaptionPick | undefined, fromMenu = true) => {
-    manualCaptionRef.current = true
-    const controller = controllerRef.current
-    const updateCaptionSettings = (patch: Partial<Pick<ReturnType<typeof getSettings>, 'captionsEnabled' | 'captionsLanguage'>>) => {
-      selfCaptionWriteRef.current = true
-      try {
-        updateSettings(patch)
-      } finally {
-        selfCaptionWriteRef.current = false
-      }
-    }
-    const keepOn = (captionsLanguage: string) =>
-      updateCaptionSettings({ captionsEnabled: true, ...(fromMenu ? { captionsLanguage } : {}) })
-    if (!next) {
-      captionRef.current = undefined
-      setCaption(undefined)
-      updateCaptionSettings({ captionsEnabled: false })
-      void controller?.selectCaption(undefined).catch(() => {})
-      return
-    }
-    if (next.translateTo) {
-      void controller?.selectCaption(next.trackId, next.translateTo).then(
-        () => {
-          captionRef.current = next
-          setCaption(next)
-          keepOn(next.translateTo!)
-        },
-        () => {
-          showToast('Auto-translate is not available right now')
-        },
-      )
-      return
-    }
-    captionRef.current = next
-    setCaption(next)
-    const track = captionTracks.find((candidate) => candidate.id === next.trackId)
-    if (track) keepOn(track.languageCode)
-    void controller?.selectCaption(next.trackId).catch(() => {
-      setCaption((current) => (current?.trackId === next.trackId && !current.translateTo ? undefined : current))
-      showToast('Subtitles are not available for this video right now')
-    })
-  }, [captionTracks])
-
-  const toggleCaption = useCallback(() => {
-    if (captionTracks.length === 0) return
-    if (captionRef.current) {
-      applyCaption(undefined)
-      return
-    }
-    const next = captionToTurnOn(captionTracks, translationLanguages, lastCaption.current, getSettings().captionsLanguage, navigator.language)
-    if (next) applyCaption(next, false)
-  }, [applyCaption, captionTracks, translationLanguages])
 
   const shortcutActionsRef = useRef({
     hasCaptions: false,
