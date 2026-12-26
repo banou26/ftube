@@ -3310,7 +3310,7 @@ export const PlayerControls = (
             </button>
           )
           : (
-            <span key={id} className='group time' data-control-id={id}>
+            <span key={id} className='group time' data-control-id={id} translate='no'>
               <span className='current'>{formatClockSeconds(position)}</span><span className='separator'> / </span>{formatClockSeconds(clockLength(duration, clip ? undefined : lengthSeconds))}
             </span>
           )

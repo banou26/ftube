@@ -45,6 +45,7 @@ import { applyTheme, getSettings, subscribeSettings, watchDeviceTheme } from './
 import { busyForReload, takeShellUpdate } from './shell-update'
 import { signIn } from './sign-in'
 import { startSource } from './sources/runtime'
+import { followTranslation } from './translated'
 import { bindUndoShortcut } from './undo'
 import { lazyCodeList, reloadPage, warmLazyCode, watchCodeList } from './warm-code'
 
@@ -90,6 +91,7 @@ if (!bootEmbedSurface) {
   bindUndoShortcut()
   startBackCloses()
 }
+followTranslation()
 
 const root = document.createElement('div')
 root.id = 'app'

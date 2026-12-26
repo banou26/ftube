@@ -317,6 +317,7 @@ export const CaptionOverlay = ({
       css={[layerStyle, cueLookStyle(cueStyle)]}
       className={classNames}
       data-caption-overlay=''
+      translate='no'
       style={{ fontSize: `${baseSize}px` }}
     >
       {lines.length > 0 || dragging
