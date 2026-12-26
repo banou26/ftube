@@ -169,6 +169,18 @@ describe('wrapDirectFrameApi timeouts across background suspension', () => {
     expect(onFatal).toHaveBeenCalledOnce()
   })
 
+  it('gives a video twice the time where the page came over a slow line', async () => {
+    const { noteStart } = await import('../../../src/engine/slow-start')
+    noteStart(4_000)
+    const onFatal = vi.fn()
+    const { api } = wrapDirectFrameApi({ openPlayback: () => new Promise(() => {}) } as unknown as FrameApi, onFatal)
+    const fails = expect(api.openPlayback('dQw4w9WgXcQ', 360)).rejects.toThrow('timed out after 180s')
+    await vi.advanceTimersByTimeAsync(179_000)
+    expect(onFatal).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await fails
+  })
+
   it('goes on where the engine says something while the line is asked, and takes the bytes of a piece for its answer', async () => {
     const onFatal = vi.fn()
     let tell!: (phase: string) => void

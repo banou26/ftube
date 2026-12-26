@@ -6,7 +6,7 @@ import { startAgentHost } from './agent-host'
 import { lineIsToBlame, noteLine } from './line'
 import { abortPlatformEgress, openPlatform, startPlatform } from './platform'
 import { noteEngine, readSignedIn } from './signed-in'
-import { lineIsBusy } from './slow-start'
+import { lineIsBusy, startedSlowly } from './slow-start'
 import { stepEnabled } from './step-flag'
 
 type EngineConnection = {
@@ -57,7 +57,8 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
   }
   const armTimeout = (id: number, request: PendingCall, graceUsed = false) => {
     clearTimeout(request.timeout)
-    const timeoutMs = request.method === 'requestSegment' ? 20_000 : 90_000
+    // over 400 kbit/s a first video opens after 60 s and more
+    const timeoutMs = request.method === 'requestSegment' ? 20_000 : startedSlowly() ? 180_000 : 90_000
     const armedAt = Date.now()
     const timer = setTimeout(async () => {
       if (!pending.has(id)) return

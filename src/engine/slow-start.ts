@@ -8,11 +8,14 @@ const LINE_SPEED_KEY = 'yt-client:line-speed'
 // or more on one of 5, and of 2.4 or more on a normal one (measured 2026-12-25)
 const SLOW_LINE_BPS = 1_500_000
 
-/** How long the rest of the app waits for a page that never gets what it was opened for. */
-export const GIVE_UP_MS = 30_000
-
 let busy = false
 let slow = false
+
+/**
+ * How long the rest of the app waits for a page that never gets what it was opened for. A first video takes 50 s over 800 kbit/s
+ * and 98 s over 400, and 18 and 28 s more beside the rest (measured 2026-12-26).
+ */
+export const giveUpMs = () => slow ? 120_000 : 30_000
 
 /** Remembers the bits a second that the line brought for a video, for the next one and for later visits. */
 export const noteLineSpeed = (bitsPerSecond: number) => {
@@ -42,7 +45,7 @@ export const noteStart = (startedAt: number) => {
   document.documentElement.dataset.line = 'busy'
   onStartupMilestone('first-frame', freeLine)
   // not from the start on, since a video can be pressed after any time in a list
-  onStartupMilestone('player-attached', () => setTimeout(freeLine, GIVE_UP_MS))
+  onStartupMilestone('player-attached', () => setTimeout(freeLine, giveUpMs()))
 }
 
 /** What the page was opened for is there, or never comes. */

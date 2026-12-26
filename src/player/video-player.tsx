@@ -1189,7 +1189,7 @@ const VideoPlayer = (
             if (!settled && !restarting && !abort.signal.aborted && document.visibilityState === 'visible') {
               void restart(new Error('youtube: playback startup timed out'))
             }
-          }, STARTUP_TIMEOUT_MS)
+          }, startedSlowly() ? 4 * STARTUP_TIMEOUT_MS : STARTUP_TIMEOUT_MS)
         }
       } else {
         clearStartupTimer()

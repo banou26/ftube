@@ -23,7 +23,7 @@ import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { looksForSavedSignIn } from './engine/saved-sign-in'
 import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
 import { endSharedSignIn, playAsNobody, readSignedIn } from './engine/signed-in'
-import { freeLine, GIVE_UP_MS, lineIsBusy, noteStart } from './engine/slow-start'
+import { freeLine, giveUpMs, lineIsBusy, noteStart } from './engine/slow-start'
 import { stepEnabled } from './engine/step-flag'
 import { safeDecode } from './components/format'
 import { isSandboxHostname } from './origins'
@@ -521,7 +521,7 @@ const warmAfter = (milestone: Milestone, warm: () => void) => {
     return
   }
   onStartupMilestone(milestone, () => setTimeout(once, 0))
-  setTimeout(once, GIVE_UP_MS)
+  setTimeout(once, giveUpMs())
 }
 
 const warmVideo = () => {
