@@ -11,13 +11,17 @@ import { expect, test } from './test'
    there is a worker one file, and the list of the other pages' code there at all. */
 
 let origin = ''
+let site: Awaited<ReturnType<typeof startBuildServer>>['site']
 let closeServer: (() => Promise<void>) | undefined
 
 test.beforeAll(async () => {
   const started = await startBuildServer()
   origin = started.origin
+  site = started.site
   closeServer = started.close
 })
+
+test.afterEach(() => { site.loses = undefined })
 
 test.afterAll(() => closeServer?.())
 
@@ -107,6 +111,25 @@ test('a video plays by itself once the line is back, where it went before the co
   await page.waitForTimeout(5_000)
   gone = false
   await expect.poll(() => page.locator('[data-player-root] video').evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(1)
+})
+
+test('a page has its data once the line is back, where it went before the code that asks for them had come (APP-2464)', async ({ page }) => {
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => {
+      if (method === 'session') return { signedIn: false, accounts: [] }
+      if (method === 'home') return { items: [{ id: 'first', title: 'The first video', badges: [] }], shorts: [], chips: [] }
+      return next(...args)
+    },
+  }), undefined, { includeBuilt: true })
+  // its own address too, which the app asks whether the line is back
+  site.loses = /^(HEAD \/|GET \/assets\/index-[\w-]+\.js)$/
+  await page.goto(`${origin}/`)
+  await expect(page.locator('header')).toBeVisible()
+  await page.waitForTimeout(4_000)
+  const video = page.getByRole('main').getByText('The first video')
+  await expect(video).toHaveCount(0)
+  site.loses = undefined
+  await expect(video.first()).toBeVisible({ timeout: 40_000 })
 })
 
 for (const [what, held] of [['answer', () => SEARCH_ANSWER], ['code', searchCode]] as const) {

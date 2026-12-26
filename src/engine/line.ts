@@ -43,14 +43,14 @@ export const lineIsToBlame = async () => lineWasGone() || !await lineAnswers()
  * Brings the file at `url` into the browser's cache, and asks for it again as long as the line is why it does not come. A request
  * over a line that fell silent never fails, nor does one over a connection that fell silent with it.
  */
-export const bringFile = async (url: string): Promise<void> => {
+export const bringFile = async (url: string, priority?: RequestPriority): Promise<void> => {
   const reading = new AbortController()
   let cameAt = Date.now()
   const watch = setInterval(async () => {
     if (Date.now() - cameAt >= 5_000 && await lineIsToBlame()) reading.abort()
   }, 5_000)
   try {
-    const { ok, status, body } = await fetch(url, { signal: reading.signal })
+    const { ok, status, body } = await fetch(url, { priority, signal: reading.signal })
     if (!ok) throw new Error(`${url} was answered with ${status}`)
     await body?.pipeTo(new WritableStream({
       write: () => {
@@ -61,7 +61,7 @@ export const bringFile = async (url: string): Promise<void> => {
   } catch (error) {
     if (!await lineIsToBlame()) throw error
     await new Promise((resolve) => { setTimeout(resolve, 1_000) })
-    return bringFile(url)
+    return bringFile(url, priority)
   } finally {
     clearInterval(watch)
   }
