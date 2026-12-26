@@ -159,12 +159,17 @@ strangerTest('in the small window sound goes on through a pause, a turn of the w
     await tell('a pause')
     small().querySelector('[data-control-id="volume"]')!.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
     await tell('a turn of the wheel')
-    video().currentTime = video().duration - 0.5
-    while (small().title !== 'Song dockvid0002' || !(video().currentTime > 0.2)) await wait(100)
+    const first = video()
+    first.currentTime = first.duration - 0.5
+    for (let i = 0; i < 300; i++) {
+      if (small().title === 'Song dockvid0002' && video()?.currentTime > 0.2) break
+      await wait(100)
+    }
     await tell('the next video')
+    told.push({ title: small().title, detached: !first.isConnected, overrides: ['play', 'muted', 'volume'].filter(key => Object.hasOwn(first, key)) })
     return told
   }
-  const told = cdp.send('Runtime.evaluate', { expression: `(${story})()`, awaitPromise: true, returnByValue: true, userGesture: false })
+  const told = cdp.send('Runtime.evaluate', { expression: `(${story.toString()})()`, awaitPromise: true, returnByValue: true, userGesture: false })
   await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2)
   const heard = { paused: false, muted: false, pressed: false }
   expect((await told).result.value).toEqual([
@@ -172,5 +177,6 @@ strangerTest('in the small window sound goes on through a pause, a turn of the w
     { what: 'a pause', ...heard, volume: 1 },
     { what: 'a turn of the wheel', ...heard, volume: 0.95 },
     { what: 'the next video', ...heard, volume: 0.95 },
+    { title: 'Song dockvid0002', detached: true, overrides: [] },
   ])
 })
