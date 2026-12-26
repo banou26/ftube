@@ -1,7 +1,10 @@
 import type { Page } from '@playwright/test'
 
+import { installKeptPlayback } from './kept-playback'
+import { installEngineHook } from './mock-engine'
 import { installMockPartyRooms } from './mock-party-rooms'
-import { expect, test } from './test'
+import { installMockPlayback } from './mock-playback'
+import { expect, hideFknNotice, test } from './test'
 
 const VIDEO_ID = 'dQw4w9WgXcQ'
 
@@ -104,4 +107,70 @@ restrictedTest('the press that starts a party gives the sound back: Chrome stops
   await expect(prompt).toBeHidden()
   expect(await page.locator('video').evaluate(video => ({ muted: (video as HTMLVideoElement).muted, paused: (video as HTMLVideoElement).paused })))
     .toEqual({ muted: false, paused: false })
+})
+
+// Chrome with the rule it has for everybody: a page that was pressed once may play with sound
+const strangerTest = test.extend<object, object>({
+  browser: [async ({ playwright, browserName, headless, launchOptions }, use) => {
+    const browser = await playwright[browserName].launch({ ...launchOptions, headless, args: ['--mute-audio'] })
+    await use(browser)
+    await browser.close()
+  }, { scope: 'worker' }],
+})
+
+strangerTest('in the small window sound goes on through a pause, a turn of the wheel and the next video, before anybody pressed anything there', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await page.unroute('**/src/player/shaka.ts*')
+  await installKeptPlayback(page)
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => {
+      if (method !== 'watch') return next(...args)
+      const items = ['dockvid0001', 'dockvid0002'].map(id => ({ id, title: `Song ${id}`, badges: [] }))
+      const currentIndex = items.findIndex(({ id }) => id === args[0])
+      return { ...await next(...args) as object, title: items[currentIndex]!.title, playlist: { id: 'PLsongs', title: 'Songs', currentIndex, items } }
+    },
+  }))
+  await page.goto('/watch?v=dockvid0001&list=PLsongs&index=1')
+  await waitForGestureFreePlayback(page)
+  await page.getByRole('button', { name: 'Tap for sound' }).click()
+  await page.locator('[data-player-root]').hover()
+  const button = (await page.getByRole('button', { name: 'Picture in picture', exact: true }).boundingBox())!
+
+  // from here on the page tells by itself, since each look of Playwright's own counts as a press, in the window as well
+  const cdp = await page.context().newCDPSession(page)
+  const story = async () => {
+    const pip = Reflect.get(window, 'documentPictureInPicture') as EventTarget & { window: Window }
+    const small = () => pip.window.document
+    const video = () => small().querySelector('video')!
+    const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms) })
+    const told: object[] = []
+    const tell = async (what: string) => {
+      await wait(500)
+      const { paused, muted, volume } = video()
+      told.push({ what, paused, muted, volume, pressed: pip.window.navigator.userActivation.hasBeenActive })
+    }
+    await new Promise((resolve) => { pip.addEventListener('enter', resolve) })
+    await wait(500)
+    await tell('opened')
+    video().pause()
+    await wait(200)
+    void video().play().catch(() => {})
+    await tell('a pause')
+    small().querySelector('[data-control-id="volume"]')!.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
+    await tell('a turn of the wheel')
+    video().currentTime = video().duration - 0.5
+    while (small().title !== 'Song dockvid0002' || !(video().currentTime > 0.2)) await wait(100)
+    await tell('the next video')
+    return told
+  }
+  const told = cdp.send('Runtime.evaluate', { expression: `(${story})()`, awaitPromise: true, returnByValue: true, userGesture: false })
+  await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2)
+  const heard = { paused: false, muted: false, pressed: false }
+  expect((await told).result.value).toEqual([
+    { what: 'opened', ...heard, volume: 1 },
+    { what: 'a pause', ...heard, volume: 1 },
+    { what: 'a turn of the wheel', ...heard, volume: 0.95 },
+    { what: 'the next video', ...heard, volume: 0.95 },
+  ])
 })

@@ -23,6 +23,7 @@ import { AmbientBars } from './ambient-glow'
 import { AudioPermissionPrompt } from './audio-prompt'
 import { captionDeclarations } from './caption-style'
 import { isTypingTarget } from './controls'
+import { borrowPress } from './document-pip'
 import { pictureOf } from './end-screen-layout'
 import { getFullscreenElement, isVideoFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
@@ -486,6 +487,7 @@ const ShortsPlayer = (
   const [nativePipSupported, setNativePipSupported] = useState(false)
 
   const bindVideo = useCallback((el: HTMLVideoElement | null) => {
+    if (el) borrowPress(el)
     videoRef.current = el
     setVideoEl(el)
     onVideoElementRef.current?.(el)

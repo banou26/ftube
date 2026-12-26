@@ -38,6 +38,7 @@ import { freeLine, lineIsBusy, startedSlowly } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
 import { followRefusal } from './coming'
+import { borrowPress } from './document-pip'
 import { warmShaka } from './prefetch'
 import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
 import { repeatRestartTarget, repeatStateForStart, shouldPreemptCustomRepeatEnd } from './repeat'
@@ -592,6 +593,7 @@ const VideoPlayer = (
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null)
   const bindVideo = useCallback((node: HTMLVideoElement | null) => {
+    if (node) borrowPress(node)
     videoRef.current = node
     setVideoElement(node)
     onVideoElement?.(node)

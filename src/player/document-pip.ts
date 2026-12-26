@@ -86,6 +86,33 @@ export const isDocumentPipSupported = (
 ): boolean => Boolean(win && typeof (win as WindowWithDocumentPip).documentPictureInPicture?.requestWindow === 'function')
 
 /**
+ * Lets a player's video start, get its sound back and change its volume in the small window before anybody has pressed something
+ * there. Chrome counts that window as a page of its own: it refuses the first with sound, and pauses the video at the other two
+ * (measured 2026-12-26). The tab was pressed, so the video is back there for the moment of such a call.
+ */
+export const borrowPress = (video: HTMLVideoElement) => {
+  if (!isDocumentPipSupported()) return
+  const inTab = <Result>(act: () => Result) => {
+    const { ownerDocument, parentNode, nextSibling } = video
+    if (!parentNode || ownerDocument === document || ownerDocument.defaultView?.navigator.userActivation.hasBeenActive) return act()
+    document.body.append(video)
+    try {
+      return act()
+    } finally {
+      parentNode.insertBefore(video, nextSibling)
+    }
+  }
+  const { play, muted, volume } = Object.getOwnPropertyDescriptors(HTMLMediaElement.prototype)
+  const setInTab = ({ get, set }: PropertyDescriptor) =>
+    ({ configurable: true, get, set: (value: unknown) => inTab(() => set!.call(video, value)) })
+  Object.defineProperties(video, {
+    play: { configurable: true, writable: true, value: () => inTab(() => play.value!.call(video)) },
+    muted: setInTab(muted),
+    volume: setInTab(volume),
+  })
+}
+
+/**
  * Opens a Document Picture-in-Picture window, mirrors the page's active styles (including
  * CSSOM-inserted rules), moves `host` into it without remounting the player, and invokes `onClose`
  * when the PiP window closes.
