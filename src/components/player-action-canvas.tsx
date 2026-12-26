@@ -85,7 +85,7 @@ const style = css`
     width: 100%;
     margin-top: 1rem;
     height: 0.4rem;
-    background: linear-gradient(to right, var(--brand) 38%, #999 38%, #999 60%, #666 60%);
+    background: linear-gradient(to right, var(--seek-color) 38%, #999 38%, #999 60%, #666 60%);
     border-radius: 0.4rem;
   }
   .actions-list { margin-block: 0.8rem; }

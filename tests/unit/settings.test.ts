@@ -539,17 +539,6 @@ describe('settings in two open tabs', () => {
     expect(saved()).toMatchObject({ extensionSeen: true, hoverPreview: false })
   })
 
-  it('keeps Classic distinct from the default color across tabs and resets', async () => {
-    const { a, b, saved } = await openTabs()
-    expect(a.getSettings().customThemeColor).toBeUndefined()
-    b.save({ customThemeColor: null })
-    expect(a.getSettings().customThemeColor).toBeNull()
-    expect(saved().customThemeColor).toBeNull()
-    a.save({ customThemeColor: undefined })
-    expect(b.getSettings().customThemeColor).toBeUndefined()
-    expect(saved().customThemeColor).toBeUndefined()
-  })
-
   it('draws the theme and the tab icon again only when they changed', async () => {
     const applyAppIcon = vi.fn()
     vi.doMock('../../src/theme/app-icon', async original => ({ ...await original<object>(), applyAppIcon }))

@@ -124,7 +124,7 @@ test('Solid, Gradient, and Dimmer update Home preview and real browsing pages ac
   await expect(homePreview).toHaveAttribute('data-backdrop-active', 'true')
   await expect(previewBackdrop).toHaveAttribute('data-backdrop-kind', 'solid')
   await expect(previewBackdrop.locator('.page-backdrop-media')).toHaveCSS('background-color', 'rgb(28, 45, 74)')
-  await expect(previewBackdrop.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(18, 11, 13)')
+  await expect(previewBackdrop.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(15, 15, 15)')
 
   // Invalid solid hex preserves previous valid solid backdrop
   await solidHex.fill('#12')
@@ -208,9 +208,9 @@ test('Solid, Gradient, and Dimmer update Home preview and real browsing pages ac
   // Light theme switches dimmer tint to light --bg-base while preserving active backdrop
   await page.goto('/settings?section=customization')
   await panel.getByRole('button', { name: 'Light', exact: true }).click()
-  await expect(homePreview.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(252, 251, 251)')
+  await expect(homePreview.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(249, 249, 249)')
   await page.goto('/privacy')
-  await expect(realBackdrop.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(252, 251, 251)')
+  await expect(realBackdrop.locator('.page-backdrop-dimmer')).toHaveCSS('background-color', 'rgb(249, 249, 249)')
   await expect(realBackdrop.locator('.page-backdrop-media')).toHaveCSS('background-image', /linear-gradient\(127deg/)
 
   // Mobile 390x844 and narrow 320x740 stay free of horizontal scroll
@@ -509,7 +509,7 @@ test('Reset background and Reset custom appearance stay independent with Undo re
 
   // Reset custom appearance resets accent/handle/icon while retaining custom background
   await panel.getByRole('button', { name: 'Reset custom appearance', exact: true }).click()
-  await expect(panel.getByLabel('Custom primary color hex')).toHaveValue(/^#ff0033$/i)
+  await expect(panel.getByLabel('Custom primary color hex')).toHaveValue(/^#ffc21a$/i)
   await expect(panel.locator('[data-handle-summary]')).toHaveText('Default')
   await expect(panel.locator('[data-icon-summary]')).toHaveText('Default')
   await expect(previewBackdrop).toHaveAttribute('data-backdrop-kind', 'image')

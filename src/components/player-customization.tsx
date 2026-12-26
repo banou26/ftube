@@ -47,7 +47,7 @@ const launcher = css`
   .timeline svg { position: absolute; bottom: 0; left: 0; width: 100%; height: 3.6rem; }
   .rail, .played, .mark { display: block; height: 0.4rem; }
   .rail { background: #555; position: relative; }
-  .played { background: var(--brand); width: 34%; }
+  .played { background: var(--seek-color); width: 34%; }
   .played::after {
     position: absolute;
     content: '';
@@ -55,7 +55,7 @@ const launcher = css`
     height: 1.2rem;
     bottom: -0.4rem;
     left: 34%;
-    background: var(--brand);
+    background: var(--seek-color);
     border-radius: 50%;
   }
   .mark { position: absolute; top: 0; }

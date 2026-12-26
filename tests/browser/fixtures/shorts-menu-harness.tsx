@@ -159,8 +159,7 @@ const harnessThemeStyles = css`
 
 export const mountShortsMenuHarness = (mode: 'full' | 'tracks' = 'full') => {
   localStorage.clear()
-  // Use the neutral chips defined above to measure the glow behind the controls.
-  updateSettings({ ...DEFAULT_SETTINGS, customThemeColor: null, ambientMode: true, playbackRate: 1 })
+  updateSettings({ ...DEFAULT_SETTINGS, ambientMode: true, playbackRate: 1 })
   history.replaceState(null, '', '/shorts/short-1')
 
   const app = document.getElementById('app')

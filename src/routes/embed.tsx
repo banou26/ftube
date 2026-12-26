@@ -46,6 +46,7 @@ const embedStyle = css`
   }
 
   &[data-embed-color='white'] {
+    --seek-color: #ffffff;
     --brand: #ffffff;
     --brand-ink: #0f0f0f;
   }

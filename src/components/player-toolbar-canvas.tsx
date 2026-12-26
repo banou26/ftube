@@ -155,7 +155,7 @@ const style = css`
     position: relative;
     width: 38%;
     height: 100%;
-    background: var(--brand);
+    background: var(--seek-color);
     border-radius: inherit;
   }
 

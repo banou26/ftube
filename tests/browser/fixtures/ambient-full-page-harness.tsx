@@ -24,7 +24,6 @@ import { applyTheme, DEFAULT_SETTINGS, updateSettings, useSetting } from '../../
 import { resolvers } from '../../../src/worker/resolvers'
 import typeDefs from '../../../src/worker/schema.gql?raw'
 
-// These pixel comparisons supply their own neutral palette. Leave its CSS colors in control.
 const harnessThemeStyles = css`
   :root {
     color-scheme: dark;
@@ -300,7 +299,6 @@ export const mountShortsFullPageHarness = (options: {
   localStorage.clear()
   updateSettings({
     ...DEFAULT_SETTINGS,
-    customThemeColor: null,
     theme: options.theme ?? 'dark',
     guideCollapsed: options.collapsed ?? false,
     ambientMode: options.ambientMode ?? true,
@@ -369,7 +367,6 @@ export const mountWatchFullPageHarness = (options: {
   localStorage.clear()
   updateSettings({
     ...DEFAULT_SETTINGS,
-    customThemeColor: null,
     theme: options.theme ?? 'dark',
     ambientMode: options.ambientMode ?? true,
     ambientArea: options.ambientArea ?? 'full-page',
@@ -485,7 +482,6 @@ export const mountWatchHeaderSeamHarness = (options: {
   localStorage.clear()
   updateSettings({
     ...DEFAULT_SETTINGS,
-    customThemeColor: null,
     theme: options.theme ?? 'dark',
     ambientMode: options.ambientMode ?? true,
     ambientArea: options.ambientArea ?? 'full-page',

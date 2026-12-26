@@ -56,6 +56,7 @@ export const globalStyles = css`
        them: anything drawn over a thumbnail or the video surface sits on media
        rather than on the page. */
     --live: #e1002d;
+    --seek-color: var(--theme-color, #ff0033);
     /* Black on a light ground and yellow on a dark one, since yellow has a contrast of 1.6 on white. A surface that is
        dark in both themes, such as a video, says color-scheme: dark. A theme color that somebody chose (theme/palette.ts)
        takes the place of all four. */

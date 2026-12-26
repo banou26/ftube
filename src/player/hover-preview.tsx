@@ -220,7 +220,7 @@ export const hoverPreviewStyle = css`
   .fill {
     position: absolute;
     inset: 0 auto 0 0;
-    background: var(--brand);
+    background: var(--seek-color);
     transition: width 80ms linear;
   }
 

@@ -38,7 +38,7 @@ test('previews the first direct uploader reply without loading continuations and
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(bubble).toHaveCSS('color', 'rgb(255, 255, 255)')
   await page.emulateMedia({ colorScheme: 'light' })
-  await expect(bubble).toHaveCSS('color', 'rgb(22, 19, 20)')
+  await expect(bubble).toHaveCSS('color', 'rgb(15, 15, 15)')
   await expect(root.locator('[data-creator-reply-preview]')).toHaveCount(1)
   await expect(comment.locator('[data-creator-reply-preview] a.name')).toHaveAttribute('href', '/channel/uploader')
   await expect(comment.getByText('First uploader answer', { exact: true })).toHaveCount(1)

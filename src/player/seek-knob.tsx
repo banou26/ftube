@@ -36,7 +36,7 @@ const handleStyle = css`
     width: 1.2rem;
     height: 1.2rem;
     border-radius: 50%;
-    background: var(--brand);
+    background: var(--seek-color);
   }
 
   &[data-seek-handle='emoji'] {
@@ -46,7 +46,7 @@ const handleStyle = css`
   }
 
   &[data-seek-handle='icon'] {
-    color: var(--brand);
+    color: var(--seek-color);
     filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
   }
 `

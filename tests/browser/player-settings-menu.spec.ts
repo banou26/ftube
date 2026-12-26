@@ -118,7 +118,8 @@ test('Edit player layout stays on Watch for clicks and keyboard activation', asy
     return media.currentTime
   })
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
-  await expect(player.locator('.scrubber .played').first()).toHaveCSS('background-color', 'rgb(255, 41, 84)')
+  await expect(player.locator('.scrubber .played').first()).toHaveCSS('background-color', 'rgb(255, 0, 51)')
+  await expect(player.locator('.scrubber [data-seek-handle="default"]')).toHaveCSS('background-color', 'rgb(255, 0, 51)')
   const url = page.url()
   const historySize = await page.evaluate(() => history.length)
   const gear = player.getByRole('button', { name: 'Settings', exact: true })

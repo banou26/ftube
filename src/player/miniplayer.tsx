@@ -334,7 +334,7 @@ const shortsProgressStyle = css`
   .fill {
     position: relative;
     height: 100%;
-    background: var(--brand);
+    background: var(--seek-color);
     transition: width var(--glide) linear;
   }
 

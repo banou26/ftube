@@ -19,7 +19,7 @@ const contrastFromRgb = (fg: string, bg: string) => {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
 }
 
-const CRIMSON = 'rgb(255, 41, 84)'
+const RED = 'rgb(255, 0, 51)'
 const YELLOW = 'rgb(255, 194, 26)'
 const BLACK = 'rgb(22, 22, 22)'
 
@@ -48,33 +48,6 @@ const openWebAppIcon = async (custom: import('@playwright/test').Locator) => {
   await expect(details).toHaveAttribute('open', '')
   return details
 }
-
-test('Crimson is the starting palette, Classic is still available, and reset returns to Crimson', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'light' })
-  const custom = await openAppearanceTab(page)
-  const palette = custom.locator('[data-setting-target="theme-palette"]')
-  const crimson = palette.getByRole('button', { name: 'Crimson', exact: true })
-  const classic = palette.getByRole('button', { name: 'Classic', exact: true })
-  const hex = custom.getByLabel('Custom primary color hex')
-  const played = custom.locator('.preview-played')
-  const initial = () => Promise.all([
-    expect(crimson).toHaveAttribute('aria-pressed', 'true'),
-    expect(hex).toHaveValue('#FF0033'),
-    expect(played).toHaveCSS('background-color', CRIMSON),
-  ])
-  await initial()
-  await classic.click()
-  await expect(played).toHaveCSS('background-color', BLACK)
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await expect(played).toHaveCSS('background-color', YELLOW)
-  await page.reload()
-  await expect(classic).toHaveAttribute('aria-pressed', 'true')
-  await expect(played).toHaveCSS('background-color', YELLOW)
-  await custom.getByRole('button', { name: 'Reset custom appearance' }).click()
-  await initial()
-  await page.reload()
-  await initial()
-})
 
 test('configures presets, WCAG-AA custom colors, emoji/icon seek handles, web app icon, and Reset custom appearance', async ({ page, browserName }) => {
   test.setTimeout(120_000)
@@ -157,11 +130,12 @@ test('configures presets, WCAG-AA custom colors, emoji/icon seek handles, web ap
   await page.goto('/watch?v=dQw4w9WgXcQ')
   await expect(page.locator('.scrubber [data-seek-handle="icon"] svg')).toBeVisible({ timeout: 60_000 })
 
-  // 5. Reset restores Crimson, the seek handle and the original favicon and manifest while keeping the mode
+  // 5. Reset custom appearance clears custom tokens, restores seek handle & original favicon/manifest while keeping Mode
   await openAppearanceTab(page)
   const resetAppearance = page.locator('#custom-appearance')
   await resetAppearance.getByRole('button', { name: 'Reset custom appearance' }).click()
-  await expect(resetAppearance.getByRole('button', { name: 'Crimson' })).toHaveAttribute('aria-pressed', 'true')
+  const clearedAccent = await page.evaluate(() => document.documentElement.style.getPropertyValue('--accent'))
+  expect(clearedAccent).toBe('')
   await expect(resetAppearance.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(resetAppearance.locator('[data-handle-summary]')).toHaveText('Default')
   await expect(resetAppearance.locator('[data-icon-summary]')).toHaveText('Default')
@@ -169,7 +143,7 @@ test('configures presets, WCAG-AA custom colors, emoji/icon seek handles, web ap
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/app.webmanifest')
 })
 
-test('draws the watched line on a picture in the chosen color, and in Crimson by default on light and dark pages', async ({ page }) => {
+test('draws the watched line on a picture in the chosen color, and in yellow on a light and a dark page without one', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await openAppearanceTab(page)
   await page.locator('#custom-appearance').getByRole('button', { name: 'Emerald' }).click()
@@ -199,13 +173,13 @@ test('draws the watched line on a picture in the chosen color, and in Crimson by
   for (const colorScheme of ['dark', 'light'] as const) {
     await page.emulateMedia({ colorScheme })
     await expect(page.locator('html')).toHaveCSS('color-scheme', colorScheme)
-    await expect(gridFill).toHaveCSS('background-color', CRIMSON)
-    await expect(compactFill).toHaveCSS('background-color', CRIMSON)
+    await expect(gridFill).toHaveCSS('background-color', YELLOW)
+    await expect(compactFill).toHaveCSS('background-color', YELLOW)
   }
 })
 
-test('draws the played line in Crimson in every picture of a player in Settings on a light page', async ({ page }) => {
-  const played = (selector: string) => expect(page.locator(selector)).toHaveCSS('background-color', CRIMSON)
+test('draws the played line in red in every picture of a player in Settings on a light page', async ({ page }) => {
+  const played = (selector: string) => expect(page.locator(selector)).toHaveCSS('background-color', RED)
   await page.goto('/settings?section=player')
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
   await played('.player-preview .played')
@@ -213,7 +187,7 @@ test('draws the played line in Crimson in every picture of a player in Settings 
   const dialog = page.getByRole('dialog', { name: 'Customize player' })
   await played('[role="dialog"] .player .played')
   await dialog.getByRole('button', { name: 'Fullscreen actions' }).click()
-  expect(await dialog.locator('.sample').evaluate(sample => getComputedStyle(sample, '::after').backgroundImage)).toContain(CRIMSON)
+  expect(await dialog.locator('.sample').evaluate(sample => getComputedStyle(sample, '::after').backgroundImage)).toContain(RED)
   await page.goto('/settings?section=playback')
   await played('[data-ambient-preview="true"] .mini-played')
   await page.goto('/settings?section=appearance')
@@ -230,6 +204,9 @@ test('draws the header mark in black on a light page, in yellow on a dark one, a
     await expect(page.locator('header svg.mark path').nth(1)).toHaveCSS('fill', sign)
   }
 
+  const line = custom.locator('.preview-played')
+  await expect(custom.getByRole('button', { name: 'Default', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(line).toHaveCSS('background-color', RED)
   await expectMark(YELLOW, BLACK)
   await page.emulateMedia({ colorScheme: 'light' })
   await expectMark(BLACK, YELLOW)
@@ -238,10 +215,12 @@ test('draws the header mark in black on a light page, in yellow on a dark one, a
   for (const [mode, tile] of [['Dark', 'rgb(16, 185, 129)'], ['Light', 'rgb(14, 167, 117)']] as const) {
     await page.getByRole('button', { name: mode, exact: true }).click()
     await expectMark(tile, 'rgb(15, 15, 15)')
+    await expect(line).toHaveCSS('background-color', 'rgb(58, 238, 178)')
   }
 
   await custom.getByRole('button', { name: 'Reset custom appearance' }).click()
   await expectMark(BLACK, YELLOW)
+  await expect(line).toHaveCSS('background-color', RED)
 })
 
 test('adapts settings accent preview player to light, dark, and live device color schemes', async ({ page }) => {
@@ -338,8 +317,7 @@ test('refreshes the browser favicon immediately when picking a custom theme acce
   const appleIcon = page.locator('link[rel="apple-touch-icon"]')
   await expect.poll(readFullIcons).toEqual([{ corner: 255 }, { sizes: '512x512', corner: 255 }])
 
-  await custom.getByRole('button', { name: 'Classic', exact: true }).click()
-  // In Classic only the default icon differs between a dark page and the browser's tab.
+  // With no custom color, only the default icon differs between a dark page and the browser's tab.
   await openWebAppIcon(custom)
   for (const iconLabel of ['Default icon', 'Dark icon', 'Light icon', 'Theme icon'] as const) {
     await custom.getByRole('button', { name: iconLabel, exact: true }).click()
@@ -462,7 +440,7 @@ test('organizes Settings into side-menu sections and previews all accent-affecte
 
   for (const mode of ['Dark', 'Light'] as const) {
     await main.getByRole('button', { name: mode, exact: true }).click()
-    await custom.getByRole('button', { name: 'Classic', exact: true }).click()
+    await custom.getByRole('button', { name: 'Default', exact: true }).click()
     const base = await readColors()
 
     await custom.getByRole('button', { name: 'Emerald', exact: true }).click()
@@ -513,13 +491,13 @@ test('unifies Theme controls, validates hex without breaking preview, keeps seco
   await expect(main.locator('[data-setting-target="theme"]')).toHaveCount(0)
   await expect(custom.getByRole('heading', { name: 'Theme', exact: true })).toBeVisible()
 
-  // Mode, 9 palette presets (Classic + 8 named presets), and Custom color picker + hex live inside Theme
+  // Mode, 9 palette presets (Default + 8 named presets), and Custom color picker + hex live inside Theme
   const modeField = custom.locator('[data-setting-target="theme-mode"]')
   for (const label of ['Device theme', 'Dark', 'Light']) {
     await expect(modeField.getByRole('button', { name: label, exact: true })).toBeVisible()
   }
   const paletteField = custom.locator('[data-setting-target="theme-palette"]')
-  const expectedPresets = ['Classic', 'Crimson', 'Ocean', 'Emerald', 'Amber', 'Violet', 'Rose', 'Teal', 'Cobalt']
+  const expectedPresets = ['Default', 'Crimson', 'Ocean', 'Emerald', 'Amber', 'Violet', 'Rose', 'Teal', 'Cobalt']
   await expect(paletteField.getByRole('button')).toHaveCount(9)
   for (const label of expectedPresets) {
     await expect(paletteField.getByRole('button', { name: label, exact: true })).toBeVisible()
@@ -560,20 +538,20 @@ test('unifies Theme controls, validates hex without breaking preview, keeps seco
   ).toBe(true)
   await page.setViewportSize({ width: 1440, height: 900 })
 
-  // Enter leaves the initial Crimson selection in place
+  // Pressing Enter on an untouched Default hex field leaves Default selected instead of switching to Crimson
   await custom.getByRole('button', { name: 'Light', exact: true }).click()
   const picker = custom.getByLabel('Custom primary color picker', { exact: true })
   const hexInput = custom.getByLabel('Custom primary color hex', { exact: true })
   await hexInput.press('Enter')
-  await expect(paletteField.getByRole('button', { name: 'Crimson', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(paletteField.getByRole('button', { name: 'Default', exact: true })).toHaveAttribute('aria-pressed', 'true')
 
   // Custom color picker and hex input sync; invalid hex leaves last valid preview color intact and Escape reverts
   await picker.fill('#2563eb')
   await expect(hexInput).toHaveValue('#2563EB')
   await expect(paletteField.getByRole('button', { name: 'Ocean', exact: true })).toHaveAttribute('aria-pressed', 'true')
 
-  // Sequential key-by-key typing from Classic completes 6-digit hex without 3-char shorthand hijacking at #256; Enter commits 3-digit shorthand
-  await paletteField.getByRole('button', { name: 'Classic', exact: true }).click()
+  // Sequential key-by-key typing from Default completes 6-digit hex without 3-char shorthand hijacking at #256; Enter commits 3-digit shorthand
+  await paletteField.getByRole('button', { name: 'Default', exact: true }).click()
   await hexInput.clear()
   await hexInput.pressSequentially('#2563eb')
   await expect(hexInput).toHaveValue('#2563EB')
@@ -629,7 +607,7 @@ test('unifies Theme controls, validates hex without breaking preview, keeps seco
   // Reset custom appearance keeps Light mode while resetting color, handle, and app icon; Undo restores them
   await custom.getByRole('button', { name: 'Reset custom appearance', exact: true }).click()
   await expect(modeField.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(paletteField.getByRole('button', { name: 'Crimson', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(paletteField.getByRole('button', { name: 'Default', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(seekDetails.locator('[data-handle-summary]')).toHaveText('Default')
   await expect(iconDetails.locator('[data-icon-summary]')).toHaveText('Default')
 

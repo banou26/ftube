@@ -393,7 +393,7 @@ const previewCss = css`
     inset: 0 auto 0 0;
     width: 44%;
     border-radius: 999px;
-    background: var(--brand);
+    background: var(--seek-color);
   }
 
   .mini-sponsor-segment {

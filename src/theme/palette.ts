@@ -6,17 +6,12 @@ export type ThemePreset = {
   color: string
 }
 
-/** FTube's mark and the Classic palette. */
+/** FTube's own two colors, for whoever has not chosen a theme color. */
 export const BRAND_YELLOW = '#ffc21a'
 export const BRAND_BLACK = '#161616'
 
-const CRIMSON: ThemePreset = { id: 'crimson', name: 'Crimson', color: '#ff0033' }
-
-// An absent preference follows the default. An explicit null keeps the original black and yellow palette.
-export const resolvedThemeColor = (choice: string | null | undefined) => choice === null ? undefined : choice ?? CRIMSON.color
-
 export const THEME_PRESETS: readonly ThemePreset[] = [
-  CRIMSON,
+  { id: 'crimson', name: 'Crimson', color: '#ff0033' },
   { id: 'ocean', name: 'Ocean', color: '#2563eb' },
   { id: 'emerald', name: 'Emerald', color: '#10b981' },
   { id: 'amber', name: 'Amber', color: '#d97706' },

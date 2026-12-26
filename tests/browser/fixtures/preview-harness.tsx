@@ -310,8 +310,6 @@ const solidSvgThumb = (hex: string, width: number, height: number) =>
  * (and a neutral gray control) for verifying thumbnail-adaptive hover tints.
  */
 export const mountHoverTints = () => {
-  // A neutral background isolates the tint that comes from the thumbnail.
-  updateSettings({ customThemeColor: null })
   document.getElementById('app')!.hidden = true
   const host = document.createElement('div')
   host.setAttribute('data-preview-harness', '')

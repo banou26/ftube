@@ -416,7 +416,7 @@ const style = css`
   }
 
   .played {
-    background: var(--brand);
+    background: var(--seek-color);
     transition: width var(--glide) linear;
   }
 
