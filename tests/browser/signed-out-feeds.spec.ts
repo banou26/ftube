@@ -170,6 +170,7 @@ test('keeps watch history import actions inside the signed-out prompt without ov
   await expect(main.getByRole('heading', { name: 'Watch history', level: 1, exact: true })).toBeVisible({ timeout: 90_000 })
   await expect(main.getByRole('heading', { name: 'Keep track of what you watch', level: 2, exact: true })).toBeVisible()
   const signInButton = main.getByRole('button', { name: 'Sign in', exact: true })
+  const pauseButton = main.getByRole('button', { name: 'Pause watch history', exact: true })
   const importButton = main.getByRole('button', { name: 'Import from YouTube on this browser', exact: true })
   await expect(signInButton).toBeVisible()
   await expect(importButton).toBeVisible()
@@ -184,6 +185,8 @@ test('keeps watch history import actions inside the signed-out prompt without ov
 
     await signInButton.focus()
     await expect(signInButton).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(pauseButton).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(importButton).toBeFocused()
   }
