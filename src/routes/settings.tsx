@@ -93,7 +93,6 @@ export const SettingsPage = () => {
   const searching = Boolean(query.trim())
   const Heading = compact && !directory ? 'h1' : 'h2'
   const results = searching ? searchSettings(query, {
-    extensionExposed: extension !== false,
     hasChannelHandle: Boolean(session.signedIn && session.handle),
     signedIn: usesAccount(),
   }) : []
@@ -109,9 +108,15 @@ export const SettingsPage = () => {
       setHighlight(0)
       setNavigation(value => value + 1)
     }
+    // Header links can change the target while Settings stays mounted. Opening a dialog adds only a history layer.
+    const onPush = () => {
+      if (location.pathname === '/settings' && !history.state?.layers) sync()
+    }
+    window.addEventListener('pushState', onPush)
     window.addEventListener('hashchange', sync)
     window.addEventListener('popstate', sync)
     return () => {
+      window.removeEventListener('pushState', onPush)
       window.removeEventListener('hashchange', sync)
       window.removeEventListener('popstate', sync)
     }

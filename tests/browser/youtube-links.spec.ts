@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './test'
 
 type HostState = 'off' | 'enabled' | 'denied' | 'revoked' | 'unavailable'
-type MockMode = 'ok' | 'granted' | 'partial' | 'denied' | 'dismissed' | 'changed'
+type MockMode = 'unavailable' | 'ok' | 'granted' | 'partial' | 'denied' | 'dismissed' | 'changed'
 
 const HOSTS = ['www.youtube.com', 'm.youtube.com'] as const
 const DESTINATION = 'https://ftube.fkn.app'
@@ -100,7 +100,7 @@ const installUrlHandlerBridge = async (
       }
       if (command.action === 'request') {
         if (mode === 'granted' || mode === 'partial') destination = command.input!.destination!
-        if (mode === 'dismissed' || mode === 'changed') {
+        if (mode === 'dismissed' || mode === 'changed' || mode === 'unavailable') {
           port.postMessage({ status: mode, hosts: [] })
           port.close()
           return
@@ -405,4 +405,28 @@ test('the header follows link choices made elsewhere without suggesting a change
     await expect(offer).toBeVisible()
   }
   expect(await requests(page)).toEqual([])
+})
+
+test.describe('the link shortcut on a touch screen', () => {
+  test.use({ hasTouch: true, viewport: { width: 800, height: 1100 } })
+
+  test('allows a retry after a failed request and leaves a dismissed choice alone', async ({ page }) => {
+    await blockExternal(page)
+    await installUrlHandlerBridge(page, { mode: 'unavailable' })
+    await page.clock.install()
+    await page.goto('/privacy')
+    const offer = headerOffer(page)
+    await offer.tap({ timeout: 30_000 })
+    await expect(page.getByText('The FKN extension did not answer. Try again.')).toBeVisible()
+    await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.setMode('dismissed'))
+    await offer.tap()
+    await expect(page.getByText('No changes made.')).toBeVisible()
+    await expect(offer).toHaveCount(0)
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Customize your player' })).toBeVisible()
+    for (let i = 0; i < 4; i++) {
+      await page.clock.fastForward(16_000)
+      await expect(offer).toHaveCount(0)
+    }
+    expect(await requests(page)).toHaveLength(2)
+  })
 })

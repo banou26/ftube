@@ -2,7 +2,7 @@ import type { SettingsSectionId } from './settings-sections'
 
 import { SETTINGS_SECTIONS, settingsHref } from './settings-sections'
 
-export type SettingsSearchCondition = 'extension-not-exposed' | 'signed-in-handle' | 'signed-out'
+export type SettingsSearchCondition = 'signed-in-handle' | 'signed-out'
 
 /** Catalog entry linking a searchable setting name and its synonyms to its section URL and DOM focus target. */
 export type SettingsSearchItem = {
@@ -17,7 +17,6 @@ export type SettingsSearchItem = {
 }
 
 export type SettingsSearchAvailability = {
-  extensionExposed?: boolean
   hasChannelHandle?: boolean
   signedIn?: boolean
 }
@@ -223,9 +222,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     ['settings-sync', 'Settings sync', 'fkn|account|devices|storage|cloud|backup|privacy|sign in to fkn'],
   ]),
   ...group('account', 'Browser extension', [
-    ['offer-extension', 'Offer the extension in the header', 'extension|relay|offer|header|connection|banner', {
-      condition: 'extension-not-exposed',
-    }],
+    ['offer-extension', 'Show tips in the header', 'extension|relay|offer|tips|features|rotate|header|connection|banner'],
     ['open-youtube-links', 'Open YouTube links in FTube', 'youtube|links|redirect|handler|open links|extension|youtube.com|www.youtube.com|m.youtube.com|browser|default'],
   ]),
   ...group('notifications', 'Channels', [
@@ -296,7 +293,6 @@ export const settingsSearchHref = (item: Pick<SettingsSearchItem, 'section' | 'i
 const normalize = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, ' ')
 
 const isAvailable = (item: SettingsSearchItem, availability: SettingsSearchAvailability): boolean => {
-  if (item.condition === 'extension-not-exposed' && availability.extensionExposed) return false
   if (item.condition === 'signed-in-handle' && !availability.hasChannelHandle) return false
   if (item.condition === 'signed-out' && availability.signedIn) return false
   return true

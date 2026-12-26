@@ -1,10 +1,12 @@
 import { css } from '@emotion/react'
-import { Link2, Zap } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { Gauge, Link2, Palette, SlidersHorizontal, Zap } from 'lucide-react'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { useLocation } from 'wouter'
 
 import { promptExtensionInstall } from '../engine/platform'
 import { readSignedIn } from '../engine/signed-in'
 import { watchedEarlier } from '../history/watched'
+import { settingsHref } from '../routes/settings-sections'
 import { getSettings, updateSettings, useSetting } from '../settings'
 import { signIn } from '../sign-in'
 import { useYoutubeLinks, YOUTUBE_LINK_HOSTS, YOUTUBE_LINK_REASON } from '../url-handlers'
@@ -65,9 +67,11 @@ const style = css`
   .pill {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 0.8rem;
+    width: 25rem;
     height: 3.6rem;
-    padding: 0 1.4rem;
+    padding: 0 1.2rem;
     border: none;
     border-radius: 1.8rem;
     background: var(--bg-chip);
@@ -77,11 +81,23 @@ const style = css`
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
-    transition: background 0.15s ease;
-    /* Arrives a beat after the page rather than with it: appearing in the same
-       frame as the header reads as a banner, appearing after it reads as an
-       aside. */
-    animation: notice-in 0.25s ease both;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pill {
+      transition: background 0.15s ease;
+      animation: notice-in 0.25s ease both;
+    }
+  }
+
+  .pill:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .pill:hover {
@@ -99,18 +115,27 @@ const style = css`
     }
   }
 
-  /* Icon only below this width: signed-out .end measures 599px with the labeled offer (2 * 599 + 716 = 1914px),
-     so keeping the text wider than this pushes the centered 68.4rem search track off the page center line. */
+  /* Keep the search box centered when the two sides have less than 60rem each. */
   @media (max-width: 1915px) {
-    .pill .label {
-      display: none;
+    .pill .label { display: none; }
+
+    .pill:is(:hover, :focus-visible) .label {
+      display: block;
+      pointer-events: none;
+      position: absolute;
+      top: calc(100% + 0.6rem);
+      padding: 0.6rem 0.9rem;
+      border-radius: 0.5rem;
+      color: var(--text-inverse);
+      background: var(--bg-inverse);
+      font-size: 1.2rem;
+      line-height: 1.4;
     }
 
     .pill {
       width: 4rem;
       height: 4rem;
       padding: 0;
-      justify-content: center;
       border-radius: 50%;
       background: transparent;
     }
@@ -126,66 +151,105 @@ const style = css`
   }
 `
 
-const INSTALL_LABEL = 'Faster with the FKN extension'
+const features = [
+  { label: 'Customize your player', icon: SlidersHorizontal, href: settingsHref('player', 'edit-player-layout') },
+  { label: 'Set speed by channel', icon: Gauge, href: settingsHref('playback', 'channel-speeds') },
+  { label: 'Pick an accent color', icon: Palette, href: settingsHref('appearance', 'custom-theme-color') },
+]
 
-export const ExtensionNotice = () => {
-  const extension = useExtensionExposed()
-  const suggest = useSetting('suggestExtension')
-  const links = useYoutubeLinks()
-  const [known] = useState(() => readSignedIn() || watchedEarlier())
-  const pendingRef = useRef(false)
+type Offer = { label: string, icon: typeof Zap, run: () => void }
 
-  // the dataset flag marks the request the way the rest of the app marks engine state, and is what the browser test asserts on
-  const install = useCallback(() => {
-    if (pendingRef.current) return
-    pendingRef.current = true
+const HeaderTips = ({ offer, busy }: { offer?: Offer, busy: boolean }) => {
+  const [, navigate] = useLocation()
+  const button = useRef<HTMLButtonElement>(null)
+  const [index, setIndex] = useState(0)
+  const tips = offer ? [offer, ...features] : features
+  const tip = tips[index]!
+  const Icon = tip.icon
+
+  useEffect(() => {
+    if (busy) return
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+    const timer = setInterval(() => {
+      const target = button.current
+      if (reducedMotion.matches || document.hidden || !target?.getClientRects().length) return
+      if (target.matches(':hover, :focus, :active')) return
+      setIndex(current => (current + 1) % tips.length)
+    }, 15_000)
+    return () => clearInterval(timer)
+  }, [busy, tips.length])
+
+  return (
+    <div css={style}>
+      <button
+        ref={button}
+        type='button'
+        className='pill'
+        aria-label={tip.label}
+        aria-disabled={busy || undefined}
+        onClick={() => {
+          if (busy) return
+          if ('href' in tip) navigate(tip.href)
+          else tip.run()
+        }}
+      >
+        <Icon size={18} strokeWidth={1.75} aria-hidden='true' />
+        <span className='label'>{tip.label}</span>
+      </button>
+    </div>
+  )
+}
+
+const WithExtension = () => {
+  const { supported, loading, summary, busy, runAction } = useYoutubeLinks()
+  const [dismissed, setDismissed] = useState(false)
+  if (loading) return null
+  const offer = supported && !dismissed && summary.status === 'ok' && summary.rows.every(row => row.state === 'off')
+  const enableLinks = async () => {
+    const feedback = await runAction('enable', YOUTUBE_LINK_HOSTS)
+    if (feedback?.status === 'dismissed') setDismissed(true)
+    if (feedback?.message) showToast(feedback.message)
+  }
+  return (
+    <HeaderTips
+      key={offer ? 'links' : 'features'}
+      offer={offer ? { label: YOUTUBE_LINK_REASON, icon: Link2, run: enableLinks } : undefined}
+      busy={busy}
+    />
+  )
+}
+
+const WithoutExtension = () => {
+  const [busy, setBusy] = useState(false)
+  const install = () => {
+    setBusy(true)
     document.documentElement.dataset.extensionPrompt = 'open'
-    const settle = () => {
-      pendingRef.current = false
-      delete document.documentElement.dataset.extensionPrompt
-    }
     void promptExtensionInstall().then(
       (installed) => {
-        settle()
         if (installed && !readSignedIn()) {
           showToast('FKN extension is ready.', { label: 'Sign in', onAction: signIn })
         }
       },
       (error: unknown) => {
-        settle()
         console.warn('[yt-client] the FKN install prompt could not be shown', error)
         window.open(EXTENSION_URL, '_blank', 'noreferrer')
       },
-    )
-  }, [])
-
-  const enableLinks = async () => {
-    const feedback = await links.runAction('enable', YOUTUBE_LINK_HOSTS)
-    if (feedback?.message) showToast(feedback.message)
+    ).finally(() => {
+      setBusy(false)
+      delete document.documentElement.dataset.extensionPrompt
+    })
   }
 
-  if (!suggest || extension === undefined) return null
-  if (extension) {
-    if (!links.supported || links.loading || links.summary.status !== 'ok' || !links.summary.rows.every(row => row.state === 'off')) return null
-  } else if (!known) return null
+  return <HeaderTips offer={{ label: 'Faster with the FKN extension', icon: Zap, run: install }} busy={busy} />
+}
 
-  const label = extension ? YOUTUBE_LINK_REASON : INSTALL_LABEL
-  const Icon = extension ? Link2 : Zap
-  return (
-    <div css={style}>
-      <button
-        type='button'
-        className='pill'
-        aria-label={label}
-        title={label}
-        disabled={extension && links.busy}
-        onClick={extension ? enableLinks : install}
-      >
-        <Icon size={18} strokeWidth={1.75} aria-hidden='true' />
-        <span className='label'>{label}</span>
-      </button>
-    </div>
-  )
+export const ExtensionNotice = () => {
+  const extension = useExtensionExposed()
+  const suggest = useSetting('suggestExtension')
+  const [known] = useState(() => readSignedIn() || watchedEarlier())
+
+  if (!suggest || extension === undefined) return null
+  return extension ? <WithExtension /> : known ? <WithoutExtension /> : null
 }
 
 export default ExtensionNotice

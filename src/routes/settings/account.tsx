@@ -110,10 +110,8 @@ export const AccountSettings = ({ settings, onUpdate, session, extension }: Pref
             </a>
           )}
         </div>
-        {extension === false && (
-          <CheckboxRow label='Offer the extension in the header' targetId='offer-extension' checked={settings.suggestExtension}
-            onChange={() => onUpdate({ suggestExtension: !settings.suggestExtension })} />
-        )}
+        <CheckboxRow label='Show tips in the header' targetId='offer-extension' checked={settings.suggestExtension}
+          onChange={() => onUpdate({ suggestExtension: !settings.suggestExtension })} />
         <YoutubeLinksSettings />
       </SettingsGroup>
     </>

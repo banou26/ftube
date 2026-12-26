@@ -128,7 +128,7 @@ export type Settings = PlayerProfileDraft & {
   hideShorts: boolean
   keyboardNavigation: boolean
   quickShareButton: boolean
-  // off for good once dismissed: an offer that keeps coming back after being declined is an ad
+  // The header tips share the original extension offer's opt-out.
   suggestExtension: boolean
   // a CACHE rather than a preference, and the live DOM signal always wins over it
   extensionSeen?: boolean

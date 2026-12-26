@@ -355,9 +355,9 @@ export const useYoutubeLinks = () => {
       const next = describeYoutubeLinkActionOutcome(action, result, support, targetHost)
       setFeedback(next.message ? next : undefined)
       if (result.status !== 'dismissed' && supported) await refresh()
-      return next
+      return { ...next, status: result.status }
     } catch {
-      const failure = { message: 'The FKN extension did not answer. Try again.' }
+      const failure = { status: 'unavailable' as const, message: 'The FKN extension did not answer. Try again.' }
       setFeedback(failure)
       return failure
     } finally {
