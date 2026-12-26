@@ -690,7 +690,7 @@ const style = css`
     border-color: transparent;
   }
 
-  @media (any-pointer: coarse) {
+  @media (hover: none), (any-pointer: coarse) {
     .row .remove { opacity: 1; }
   }
 

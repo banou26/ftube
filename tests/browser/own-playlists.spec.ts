@@ -35,6 +35,34 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
 })
 
+// hasTouch would also take the mouse away. Blink's pointer masks are none=1, coarse=2 and fine=4.
+for (const [device, pointers, hover] of [
+  ['a mouse and a touch screen', 'primaryPointerType=4,availablePointerTypes=6,primaryHoverType=2,availableHoverTypes=2', true],
+  ['no pointer', 'primaryPointerType=1,availablePointerTypes=1,primaryHoverType=1,availableHoverTypes=1', false],
+] as const) {
+  test(`shows Remove in Watch later and History with ${device}`, async ({ playwright, baseURL, browserName }) => {
+    test.skip(browserName !== 'chromium', 'These pointer combinations need Blink settings.')
+    const browser = await playwright.chromium.launch({ headless: true, args: ['--mute-audio', `--blink-settings=${pointers}`] })
+    try {
+      const page = await browser.newPage({ baseURL })
+      await page.route('https://**', route => route.abort())
+      await saved(page, { 'Watch later': BREAD })
+      expect(await page.evaluate(() => [matchMedia('(hover: hover)').matches, matchMedia('(any-pointer: coarse)').matches])).toEqual([hover, hover])
+      await page.evaluate(video => {
+        localStorage.setItem('yt-client:history', JSON.stringify({ deleted: {}, videos: [{ ...video, updatedAt: Date.now() }] }))
+      }, BREAD[0]!)
+      await page.goto('/playlist?list=WL')
+      await expect(button(page, 'Remove Rye from this playlist')).toHaveCSS('opacity', '1', { timeout: 15_000 })
+      await page.goto('/feed/history')
+      await expect(button(page, 'Remove Rye from watch history')).toHaveCSS('opacity', '1', { timeout: 15_000 })
+      const inset = await page.locator('main .entry').evaluate(entry => getComputedStyle(entry).getPropertyValue('--card-hover-inset').trim())
+      expect(inset).toBe(hover ? '' : '0')
+    } finally {
+      await browser.close()
+    }
+  })
+}
+
 test('signed out, a video goes to Watch later and to a new playlist from its menu (APP-2013)', async ({ page }) => {
   await installMockPlayback(page)
   await page.goto('/watch?v=dockvid0001')
