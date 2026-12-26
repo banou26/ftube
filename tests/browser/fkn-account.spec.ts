@@ -30,7 +30,20 @@ test('the More menu offers Sign in to FKN once FKN answered, and groups work sig
 
   releaseBroker()
   await dismissFknNotice(page)
-  await expect(page.getByRole('menuitem', { name: 'Sign in to FKN' })).toBeVisible({ timeout: 60_000 })
+  const login = page.getByRole('menuitem', { name: 'Sign in to FKN', exact: true })
+  await expect(login).toBeVisible({ timeout: 60_000 })
+  const mark = login.locator('svg[viewBox="0 -30.9 461.9 461.9"]')
+  await expect(mark).toBeVisible()
+  await expect(mark).toHaveAttribute('aria-hidden', 'true')
+  await expect(mark.locator('path')).toHaveCount(3)
+  const bannerMark = main.getByRole('button', { name: 'Sign in to FKN', exact: true }).locator('svg')
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    const orange = 'rgb(249, 170, 64)'
+    const ink = 'rgb(143, 90, 14)'
+    await expect(mark.locator('path').first()).toHaveCSS('fill', colorScheme === 'dark' ? orange : ink)
+    await expect(bannerMark.locator('path').first()).toHaveCSS('fill', colorScheme === 'dark' ? ink : orange)
+  }
   await expect(page.getByRole('menuitem', { name: /FKN/ })).toHaveCount(1)
   await page.keyboard.press('Escape')
 

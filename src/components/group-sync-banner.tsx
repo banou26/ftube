@@ -1,8 +1,9 @@
 import { css } from '@emotion/react'
-import { LockKeyholeOpen, LogIn, RefreshCw } from 'lucide-react'
+import { LockKeyholeOpen, RefreshCw } from 'lucide-react'
 import { useEffect } from 'preact/hooks'
 
 import { checkGroups, useGroupSyncStatus } from '../groups/sync-live'
+import { FknMark } from './fkn-mark'
 
 const style = css`
   display: flex;
@@ -87,7 +88,7 @@ export const GroupSyncBanner = ({ showWhenSynced = true }: { showWhenSynced?: bo
           disabled={sync.syncing}
           onClick={() => void lib.account.login().then(recheck, () => {})}
         >
-          <LogIn size={16} strokeWidth={1.5} />
+          <FknMark size={16} inverse />
           Sign in to FKN
         </button>
       </div>

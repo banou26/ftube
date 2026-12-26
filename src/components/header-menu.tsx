@@ -1,7 +1,7 @@
 import type { ThemePreference } from '../settings'
 
 import { css } from '@emotion/react'
-import { Keyboard, LogIn, LogOut, Moon } from 'lucide-react'
+import { Keyboard, LogOut, Moon } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { Account, Check, ChevronLeft, ChevronRight, Groups, More, Settings, Unlock } from './symbols'
@@ -13,6 +13,7 @@ import { useSession } from '../session'
 import { updateSettings, useSetting } from '../settings'
 import { signIn } from '../sign-in'
 import { useExtensionExposed } from './extension-notice'
+import { FknMark } from './fkn-mark'
 import { useBackCloses } from './ui/back-closes'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
@@ -61,7 +62,7 @@ const recheck = () => void checkGroups().catch(() => {})
 // login() and unlock() raise FKN's own card, so each is called straight from the click
 const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
   if (!signedIn) {
-    return <MenuItem icon={LogIn} label='Sign in to FKN' onSelect={() => void lib.account.login().then(recheck, () => {})} />
+    return <MenuItem icon={FknMark} label='Sign in to FKN' onSelect={() => void lib.account.login().then(recheck, () => {})} />
   }
   return (
     <>
@@ -83,7 +84,6 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
   const settingsChord = chordForRoute('/settings')
   const fkn = useFkn()
   const session = useSession()
-  // the header has the button for the others (HeaderAccount)
   const signInHere = !useExtensionExposed() && !readSignedIn() && !session.signedIn
   const panelRef = useRef<HTMLDivElement>(null)
   const shown = useRef(view)
