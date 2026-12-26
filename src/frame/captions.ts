@@ -131,20 +131,6 @@ export const languageMatches = (candidate: string | undefined, target: string | 
   return !leftSub || !rightSub
 }
 
-/** Infers the video's spoken language from original/first audio tracks or ASR caption tracks. */
-export const detectVideoLanguage = (
-  audioTracks: readonly Pick<AudioTrack, 'language' | 'original'>[],
-  captionTracks: readonly CaptionTrack[],
-): string | undefined => {
-  const originalAudio = audioTracks.find((track) => track.original && normalizeLanguageCode(track.language))
-  if (originalAudio) return normalizeLanguageCode(originalAudio.language)
-  const firstAudio = audioTracks.find((track) => normalizeLanguageCode(track.language))
-  if (firstAudio) return normalizeLanguageCode(firstAudio.language)
-  const asr = captionTracks.find((track) => track.auto && normalizeLanguageCode(track.languageCode))
-  if (asr) return normalizeLanguageCode(asr.languageCode)
-  return undefined
-}
-
 export const preferredTrack = <Track extends Pick<CaptionTrack, 'languageCode' | 'auto'>>(tracks: Track[], language: string | undefined) => {
   if (tracks.length === 0) return undefined
   const rank = (track: Track) => (track.auto ? 1 : 0)
@@ -171,6 +157,15 @@ export const preferredVoice = (tracks: readonly AudioTrack[], language: string |
     : undefined
   return picked?.track ?? tracks.find((track) => track.original) ?? tracks.find((track) => !track.autoDubbed) ?? tracks[0]
 }
+
+/** Infers the language a video is heard in: that of the voice it opens in, else of its automatic captions. */
+export const detectVideoLanguage = (
+  audioTracks: readonly AudioTrack[],
+  captionTracks: readonly CaptionTrack[],
+  audioLanguage?: string,
+): string | undefined =>
+  normalizeLanguageCode(preferredVoice(audioTracks, audioLanguage)?.language)
+  ?? normalizeLanguageCode(captionTracks.find((track) => track.auto && normalizeLanguageCode(track.languageCode))?.languageCode)
 
 /** The track captions turn on with when no language was picked: the one YouTube recommends, else one in the browser's language, else the first listed. */
 export const defaultTrack = (tracks: CaptionTrack[], browserLanguage: string | undefined) =>

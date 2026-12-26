@@ -53,7 +53,7 @@ const previewCaption = (tracks: CaptionTrack[]) =>
 // Preview autoplay respects video-language subtitle skip preferences alongside preferred language.
 const startingPreviewCaption = (tracks: CaptionTrack[], audioTracks: readonly AudioTrack[]) => {
   const currentSettings = getSettings()
-  const videoLanguage = detectVideoLanguage(audioTracks, tracks)
+  const videoLanguage = detectVideoLanguage(audioTracks, tracks, currentSettings.audioLanguage)
   if (videoLanguage && currentSettings.captionsSkipLanguages.some((entry) => languageMatches(videoLanguage, entry))) {
     return undefined
   }

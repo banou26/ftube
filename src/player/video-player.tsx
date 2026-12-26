@@ -1488,8 +1488,9 @@ const VideoPlayer = (
       } else if (latestEmbed?.chromeless || latestEmbed?.isolateSettings) {
         wanted = undefined
       } else {
-        const videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks)
-        wanted = startingCaption(controller.captionTracks, controller.translationLanguages, getSettings(), navigator.language, videoLanguage)
+        const current = getSettings()
+        const videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks, current.audioLanguage)
+        wanted = startingCaption(controller.captionTracks, controller.translationLanguages, current, navigator.language, videoLanguage)
       }
       captionRef.current = wanted
       setCaption(wanted)
@@ -1594,7 +1595,7 @@ const VideoPlayer = (
         setStableVolume(next.stableVolume)
         void selectAudioRef.current?.(audioTrackIdRef.current, next.stableVolume).catch(() => {})
       }
-      const videoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current)
+      const videoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current, next.audioLanguage)
       const sync = planPlayerSettingsSync(prev, next, {
         hasCaption: Boolean(captionRef.current),
         selfWrite: selfCaptionWriteRef.current,
@@ -1621,7 +1622,7 @@ const VideoPlayer = (
         setCaption(undefined)
         void selectCaptionRef.current?.(undefined).catch(() => {})
       } else if (sync.captionAction === 'enable-default' || sync.captionAction === 'refresh') {
-        const videoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current)
+        const videoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current, next.audioLanguage)
         const wanted = startingCaption(captionTracksRef.current, translationLanguagesRef.current, next, navigator.language, videoLanguage)
         if (wanted) {
           captionRef.current = wanted

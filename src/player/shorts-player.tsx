@@ -759,7 +759,7 @@ const ShortsPlayer = (
     setPaused(false)
     controller.player.configure({ streaming: { bufferingGoal: ACTIVE_BUFFER_GOAL } })
     manualCaptionRef.current = false
-    const videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks)
+    const videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks, settings.audioLanguage)
     const wanted = startingCaption(controller.captionTracks, controller.translationLanguages, settings, navigator.language, videoLanguage)
     captionRef.current = wanted
     setCaption(wanted)
@@ -972,7 +972,7 @@ const ShortsPlayer = (
     const unsubscribe = subscribeSettings((next) => {
       const prev = lastSettingsRef.current
       lastSettingsRef.current = next
-      const detectedVideoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current)
+      const detectedVideoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current, next.audioLanguage)
       const sync = planPlayerSettingsSync(prev, next, {
         hasCaption: Boolean(captionRef.current),
         selfWrite: selfCaptionWriteRef.current,
@@ -1004,7 +1004,7 @@ const ShortsPlayer = (
         setCaption(undefined)
         void controller?.selectCaption(undefined).catch(() => {})
       } else if (sync.captionAction === 'enable-default' || sync.captionAction === 'refresh') {
-        const videoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current)
+        const videoLanguage = detectVideoLanguage(audioTracksRef.current, captionTracksRef.current, next.audioLanguage)
         const wanted = startingCaption(captionTracksRef.current, translationLanguagesRef.current, next, navigator.language, videoLanguage)
         if (wanted) {
           captionRef.current = wanted

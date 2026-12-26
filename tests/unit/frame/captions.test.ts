@@ -6,6 +6,12 @@ import { describe, expect, it } from 'vite-plus/test'
 import { captionControlCopy, captionLabel, captionToTurnOn, COMMON_CAPTION_LANGUAGES, defaultTrack, detectVideoLanguage, json3ToWebVtt, languageMatches, normalizeLanguageCode, ORIGINAL_VOICE, parseCaptionTracks, parseJson3, parseTranslationLanguages, preferredCaption, preferredTrack, preferredVoice, signedTextUrl, startingCaption, timedTextUrl } from '../../../src/frame/captions'
 import answers from '../fixtures/caption-advice.json'
 
+// YouTube's ids end in what made the voice: 4 is the creator's own, 3 a dub, 10 an automatic one
+const voice = (id: string): AudioTrack => {
+  const [language, made] = id.split('.')
+  return { id, label: id, language, original: made === '4', autoDubbed: made === '10', hasDrc: false }
+}
+
 // youtubei.js parses `name` into a Text node, so the label arrives as an object
 const TRACKLIST = {
   caption_tracks: [
@@ -382,19 +388,12 @@ describe('subtitle language preferences and video-language skipping', () => {
     expect(languageMatches('fr', 'de')).toBe(false)
   })
 
-  it('detects video language from original audio, first audio, or ASR caption tracks without guessing from a single authored track', () => {
-    expect(detectVideoLanguage(
-      [
-        { language: 'en', original: false },
-        { language: 'ja', original: true },
-      ],
-      tracks,
-    )).toBe('ja')
-
-    expect(detectVideoLanguage(
-      [{ language: 'fr_FR', original: false }],
-      tracks,
-    )).toBe('fr-FR')
+  it('detects video language from the voice it opens in or ASR caption tracks without guessing from a single authored track', () => {
+    const voices = [voice('en.3'), voice('ja.4')]
+    expect(detectVideoLanguage(voices, tracks)).toBe('ja')
+    expect(detectVideoLanguage(voices, tracks, 'en-GB')).toBe('en')
+    expect(detectVideoLanguage(voices, tracks, 'fr')).toBe('ja')
+    expect(detectVideoLanguage([voice('fr_FR.3')], tracks)).toBe('fr-FR')
 
     expect(detectVideoLanguage([], tracks)).toBe('en')
     // A single authored subtitle track (e.g. English subs on a Japanese video with untagged audio) must not be guessed as the video's spoken language.
@@ -423,11 +422,6 @@ describe('subtitle language preferences and video-language skipping', () => {
 })
 
 describe('the voice a video plays in', () => {
-  // YouTube's ids end in what made the voice: 4 is the creator's own, 3 a dub, 10 an automatic one
-  const voice = (id: string): AudioTrack => {
-    const [language, made] = id.split('.')
-    return { id, label: id, language, original: made === '4', autoDubbed: made === '10', hasDrc: false }
-  }
   const voices = ['en-US.4', 'de-AT.10', 'de-DE.3', 'es.3', 'es-419.3', 'hi.10', 'pt-BR.3'].map(voice)
 
   it.each([

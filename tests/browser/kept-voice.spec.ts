@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import type { AudioTrack, DownloadFormatOption } from '../../src/frame/protocol'
+import type { Settings } from '../../src/settings'
 
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
@@ -15,9 +16,9 @@ const VOICES = [
   voice('en-US.4', 'English (US) original'), voice('de-DE.3', 'German (DE)'), voice('es-US.10', 'Spanish (US)'), voice('en-US.2', 'English (US) descriptive'),
 ]
 
-const pickedBefore = (page: Page, audioLanguage: string) => page.addInitScript((language) => {
-  if (window === top) localStorage.setItem('yt-client:settings', JSON.stringify({ audioLanguage: language }))
-}, audioLanguage)
+const withSettings = (page: Page, settings: Partial<Settings>) => page.addInitScript((settings) => {
+  if (window === top) localStorage.setItem('yt-client:settings', JSON.stringify(settings))
+}, settings)
 
 const kept = (page: Page) =>
   page.evaluate(() => (JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}') as { audioLanguage?: string }).audioLanguage)
@@ -63,7 +64,7 @@ test('a voice picked in the player is kept, and one picked in Settings is heard 
 })
 
 test('an embed opens in the creator\'s voice whatever was picked here, and keeps its own pick to itself', async ({ page }) => {
-  await pickedBefore(page, 'de')
+  await withSettings(page, { audioLanguage: 'de' })
   await installMockPlayback(page, { audioTracks: VOICES })
   await installEngineHook(page, () => ({
     call: ({ method, args, next }) => {
@@ -96,7 +97,7 @@ test('a voice picked in a Short is heard in the next one too, which has opened a
 })
 
 test('the download window opens on the voice picked before', async ({ page }) => {
-  await pickedBefore(page, 'de')
+  await withSettings(page, { audioLanguage: 'de' })
   await installMockPlayback(page, { audioTracks: VOICES })
   await installEngineHook(page, audioFormats => ({
     call: ({ method, args, next }) => method === 'downloadFormats'
@@ -113,3 +114,17 @@ test('the download window opens on the voice picked before', async ({ page }) =>
   await page.getByRole('button', { name: 'Download', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Download' }).getByLabel('Audio language').locator('option:checked')).toHaveText('German (DE)')
 })
+
+for (const [what, address] of [['video', '/watch?v=dockvid0001'], ['Short', '/shorts/shortvid001']] as const) {
+  test(`a ${what} heard in a dub starts without captions where that language needs none`, async ({ page }) => {
+    const captions = { captionsChosen: true, captionsEnabled: true, captionsLanguage: 'en', audioLanguage: 'de' }
+    await (what === 'Short' ? setupShortsRoutes : installMockPlayback)(page, { audioTracks: VOICES })
+    for (const [skipped, captioned] of [['en', 1], ['de', 0]] as const) {
+      await withSettings(page, { ...captions, captionsSkipLanguages: [skipped] })
+      await page.goto(address)
+      const video = page.locator('video').first()
+      await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(0)
+      await expect(page.locator('video[data-caption-track="en-cap"]')).toHaveCount(captioned)
+    }
+  })
+}
