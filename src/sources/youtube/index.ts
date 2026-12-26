@@ -1351,7 +1351,9 @@ export const createYoutubeSource = (
       paceFeed(() => actions.execute(UPLOADS_LIST, { browseId: listOf(everyKind ? 'UU' : 'UULF'), parse: true })),
       everyKind ? paceFeed(() => actions.execute(SHORTS_LIST, { browseId: listOf('UUSH') })).then(({ data }) => shortsOf(data)) : undefined,
     ])
-    const videos = (memo?.get('LockupView') ?? []).flatMap((node) => normalizeLockupVideo(node) ?? [])
+    let videos = (memo?.get('LockupView') ?? []).flatMap((node) => normalizeLockupVideo(node) ?? [])
+    // of a channel with nothing but Shorts that list is a grid of them, which tells the age of none
+    if (videos.length === 0 && shorts?.size) videos = await videosNow([...shorts].slice(0, FEED_LENGTH))
     if (videos.length === 0 && !alerts) throw new Error(`youtube: no list of what ${channelId} uploads`)
     const now = Date.now()
     const uploads = videos.flatMap((video) => {

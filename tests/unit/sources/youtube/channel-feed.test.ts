@@ -343,6 +343,21 @@ describe('channelUploads', () => {
     expect(videos[3]?.thumbnail).toBe('https://i.ytimg.com/vi_webp/aAbSWX4KpUI/hq720.webp')
   })
 
+  it('dates the Shorts of a channel that has nothing else by a list made of them', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 11, 26, 12, 0, 0))
+    const asked: unknown[] = []
+    const source = sourceWith(feedsDown, async (endpoint, args) => {
+      asked.push(args)
+      if (endpoint.startsWith('/next?')) return madeList
+      const { browseId } = args as { browseId: string }
+      return browseId === 'VLTLGGmade' ? uploadsList() : browseId.startsWith('VLUUSH') ? shortsList : Parser.parseResponse({} as never)
+    })
+    const videos = await source.channelUploads(CHANNEL, false, true)
+    expect(asked.slice(2)).toEqual([{ videoId: 'aAbSWX4KpUI', params: expect.any(String) }, { browseId: 'VLTLGGmade', parse: true }])
+    expect(videos.map(({ id, isShort, publishedAt }) => [id, isShort, publishedAt])).toEqual([['aAbSWX4KpUI', true, '2026-12-24T12:00:00.000Z']])
+  })
+
   it('has no more of a list than of a feed', async () => {
     const source = sourceWith(feedsDown, async () => uploadsList(5))
     await expect(source.channelUploads(CHANNEL)).resolves.toHaveLength(15)
