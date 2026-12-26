@@ -32,7 +32,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const player = (clientWidth: number, clientHeight: number) =>
   Object.assign(new EventTarget(), {
-    clientWidth, clientHeight, ownerDocument: document, getVideoPlaybackQuality: () => ({ totalVideoFrames: 0, droppedVideoFrames: 0 }),
+    clientWidth, clientHeight, playbackRate: 1, ownerDocument: document, getVideoPlaybackQuality: () => ({ totalVideoFrames: 0, droppedVideoFrames: 0 }),
   }) as unknown as HTMLVideoElement
 const auto = (variants: object[], video?: HTMLVideoElement) => {
   const manager = create()
@@ -53,17 +53,56 @@ it('takes the picture that fills the video, whatever bars are beside it, and fol
   expect(height()).toBe(360)
 })
 
-it('takes smaller pictures, one step at a time, while the computer loses a good part of them', () => {
-  const video = player(1920, 1080)
-  const { height } = auto(sizes, video)
+const playing = (height: number, frameRate = 30) => {
+  const video = player(Math.round(height * 16 / 9), height)
+  const variants = sizes.map(size => ({ ...size, video: { ...size.video, frameRate } }))
+  const chooser = auto(variants, video)
   let totalVideoFrames = 0, droppedVideoFrames = 0
-  /** What Auto takes once `pictures` more of the size that is on the screen have played, of which the `lost` ones never showed. */
-  const after = (pictures: number, lost: number, videoHeight: number) => {
+  const after = (pictures: number, lost: number, videoHeight: number, playbackRate = 1) => {
     totalVideoFrames += pictures
     droppedVideoFrames += lost
-    Object.assign(video, { videoWidth: videoHeight * 16 / 9, videoHeight, getVideoPlaybackQuality: () => ({ totalVideoFrames, droppedVideoFrames }) })
-    return height()
+    Object.assign(video, {
+      videoWidth: Math.round(videoHeight * 16 / 9), videoHeight, playbackRate,
+      getVideoPlaybackQuality: () => ({ totalVideoFrames, droppedVideoFrames }),
+    })
+    return chooser.height()
   }
+  return { after, video, manager: chooser.manager }
+}
+
+it.each([1.5, 2])('keeps 720p at %sx on a 60 fps video and starts a clean sample on return', (rate) => {
+  const { after } = playing(720, 60)
+  expect(after(480, 0, 720)).toBe(720)
+  for (let i = 0; i < 8; i++) expect(after(480 * rate, 480 * (rate - 1), 720, rate)).toBe(720)
+  // The last high-speed frames are in the counters when normal speed first reports.
+  expect(after(480, 230, 720)).toBe(720)
+  expect(after(480, 0, 720)).toBe(720)
+  expect(after(480, 170, 720)).toBe(480)
+})
+
+it('keeps the normal 4K choice at double speed and ignores short bursts between Auto decisions', () => {
+  const { after, video, manager } = playing(2160, 60)
+  expect(after(300, 1, 2160)).toBe(2160)
+  video.playbackRate = 2
+  manager.playbackRateChanged(2)
+  Object.assign(video, { getVideoPlaybackQuality: () => ({ totalVideoFrames: 900, droppedVideoFrames: 301 }) })
+  video.playbackRate = 1
+  manager.playbackRateChanged(1)
+  expect(after(780, 300, 2160)).toBe(2160)
+  expect(after(960, 480, 2160, 2)).toBe(2160)
+})
+
+it('does not charge a smaller picture for frames still buffered at the previous size', () => {
+  const { after } = playing(720, 60)
+  expect(after(480, 0, 720)).toBe(720)
+  expect(after(480, 170, 720)).toBe(480)
+  expect(after(240, 100, 480)).toBe(480)
+  expect(after(240, 0, 480)).toBe(480)
+  expect(after(240, 100, 480)).toBe(360)
+})
+
+it('takes smaller pictures, one step at a time, while the computer loses a good part of them', () => {
+  const { after } = playing(1080)
   expect(after(240, 40, 1080)).toBe(1080)
   // too few of them to tell
   expect(after(40, 30, 1080)).toBe(1080)
@@ -75,6 +114,7 @@ it('takes smaller pictures, one step at a time, while the computer loses a good 
   expect(after(240, 200, 720)).toBe(720)
   Object.assign(document, { visibilityState: 'visible' })
   expect(after(240, 80, 720)).toBe(480)
+  expect(after(240, 240, 480)).toBe(480)
   expect(after(240, 240, 480)).toBe(360)
   expect(after(240, 240, 360)).toBe(360)
   // one goes back to a part in the larger size
