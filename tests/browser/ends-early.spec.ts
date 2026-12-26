@@ -15,6 +15,12 @@ const withoutWorkers = (page: Page, iPhone = false) => page.addInitScript((iPhon
   if (iPhone) Object.defineProperty(Navigator.prototype, 'standalone', { get: () => false })
 }, iPhone)
 
+/** As in Chrome where all cookies are blocked, for every site or for this one alone. */
+const keepsNothing = (page: Page, everySite: boolean) => page.addInitScript((everySite) => {
+  if (window === top) Object.defineProperty(window, 'localStorage', { get: () => { throw new DOMException('Access is denied for this document.', 'SecurityError') } })
+  if (everySite) ServiceWorkerContainer.prototype.register = () => Promise.reject(new DOMException('The user denied permission to use Service Worker.', 'NotSupportedError'))
+}, everySite)
+
 const open = async (page: Page, video: Parameters<typeof installMockPlayback>[1] = {}, path = '/watch?v=dockvid0001') => {
   await hideFknNotice(page)
   await installMockPlayback(page, video)
@@ -67,6 +73,12 @@ test('an iPhone\'s app is left for Safari, or by the link where it lets nothing 
   await expect(notice(page)).toHaveText('Videos stop within a minute in this appCopy link')
 })
 
+test('a browser that lets no site keep anything says so too, once FKN\'s page could not start', async ({ page }) => {
+  await keepsNothing(page, true)
+  await open(page)
+  await expect(notice(page)).toHaveText('Videos stop within a minute in this browserCopy link', { timeout: 60_000 })
+})
+
 test('the link of a party has its invite', async ({ page }) => {
   await withoutWorkers(page)
   await catchCopies(page)
@@ -108,6 +120,13 @@ test('nobody else reads of it', async ({ page, context }) => {
   await test.step('a browser that has them', async () => {
     await open(page)
     await expect(notice(page)).toHaveCount(0)
+  })
+  await test.step('one that keeps nothing for this site alone', async () => {
+    const other = await context.newPage()
+    await keepsNothing(other, false)
+    await open(other)
+    await expect(notice(other)).toHaveCount(0)
+    await other.close()
   })
   await test.step('one with FKN\'s extension', async () => {
     const other = await context.newPage()

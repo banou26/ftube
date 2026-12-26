@@ -506,7 +506,7 @@ const ShortsPlayer = (
   const [refusal, setRefusal] = useState<string | undefined>(undefined)
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
-  const [endsSoon, setEndsSoon] = useState(false)
+  const [canEndEarly, setCanEndEarly] = useState(false)
   const [paused, setPaused] = useState(false)
   // it plays and has nothing more to show
   const [starved, setStarved] = useState(false)
@@ -605,7 +605,7 @@ const ShortsPlayer = (
     setStatus('')
     setRefusal(undefined)
     setAutoMuted(false)
-    setEndsSoon(false)
+    setCanEndEarly(false)
     setCaptionTracks([])
     setTranslationLanguages([])
     setCaption(undefined)
@@ -692,7 +692,7 @@ const ShortsPlayer = (
       setAudioTracks(controller.audioTracks)
       setAudioTrackId(controller.audioTrackId)
       selectAudioRef.current = controller.selectAudio
-      setEndsSoon(video.duration > 60 && endsEarly())
+      setCanEndEarly(video.duration > 60)
       setReady(true)
       onFrame()
     })().catch(fail)
@@ -1506,7 +1506,7 @@ const ShortsPlayer = (
           </div>
         )
         : undefined}
-      {active && endsSoon && !visibleStatus
+      {active && canEndEarly && !visibleStatus
         ? <EndsEarly link={() => linkHere(videoId, true)} className={autoMuted ? 'shorts below' : 'shorts'} />
         : undefined}
       {active && autoMuted && !visibleStatus && videoRef.current

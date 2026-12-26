@@ -133,8 +133,8 @@ export const createAgentHost = ({
 
   const fail = (error: unknown) => {
     dropAgent()
-    setState('failed')
     failures++
+    setState('failed')
     retryAt = now() + Math.min(RETRY_MS * 2 ** (failures - 1), RETRY_MAX_MS)
     for (const request of queued.splice(0)) answerBridge(request.id, AGENT_UNAVAILABLE)
     console.warn('[yt-client] the FKN page is unavailable until it attaches again:', error instanceof Error ? error.message : String(error))
@@ -157,8 +157,8 @@ export const createAgentHost = ({
 
   const take = (port: MessagePort) => {
     agent = port
-    setState('ready')
     failures = 0
+    setState('ready')
     unanswered = undefined
     graceProbed = false
     lastForegroundRetry = Number.NEGATIVE_INFINITY
@@ -364,6 +364,7 @@ export const createAgentHost = ({
     keepSignIn,
     onInstalled,
     isInstalled: () => state === 'ready',
+    isFailing: () => failures > 0,
     isAwaitingConsent: () => awaitingConsent,
     onConsentWait,
     getState: () => state,
@@ -471,6 +472,9 @@ export const isAgentAwaitingConsent = () => Boolean(host?.isAwaitingConsent())
 
 /** Returns whether the active agent host has finished installing in the engine frame. */
 export const isAgentInstalled = () => Boolean(host?.isInstalled())
+
+/** Returns whether the FKN page of the active agent host failed to start and has not started since, a new try of it included. */
+export const isAgentFailing = () => Boolean(host?.isFailing())
 
 /** Returns the current lifecycle state of the active agent host, or `'idle'` before startup. */
 export const getAgentState = (): AgentHostState => host?.getState() ?? 'idle'

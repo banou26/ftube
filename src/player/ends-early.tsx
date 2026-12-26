@@ -3,9 +3,11 @@ import type { ClipRange } from './clips'
 
 import { css } from '@emotion/react'
 import { X } from 'lucide-react'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 
+import { browserStorage } from '../account/kept'
 import { showToast } from '../components/ui/toast'
+import { isAgentFailing, onAgentState } from '../engine/agent-host'
 import { loadedLib } from '../engine/platform'
 import { FTUBE_ORIGIN, partyOrigin } from '../origins'
 import { party } from '../party'
@@ -24,11 +26,15 @@ export const ENDS_EARLY = `Videos stop within a minute in this ${IN_APP ? 'app' 
 
 /**
  * Whether YouTube gives no more than the first minute of a video here, which is not so for a live stream: FKN answers its check
- * with a service worker. The window of an iPhone's app has none, nor have Mullvad Browser and Tor Browser (measured 2026-12-26).
+ * with a service worker. The window of an iPhone's app has none, nor have Mullvad Browser and Tor Browser, and Chrome gives FKN's
+ * page none where no site may keep anything (measured 2026-12-26). Where only this one may not, FKN's page starts.
  * In a frame it is for the page around it to say so.
  */
 export const endsEarly = () =>
-  window.parent === window && !navigator.serviceWorker && typeof WebAssembly !== 'undefined' && !loadedLib()?.isExtensionExposed()
+  window.parent === window
+  && (!navigator.serviceWorker || (!browserStorage() && isAgentFailing()))
+  && typeof WebAssembly !== 'undefined'
+  && !loadedLib()?.isExtensionExposed()
 
 /** The address that leads elsewhere to what plays here: the party's with its invite, or the video's at its moment. */
 export const linkHere = (videoId: string, isShort: boolean, at: { list?: string, clip?: ClipRange, t?: number } = {}) => {
@@ -162,10 +168,12 @@ const style = css`
 
 let closed = false
 
-/** Says it over a video that plays, until it is closed once. */
+/** Says so over a video of more than a minute, where it `endsEarly`, until it is closed once. */
 export const EndsEarly = ({ link, className }: { link: () => string, className?: string }) => {
   const [shown, setShown] = useState(!closed)
-  if (!shown) return null
+  const [early, setEarly] = useState(endsEarly)
+  useEffect(() => onAgentState(() => setEarly(endsEarly())), [])
+  if (!shown || !early) return null
   return (
     <div css={style} className={className} role='status' onClick={(event: MouseEvent) => event.stopPropagation()}>
       <span>{ENDS_EARLY}</span>

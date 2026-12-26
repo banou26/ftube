@@ -667,7 +667,7 @@ const VideoPlayer = (
   }, [status, refusal])
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
-  const [endsSoon, setEndsSoon] = useState(false)
+  const [canEndEarly, setCanEndEarly] = useState(false)
   // the browser starts nothing by itself, so the video stands as before its first frame until it is pressed
   const [startsOnPress, setStartsOnPress] = useState(false)
   const [player, setPlayer] = useState<shaka.Player | undefined>(undefined)
@@ -1310,7 +1310,7 @@ const VideoPlayer = (
     setStatus('')
     setAutoMuted(false)
     setStartsOnPress(false)
-    setEndsSoon(false)
+    setCanEndEarly(false)
     const shakaModule = warmShaka()
     void shakaModule.catch(() => {})
     void (async () => {
@@ -1462,7 +1462,7 @@ const VideoPlayer = (
       setHdrTrackIds(controller.hdrTrackIds)
       setStoryboards(controller.storyboards)
       setLengthSeconds(controller.lengthSeconds)
-      setEndsSoon(!fromDevice && !controller.isLive && video.duration > 60 && endsEarly())
+      setCanEndEarly(!fromDevice && !controller.isLive && video.duration > 60)
       if (!isEmbed && getPlayerSession().videoId === videoId) setPlayerStoryboards(controller.storyboards)
       setIsLive(controller.isLive)
       selectQualityRef.current = controller.selectQuality
@@ -2530,7 +2530,7 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {!isChromeless && endsSoon && !docked && !inDocumentPip && !status && !refusal
+      {!isChromeless && canEndEarly && !docked && !inDocumentPip && !status && !refusal
         ? <EndsEarly link={linkElsewhere} className={autoMuted ? 'below' : undefined} />
         : undefined}
       {!isChromeless && (!embed || embed.showControls) && video && autoMuted && !docked && !inDocumentPip && !status && !refusal

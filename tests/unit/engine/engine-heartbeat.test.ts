@@ -312,7 +312,10 @@ describe('the engine page heartbeat', () => {
       source: AGENT_SOURCE,
       publish: () => {},
     })
+    const states: [string, boolean][] = []
+    host.onState(state => { states.push([state, host.isFailing()]) })
     const bridge = bridgeOf(host)
+    expect(host.isFailing()).toBe(false)
     await expect(bridge.call('create', CHALLENGE)).rejects.toThrow(AGENT_UNAVAILABLE)
     expect(attaches).toBe(1)
 
@@ -331,6 +334,8 @@ describe('the engine page heartbeat', () => {
     vi.setSystemTime(Date.now() + RETRY_MS)
     expect((await mintThrough(bridge, 'video-1')).token).toBe(mintedBy('page-1', 'video-1'))
     expect(attaches).toBe(3)
+    // whoever hears of a state knows with it whether the page ever came up
+    expect(states).toEqual([['failed', true], ['attaching', true], ['failed', true], ['attaching', true], ['ready', false]])
   })
 
   it('after a failed attach, the next engine generation attaches again once the backoff passed', async () => {
