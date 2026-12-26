@@ -19,6 +19,7 @@ import { closeDownloadDialog, formatBytes, pickDefaultAudioForVideo, startVideoD
 import { estimateTrimmedBytes, formatClipLabel, formatTimestamp, isFullRange } from '../downloads/trim'
 import { startEngine } from '../engine/client'
 import { audioTracksOf } from '../frame/formats'
+import { playbackRefusal } from '../frame/protocol'
 import { qualityTierHeight } from '../frame/quality-tier'
 import { canKeep } from '../offline/files'
 import { keepVideo } from '../offline/keep'
@@ -354,7 +355,7 @@ export const DownloadDialog = (
         if (result.videoFormats.length === 0 && result.audioFormats.length > 0) setMode('audio')
       } catch (err) {
         if (!active) return
-        const message = err instanceof Error ? err.message.replace(/^youtube:\s*/i, '') : String(err)
+        const message = playbackRefusal(err)?.title ?? (err instanceof Error ? err.message.replace(/^youtube:\s*/i, '') : String(err))
         setError(message)
       } finally {
         if (active) setLoading(false)

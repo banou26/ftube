@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import type { DownloadFormatsResult } from '../../src/frame/protocol'
 
+import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, plainTest as test, test as madeUp } from './test'
@@ -186,6 +187,17 @@ madeUp('opens the Download dialog from a video card menu', async ({ page }) => {
   await expect(dialog.getByLabel('Video quality')).toBeVisible()
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(dialog).toBeHidden()
+})
+
+madeUp('says in words why a video that YouTube refuses has nothing to download', async ({ page }) => {
+  await installMockPlayback(page)
+  await installEngineHook(page, reply => ({
+    call: ({ method, args, next }) => method === 'downloadFormats' ? Promise.reject(new Error(reply)) : next(...args),
+  }), PLAYBACK_REFUSED + JSON.stringify({ status: 'LOGIN_REQUIRED', title: 'Private video', signIn: true, final: true }))
+  await page.goto('/results?search_query=test')
+  await page.locator('article').getByRole('button', { name: /^More actions for / }).first().click()
+  await page.getByRole('menuitem', { name: 'Download' }).click()
+  await expect(page.getByRole('dialog', { name: 'Download' }).locator('.state')).toHaveText('Could not load formats: Private videoRetry')
 })
 
 test('crops a VOD video (MP4) and audio (M4A) download by start/end timestamps', async ({ page }) => {
