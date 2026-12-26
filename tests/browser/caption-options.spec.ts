@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { cueReader, holdOnCue } from './cues'
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, startCaptionsOff, test } from './test'
 
@@ -32,6 +33,14 @@ const shownTrack = (page: Page) => page.locator('video').evaluate((element) => {
 // fetches while still inspecting the real signed URL.
 const answerTranslations = async (page: Page, status: number, body: string) => {
   const asked: URL[] = []
+  // A slow startup can pause direct requests. The route below needs the direct path for
+  // both a manual selection and the saved language, which is requested during startup.
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => {
+      if (method === 'captionCues' && args[2]) localStorage.removeItem('yt-client:direct-skip-until')
+      return next(...args)
+    },
+  }))
   await page.route(url => url.hostname === 'www.youtube.com' && url.pathname === '/api/timedtext' && url.searchParams.has('tlang'), async (route) => {
     asked.push(new URL(route.request().url()))
     await route.fulfill({ status, body, headers: { 'access-control-allow-origin': '*' } })
@@ -109,12 +118,14 @@ test('the Subtitles list offers Auto-translate for a track on screen, and a pick
   expect(await remembered(page)).toBe('fr')
   await startPlayback(page, url)
   await expect.poll(async () => (await shownTrack(page))?.label, { timeout: 60_000 }).toBe('English >> French')
+  expect(await shownTrack(page)).toMatchObject({ language: 'fr', cues: [FRENCH] })
+  expect(asked).toHaveLength(2)
 })
 
 test('a refused Auto-translate keeps the captions on screen and named, and a remembered one opens on its track', async ({ page, baseURL }) => {
   test.setTimeout(300_000)
   const url = `${baseURL}${VIDEO}`
-  await answerTranslations(page, 429, 'Sorry...')
+  const asked = await answerTranslations(page, 429, 'Sorry...')
   await startPlayback(page, url)
   await page.locator('video').evaluate(video => (video as HTMLVideoElement).pause())
   await pickEnglish(page)
@@ -122,6 +133,7 @@ test('a refused Auto-translate keeps the captions on screen and named, and a rem
   await pickFrench(page)
 
   await expect(page.getByRole('status').getByText('Auto-translate is not available right now')).toBeVisible({ timeout: 30_000 })
+  expect(asked.length).toBeGreaterThan(0)
   expect(await shownTrack(page)).toStrictEqual(english)
   await page.getByRole('button', { name: 'Settings' }).click()
   await expect(subtitlesRow(page)).toHaveText('SubtitlesEnglish')
@@ -132,9 +144,11 @@ test('a refused Auto-translate keeps the captions on screen and named, and a rem
     ...JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}'),
     captionsLanguage: 'fr',
   })))
+  const beforeReload = asked.length
   await startPlayback(page, url)
   await expect.poll(async () => (await shownTrack(page))?.label, { timeout: 60_000 }).toBe('English')
   await expect.poll(async () => (await shownTrack(page))?.cues.length ?? 0, { timeout: 60_000 }).toBeGreaterThan(0)
+  expect(asked.length).toBeGreaterThan(beforeReload)
 })
 
 test('the Options panel restyles the captions, the look stays for the next visit, and Reset puts it back', async ({ page }) => {
