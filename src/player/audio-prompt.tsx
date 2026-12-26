@@ -37,6 +37,11 @@ const style = css`
     max-height: calc(100% - 7.2rem);
   }
 
+  /* the picture over the seek bar reaches up here on a phone */
+  [data-player-surface]:has(.scrubbing) & {
+    visibility: hidden;
+  }
+
   &.shorts {
     top: 7.2rem;
     left: 1.2rem;

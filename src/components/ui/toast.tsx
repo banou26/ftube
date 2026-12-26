@@ -124,6 +124,11 @@ const style = css`
     cursor: pointer;
   }
 
+  /* over the player's bar, 7.2rem high. Lead with * so Emotion keeps :fullscreen on the ancestor. */
+  *:fullscreen & {
+    bottom: calc(8.4rem + env(safe-area-inset-bottom, 0px));
+  }
+
   @media (max-width: 792px) {
     left: 1.2rem;
     right: 1.2rem;

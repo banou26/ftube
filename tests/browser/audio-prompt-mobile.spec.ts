@@ -367,6 +367,23 @@ test('the audio permission prompt leaves the title in sight in full screen', asy
   expect((await player.locator('[data-audio-prompt]').boundingBox())!.y).toBeGreaterThan(y + height)
 })
 
+test('the audio permission prompt leaves the picture over the seek bar free on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await installOfflineWatch(page)
+  await page.goto('/watch?v=dockvid0001')
+  const player = page.locator('[data-player-root]')
+  const prompt = player.locator('[data-audio-prompt]')
+  await expect(prompt).toBeVisible({ timeout: 30_000 })
+  await page.mouse.move(200, 150)
+  const { x, y, width, height } = (await player.locator('.scrubber').boundingBox())!
+  await page.mouse.move(x + width * 0.2, y + height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x + width * 0.3, y + height / 2, { steps: 4 })
+  await expect(prompt).toBeHidden()
+  await page.mouse.up()
+  await expect(prompt).toBeVisible()
+})
+
 test('pressing m unmutes and takes the audio permission prompt away', async ({ page }) => {
   await installOfflineWatch(page)
   await page.goto('/watch?v=dockvid0001')

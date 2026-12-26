@@ -172,6 +172,21 @@ test('shows the title, opens a grid of the related videos, and plays one in full
   await expect.poll(() => new URL(page.url()).searchParams.get('v')).toBe(picked)
 })
 
+test('a message in full screen leaves the player’s buttons free', async ({ page }) => {
+  await openVideo(page)
+  await enterFullscreen(page)
+  await page.evaluate(async (path) => {
+    const { showToast } = await import(path) as typeof import('../../src/components/ui/toast')
+    showToast('The host controls playback', { label: 'Stop following', onAction: () => {} }, { durationMs: Infinity })
+  }, '/src/components/ui/toast.tsx')
+  const player = page.locator('[data-player-root]')
+  await expect(player.getByText('The host controls playback')).toBeVisible()
+  for (const name of ['Pause', 'Next', 'Mute']) {
+    await page.mouse.move(640, 300)
+    await player.getByRole('button', { name: new RegExp(`^${name}`) }).first().click({ trial: true, timeout: 5_000 })
+  }
+})
+
 test('its actions open what the watch page opens, signed out', async ({ page }) => {
   test.setTimeout(120_000)
   await openVideo(page)
