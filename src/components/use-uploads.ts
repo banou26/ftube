@@ -150,6 +150,8 @@ const useAnswers = <Video extends { id: string, publishedAt?: string | null }>(
   return { answers, ask, isDone, isHeard: (channelId: string) => heard.has(channelId) }
 }
 
+const failedAmong = (channels: readonly GroupChannel[], answers: Answers<unknown>) => channels.filter(({ id }) => answers[id] && !answers[id].videos)
+
 /**
  * The long videos of `channels`, a list for each, those of the last visit until a channel answers. With them, how many
  * channels have answered, which are still to, and which failed to. For a page that shows the number, `counting`.
@@ -167,7 +169,7 @@ export const useUploads = (channels: readonly GroupChannel[], last: LastUploads,
     videosOf: ({ id }: GroupChannel) => answers[id]?.videos,
     isDone,
     isWaiting: ({ id }: GroupChannel) => !answers[id],
-    failed: channels.filter(({ id }) => answers[id] && !answers[id].videos),
+    failed: failedAmong(channels, answers),
   }
 }
 
@@ -206,6 +208,7 @@ export const useEveryUpload = (channels: readonly GroupChannel[], last: LastUplo
     videosOf: (channel: GroupChannel) => long.videosOf(channel) && videos.get(channel.id),
     isDone: long.isDone && others.isDone,
     isWaiting: (channel: GroupChannel) => long.isWaiting(channel) || !others.answers[channel.id],
+    failed: [...new Set([...long.failed, ...failedAmong(channels, others.answers)])],
   }
 }
 

@@ -277,7 +277,7 @@ const GroupPage = ({ params }: { params: { id: string } }) => {
           </div>
         )
         : undefined}
-      <ChannelUploads key={group.id} channels={channels} emptyTitle='No videos from the channels in this group'>
+      <ChannelUploads key={group.id} channels={channels} whose='the channels in this group'>
         {channels.length === 0
           ? (() => {
             const emptyState = groupEmptyPageAction({ canPick: signedIn || Boolean(follows?.length), hasSubgroups: subgroups.length > 0 })

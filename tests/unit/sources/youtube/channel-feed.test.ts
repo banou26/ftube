@@ -1,20 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { Parser, YT } from 'youtubei.js'
+import { Parser } from 'youtubei.js'
 
 import { channelFeedUrl, createPacer, isChannelId, parseChannelFeed, timeFromAgo } from '../../../../src/sources/youtube/channel-feed'
 import { createYoutubeSource } from '../../../../src/sources/youtube'
-import videosTab from '../../fixtures/channel-videos-blender.json'
 import notFound from '../../fixtures/feed-404.html?raw'
 import feed from '../../fixtures/uulf-computerphile.xml?raw'
 import listRows from '../../fixtures/video-list-rows.json'
 
 /* uulf-computerphile.xml is Computerphile's UULF feed (long uploads only) as YouTube served it on 2026-11-01.
    feed-404.html is the feed server's answer to a feed it does not have, recorded on 2026-11-09; by public reports it
-   gives this answer to every feed while it is down. channel-videos-blender.json is described in
-   channel-videos.test.ts. video-list-rows.json is the list YouTube made for six videos on 2026-12-26, cut down by the
-   request itself: a video, a stream that runs, one to come, one that is over, a Short, a stream without a recording, and
-   the video that every list has at its end. */
+   gives this answer to every feed while it is down. video-list-rows.json is the list YouTube made for six videos on
+   2026-12-26, cut down by the request itself: a video, a stream that runs, one to come, one that is over, a Short, a
+   stream without a recording, and the video that every list has at its end. The lists of a channel's uploads have the
+   same rows. */
 
 const CHANNEL = 'UC9-y-6csu5WGm29I7JiwpnA'
 
@@ -239,19 +238,17 @@ describe('channelUploads', () => {
     expect(asked[0]).toEqual([expect.stringMatching(/^\/browse\?\$fields=metadata\//), { browseId: CHANNEL }])
   })
 
-  it('reads every kind of upload from a feed of its own, and nothing else where a channel has none', async () => {
+  it('reads every kind of upload from a feed of its own', async () => {
     const urls: string[] = []
-    const answers = [new Response(feed), new Response(notFound, { status: 404 })]
     const source = sourceWith(
       async (url) => {
         urls.push(url)
-        return answers.shift()!
+        return new Response(feed)
       },
       async () => { throw new Error('asked for more') },
     )
     await expect(source.channelUploads(CHANNEL, false, true)).resolves.toHaveLength(15)
-    await expect(source.channelUploads(CHANNEL, false, true)).rejects.toThrow('no feed')
-    expect(urls.map(url => new URL(url).searchParams.get('playlist_id'))).toEqual(['UU9-y-6csu5WGm29I7JiwpnA', 'UU9-y-6csu5WGm29I7JiwpnA'])
+    expect(urls.map(url => new URL(url).searchParams.get('playlist_id'))).toEqual(['UU9-y-6csu5WGm29I7JiwpnA'])
   })
 
   it('keeps the feed results when the list for their durations fails', async () => {
@@ -294,35 +291,72 @@ describe('channelUploads', () => {
     expect(videos[0]?.durationSeconds).toBeUndefined()
   })
 
-  const BLENDER = 'UCSMOQeBJ2RAnuFungnQOxLg'
+  const feedsDown = async () => new Response(notFound, { status: 404, headers: { 'content-type': 'text/html; charset=UTF-8' } })
+  // a list of a channel's uploads, in which all have an age or are live or to come
+  const uploadsList = (times = 1) => {
+    const { contents } = structuredClone(listRows)
+    const section = contents.twoColumnBrowseResultsRenderer.tabs[0]!.tabRenderer.content.sectionListRenderer.contents[0]!.itemSectionRenderer
+    const uploads = section.contents.slice(0, -1)
+    section.contents = Array.from({ length: times }, () => uploads).flat()
+    return Parser.parseResponse({ contents } as never)
+  }
+  // a list of nothing but Shorts, cut down to their ids as FTube asks for it
+  const shortsList = { data: { contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [{ richGridRenderer: { contents: [
+    { richItemRenderer: { content: { shortsLockupViewModel: { onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: 'aAbSWX4KpUI' } } } } } } },
+  ] } }] } }] } } } }] } } } }
 
-  const notFoundSource = (getChannel: () => Promise<unknown>) => createYoutubeSource({
-    fetch: (async () => new Response(notFound, { status: 404, headers: { 'content-type': 'text/html; charset=UTF-8' } })) as typeof globalThis.fetch,
-    createClient: async () => ({ getChannel }) as never,
-  })
-
-  it('reads the Videos tab when the feed server answers its 404 page, dated off its relative times', async () => {
+  it('reads the list that a feed is made of when the feed server fails, dated off its relative times', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.UTC(2026, 10, 9, 12, 0, 0))
-    const source = notFoundSource(async () => new YT.Channel(undefined as never, Parser.parseResponse(videosTab as never), true))
-    const videos = await source.channelUploads(BLENDER)
-    expect(videos.map(({ id, viewCount, publishedAt }) => ({ id, viewCount, publishedAt }))).toEqual([
-      { id: 'mHrHLqQj7Ts', viewCount: '17000', publishedAt: '2026-11-03T12:00:00.000Z' },
-      { id: 'dVrELpmfcEQ', viewCount: '12000', publishedAt: '2026-10-26T12:00:00.000Z' },
-      { id: 'sO_lhW8av3U', viewCount: '23000', publishedAt: '2026-10-19T12:00:00.000Z' },
-      { id: 'cM3NJuY_xLc', viewCount: '10000', publishedAt: '2026-10-10T12:00:00.000Z' },
+    vi.setSystemTime(Date.UTC(2026, 11, 26, 12, 0, 0))
+    const asked: unknown[] = []
+    const source = sourceWith(feedsDown, async (_, args) => {
+      asked.push(args)
+      return uploadsList()
+    })
+    const videos = await source.channelUploads(CHANNEL)
+    expect(asked).toEqual([{ browseId: 'VLUULF9-y-6csu5WGm29I7JiwpnA', parse: true }])
+    expect(videos.map(({ id, viewCount, publishedAt }) => [id, viewCount, publishedAt])).toEqual([
+      ['dQ9NDe3BaEk', '64000', '2026-12-25T12:00:00.000Z'],
+      ['-7rurBIgjgw', '87', '2026-12-26T12:00:00.000Z'],
+      ['PhI1EBqEcmc', '17', '2026-12-26T12:00:00.000Z'],
+      ['0ZozwjqRTt4', '302000', '2026-12-25T12:00:00.000Z'],
+      ['aAbSWX4KpUI', '330000', '2026-12-24T12:00:00.000Z'],
+      ['yFeEP5P1pE8', undefined, '2026-12-24T12:00:00.000Z'],
     ])
-    expect(videos[0]?.title).toBe('Making of: The Blender Open Movies Exhibition')
+    expect(videos[0]).toMatchObject({ title: 'What is a "Short Stack" Rocket?', thumbnail: 'https://i.ytimg.com/vi/dQ9NDe3BaEk/hqdefault.jpg' })
   })
 
-  it('reads no videos for a channel without a Videos tab', async () => {
-    const source = notFoundSource(async () => ({ has_videos: false }))
-    await expect(source.channelUploads(BLENDER)).resolves.toEqual([])
+  it('takes the Shorts and the streams from the list of every kind then, each as what it is', async () => {
+    const asked: unknown[] = []
+    const source = sourceWith(feedsDown, async (_, args) => {
+      asked.push(args)
+      return asked.length > 1 ? shortsList : uploadsList()
+    })
+    const videos = await source.channelUploads(CHANNEL, false, true)
+    expect(asked).toEqual([{ browseId: 'VLUU9-y-6csu5WGm29I7JiwpnA', parse: true }, { browseId: 'VLUUSH9-y-6csu5WGm29I7JiwpnA' }])
+    expect(videos.map(({ id, isShort }) => [id, isShort])).toEqual([
+      ['-7rurBIgjgw', undefined],
+      ['PhI1EBqEcmc', undefined],
+      ['0ZozwjqRTt4', undefined],
+      ['aAbSWX4KpUI', true],
+    ])
+    expect(videos[3]?.thumbnail).toBe('https://i.ytimg.com/vi_webp/aAbSWX4KpUI/hq720.webp')
   })
 
-  it('fails when the Videos tab cannot be read either', async () => {
-    const source = notFoundSource(async () => { throw new Error('browse failed') })
-    await expect(source.channelUploads(BLENDER)).rejects.toThrow('browse failed')
+  it('has no more of a list than of a feed', async () => {
+    const source = sourceWith(feedsDown, async () => uploadsList(5))
+    await expect(source.channelUploads(CHANNEL)).resolves.toHaveLength(15)
+  })
+
+  it('knows a channel that has no such videos from a list that cannot be read', async () => {
+    const answers = [
+      Parser.parseResponse({ alerts: [{ alertRenderer: { type: 'ERROR', text: { runs: [{ text: 'The playlist does not exist.' }] } } }] } as never),
+      Parser.parseResponse({} as never),
+    ]
+    const source = sourceWith(feedsDown, async () => answers.shift() ?? Promise.reject(new Error('browse failed')))
+    await expect(source.channelUploads(CHANNEL)).resolves.toEqual([])
+    await expect(source.channelUploads(CHANNEL)).rejects.toThrow('no list')
+    await expect(source.channelUploads(CHANNEL)).rejects.toThrow('browse failed')
   })
 
   it('refuses an id that is not a channel id before any request', async () => {
@@ -349,39 +383,23 @@ describe('channelUploads', () => {
     expect(starts).toEqual([0, 100, 200, 300])
   })
 
-  it('spaces each browse of a failed feed\'s Videos tab 100 ms apart from every other request', async () => {
+  it('spaces the lists of failed feeds 100 ms apart from every other request', async () => {
     vi.useFakeTimers()
     const begin = Date.now()
     const starts: [string, number][] = []
-    const record = (what: string) => starts.push([what, Date.now() - begin])
-    const source = createYoutubeSource({
-      fetch: (async () => {
-        record('feed')
+    const source = sourceWith(
+      async () => {
+        starts.push(['feed', Date.now() - begin])
         return new Response(notFound, { status: 404 })
-      }) as typeof globalThis.fetch,
-      createClient: async () => ({
-        getChannel: async (id: string) => {
-          record(`channel ${id}`)
-          return {
-            has_videos: true,
-            getVideos: async () => {
-              record(`videos ${id}`)
-              return new YT.Channel(undefined as never, Parser.parseResponse(videosTab as never), true)
-            },
-          }
-        },
-      }) as never,
-    })
-    const reads = Promise.all([BLENDER, CHANNEL].map((id) => source.channelUploads(id)))
+      },
+      async (_, args) => {
+        starts.push([(args as { browseId: string }).browseId.slice(0, 6), Date.now() - begin])
+        return { ...shortsList, ...uploadsList() }
+      },
+    )
+    const reads = Promise.all([false, true].map(everyKind => source.channelUploads(CHANNEL, false, everyKind)))
     await vi.runAllTimersAsync()
     await reads
-    expect(starts).toEqual([
-      ['feed', 0],
-      ['feed', 100],
-      [`channel ${BLENDER}`, 200],
-      [`channel ${CHANNEL}`, 300],
-      [`videos ${BLENDER}`, 400],
-      [`videos ${CHANNEL}`, 500],
-    ])
+    expect(starts).toEqual([['feed', 0], ['feed', 100], ['VLUULF', 200], ['VLUU9-', 300], ['VLUUSH', 400]])
   })
 })

@@ -60,7 +60,7 @@ const style = css`
 const failedLine = (names: string[]) => {
   const shown = names.slice(0, FAILED_NAMES_SHOWN).join(', ')
   const rest = names.length - FAILED_NAMES_SHOWN
-  return `Could not load ${shown}${rest > 0 ? ` and ${rest} more` : ''}`
+  return `Could not load everything from ${shown}${rest > 0 ? ` and ${rest} more` : ''}`
 }
 
 /** So long after the long videos are there, streams and Shorts still come in anywhere. */
@@ -68,15 +68,17 @@ const COMES_UP_MS = 1_000
 
 const typeOf = ({ isShort, isStream }: ChannelUpload): SubscriptionType => isShort ? 'Shorts' : isStream ? 'Live' : 'Videos'
 
+const NOUNS: Partial<Record<SubscriptionType, string>> = { Live: 'live streams', Shorts: 'Shorts' }
+
 /**
- * The newest uploads of `channels` in one grid, with its sort and view controls, or `emptyTitle` where they have none.
- * `children` go above the grid. With `keep` the grid starts with the uploads of the last visit, and leaves its own for
- * the next.
+ * The newest uploads of `channels` in one grid, with its sort and view controls, or a line that there are none from
+ * `whose`. `children` go above the grid. With `keep` the grid starts with the uploads of the last visit, and leaves its
+ * own for the next.
  */
-export const ChannelUploads = ({ channels, keep = false, emptyTitle, children }: {
+export const ChannelUploads = ({ channels, whose, keep = false, children }: {
   channels: readonly GroupChannel[]
+  whose: string
   keep?: boolean
-  emptyTitle: string
   children?: ComponentChildren
 }) => {
   const [sort, setSort] = useState<UploadSort>('latest')
@@ -104,8 +106,9 @@ export const ChannelUploads = ({ channels, keep = false, emptyTitle, children }:
   const feeds = useEveryUpload(channels, last, hold)
   const { answers, durationOf, isWaiting, ask } = useVideosNow(last, hold)
   const loading = channels.some(feeds.isWaiting)
+  const isAskedFor = (video: ChannelUpload) => type === 'All' || type === typeOf(video)
   const uploads = useMemo(() => inFront(held.current, mergeUploads(feeds.uploads, sort)
-    .filter(video => (type === 'All' || type === typeOf(video))
+    .filter(video => isAskedFor(video)
       && matchesFeedViewFilter(video, settings, hideShorts, undefined, { ignoreDuration: true }))), [feeds.uploads, answers, sort, type, settings, hideShorts])
   const page = uploads.slice(0, shown)
   const cardOf = (video: ChannelUpload) => {
@@ -120,7 +123,7 @@ export const ChannelUploads = ({ channels, keep = false, emptyTitle, children }:
   const videos = page.map(cardOf).filter(video => isThere(video) && matchesFeedViewFilter(video, settings, hideShorts))
   // a duration filter hides a video until its duration is known
   const waiting = videos.length < page.length && page.some(isWaiting)
-  const isEmpty = videos.length === 0 && feeds.isDone && !waiting && channels.length > feeds.long.failed.length
+  const isEmpty = videos.length === 0 && feeds.isDone && !waiting && channels.length > feeds.failed.length
 
   useEffect(() => {
     if (feeds.long.isDone) cameUpAt.current = Date.now()
@@ -167,7 +170,7 @@ export const ChannelUploads = ({ channels, keep = false, emptyTitle, children }:
       </div>
       {feeds.answered < channels.length * 2 && <ProgressBar label='Loading channels' value={feeds.answered} max={channels.length * 2} />}
       <GroupSyncBanner showWhenSynced={false} />
-      {feeds.long.failed.length > 0 ? <p className='notice'>{failedLine(feeds.long.failed.map(({ name }) => name))}</p> : undefined}
+      {feeds.failed.length > 0 ? <p className='notice'>{failedLine(feeds.failed.map(({ name }) => name))}</p> : undefined}
       {children}
       <VideoGrid
         videos={videos}
@@ -179,9 +182,9 @@ export const ChannelUploads = ({ channels, keep = false, emptyTitle, children }:
         descriptionLines={cardStyle.descriptionLines}
       />
       {isEmpty && (
-        <MessageCard title={feeds.uploads.some(own => own.some(video => isThere(cardOf(video))))
+        <MessageCard title={feeds.uploads.some(own => own.some(video => isAskedFor(video) && isThere(cardOf(video))))
           ? 'Filters hide everything on this page.'
-          : emptyTitle} />
+          : `No ${NOUNS[type] ?? 'videos'} from ${whose}`} />
       )}
       {/* a new one for each page: one that stays in view, as filters hide most of a page, is not told again */}
       <FeedSentinel key={shown} onVisible={() => setShown(count => count + PAGE_SIZE)} disabled={waiting || uploads.length <= shown} />

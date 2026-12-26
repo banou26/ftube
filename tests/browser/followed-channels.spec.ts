@@ -17,6 +17,8 @@ type Engine = {
   unwatched?: string[]
   /** What answers only once `answer` is called: 'every a' for all that channel a uploads, 'long a' for its long videos. */
   held?: string[]
+  /** What fails, by the same names. */
+  failing?: string[]
 }
 
 /** The channels that were asked for their picture, and how many at once at most. */
@@ -45,7 +47,7 @@ const open = async (page: Page, engine: Engine, path = '/feed/subscriptions', { 
     localStorage.setItem('yt-client:groups', JSON.stringify([{ id: 'all', name: 'All', emoji: '🎵', channels: follows, updatedAt: 1 }]))
     localStorage.setItem('yt-client:settings', JSON.stringify(settings))
   }, { follows, settings })
-  await installEngineHook(page, ({ channels, now = {}, unwatched = [], held = [] }: Engine) => {
+  await installEngineHook(page, ({ channels, now = {}, unwatched = [], held = [], failing = [] }: Engine) => {
     const state = window as unknown as Asked & { answer: (name: string) => void }
     const waiting = new Map<string, () => void>()
     state.answer = name => waiting.get(name)?.()
@@ -78,7 +80,9 @@ const open = async (page: Page, engine: Engine, path = '/feed/subscriptions', { 
         }
         if (method !== 'channelUploads') return next(...args)
         const letter = String(args[0]).slice(-1)
-        await wait(`${args[2] ? 'every' : 'long'} ${letter}`)
+        const name = `${args[2] ? 'every' : 'long'} ${letter}`
+        await wait(name)
+        if (failing.includes(name)) throw new Error('youtube: no list')
         const { long = {}, streams = {}, shorts = {} } = channels[letter]!
         const videos = Object.entries(long).map(entry => upload(entry))
         return args[2]
@@ -143,11 +147,30 @@ test('a channel that makes only Shorts fills the page, and one that has nothing 
   await open(page, { channels: { a: { shorts: { one: 5, two: 9 } } } })
   await expect.poll(() => titles(page), { timeout: 60_000 }).toEqual(['one', 'two'])
   await type(page, 'Live').click()
-  await expect(page.getByRole('heading', { name: 'Filters hide everything on this page.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No live streams from the channels you follow' })).toBeVisible()
 
   await open(page, { channels: { a: {} } })
   await expect(page.getByRole('heading', { name: 'No videos from the channels you follow' })).toBeVisible({ timeout: 60_000 })
   await expect(page.locator('main article')).toHaveCount(0)
+  await type(page, 'Shorts').click()
+  await expect(page.getByRole('heading', { name: 'No Shorts from the channels you follow' })).toBeVisible()
+})
+
+test('what of a channel did not load is not said to be missing (APP-2500)', async ({ page }) => {
+  await open(page, {
+    channels: { a: { long: { video: 30 }, streams: { over: 50 } }, b: { shorts: { short: 8 } } },
+    failing: ['every a', 'every b'],
+  })
+  await expect.poll(() => titles(page), { timeout: 60_000 }).toEqual(['video'])
+  const line = page.getByText('Could not load everything from Channel a, Channel b')
+  await expect(line).toBeVisible()
+  await expect(loading(page)).toHaveCount(0)
+  for (const kind of ['Live', 'Shorts']) {
+    await type(page, kind).click()
+    await expect(page.locator('main article')).toHaveCount(0)
+    await expect(line).toBeVisible()
+    await expect(page.locator('main').getByRole('heading', { name: /^(No|Filters) / })).toHaveCount(0)
+  }
 })
 
 test('what comes late goes below the cards on the screen, and to its place at the next visit', async ({ page }) => {

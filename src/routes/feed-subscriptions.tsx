@@ -488,7 +488,7 @@ const SubscriptionSource = ({ home }: { home?: HomeOptions }) => {
   if (follows?.length) return (
     <>
       <Head />
-      <ChannelUploads channels={follows} keep emptyTitle='No videos from the channels you follow' />
+      <ChannelUploads channels={follows} whose='the channels you follow' keep />
     </>
   )
   if (!session.signedIn) return (

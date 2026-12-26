@@ -8,6 +8,9 @@ export const isChannelId = (id: string) => CHANNEL_ID.test(id)
 // the relay keeps an answer for an hour on its whole request, so the query string changes every 10 minutes to get a newer one
 const FRESH_WINDOW_MS = 10 * 60_000
 
+/** The most uploads a feed has. */
+export const FEED_LENGTH = 15
+
 /**
  * A channel's public feed of long uploads: its `UULF` playlist, so no Shorts and no live streams, and at most
  * the 15 newest. That of `everyKind` mixes both into its 15, which leaves some channels with few videos.
@@ -41,6 +44,9 @@ const attribute = (xml: string, name: string, key: string) => {
   return value === undefined ? undefined : decode(value)
 }
 
+// an upright frame shows only the middle of a Short's still, 202 pixels of the feed's own (all of 38 had this one, 2026-12-26)
+export const stillOf = (id: string, isShort?: boolean) => `https://i.ytimg.com/${isShort ? `vi_webp/${id}/hq720.webp` : `vi/${id}/hqdefault.jpg`}`
+
 const parseEntry = (entry: string): SourceVideo | undefined => {
   const id = element(entry, 'yt:videoId')
   const title = element(entry, 'title')
@@ -55,8 +61,7 @@ const parseEntry = (entry: string): SourceVideo | undefined => {
     id,
     title,
     description: rawDescription || undefined,
-    // an upright frame shows only the middle of a Short's still, 202 pixels of the feed's own (all of 38 had this one, 2026-12-26)
-    thumbnail: isShort ? `https://i.ytimg.com/vi_webp/${id}/hq720.webp` : attribute(entry, 'media:thumbnail', 'url'),
+    thumbnail: isShort ? stillOf(id, true) : attribute(entry, 'media:thumbnail', 'url'),
     viewCount: views && /^\d+$/.test(views) ? views : undefined,
     publishedAt: Number.isNaN(published) ? undefined : new Date(published).toISOString(),
     isShort,

@@ -7,7 +7,7 @@ import { Innertube, Misc, Parser, Utils, YT, YTNodes } from 'youtubei.js/web'
 
 import { isMostRelevantShelfTitle, isNewsShelfTitle } from '../../feeds/filter'
 import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE, isEngineFailure, PLAYLIST_UNAVAILABLE } from '../types'
-import { channelFeedUrl, createPacer, isChannelId, parseChannelFeed, timeFromAgo } from './channel-feed'
+import { channelFeedUrl, createPacer, FEED_LENGTH, isChannelId, parseChannelFeed, stillOf, timeFromAgo } from './channel-feed'
 import { collectMembersOnlyPosts, extractParsedPostActions, extractRawPostMembersOnly, parseCommunityBrowseResponse, parseCommunityContinuationResponse } from './community'
 import { classifyCustomEmoji, collectEmojiCategoryMeta } from './emoji'
 import { historyVideos } from './history'
@@ -23,7 +23,7 @@ import { SHORT_OVERLAY, shortPills } from './short-overlay'
 import { INTERFACE_LANGUAGE, inTime, ownLanguage } from '../../engine/accept-language'
 import { sortGuideSubscriptions } from '../../subscriptions/guide-order'
 import { normalizeSearchHelp } from './search-help'
-import { CHANNEL_PICTURE, channelPicture, MAKE_VIDEO_LIST, madeListId, VIDEO_LIST_ROWS } from './small-answers'
+import { CHANNEL_PICTURE, channelPicture, MAKE_VIDEO_LIST, madeListId, SHORTS_LIST, shortsOf, UPLOADS_LIST, VIDEO_LIST_ROWS } from './small-answers'
 import { readSearchSuggestions, searchSuggestionsUrl } from './suggestions'
 
 type Feed = {
@@ -573,7 +573,8 @@ export type YoutubeClient = {
     execute(endpoint: typeof SHORT_OVERLAY, args: { playerRequest: { videoId: string }, disablePlayerResponse: boolean }): Promise<{ data: unknown }>
     execute(endpoint: typeof MAKE_VIDEO_LIST, args: { videoId: string | undefined, params: string }): Promise<{ data: unknown }>
     execute(endpoint: typeof VIDEO_LIST_ROWS, args: { browseId: string, parse: true }): Promise<{ contents_memo?: Map<string, unknown[]> }>
-    execute(endpoint: typeof CHANNEL_PICTURE, args: { browseId: string }): Promise<{ data: unknown }>
+    execute(endpoint: typeof UPLOADS_LIST, args: { browseId: string, parse: true }): Promise<{ alerts?: unknown[], contents_memo?: Map<string, unknown[]> }>
+    execute(endpoint: typeof CHANNEL_PICTURE | typeof SHORTS_LIST, args: { browseId: string }): Promise<{ data: unknown }>
     execute(endpoint: '/account/accounts_list', args: { client: 'WEB', parse: true }): Promise<{ actions_memo?: { get(type: string): unknown[] | undefined } }>
     execute(endpoint: '/browse', args: { browseId: string, params?: string, parse: true }): Promise<{ header?: { item?: () => unknown }, contents_memo?: Map<string, unknown[]> }>
     execute(endpoint: '/browse', args: { browseId?: string, params?: string, continuation?: string, parse: false }): Promise<{ data: unknown }>
@@ -1340,17 +1341,34 @@ export const createYoutubeSource = (
     return (memo?.get('LockupView') ?? []).flatMap((node) => normalizeLockupVideo(node) ?? []).filter(({ id }) => ids.includes(id))
   }
 
-  // YouTube's feed server answers 404 to every feed for hours at a time (public reports since 2025-12), so the Videos
-  // tab stands in, dated only as finely as its '6d ago'
-  const tabUploads = async (channelId: string): Promise<SourceVideo[]> => {
-    const result = await paceFeed(() => fetchChannel(channelId))
-    if (result.has_videos !== true) return []
-    const tab = await paceFeed(() => openChannelTab(result, 'VIDEOS', undefined))
+  // YouTube's feed server fails every feed for hours at a time (public reports since 2025-12), so the list that a feed is
+  // made of stands in, dated only as finely as its '6d ago'. That of every kind does not say which are Shorts, so only
+  // those and the streams are taken from it
+  const listedUploads = async (channelId: string, everyKind: boolean): Promise<SourceVideo[]> => {
+    const { actions } = await client
+    const listOf = (kind: string) => `VL${kind}${channelId.slice(2)}`
+    const [{ alerts, contents_memo: memo }, shorts] = await Promise.all([
+      paceFeed(() => actions.execute(UPLOADS_LIST, { browseId: listOf(everyKind ? 'UU' : 'UULF'), parse: true })),
+      everyKind ? paceFeed(() => actions.execute(SHORTS_LIST, { browseId: listOf('UUSH') })).then(({ data }) => shortsOf(data)) : undefined,
+    ])
+    const videos = (memo?.get('LockupView') ?? []).flatMap((node) => normalizeLockupVideo(node) ?? [])
+    if (videos.length === 0 && !alerts) throw new Error(`youtube: no list of what ${channelId} uploads`)
     const now = Date.now()
-    return pageItems(tab, { own: true }).map((video) => {
+    const uploads = videos.flatMap((video) => {
+      const isShort = shorts?.has(video.id) || undefined
+      // one that is live or to come has no age
+      const publishedAt = timeFromAgo(video.publishedText, now)
+      if (everyKind && !isShort && publishedAt && !video.publishedText?.startsWith('Streamed')) return []
       const views = approximateCount(video.viewCount)
-      return { ...video, viewCount: views === undefined ? undefined : String(views), publishedAt: timeFromAgo(video.publishedText, now) }
+      return {
+        ...video,
+        isShort,
+        thumbnail: stillOf(video.id, isShort),
+        viewCount: views === undefined ? undefined : String(views),
+        publishedAt: publishedAt ?? new Date(now).toISOString(),
+      }
     })
+    return uploads.slice(0, FEED_LENGTH)
   }
 
   type CommunityMeta = { channelId?: string, title?: string, avatar?: string, sortOptions: string[], appliedSort?: string }
@@ -2594,8 +2612,7 @@ export const createYoutubeSource = (
         return feedVideos.map((video) => ({ ...video, durationSeconds: durations.get(video.id) }))
       }
       void response.body?.cancel().catch(() => {})
-      if (everyKind) throw new Error(`youtube: no feed of all that ${channelId} uploads`)
-      return tabUploads(channelId)
+      return listedUploads(channelId, everyKind)
     },
     videosNow,
     channelPicture: async (id) => channelPicture(id, (await (await client).actions.execute(CHANNEL_PICTURE, { browseId: id })).data),
