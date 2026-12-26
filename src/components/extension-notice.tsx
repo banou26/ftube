@@ -169,11 +169,10 @@ const HeaderTips = ({ offer, busy }: { offer?: Offer, busy: boolean }) => {
 
   useEffect(() => {
     if (busy) return
-    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
     const timer = setInterval(() => {
       const target = button.current
-      if (reducedMotion.matches || document.hidden || !target?.getClientRects().length) return
-      if (target.matches(':hover, :focus, :active')) return
+      if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      if (!target?.getClientRects().length || target.matches(':hover, :focus, :active')) return
       setIndex(current => (current + 1) % tips.length)
     }, 15_000)
     return () => clearInterval(timer)
