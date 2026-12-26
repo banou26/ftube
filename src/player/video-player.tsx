@@ -2535,8 +2535,8 @@ const VideoPlayer = (
       {!isChromeless && canEndEarly && !docked && !inDocumentPip && !status && !refusal
         ? <EndsEarly link={linkElsewhere} className={autoMuted ? 'below' : undefined} />
         : undefined}
-      {!isChromeless && (!embed || embed.showControls) && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
-        ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} />
+      {!isChromeless && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
+        ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} persist={!isolateSettings} />
         : undefined}
       {!isChromeless && startsOnPress && state.paused && !compact && !status && !refusal
         ? (

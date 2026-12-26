@@ -31,8 +31,9 @@ const style = css`
     max-height: calc(100% - 2.4rem);
   }
 
-  /* below the title, which stands there in full screen. Lead with * so Emotion keeps :fullscreen on the ancestor. */
-  *:fullscreen &.video {
+  /* Lead with * so Emotion keeps :fullscreen on the ancestor. */
+  *:fullscreen &.video,
+  .embed-title-bar ~ * &.video {
     top: 6rem;
     max-height: calc(100% - 7.2rem);
   }
@@ -199,10 +200,11 @@ let nextHelpId = 0
  * is turned on through any other player control.
  */
 export const AudioPermissionPrompt = (
-  { video, onDismiss, placement = 'video' }: {
+  { video, onDismiss, placement = 'video', persist = true }: {
     video: HTMLVideoElement
     onDismiss: () => void
     placement?: 'video' | 'shorts'
+    persist?: boolean
   },
 ) => {
   const tip = useMemo(() => audioPermissionTip(), [])
@@ -241,12 +243,12 @@ export const AudioPermissionPrompt = (
   }, [helpOpen])
 
   const soundOn = () => {
-    const settings = getSettings()
-    const volume = settings.volume > 0 ? settings.volume : 1
+    const settings = persist ? getSettings() : undefined
+    const volume = video.volume || settings?.volume || 1
     video.volume = volume
     video.muted = false
     void video.play().catch(() => {})
-    if (settings.muted || settings.volume <= 0) updateSettings({ muted: false, volume })
+    if (settings && (settings.muted || settings.volume <= 0)) updateSettings({ muted: false, volume })
     onDismiss()
   }
 
@@ -259,7 +261,7 @@ export const AudioPermissionPrompt = (
   // for the sound as well
   useEffect(() => party.subscribe(({ status }) => {
     if (status === 'joining' && navigator.userActivation?.isActive) soundOn()
-  }), [video])
+  }), [video, persist])
 
   const toggleHelp = (event: TargetedMouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()

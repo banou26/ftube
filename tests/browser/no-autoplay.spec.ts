@@ -76,14 +76,29 @@ test('an embed that asks to start by itself does so without sound where that alo
   try {
     const context = await browser.newContext({ baseURL: test.info().project.use.baseURL })
     await answerLookups(context)
-    const page = await context.newPage()
-    await installMockPlayback(page)
-    await playReally(page)
-    await page.goto('/embed/dockvid0001?autoplay=1')
-    await expect.poll(async () => (await now(page)).time, { timeout: 60_000 }).toBeGreaterThan(0.5)
-    expect(await now(page)).toMatchObject({ muted: true, paused: false })
-    await player(page).getByRole('button', { name: 'Tap for sound' }).click()
-    await playsWithSound(page)
+    for (const controls of [true, false]) {
+      const page = await context.newPage()
+      await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ muted: true, volume: 0.6 })))
+      await installMockPlayback(page)
+      await playReally(page)
+      await page.goto(`/embed/dockvid0001?autoplay=1&volume=20${controls ? '' : '&controls=0&disablekb=1'}`)
+      await expect.poll(async () => (await now(page)).time, { timeout: 60_000 }).toBeGreaterThan(0.5)
+      expect(await now(page)).toMatchObject({ muted: true, paused: false })
+      const sound = player(page).getByRole('button', { name: 'Tap for sound' })
+      await expect(sound).toBeVisible()
+      if (controls) {
+        await player(page).hover()
+        const title = player(page).locator('.embed-title-bar')
+        await expect(title).toHaveCSS('opacity', '1')
+        const meta = (await title.locator('.embed-title-meta').boundingBox())!
+        expect.soft((await sound.boundingBox())!.y).toBeGreaterThanOrEqual(meta.y + meta.height)
+      }
+      await sound.click()
+      await playsWithSound(page)
+      expect.soft(await player(page).locator('video').evaluate((v: HTMLVideoElement) => v.volume)).toBeCloseTo(0.2)
+      expect.soft(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings')!))).toMatchObject({ muted: true, volume: 0.6 })
+      await page.close()
+    }
   } finally {
     await browser.close()
   }
