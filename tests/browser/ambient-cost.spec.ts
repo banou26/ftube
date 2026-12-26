@@ -132,32 +132,35 @@ test('takes the colors of the playing video about 10 times a second and bakes th
     expect(glow!.css).toBe('none')
     expect(bars!.css).toBe('none')
     // A few canvas pixels of blur, stretched back to the same blur in CSS pixels as before: 7.6rem and 3.8rem.
-    expect(glow!.width).toBeLessThanOrEqual(glow!.cssWidth / 10)
+    expect(glow!.width).toBeLessThanOrEqual(glow!.cssWidth / 9)
     expect(glow!.bakedCssBlurPx).toBeGreaterThan(74)
     expect(glow!.bakedCssBlurPx).toBeLessThan(78)
     expect(glow!.baked).toContain('saturate(1.65) brightness(1.08)')
-    expect(bars!.width).toBeLessThanOrEqual(bars!.cssWidth / 5)
+    expect(bars!.width).toBeLessThanOrEqual(bars!.cssWidth / 4)
     expect(bars!.bakedCssBlurPx).toBeGreaterThan(37)
     expect(bars!.bakedCssBlurPx).toBeLessThan(39)
     expect(bars!.baked).toContain('saturate(1.55) brightness(0.92)')
   })
 
-  await test.step('blurs the baked glow canvas itself, fading it out along its edges as the CSS blur does', async () => {
-    const canvas = host.locator('[data-ambient-glow] canvas')
-    const alpha = await canvas.evaluate((el) => {
-      const target = el as HTMLCanvasElement
-      const { width, height } = target
-      const data = target.getContext('2d')!.getImageData(0, 0, width, height).data
-      const at = (x: number, y: number) => data[(y * width + x) * 4 + 3]!
-      let border = 0
-      for (let x = 0; x < width; x += 1) border = Math.max(border, at(x, 0), at(x, height - 1))
-      for (let y = 0; y < height; y += 1) border = Math.max(border, at(0, y), at(width - 1, y))
-      return { border, center: at(Math.floor(width / 2), Math.floor(height / 2)) }
-    })
-    // The blur pulls in the transparency around the canvas, leaving its border pixels about half opaque (141 of 255 in
-    // Chromium, 2026-12-01), where the same picture drawn without ctx.filter covers them fully.
-    expect(alpha.center).toBe(255)
-    expect(alpha.border).toBeLessThan(192)
+  await test.step('fades the glow out in that canvas too, with no mask that the page would lay on anew for each picture', async () => {
+    const glow = host.locator('[data-ambient-glow]')
+    for (const layer of [glow, host.locator('[data-ambient-bars]')]) await expect(layer).toHaveCSS('mask-image', 'none')
+    /** How solid the glow is at these shares of the width and the height of its box, from 0 to 1. */
+    const solid = await glow.locator('canvas').evaluate((element, places) => {
+      const canvas = element as HTMLCanvasElement
+      const context = canvas.getContext('2d')!
+      const [box, room] = [canvas, canvas.parentElement!].map(part => part.getBoundingClientRect()) as [DOMRect, DOMRect]
+      return places.map(([x, y]) => context.getImageData(
+        Math.round((room.left + room.width * x - box.left) * canvas.width / box.width),
+        Math.round((room.top + room.height * y - box.top) * canvas.height / box.height),
+        1,
+        1,
+      ).data[3]! / 255)
+    }, [[0.5, 0.5], [0, 0.5], [0.05, 0.5], [0.95, 0.5], [0.5, 0], [0.5, 0.07], [0.5, 0.98]] as [number, number][])
+    // the library's own stops: 0.65 at 5% of the width, 0.7 at 7% of the height
+    for (const [at, share] of [1, 0, 0.65, 0.65, 0, 0.7, 0.16].entries()) {
+      expect(Math.abs(solid[at]! - share), `place ${at} of ${solid.join(' ')}`).toBeLessThan(0.15)
+    }
   })
 })
 
@@ -267,7 +270,7 @@ test('finishes easing a scene cut long before the next frame of a 1 fps video (A
   // Red minus blue at the right of the glow: blue under the split picture, red once the video cuts to solid red.
   const lead = () => canvas.evaluate((el) => {
     const target = el as HTMLCanvasElement
-    const [r = 0, , b = 0] = target.getContext('2d')!.getImageData(Math.floor(target.width * 0.85), Math.floor(target.height / 2), 1, 1).data
+    const [r = 0, , b = 0] = target.getContext('2d')!.getImageData(Math.floor(target.width * 0.7), Math.floor(target.height / 2), 1, 1).data
     return r - b
   })
   await expect.poll(lead, { timeout: 10_000 }).toBeLessThan(-100)
@@ -277,7 +280,7 @@ test('finishes easing a scene cut long before the next frame of a 1 fps video (A
     const target = el as HTMLCanvasElement
     const ctx = target.getContext('2d')!
     const read = () => {
-      const [r = 0, , b = 0] = ctx.getImageData(Math.floor(target.width * 0.85), Math.floor(target.height / 2), 1, 1).data
+      const [r = 0, , b = 0] = ctx.getImageData(Math.floor(target.width * 0.7), Math.floor(target.height / 2), 1, 1).data
       return r - b
     }
     const points: { t: number, lead: number }[] = []

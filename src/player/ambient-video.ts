@@ -15,6 +15,9 @@ import {
 
 type AmbientLayer = 'glow' | 'bars'
 
+/** A canvas that is only just fine enough for its blur shows its soft edges as steps. */
+const FINER = 2
+
 const createContext = (width: number, height: number) => {
   const context = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d')!
   context.imageSmoothingQuality = 'medium'
@@ -86,6 +89,17 @@ export const createAmbientPicture = () => {
   }
 }
 
+/**
+ * The soft edges of a glow, told as `mask-image` tells them, for its own canvas. As a mask in CSS the page lays them on anew for
+ * each picture of the video, which was a third of all the work of one with 60 of them a second (2026-12-26).
+ */
+const softEdges = (mask: string, context: CanvasRenderingContext2D, { x, y, width, height }: AmbientVideoRect) =>
+  [...mask.matchAll(/linear-gradient\((90|180)deg, (.+?%)\)/g)].map(([, angle, stops]) => {
+    const edge = angle === '90' ? context.createLinearGradient(x, 0, x + width, 0) : context.createLinearGradient(0, y, 0, y + height)
+    for (const [, color, place] of stops!.matchAll(/(transparent|rgba\(.+?\)) ([\d.]+)%/g)) edge.addColorStop(Number(place) / 100, color!)
+    return edge
+  })
+
 // Safari's canvases have no filter. The page blurs the shown one there, anew at every paint, so none comes between two takes.
 const BLURS = supportsCanvasFilter()
 const TAKE_MS = AMBIENT_INTERVAL_MS * 0.9
@@ -101,6 +115,7 @@ export const paintAmbientVideo = (
   layer: AmbientLayer,
   fillMode: AmbientFillMode,
   filter: AmbientFilter,
+  mask: string,
   fullPage = false,
 ) => {
   const picture = pictures.get(video) ?? createAmbientPicture()
@@ -110,6 +125,7 @@ export const paintAmbientVideo = (
   const eased = BLURS ? createContext(WIDTH, HEIGHT) : shown
 
   let rect: AmbientVideoRect = { x: 0, y: 0, width: WIDTH, height: HEIGHT }
+  let edges: CanvasGradient[] = []
   let onScreen = true
   let covered = false
   let takenAt = 0
@@ -127,18 +143,25 @@ export const paintAmbientVideo = (
       width: inside.width * WIDTH / box.width,
       height: inside.height * HEIGHT / box.height,
     }
+    const room = canvas.parentElement!.getBoundingClientRect()
     if (layer === 'bars') {
-      const room = canvas.parentElement!.getBoundingClientRect()
       covered = left <= room.left + 1 && top <= room.top + 1
         && left + inside.width >= room.right - 1 && top + inside.height >= room.bottom - 1
     }
     if (!BLURS) return
     const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
     const small = computeAmbientBakedCanvas(box.width, box.height, filter, rem)
-    if (canvas.width !== small.width) canvas.width = small.width
-    if (canvas.height !== small.height) canvas.height = small.height
+    const [width, height] = [small.width * FINER, small.height * FINER]
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
     shown.imageSmoothingQuality = 'medium'
-    shown.filter = small.filter
+    shown.filter = small.filter.replace(/[\d.]+(?=px)/, blur => String(Number(blur) * FINER))
+    edges = softEdges(mask, shown, {
+      x: (room.left - box.left) * width / box.width,
+      y: (room.top - box.top) * height / box.height,
+      width: room.width * width / box.width,
+      height: room.height * height / box.height,
+    })
   }
 
   /** Whether there are new colors to paint. */
@@ -159,6 +182,14 @@ export const paintAmbientVideo = (
     if (!BLURS) return
     shown.clearRect(0, 0, canvas.width, canvas.height)
     copy(eased, shown)
+    shown.save()
+    shown.filter = 'none'
+    shown.globalCompositeOperation = 'destination-in'
+    for (const edge of edges) {
+      shown.fillStyle = edge
+      shown.fillRect(0, 0, canvas.width, canvas.height)
+    }
+    shown.restore()
   }
 
   const gone = new AbortController()

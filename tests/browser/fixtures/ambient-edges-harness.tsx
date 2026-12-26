@@ -441,6 +441,8 @@ const AmbientDynamicsHarness = (
         let minR = 255
         let maxR = 0
         for (let x = 1; x < w - 1; x += 1) {
+          // past its soft edges
+          if (data[(midY * w + x) * 4 + 3] !== 255) continue
           const r = data[(midY * w + x) * 4] ?? 0
           if (r < minR) minR = r
           if (r > maxR) maxR = r
@@ -449,8 +451,8 @@ const AmbientDynamicsHarness = (
           width: w,
           height: h,
           centerRgb: readAt(Math.floor(w / 2), midY),
-          leftRgb: readAt(Math.max(1, Math.floor(w * 0.15)), midY),
-          rightRgb: readAt(Math.min(w - 2, Math.floor(w * 0.85)), midY),
+          leftRgb: readAt(Math.floor(w * 0.3), midY),
+          rightRgb: readAt(Math.floor(w * 0.7), midY),
           midRowMaxMinRedDelta: maxR - minR,
         }
       },

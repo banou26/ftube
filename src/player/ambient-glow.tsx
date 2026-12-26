@@ -168,6 +168,8 @@ const glowStyle = css`
   }
 `
 
+const BARS_MASK = 'linear-gradient(90deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 1) 10%, rgba(0, 0, 0, 1) 90%, rgba(0, 0, 0, 0.88) 100%)'
+
 // Drawn behind <video> without z-index so transparent object-fit: contain pillarbox/letterbox areas show the video's colors while player controls keep stacking above <video>.
 const barsStyle = css`
   position: absolute;
@@ -175,8 +177,8 @@ const barsStyle = css`
   overflow: hidden;
   pointer-events: none;
   transition: opacity 0.2s ease;
-  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 1) 10%, rgba(0, 0, 0, 1) 90%, rgba(0, 0, 0, 0.88) 100%);
-  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 1) 10%, rgba(0, 0, 0, 1) 90%, rgba(0, 0, 0, 0.88) 100%);
+  mask-image: var(--ambient-mask, none);
+  -webkit-mask-image: var(--ambient-mask, none);
 
   canvas {
     position: absolute;
@@ -303,8 +305,8 @@ export const AmbientGlow = (
       return
     }
     if (!active || !canvas) return
-    return paintAmbientVideo(video, canvas, 'glow', resolvedFillMode, vars.filterSpec, resolvedArea === 'full-page')
-  }, [active, video, resolvedFillMode, resolvedArea, vars.filter])
+    return paintAmbientVideo(video, canvas, 'glow', resolvedFillMode, vars.filterSpec, vars.mask, resolvedArea === 'full-page')
+  }, [active, video, resolvedFillMode, resolvedArea, vars.filter, vars.mask])
 
   if (docked || fullscreen) return null
 
@@ -326,7 +328,7 @@ export const AmbientGlow = (
         '--ambient-bottom': vars.bottom,
         '--ambient-left': vars.left,
         '--ambient-bleed': vars.bleed,
-        '--ambient-mask': vars.mask,
+        '--ambient-mask': bakesFilter ? 'none' : vars.mask,
         '--ambient-filter': bakesFilter ? 'none' : vars.filter,
       }}
       aria-hidden='true'
@@ -372,7 +374,7 @@ export const AmbientBars = (
       return
     }
     if (!active || !canvas) return
-    return paintAmbientVideo(video, canvas, 'bars', resolvedFillMode, filter)
+    return paintAmbientVideo(video, canvas, 'bars', resolvedFillMode, filter, BARS_MASK)
   }, [active, video, resolvedFillMode, filter])
 
   if (docked || (fullscreen && !allowFullscreen)) return null
@@ -386,6 +388,7 @@ export const AmbientBars = (
       style={{
         opacity,
         '--ambient-bars-filter': supportsCanvasFilter() ? 'none' : formatAmbientFilter(filter),
+        '--ambient-mask': supportsCanvasFilter() ? 'none' : BARS_MASK,
       }}
       aria-hidden='true'
     >
