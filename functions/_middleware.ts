@@ -151,7 +151,7 @@ const matchTarget = (url: URL): string | undefined => {
     return videoId ? buildWatchUrl(videoId, url.searchParams) : undefined
   }
 
-  const watchMatch = /^\/watch\/([^/]+)$/.exec(path)
+  const watchMatch = /^\/(?:watch|v)\/([^/]+)$/.exec(path)
   if (watchMatch?.[1]) {
     // Real youtube.com 404s on `/watch/<id>`, so canonicalize to `/watch?v=<id>`.
     return buildWatchUrl(safeDecode(watchMatch[1]), url.searchParams)
@@ -512,7 +512,7 @@ const extractOembedVideoId = (rawUrl: string, siteOrigin: string): { validSyntax
     const id = parsed.searchParams.get('v')?.trim()
     return { validSyntax: true, validOrigin: true, videoId: id || undefined }
   }
-  const match = /^\/(watch|embed|shorts|live)\/([^/]+)$/.exec(path)
+  const match = /^\/(watch|v|embed|shorts|live)\/([^/]+)$/.exec(path)
   if (match?.[2]) {
     const id = safeDecode(match[2]).trim()
     if (match[1] === 'embed' && id.toLowerCase() === 'videoseries') return { validSyntax: true, validOrigin: true }

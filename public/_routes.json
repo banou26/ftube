@@ -5,6 +5,7 @@
     "/oembed",
     "/watch",
     "/watch/*",
+    "/v/*",
     "/shorts/*",
     "/live/*",
     "/embed",

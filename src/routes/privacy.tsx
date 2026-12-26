@@ -182,6 +182,7 @@ const style = css`
   }
 
   .host {
+    overflow-wrap: anywhere;
     color: var(--text-secondary);
   }
 
@@ -349,7 +350,8 @@ export const PrivacyPage = () => {
         </p>
         <p>
           Identify song: When you press the music note in the player, FTube passes eight seconds of the video's sound to
-          Magni, which sends Shazam a fingerprint of it, never the sound itself. Magni keeps the songs it found in
+          Magni, which sends Shazam a fingerprint of it, never the sound itself. FKN looks Magni up at npm, which sees your
+          IP address but nothing about the video. Magni keeps the songs it found in
           its <a className='link' href='https://magni.fkn.app/#history' target='_blank' rel='noreferrer'>history</a>, which
           can sync to your FKN account.
         </p>

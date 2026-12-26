@@ -182,7 +182,7 @@ describe('what a card says', () => {
 describe('public/_routes.json', () => {
   it('hands on every page that has a card, and no other', () => {
     const reached = (path: string) => routes.include.some(rule => rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule)
-    for (const path of ['/watch', '/watch/dQw4w9WgXcQ', '/shorts/dQw4w9WgXcQ', '/live/dQw4w9WgXcQ', '/embed/dQw4w9WgXcQ', '/playlist',
+    for (const path of ['/watch', '/watch/dQw4w9WgXcQ', '/v/dQw4w9WgXcQ', '/shorts/dQw4w9WgXcQ', '/live/dQw4w9WgXcQ', '/embed/dQw4w9WgXcQ', '/playlist',
       '/channel/UC123', '/c/BlenderGuru', '/user/BlenderGuru', '/@MKBHD', '/post/Ugkx123', '/clip/Ugkx123', '/party']) {
       expect(reached(path), path).toBe(true)
     }
@@ -235,6 +235,7 @@ describe('youtubeEmbedRedirect', () => {
     expect(mapUrl('/watch')).toBeUndefined()
 
     expect(mapUrl('/watch/dQw4w9WgXcQ?t=15s')).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=15s')
+    expect(mapUrl('/v/dQw4w9WgXcQ')).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
     expect(mapUrl('/embed/dQw4w9WgXcQ?start=10')).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10')
     expect(mapUrl('/embed/videoseries?list=PL123')).toBe('https://www.youtube.com/playlist?list=PL123')
     expect(mapUrl('/embed/videoseries')).toBeUndefined()
@@ -632,6 +633,8 @@ describe('/oembed endpoint', () => {
       fetchMock,
     )
     expect(nocookie.status).toBe(200)
+    const old = await handleStandardOembedRequest(new URL('https://youtube.fkn.app/oembed?url=https://ftube.fkn.app/v/dQw4w9WgXcQ'), 'GET', fetchMock)
+    expect(old.status).toBe(200)
     const music = await handleStandardOembedRequest(
       new URL('https://youtube.fkn.app/oembed?url=https://music.youtube.com/watch?v=dQw4w9WgXcQ'),
       'GET',
