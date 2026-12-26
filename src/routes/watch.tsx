@@ -1756,7 +1756,8 @@ const WatchPage = () => {
         ? ['theater', theater === 'fullscreen' ? 'theater-fullscreen' : '', theaterChatDocked ? 'theater-chat' : ''].filter(Boolean).join(' ')
         : undefined}
     >
-      <div className='stage' ref={stageRef} data-watch-player-stage=''>
+      {/* what stands beside the video, for the window of a party's chat (components/party-chat.tsx) */}
+      <div className='stage' ref={stageRef} data-watch-player-stage={theater === 'fullscreen' ? 'full' : inTheater || oneColumn ? 'wide' : 'beside'}>
         {/* The player is NOT mounted here: it lives above the router, so leaving the page docks it rather than destroying its SABR session */}
         <div className='player-slot'>
           <div className='player-mount' ref={claimPlayer} />

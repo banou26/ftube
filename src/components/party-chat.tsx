@@ -121,6 +121,24 @@ const style = css`
     height: max(18rem, calc(100dvh - var(--header-bottom) - max(240px, 56.25vw) - var(--phone-bar-height) - 1rem));
   }
 
+  /* over the suggestions beside a video: the small player is never there */
+  html:has([data-watch-player-stage='beside']) & {
+    right: 2rem;
+    left: auto;
+    align-items: flex-end;
+  }
+
+  /* over the picture where nothing stands beside it, and not on the player's bar, 7.2rem high */
+  html:has([data-watch-player-stage='wide']):not(:has([data-phone-bar])) & .panel {
+    --bar-top: calc(max(113px, 100vh - var(--header-bottom) - 56.25vw) + 7.6rem);
+    height: min(38rem, calc(100vh - var(--header-bottom) - 1rem - var(--bar-top)));
+    margin-bottom: calc(var(--bar-top) - 7.8rem);
+  }
+
+  html:has([data-watch-player-stage='full']):not(:has([data-phone-bar])) & {
+    bottom: 7.6rem;
+  }
+
   .head {
     display: flex;
     align-items: center;
@@ -473,7 +491,7 @@ const senderLabel = (line: { from: string, name?: string, self: boolean }, store
     name: line.name,
   })
 
-/** Floating Watch Together chat drawer pinned bottom-left to stay clear of the bottom-right miniplayer, and in a phone's bar. */
+/** Floating Watch Together chat drawer, clear of the miniplayer in the bottom right corner and of a video's buttons, and in a phone's bar. */
 export const PartyChat = ({
   store = party,
   settingsStore = partyChatSettings,
