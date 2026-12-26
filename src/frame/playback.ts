@@ -4,7 +4,7 @@ import type { LiveSessionCallbacks } from './sabr'
 
 import { clearLastPlayer } from '../engine/last-player'
 import { getSettings } from '../settings'
-import { getSabrSource } from './innertube'
+import { getSabrSource, warmForLateStart } from './innertube'
 import { COLD_START_MAX_MS, PLAYBACK_REFUSED, SEGMENT_CANCELLED, SPHERICAL_VIDEO, STREAM_REFUSED } from './protocol'
 import { createSabrSession, isSabrSessionRefreshError } from './sabr'
 
@@ -108,6 +108,7 @@ export const openPlaybackEntry = async (
   const startTimeMs = typeof rawStartTimeMs === 'number' && Number.isFinite(rawStartTimeMs) && rawStartTimeMs > 0
     ? Math.round(rawStartTimeMs)
     : 0
+  if (!preview && startTimeMs > COLD_START_MAX_MS) warmForLateStart()
   const source = preview
     ? await getSabrSource(videoId, playerParams, true, maxHeight)
     : await getSabrSource(videoId, playerParams)

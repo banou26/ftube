@@ -740,6 +740,11 @@ export const warmPlaybackResources = () => {
   warmPoTokenSession('warmup')
 }
 
+/** For a video that begins past its first minute, which stands still until YouTube's check is through. Without a player at hand its own page brings the challenge. */
+export const warmForLateStart = () => {
+  if (playerHint()) warmChallengePage(undefined, undefined, lineIsBusy())
+}
+
 const playbackResponseCache = new Map<string, Promise<Record<string, unknown>>>()
 type FastPlayerResult = { raw: Record<string, unknown>, playerId: string, signedIn: boolean }
 const fastResponseCache = new Map<string, Promise<FastPlayerResult | undefined>>()

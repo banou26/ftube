@@ -4,7 +4,7 @@ import { LiveMetadata, MediaHeader, StreamProtectionStatus, UMPPartId, VideoPlay
 import type { SabrSource } from '../../../src/frame/innertube'
 import type { SegmentRequest } from '../../../src/frame/protocol'
 import { egressFetch } from '../../../src/frame/egress'
-import { getSabrSource } from '../../../src/frame/innertube'
+import { getSabrSource, warmForLateStart } from '../../../src/frame/innertube'
 import { cancelTrackMediaRequests, closePlaybackEntry, openPlaybackEntry, requestPlaybackSegment } from '../../../src/frame/playback'
 import { playbackRefusal, SPHERICAL_VIDEO, STREAM_REFUSED } from '../../../src/frame/protocol'
 import { createSabrSession } from '../../../src/frame/sabr'
@@ -12,7 +12,7 @@ import { createRestartBudget, isStreamRefusal } from '../../../src/player/restar
 import { updateSettings } from '../../../src/settings'
 
 vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn() }))
-vi.mock('../../../src/frame/innertube', () => ({ GVS_ORIGIN_KEY: 'gvs-origin', getSabrSource: vi.fn() }))
+vi.mock('../../../src/frame/innertube', () => ({ GVS_ORIGIN_KEY: 'gvs-origin', getSabrSource: vi.fn(), warmForLateStart: vi.fn() }))
 vi.mock('../../../src/frame/sabr', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/frame/sabr')>()
   return { ...actual, createSabrSession: vi.fn(actual.createSabrSession) }
@@ -941,7 +941,7 @@ describe('queued progress fan-out and video format switch cancellation', () => {
     closePlaybackEntry(entry)
   })
 
-  it('disables cold-start tokens when startTimeMs exceeds 50s while prewarming the clamped startTimeMs', async () => {
+  it('disables cold-start tokens when startTimeMs exceeds 50s and begins the check at once, while prewarming the clamped startTimeMs', async () => {
     const checkStart = async (input: number | undefined, expectCold: boolean, expectedPrewarm: number) => {
       const prewarmStart = vi.fn()
       const enableColdStart = vi.fn()
@@ -950,9 +950,10 @@ describe('queued progress fan-out and video format switch cancellation', () => {
         return Object.create(session, { prewarmStart: { value: prewarmStart } }) as typeof session
       })
       vi.mocked(getSabrSource).mockResolvedValueOnce({ ...source, enableColdStart })
+      vi.mocked(warmForLateStart).mockClear()
       const { entry } = await openPlaybackEntry('video-1', 1080, undefined, false, { startTimeMs: input })
-      if (expectCold) expect(enableColdStart).toHaveBeenCalledTimes(1)
-      else expect(enableColdStart).not.toHaveBeenCalled()
+      expect(enableColdStart).toHaveBeenCalledTimes(expectCold ? 1 : 0)
+      expect(warmForLateStart).toHaveBeenCalledTimes(expectCold ? 0 : 1)
       expect(prewarmStart).toHaveBeenLastCalledWith(expectedPrewarm)
       closePlaybackEntry(entry)
     }

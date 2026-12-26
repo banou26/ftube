@@ -359,7 +359,7 @@ describe('the frame Innertube sessions', () => {
       await settle()
       expect(youtube.pagePlayers).toEqual(['a5c2aafe'])
       expect(youtube.builds).toEqual(['local', 'catalog'])
-      expect(fetched).toEqual([{ url: 'https://www.youtube.com/?app=desktop', visitor: 'visitor' }])
+      expect(fetched).toEqual([{ url: 'https://www.youtube.com/embed/', visitor: 'visitor' }])
       // subsequent video with the same player id reuses the warmed player without rebuilding
       expect(await decipheredBy(getSabrSource)).toBe('a5c2aafe')
       expect(youtube.pagePlayers).toEqual(['a5c2aafe'])

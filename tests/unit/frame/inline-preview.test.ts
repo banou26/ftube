@@ -166,11 +166,11 @@ it('uses /player over the media lane for hover previews once a player is warmed,
   const { egressFetch } = await import('../../../src/frame/egress')
   const { getSabrSource } = await import('../../../src/frame/innertube')
   const homePage = new Response('<script>ytcfg.set({"PLAYER_JS_URL":"/s/player/abc12345/base.js"});window.ytAtN({\'R\':\'{}\'});</script>')
-  respond = (url) => url === 'https://www.youtube.com/?app=desktop' ? homePage : page(playerResponse)
+  respond = (url) => url === 'https://www.youtube.com/embed/' ? homePage : page(playerResponse)
 
   const { warmPlaybackResources } = await import('../../../src/frame/innertube')
   warmPlaybackResources()
-  await vi.waitFor(() => expect(fetched.some(({ url }) => url === 'https://www.youtube.com/?app=desktop')).toBe(true))
+  await vi.waitFor(() => expect(fetched.some(({ url }) => url === 'https://www.youtube.com/embed/')).toBe(true))
   fetched.length = 0
 
   vi.mocked(egressFetch).mockImplementation(async (url) =>
@@ -307,10 +307,10 @@ it('uses authenticated /player without params and skips playback stats for signe
     },
   }
   const homePage = new Response('<script>ytcfg.set({"PLAYER_JS_URL":"/s/player/abc12345/base.js"});window.ytAtN({\'R\':\'{}\'});</script>')
-  respond = (url) => url === 'https://www.youtube.com/?app=desktop' ? homePage : page(trackedPlayerResponse)
+  respond = (url) => url === 'https://www.youtube.com/embed/' ? homePage : page(trackedPlayerResponse)
 
   warmPlaybackResources()
-  await vi.waitFor(() => expect(fetched.some(({ url }) => url === 'https://www.youtube.com/?app=desktop')).toBe(true))
+  await vi.waitFor(() => expect(fetched.some(({ url }) => url === 'https://www.youtube.com/embed/')).toBe(true))
   fetched.length = 0
 
   playerExecute.mockResolvedValueOnce({ data: trackedPlayerResponse })

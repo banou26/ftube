@@ -306,9 +306,9 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     // Only the single armed /player request ran, no second /player or /watch playback read!
     expect(state.fetchCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(1)
     expect(state.fetchCalls.some((c) => c.url.includes('/watch'))).toBe(false)
-    // Because hasLivePoTokenSession was false, background warmChallengePage hit youtube.com home HTML for ytAtN.
+    // Because hasLivePoTokenSession was false, background warmChallengePage hit a page of youtube.com for ytAtN.
     await vi.waitFor(() => {
-      expect(state.fetchCalls.some((c) => c.url === 'https://www.youtube.com/?app=desktop')).toBe(true)
+      expect(state.fetchCalls.some((c) => c.url === 'https://www.youtube.com/embed/')).toBe(true)
     })
 
     // Once BotGuard already has a live session, a subsequent fast open triggers zero challenge HTML fetches.
@@ -316,7 +316,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     state.hasLiveSession = true
     await getSabrSource(SECOND_VIDEO)
     await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(state.fetchCalls.some((c) => c.url === 'https://www.youtube.com/?app=desktop')).toBe(false)
+    expect(state.fetchCalls.some((c) => c.url === 'https://www.youtube.com/embed/')).toBe(false)
   })
 
   it('takes that early answer too where the extension shows only once the platform is up, as in Firefox', async () => {
@@ -474,7 +474,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
       arrive(shipped)
       expect((await source).streamingUrl).toContain(`player=${SHIPPED.playerId}`)
 
-      await vi.waitFor(() => expect(state.fetchCalls.map(({ url }) => url)).toContain('https://www.youtube.com/?app=desktop'))
+      await vi.waitFor(() => expect(state.fetchCalls.map(({ url }) => url)).toContain('https://www.youtube.com/embed/'))
       expect((await getSabrSource(SECOND_VIDEO)).streamingUrl).toContain(`player=${SHIPPED.playerId}`)
       expect(pagesRead()).toEqual([])
       expect(state.playerCreates).toEqual([])
@@ -512,11 +512,22 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
       expect(readLastPlayer()).toBeUndefined()
     })
 
-    it("reads YouTube's Home with the first video also while a check from before an engine restart still counts", async () => {
+    it('reads the page of the check at once for a video that waits for it, and not where the watch page brings it (APP-2504)', async () => {
+      const { warmForLateStart } = await import('../../../src/frame/innertube')
+      state.knownPlayer = undefined
+      warmForLateStart()
+      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(state.fetchCalls).toEqual([])
+      state.knownPlayer = SHIPPED
+      warmForLateStart()
+      await vi.waitFor(() => expect(state.fetchCalls.map(({ url }) => url)).toEqual(['https://www.youtube.com/embed/']))
+    })
+
+    it("reads a page of YouTube's with the first video also while a check from before an engine restart still counts", async () => {
       state.hasLiveSession = true
       const { getSabrSource } = await import('../../../src/frame/innertube')
       await getSabrSource(VIDEO)
-      await vi.waitFor(() => expect(state.fetchCalls.map(({ url }) => url)).toContain('https://www.youtube.com/?app=desktop'))
+      await vi.waitFor(() => expect(state.fetchCalls.map(({ url }) => url)).toContain('https://www.youtube.com/embed/'))
     })
 
     it("takes the watch page's player once YouTube refused that one, also where it arrives only then", async () => {
@@ -544,14 +555,14 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
       expect(state.playerCreates).toEqual(known ? [] : [PLAYER_ID])
     })
 
-    it("leaves YouTube's Home for later while a slow line is busy with the video", async () => {
+    it('leaves the page of the check for later while a slow line is busy with the video', async () => {
       const { getSabrSource } = await import('../../../src/frame/innertube')
       const { noteStart } = await import('../../../src/engine/slow-start')
       vi.stubGlobal('document', { documentElement: { dataset: {} } })
       noteStart(3_400)
       await getSabrSource(VIDEO)
       await new Promise(resolve => setTimeout(resolve, 10))
-      expect(state.fetchCalls.map(({ url }) => url)).not.toContain('https://www.youtube.com/?app=desktop')
+      expect(state.fetchCalls.map(({ url }) => url)).not.toContain('https://www.youtube.com/embed/')
     })
 
     it('asks with it when the pointer rests on a card', async () => {

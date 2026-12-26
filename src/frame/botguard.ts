@@ -170,6 +170,8 @@ const generateIntegrityToken = async (botguardResponse: string) => {
    Each snapshot draws again, while a VM keeps to the first token it was given. */
 // a stream that waits for a session gives it SESSION_WAIT_MS in all
 const DRAW_FOR_MS = 6_000
+// a video that begins past its first minute stands still until one of the smaller size is there
+const DRAWS_AT_ONCE = 6
 
 const sizeOf = ({ integrityToken }: IntegrityTokenData) => integrityToken?.replace(/[.=]+$/, '').length ?? Infinity
 
@@ -182,19 +184,20 @@ const createAgentSession = async (challenge: Challenge, agent: AgentApi): Promis
     config: challenge.config,
   }))
   try {
-    const draw = async () => generateIntegrityToken(await stage('agent snapshot', () => agent.snapshot(id)))
+    const signedIn = readSignedIn()
+    const tokens: IntegrityTokenData[] = []
+    const draw = async () => { tokens.push(await generateIntegrityToken(await stage('agent snapshot', () => agent.snapshot(id)))) }
     const until = performance.now() + DRAW_FOR_MS
-    let token = await draw()
-    let brief = !readSignedIn()
-    try {
-      while (brief && performance.now() < until) {
-        const next = await draw()
-        brief = sizeOf(next) === sizeOf(token)
-        if (sizeOf(next) < sizeOf(token)) token = next
-      }
-    } catch {
-      // the one it has is good for a minute
-    }
+    let brief = !signedIn
+    let refused: PromiseRejectedResult | undefined
+    do {
+      const draws = await Promise.allSettled(Array.from({ length: signedIn ? 1 : DRAWS_AT_ONCE }, draw))
+      refused = draws.find((settled) => settled.status === 'rejected')
+      brief &&= new Set(tokens.map(sizeOf)).size < 2
+    } while (brief && !refused && performance.now() < until)
+    // any one of them is good for a minute
+    if (refused && tokens.length === 0) throw refused.reason
+    const token = tokens.reduce((smallest, next) => sizeOf(next) < sizeOf(smallest) ? next : smallest)
     await stage('agent minter', () => agent.minter(id, token))
     return {
       client: { shutdown: () => agent.shutdown(id) },

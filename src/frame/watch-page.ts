@@ -1,4 +1,5 @@
 import { freshHeaders } from '../engine/relay-nonce'
+import { readSignedIn } from '../engine/signed-in'
 import { readAgain } from '../read-again'
 import { realm } from './realm'
 
@@ -64,6 +65,9 @@ export const readJsonObject = (text: string, open: number) => {
 
 const OVERLAP = 64
 const HOME_URL = 'https://www.youtube.com/?app=desktop'
+/* An embed without a video brings the same challenge in 65 KB, Home in 266 (2026-12-26). Home stays for somebody signed in,
+   with whom it was not tried, and where this one does not come. */
+const EMBED_URL = 'https://www.youtube.com/embed/'
 const PLAYER_RESPONSE_START = /\b(?:ytInitialPlayerResponse|window\[['"]ytInitialPlayerResponse['"]\])\s*=\s*\{/g
 
 const readPlayerResponse = (html: string, fromIndex = 0): { parsed?: Record<string, unknown>, nextFrom: number } => {
@@ -290,14 +294,14 @@ const readWatchPage = (
   return { playerResponse: playerResponse.promise, challenge: challenge.promise }
 }
 
-const readHome = (
+const readChallengePage = (
   visitorData: Promise<string> | undefined,
   onPlayerId?: (playerId: string, jsUrl: string) => void,
   fresh?: boolean,
 ) => {
   const challenge = Promise.withResolvers<PageChallenge>()
   void (async () => {
-    const response = await fetchYoutubePage(HOME_URL, await visitorData, fresh)
+    const response = await fetchYoutubePage(fresh || readSignedIn() ? HOME_URL : EMBED_URL, await visitorData, fresh)
     const reader = response.body?.getReader()
     const decoder = new TextDecoder()
     let html = reader ? '' : await response.text()
@@ -370,8 +374,8 @@ export const fetchPlayerResponse = (
 }
 
 /**
- * Reads youtube.com's home HTML once before any watch page has been opened to feed its `window.ytAtN` challenge and
- * `PLAYER_JS_URL` to BotGuard and the player cache while the viewer is browsing non-watch pages. Returns false if a
+ * Reads a small page of youtube.com once before any watch page has been opened, to feed its `window.ytAtN` challenge and
+ * its player's id to BotGuard and the player cache while the viewer is browsing non-watch pages. Returns false if a
  * watch read or warmup has already started. With `later` it is read once the check asks for it (`takePageChallenge`).
  */
 export const warmChallengePage = (
@@ -382,7 +386,7 @@ export const warmChallengePage = (
   if (hasStartedRead) return false
   hasStartedRead = true
   lastWarm = { visitorData }
-  if (!later) unusedChallenge = readHome(visitorData, onPlayerId)
+  if (!later) unusedChallenge = readChallengePage(visitorData, onPlayerId)
   firstRead.resolve()
   return true
 }
@@ -396,7 +400,7 @@ let pause: Promise<void> | undefined
 /**
  * The challenge for a new BotGuard session: the last page read when no session took it yet, else a
  * new read of the last video's page. Before any watch page was read, it waits for the first. Where
- * YouTube does not give the video's page, it is the one of Home.
+ * YouTube does not give the video's page, it is the one of a page without a video.
  */
 export const takePageChallenge = async () => {
   await firstRead.promise
@@ -406,8 +410,8 @@ export const takePageChallenge = async () => {
   try {
     const challenge = await (lastRead
       ? (unused ?? readWatchPage(lastRead.videoId, lastRead.visitorData, lastRead.playerParams).challenge)
-        .catch(() => readHome(undefined, undefined, failures > 0))
-      : unused ?? readHome(lastWarm?.visitorData, undefined, failures > 0))
+        .catch(() => readChallengePage(undefined, undefined, failures > 0))
+      : unused ?? readChallengePage(lastWarm?.visitorData, undefined, failures > 0))
     failures = 0
     return challenge
   } catch (error) {

@@ -13,6 +13,7 @@ const CHALLENGE = {
 
 const WATCH = 'https://www.youtube.com/watch?v=video-1&app=desktop'
 const HOME = 'https://www.youtube.com/?app=desktop'
+const EMBED = 'https://www.youtube.com/embed/'
 
 const immediate = () => new Promise((resolve) => { setImmediate(resolve) })
 
@@ -167,12 +168,12 @@ describe('reading a watch page', () => {
     expect(fetched).toHaveLength(1)
   })
 
-  it("a page with no challenge still answers its player response, and a session takes Home's", async () => {
+  it('a page with no challenge still answers its player response, and a session takes that of an embed', async () => {
     pages.push(watchPage({ challenge: false }))
     const { fetchPlayerResponse, takePageChallenge } = await import('../../../src/frame/watch-page')
     expect(await fetchPlayerResponse('video-1')).toHaveProperty('videoDetails')
     expect((await takePageChallenge()).config.EVENT_ID).toBe('event-2')
-    expect(fetched).toEqual([WATCH, HOME])
+    expect(fetched).toEqual([WATCH, EMBED])
   })
 
   it('a page with no player response fails the video', async () => {
@@ -181,12 +182,12 @@ describe('reading a watch page', () => {
     await expect(fetchPlayerResponse('video-1')).rejects.toThrow('youtube: player response is missing')
   })
 
-  it("asks past the Home that the relay holds once that one was a refusal (APP-2260)", async () => {
+  it('asks for Home once the page of an embed was refused, and past what the relay holds (APP-2260)', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const nonces: (string | null)[] = []
+    const asked: [string, string | null][] = []
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const nonce = new Headers(init?.headers).get('x-fkn-nonce')
-      if (url === HOME) nonces.push(nonce)
+      asked.push([url, nonce])
       return url === HOME && nonce ? streamed([watchPage()]) : new Response(null, { status: 302 })
     })
     const { takePageChallenge, warmChallengePage } = await import('../../../src/frame/watch-page')
@@ -195,10 +196,18 @@ describe('reading a watch page', () => {
     const next = takePageChallenge()
     await vi.advanceTimersByTimeAsync(1_000)
     expect(await next).toEqual(CHALLENGE)
-    expect(nonces).toEqual([null, expect.any(String)])
+    expect(asked).toEqual([[EMBED, null], [HOME, expect.any(String)]])
   })
 
-  it("takes Home's challenge while YouTube redirects the video's page, as nobody in particular, and asks for that page again next time (APP-2260)", async () => {
+  it('asks for Home where somebody is signed in', async () => {
+    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'yt-client:signed-in' ? '1' : null })
+    const { takePageChallenge, warmChallengePage } = await import('../../../src/frame/watch-page')
+    warmChallengePage()
+    expect(await takePageChallenge()).toEqual(CHALLENGE)
+    expect(fetched).toEqual([HOME])
+  })
+
+  it("takes an embed's challenge while YouTube redirects the video's page, as nobody in particular, and asks for that page again next time (APP-2260)", async () => {
     const asked: [string, string | null][] = []
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       asked.push([url, new Headers(init?.headers).get('x-goog-visitor-id')])
@@ -208,7 +217,7 @@ describe('reading a watch page', () => {
     await expect(fetchPlayerResponse('video-1', Promise.resolve('visitor-1'))).rejects.toThrow('youtube: the watch page returned 302')
     expect((await takePageChallenge()).config.EVENT_ID).toBe('event-2')
     expect((await takePageChallenge()).config.EVENT_ID).toBe('event-3')
-    expect(asked).toEqual([[WATCH, 'visitor-1'], [HOME, null], [WATCH, 'visitor-1']])
+    expect(asked).toEqual([[WATCH, 'visitor-1'], [EMBED, null], [WATCH, 'visitor-1']])
   })
 
   it('fails while YouTube gives neither page, and asks again after 1, 2, 4 and then every 8 seconds (APP-2260)', async () => {
@@ -217,7 +226,7 @@ describe('reading a watch page', () => {
     const { fetchPlayerResponse, takePageChallenge } = await import('../../../src/frame/watch-page')
     void fetchPlayerResponse('video-1').catch(() => {})
     await expect(takePageChallenge()).rejects.toThrow('youtube: the watch page returned 403')
-    expect(fetched).toEqual([WATCH, HOME])
+    expect(fetched).toEqual([WATCH, EMBED])
     const askAfter = async (seconds: number) => {
       fetched.length = 0
       const answer = takePageChallenge().catch((error: Error) => error.message)
@@ -329,20 +338,20 @@ describe('reading a watch page', () => {
       config: { ...CHALLENGE.config, PLAYER_JS_URL: '/s/player/a5c2aafe/player_es6.vflset/en_US/base.js' },
     })
     expect(seen).toEqual(['a5c2aafe'])
-    expect(fetched).toEqual(['https://www.youtube.com/?app=desktop'])
+    expect(fetched).toEqual([EMBED])
     // a later watch read replaces the challenge source
     await fetchPlayerResponse('video-2')
-    expect(fetched).toEqual(['https://www.youtube.com/?app=desktop', 'https://www.youtube.com/watch?v=video-2&app=desktop'])
+    expect(fetched).toEqual([EMBED, 'https://www.youtube.com/watch?v=video-2&app=desktop'])
   })
 
-  it("reads Home's page for later only once YouTube's check asks for it", async () => {
+  it("reads a page for later only once YouTube's check asks for it", async () => {
     const { takePageChallenge, warmChallengePage } = await import('../../../src/frame/watch-page')
     pages.push(watchPage())
     expect(warmChallengePage(undefined, undefined, true)).toBe(true)
     await immediate()
     expect(fetched).toEqual([])
     expect(await takePageChallenge()).toEqual(CHALLENGE)
-    expect(fetched).toEqual([HOME])
+    expect(fetched).toEqual([EMBED])
   })
 
   it('skips null and script assignments before the real ytInitialPlayerResponse across streamed chunks', async () => {

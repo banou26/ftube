@@ -433,12 +433,15 @@ describe('drawing a token that lasts', () => {
   let agent: Awaited<ReturnType<typeof connectAgent>> | undefined
   let minters: number[]
 
-  // YouTube's answers one after another, 100 ms each: integrity tokens of that many bytes, the last one for good
-  const open = async (sizes: (number | 'refused')[], { signedIn = false, kept = {} } = {}) => {
+  // YouTube's answers one after another, 100 ms each: integrity tokens of that many bytes, the last one for good. None comes before `together` are asked for
+  const open = async (sizes: (number | 'refused')[], { signedIn = false, kept = {}, together = 1 } = {}) => {
     let asked = 0
+    const enough = Promise.withResolvers<void>()
     egress.egressFetch.mockImplementation(async (url: string) => {
       if (endpoint(url) !== 'GenerateIT') return answerEgress(url)
       const size = sizes[Math.min(asked++, sizes.length - 1)]!
+      if (asked === together) enough.resolve()
+      await enough.promise
       vi.advanceTimersByTime(100)
       return size === 'refused' ? new Response(null, { status: 429 }) : new Response(JSON.stringify([btoa('a'.repeat(size)), 3_600, null, 'fallback']))
     })
@@ -472,14 +475,14 @@ describe('drawing a token that lasts', () => {
   })
 
   it.each([
-    ['the last one is the smaller', [67, 67, 65], 65],
+    ['the last one is the smaller', [67, 67, 67, 67, 67, 65], 6, 65],
     // on a later visit, in base64 as long as each other
-    ['both are larger than before', [69, 69, 69, 67], 67],
-    ['the first one is the smaller', [65, 67], 65],
-  ])('a program answers until two sizes were seen and mints with the smaller: %s', async (_name, sizes, smaller) => {
-    const { mintPoToken } = await open(sizes)
+    ['both are larger than before', [69, 69, 69, 69, 69, 69, 69, 67], 12, 67],
+    ['the first one is the smaller', [65, 67], 6, 65],
+  ])('a program answers six times at once until two sizes were seen and mints with the smaller: %s', async (_name, sizes, asked, smaller) => {
+    const { mintPoToken } = await open(sizes, { together: 6 })
     expect(await mintPoToken('video-1')).toBe('token')
-    expect(agent!.requests).toEqual(['create', ...sizes.map(() => 'snapshot'), 'minter', 'mint'])
+    expect(agent!.requests).toEqual(['create', ...Array<string>(asked).fill('snapshot'), 'minter', 'mint'])
     expect(minters).toEqual([smaller])
     expect(kept()).toHaveProperty('video-1')
   })
@@ -492,10 +495,10 @@ describe('drawing a token that lasts', () => {
     expect(kept()).toEqual({})
   })
 
-  it('a refusal ends it too, and the token from before it is used', async () => {
+  it('a refusal ends it too, and a token that came beside it is used', async () => {
     const { mintPoToken } = await open([67, 67, 'refused'])
     expect(await mintPoToken('video-1')).toBe('token')
-    expect(snapshots()).toBe(3)
+    expect(snapshots()).toBe(6)
     expect(minters).toEqual([67])
   })
 
