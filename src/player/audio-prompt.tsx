@@ -4,6 +4,7 @@ import { css } from '@emotion/react'
 import { CircleHelp, VolumeX, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
+import { party } from '../party'
 import { getSettings, updateSettings } from '../settings'
 import { audioPermissionTip } from './audio-tip'
 
@@ -234,8 +235,7 @@ export const AudioPermissionPrompt = (
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [helpOpen])
 
-  const enableSound = (event: TargetedMouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation()
+  const soundOn = () => {
     const settings = getSettings()
     const volume = settings.volume > 0 ? settings.volume : 1
     video.volume = volume
@@ -244,6 +244,17 @@ export const AudioPermissionPrompt = (
     if (settings.muted || settings.volume <= 0) updateSettings({ muted: false, volume })
     onDismiss()
   }
+
+  const enableSound = (event: TargetedMouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    soundOn()
+  }
+
+  // Chrome pauses a silent video in a tab behind another one, and a host's stops everybody's: a press that starts a party is one
+  // for the sound as well
+  useEffect(() => party.subscribe(({ status }) => {
+    if (status === 'joining' && navigator.userActivation?.isActive) soundOn()
+  }), [video])
 
   const toggleHelp = (event: TargetedMouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()

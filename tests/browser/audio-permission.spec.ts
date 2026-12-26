@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { installMockPartyRooms } from './mock-party-rooms'
 import { expect, test } from './test'
 
 const VIDEO_ID = 'dQw4w9WgXcQ'
@@ -87,4 +88,20 @@ restrictedTest('watch player shows audio permission prompt when autoplay is bloc
   ).toBeGreaterThan(afterClick.currentTime + 0.3)
 
   expect(errors).toEqual([])
+})
+
+restrictedTest('the press that starts a party gives the sound back: Chrome stops a silent video in a tab behind another one, and with a host everybody (APP-2467)', async ({ page }) => {
+  test.setTimeout(180_000)
+  await installMockPartyRooms(page)
+  await page.goto(`/watch?v=${VIDEO_ID}`)
+  await waitForGestureFreePlayback(page)
+  const prompt = page.getByRole('region', { name: 'Audio permission' })
+  await expect(prompt).toBeVisible()
+  await page.getByRole('button', { name: /^Watch together/ }).click()
+  // a press on the page alone is not one for the sound
+  await expect(prompt).toBeVisible()
+  await page.getByRole('button', { name: 'Start a room', exact: true }).click()
+  await expect(prompt).toBeHidden()
+  expect(await page.locator('video').evaluate(video => ({ muted: (video as HTMLVideoElement).muted, paused: (video as HTMLVideoElement).paused })))
+    .toEqual({ muted: false, paused: false })
 })
