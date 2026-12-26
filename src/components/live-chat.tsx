@@ -31,7 +31,7 @@ import {
   X,
 } from 'lucide-react'
 import { createPortal } from 'preact/compat'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { lineFor } from './data-failure'
@@ -46,6 +46,7 @@ import { OverScreenOverlay } from './over-screen-overlay'
 import { overScreenFormStyles, OverScreenSettingsForm } from './over-screen-settings-form'
 import { RichText } from './rich-text'
 import { useBackCloses } from './ui/back-closes'
+import { useDismiss } from './ui/popup'
 import { Menu, MenuItem } from './ui/menu'
 import {
   LIVE_CHAT_VIEWS,
@@ -59,6 +60,7 @@ export { LIVE_REACTIONS, TRANSCRIPT_LIMIT, usePinnedLog }
 export type { ChatLineMessage, ChatRow }
 
 export const chatStyles = css`
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -71,6 +73,7 @@ export const chatStyles = css`
 
   .head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
     padding: 0.4rem 0.4rem 0.4rem 0.8rem;
@@ -100,9 +103,15 @@ export const chatStyles = css`
 
   .head .head-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
     margin-left: auto;
+  }
+
+  /* their icons alone where they would take a second row, on a phone and beside a narrow video */
+  @container (max-width: 37.5rem) {
+    .head .head-actions span { display: none; }
   }
 
   .head .top-fans-btn,
@@ -777,6 +786,9 @@ export const chatStyles = css`
   }
 
   .poll-card {
+    flex: none;
+    max-height: 45%;
+    overflow-y: auto;
     margin: 0.6rem 1rem 0;
     padding: 0.9rem 1.1rem;
     border: 1px solid var(--border);
@@ -1059,9 +1071,14 @@ export const chatMobileStyle = css`
   @media (max-width: 999px) {
     height: 48rem;
   }
-`
 
-const liveChatMobileStyle = chatMobileStyle
+  /* on a phone held upright from 1.2rem under the video down to the bar, under which the newest lines would lie. A keyboard takes that away */
+  @media (max-width: 792px) and (min-height: 441px) {
+    height: max(18rem, calc(100dvh - var(--header-bottom) - 56.25vw - 8rem - env(safe-area-inset-bottom, 0px)));
+
+    .reaction-tray { flex-direction: row; }
+  }
+`
 
 const teaserStyle = css`
   margin-bottom: 0.4rem;
@@ -1576,35 +1593,18 @@ export const LiveChat = ({
   }
 
   const reactionsVisible = !ended && (reactionsOpen || reactionsHovered)
-
-  useLayoutEffect(() => {
-    if (!reactionsVisible || ended) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      if (reactionsOpen) {
-        event.preventDefault()
-        event.stopPropagation()
-        setReactionsOpen(false)
-        setReactionsHovered(false)
-        reactionToggleRef.current?.focus()
-      } else {
-        setReactionsHovered(false)
-      }
-    }
-    const onPointerDown = (event: PointerEvent) => {
-      if (!reactionsOpen) return
-      const target = event.target as Node | null
-      if (target && reactionControlRef.current?.contains(target)) return
-      setReactionsOpen(false)
-      setReactionsHovered(false)
-    }
-    window.addEventListener('keydown', onKeyDown, true)
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true)
-      document.removeEventListener('pointerdown', onPointerDown)
-    }
-  }, [reactionsVisible, reactionsOpen, ended, setReactionsOpen])
+  const closeReactions = useCallback(() => {
+    setReactionsOpen(false)
+    setReactionsHovered(false)
+  }, [setReactionsOpen])
+  useDismiss({ open: !ended && reactionsOpen, onClose: closeReactions, rootRef: reactionControlRef, triggerRef: reactionToggleRef })
+  // one that only the mouse holds there goes with Escape too, which the page hears as well
+  useEffect(() => {
+    if (!reactionsHovered || reactionsOpen) return
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setReactionsHovered(false) }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [reactionsHovered, reactionsOpen])
 
   const reactionControl = !ended
     ? (
@@ -1621,12 +1621,8 @@ export const LiveChat = ({
           aria-label='Reactions'
           aria-expanded={reactionsVisible}
           onClick={() => {
-            if (reactionsOpen) {
-              setReactionsOpen(false)
-              setReactionsHovered(false)
-            } else {
-              setReactionsOpen(true)
-            }
+            if (reactionsOpen) closeReactions()
+            else setReactionsOpen(true)
           }}
         >
           <Heart size={18} strokeWidth={1.5} />
@@ -1655,7 +1651,7 @@ export const LiveChat = ({
   const panelView = hidden
     ? <LiveChatTeaser onShow={onShow ?? noop} />
     : (
-      <section css={[chatStyles, liveChatMobileStyle]} className='live-chat' aria-label='Live chat'>
+      <section css={[chatStyles, chatMobileStyle]} className='live-chat' aria-label='Live chat'>
         <div className='head'>
         <Menu
           label='Live chat view'
@@ -1718,6 +1714,8 @@ export const LiveChat = ({
               <button
                 type='button'
                 className='top-fans-btn'
+                aria-label={leaderboardEntry.label}
+                title={leaderboardEntry.label}
                 aria-expanded={leaderboardOpen}
                 onClick={() => {
                   if (leaderboardOpen) {

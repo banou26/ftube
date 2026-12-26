@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { installMockPartyRooms } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
@@ -146,6 +147,20 @@ const setKeyboard = (page: Page, height: number) => page.evaluate((height) => {
   window.visualViewport!.dispatchEvent(new Event('resize'))
 }, height)
 
+/** Taps a field that FTube has to focus: Safari scrolls the page to one that it focuses by itself. */
+const tapStill = async (field: Locator) => {
+  await field.evaluate((field) => {
+    const focus = field.focus.bind(field)
+    field.focus = (options) => {
+      field.dataset.still ??= String(options?.preventScroll)
+      focus(options)
+    }
+  })
+  await field.tap()
+  await expect(field).toBeFocused()
+  await expect(field).toHaveAttribute('data-still', 'true')
+}
+
 test('in a party the chat begins where the video ends', async ({ page }) => {
   const { video, sheet } = await openPartyVideo(page)
   // the second as an iPhone with the bars of Safari
@@ -162,20 +177,74 @@ test('in a party the chat begins where the video ends', async ({ page }) => {
   await expect(async () => expect((await sheet.boundingBox())!.height).toBeCloseTo(180, 0)).toPass({ timeout: 10_000 })
 })
 
+test('the newest lines of a live stream\'s chat stand over the bar (APP-2517)', async ({ page }) => {
+  await installMockPlayback(page, { isLive: true })
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => {
+      if (method === 'watch') return { ...await next(...args) as object, isLive: true }
+      if (method !== 'liveChat') return next(...args)
+      if (args[1]) return new Promise(() => {})
+      return {
+        items: Array.from({ length: 40 }, (_, index) => ({
+          id: `line-${index}`, kind: 'TEXT', text: `Line ${index}`, runs: [{ text: `Line ${index}` }], author: { id: `UC${index}`, name: `Viewer ${index}` },
+        })),
+        cursor: 'next',
+        view: 'TOP',
+        leaderboard: { label: 'Top fans', panelId: 'fans', params: 'fans' },
+        poll: {
+          id: 'poll', question: 'Which one?', questionRuns: [{ text: 'Which one?' }], metadataText: 'Poll - 10 votes',
+          choices: Array.from({ length: 4 }, (_, index) => ({ id: String(index), text: `Choice ${index}`, runs: [{ text: `Choice ${index}` }], voteParams: String(index) })),
+        },
+      }
+    },
+  }))
+  await page.goto('/watch?v=dockvid0001')
+  const chat = page.getByRole('region', { name: 'Live chat' })
+  await expect(chat.getByText('Line 39')).toBeVisible({ timeout: 30_000 })
+  await chat.getByRole('button', { name: 'Collapse poll' }).click()
+  // Android phones small and tall, and iPhones with the bars of Safari
+  for (const viewport of [{ width: 360, height: 640 }, { width: 375, height: 553 }, { width: 393, height: 659 }, { width: 412, height: 839 }]) {
+    await page.setViewportSize(viewport)
+    await expect(async () => {
+      const [box, bar] = await Promise.all([chat, phone(page)].map(async part => (await part.boundingBox())!))
+      expect(box!.y + box!.height).toBeLessThan(bar!.y)
+      expect(box!.height).toBeGreaterThan(200)
+      await expect(chat.getByText('Line 39')).toBeInViewport({ ratio: 1 })
+    }).toPass({ timeout: 10_000 })
+    // one row, with the icons alone where there is no room for words
+    expect((await chat.locator('.head').boundingBox())!.height).toBeLessThan(50)
+    for (const name of ['Over-screen chat messages', 'Customize over-screen messages', 'Top fans', 'Hide chat']) await expect(chat.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+    // an open poll takes neither the foot from it, whose reactions are all there, nor every line
+    const { height } = (await chat.boundingBox())!
+    await chat.getByRole('button', { name: 'Expand poll' }).tap()
+    if (viewport.height > 600) expect((await chat.locator('.log').boundingBox())!.height).toBeGreaterThan(45)
+    const react = chat.getByRole('button', { name: 'Reactions' })
+    await expect(react).toBeInViewport({ ratio: 1 })
+    await react.tap()
+    const reactions = chat.getByRole('group', { name: 'Local reactions' }).getByRole('button')
+    await expect(reactions).toHaveCount(5)
+    for (const reaction of await reactions.all()) await expect(reaction).toBeInViewport({ ratio: 1 })
+    await react.tap()
+    await chat.getByRole('button', { name: 'Collapse poll' }).tap()
+
+    // and it stays as high as it is while a keyboard is there in place of the bar
+    await page.evaluate(() => {
+      const field = document.body.appendChild(Object.assign(document.createElement('input'), { id: 'field' }))
+      field.focus({ preventScroll: true })
+    })
+    await setKeyboard(page, 300)
+    await expect(phone(page)).toHaveCount(0)
+    expect((await chat.boundingBox())!.height).toBeCloseTo(height, 0)
+    await page.locator('#field').evaluate(field => field.remove())
+    await setKeyboard(page, 0)
+    await expect(phone(page)).toBeVisible()
+  }
+})
+
 test('in a party the chat fills the room between the video and the keyboard, and the page stays where it is', async ({ page }) => {
   const { video, sheet } = await openPartyVideo(page)
   const message = sheet.getByRole('textbox', { name: 'Party message' })
-  // Safari scrolls the page to a field that it focuses by itself
-  await message.evaluate((field) => {
-    const focus = field.focus.bind(field)
-    field.focus = (options) => {
-      field.dataset.still ??= String(options?.preventScroll)
-      focus(options)
-    }
-  })
-  await message.tap()
-  await expect(message).toBeFocused()
-  await expect(message).toHaveAttribute('data-still', 'true')
+  await tapStill(message)
 
   // an iPhone 17 in Safari, a phone with Chrome, and a narrow one that has no room left, where the message counts
   for (const { width, height, keyboard, room } of [
@@ -213,6 +282,41 @@ test('in a party the chat fills the room between the video and the keyboard, and
   await expect(phone(page)).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Close chat' })).toBeVisible()
   expect(await page.evaluate(() => scrollY)).toBe(0)
+})
+
+test('in a party on a tablet the chat stands between the video and the keyboard too, and under the video without one', async ({ page }) => {
+  const { video, sheet } = await openPartyVideo(page)
+  const message = sheet.getByRole('textbox', { name: 'Party message' })
+  const places = () => Promise.all([video, sheet].map(async part => (await part.boundingBox())!))
+  const underTheVideo = () => expect(async () => {
+    const [above, chat] = await places()
+    expect(chat!.y).toBeGreaterThan(above!.y + above!.height)
+    expect(chat!.height).toBeGreaterThan(350)
+  }).toPass({ timeout: 10_000 })
+  await page.setViewportSize({ width: 800, height: 1280 })
+  await underTheVideo()
+  await tapStill(message)
+  await setKeyboard(page, 420)
+  await expect(async () => {
+    const [above, chat] = await places()
+    expect(chat!.y).toBeCloseTo(above!.y + above!.height, 0)
+    expect(chat).toMatchObject({ x: 0, width: 800 })
+    expect(chat!.y + chat!.height).toBeCloseTo(1280 - 420, 0)
+  }).toPass({ timeout: 10_000 })
+
+  // on its side, where the suggestions stand beside the video
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await setKeyboard(page, 400)
+  await expect(page.locator('[data-watch-player-stage="beside"]')).toBeAttached()
+  await expect.poll(async () => (await places())[1]).toMatchObject({ x: 0, width: 1180, y: 820 - 400 - 88, height: 88 })
+
+  // Android leaves the field its focus as it puts the keyboard away
+  await page.setViewportSize({ width: 800, height: 1280 })
+  await setKeyboard(page, 0)
+  await expect(message).toBeFocused()
+  await underTheVideo()
+  await sheet.getByRole('button', { name: 'Close chat' }).tap()
+  await expect(sheet).toHaveCount(0)
 })
 
 test('in a party the keyboard leaves a Short in sight, and the message on a page without a video', async ({ page }) => {
@@ -290,7 +394,8 @@ test('the bottom inset follows native fullscreen and leaves short landscape Watc
   await expect(bar).toBeVisible()
   await page.setViewportSize({ width: 844, height: 390 })
   await page.goto('/watch?v=phone-player')
-  await expect(header(page)).toBeVisible()
+  await expect(page.locator('[data-watch-player-stage]')).toBeAttached()
+  await expect(header(page)).toBeHidden()
   await expect(bar).toHaveCount(0)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(bar).toBeVisible()

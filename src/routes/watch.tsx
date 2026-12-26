@@ -19,6 +19,7 @@ import { stickyPlayerStyle, useStickyPlayer } from '../player/sticky-player'
 import { WatchSideTabs, useFullscreenChat } from '../components/watch-side-tabs'
 import { WatchLaterButton } from '../components/watch-later'
 import { WatchFacts } from '../components/watch-facts'
+import { useBackCloses } from '../components/ui/back-closes'
 import { Dialog } from '../components/ui/dialog'
 import { formatCompact } from '../components/format'
 import { useDocumentTitle, useMediaQuery } from '../app'
@@ -399,8 +400,12 @@ const style = css`
     padding-top: 2.4rem;
   }
 
-  &.theater.theater-chat {
+  /* a party's chat reckons with it too (components/party-chat.tsx) */
+  html:has(&.theater.theater-chat) {
     --theater-chat-width: clamp(32rem, 27vw, 40rem);
+  }
+
+  &.theater.theater-chat {
     padding-right: var(--theater-chat-width);
   }
 
@@ -714,6 +719,12 @@ const style = css`
       width: 100%;
       margin-left: 0;
     }
+  }
+
+  /* a phone with the browser's text at double size: beside Follow the channel's name has no room, nor has every button in one row */
+  @media (max-width: 15em) {
+    .owner-info, .actions { flex-wrap: wrap; }
+    .owner-text { flex: 1 1 6rem; }
   }
 
   .round {
@@ -1690,6 +1701,7 @@ const WatchPage = () => {
   const stageRef = useRef<HTMLDivElement>(null)
   useStickyPlayer(stageRef, playingHere && !unavailable && !oneColumn && !playerSession.inDocumentPip && theater !== 'fullscreen')
   const openList = playingHere ? playerSession.panel : undefined
+  useBackCloses(oneColumn && Boolean(openList), () => setPanel(undefined))
   // Preserve the transcript's search and scroll position only when switching tabs. Closing a
   // list or leaving fullscreen should not keep a hidden panel listening to playback updates.
   const [retainedTranscriptFor, retainTranscript] = useState<string>()

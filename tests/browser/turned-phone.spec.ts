@@ -134,7 +134,10 @@ test('a party\'s chat stands over the player\'s buttons on a phone on its side, 
     await party.create()
     for (let line = 1; line <= 9; line++) party.chat.send(`Line ${line}`)
   }, '/src/party/index.ts')
-  await page.getByRole('button', { name: 'Party chat', exact: true }).tap()
+  const opener = page.getByRole('button', { name: 'Party chat', exact: true })
+  const [round, bar] = await Promise.all([opener, page.locator('[data-player-root] .bar')].map(async part => (await part.boundingBox())!))
+  expect(round!.y + round!.height).toBeLessThanOrEqual(bar!.y)
+  await opener.tap()
   const chat = page.getByRole('region', { name: 'Party chat' })
   for (const height of [338, 292]) {
     await page.setViewportSize({ width: 874, height })

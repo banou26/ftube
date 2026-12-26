@@ -1,8 +1,9 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
+import { createRelayRoom } from './relay-room'
 import { expect, hideFknNotice, test } from './test'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -30,13 +31,15 @@ const swipeBack = async (page: Page) => {
   await page.goBack()
 }
 
-/** A video with two comments, opened from a search. */
-const openVideo = async (page: Page) => {
+/** A video with two comments, opened from a search, that has `more` than that. */
+const openVideo = async (page: Page, more: Record<string, unknown> = {}) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
-  await installEngineHook(page, () => ({
+  await installEngineHook(page, (more) => ({
     call: async ({ method, args, next }) => {
-      if (method === 'watch') return { ...await next(...args) as object, commentsHidden: false, commentCountText: '2' }
+      if (method === 'watch') return { ...await next(...args) as object, commentsHidden: false, commentCountText: '2', ...more }
+      if (method === 'liveChat') return args[1] ? new Promise(() => {}) : { items: [], cursor: 'next', view: 'TOP' }
+      if (method === 'transcript') return { sections: [{ lines: [{ startMs: 0, timeText: '0:00', text: 'Hello' }] }] }
       if (method !== 'comments') return next(...args)
       const comment = (id: string, runs: object[]) => ({
         id, runs, text: '', publishedText: '1 hour ago', likeCountText: '12', replyCount: 0,
@@ -51,7 +54,7 @@ const openVideo = async (page: Page) => {
         ],
       }
     },
-  }))
+  }), more)
   await page.goto('/results?search_query=mock')
   await page.locator('main a[href^="/watch?v=dockvid0001"]').first().tap()
   await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
@@ -226,6 +229,41 @@ test.describe('on a touch screen', () => {
     await expect.poll(() => time(page), { timeout: 30_000 }).toBeGreaterThan(0.5)
     await page.goBack()
     await expect(page).toHaveURL(/\/results/)
+  })
+
+  test('Back closes the lists of a video, a party\'s chat and the reactions of a live one', async ({ page }) => {
+    await createRelayRoom().seat(page, 'me')
+    await openVideo(page, {
+      isLive: true,
+      chapters: [{ title: 'The start', startSeconds: 0 }, { title: 'The end', startSeconds: 90 }],
+      transcriptPanel: { panelId: 'panel', params: 'params' },
+    })
+    const closes = async (what: Locator) => {
+      await expect(what).toBeVisible()
+      await settled(page, 1)
+      await swipeBack(page)
+      await expect(what).toHaveCount(0)
+      await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
+      expect(await back(page)).toEqual({ presses: 1, layers: 0 })
+    }
+    for (const list of ['chapters', 'transcript'] as const) {
+      await page.locator('main').first().tap({ position: { x: 5, y: 5 } })
+      await page.evaluate(async ([path, list]) => {
+        const { setPanel } = await import(path) as typeof import('../../src/player/session')
+        setPanel(list)
+      }, ['/src/player/session.ts', list] as const)
+      await closes(page.locator('.panel-slot'))
+    }
+
+    await button(page, 'Reactions').tap()
+    await closes(page.getByRole('group', { name: 'Local reactions' }))
+
+    await page.evaluate(async (path) => {
+      const { party } = await import(path) as typeof import('../../src/party')
+      await party.create()
+    }, '/src/party/index.ts')
+    await button(page, 'Party chat').tap()
+    await closes(page.getByRole('region', { name: 'Party chat' }))
   })
 
   test('Back closes the side menu, and comes back from its links with it closed', async ({ page }) => {
@@ -458,15 +496,15 @@ test.describe('on a touch screen', () => {
 
   test('Back closes a panel of a chat, and the chat stays', async ({ page }) => {
     await hideFknNotice(page)
-    const closes = async (chat: string, opener: string, panel: string) => {
+    const closes = async (chat: string, opener: string, panel: string, under = 0) => {
       const region = page.getByRole('region', { name: chat, exact: true })
       await region.getByRole('button', { name: opener, exact: true }).tap()
       await expect(dialog(page, panel)).toBeVisible()
-      await settled(page, 1)
+      await settled(page, under + 1)
       await page.goBack()
       await expect(dialog(page, panel)).toHaveCount(0)
       await expect(region).toBeVisible()
-      await settled(page, 0)
+      await settled(page, under)
     }
     await page.goto('/privacy')
     await page.evaluate(async (path) => {
@@ -482,7 +520,8 @@ test.describe('on a touch screen', () => {
       await mountPartyOverScreenHarness()
     }, '/tests/browser/fixtures/party-over-screen-harness.tsx')
     await button(page, 'Party chat').tap()
-    await closes('Party chat', 'Chat settings', 'Chat settings')
+    // the chat itself is closed by Back too
+    await closes('Party chat', 'Chat settings', 'Chat settings', 1)
   })
 
   test('what opens by itself after Back gets its step at the next touch', async ({ page }) => {

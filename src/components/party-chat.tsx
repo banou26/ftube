@@ -21,14 +21,15 @@ import { EmojiButton } from './emoji-button'
 import { insertAtCursor } from './insert-at-cursor'
 import { overScreenFormStyles, OverScreenSettingsForm } from './over-screen-settings-form'
 import { PartyAvatar } from './party-avatar'
-import { PHONE_VIEWPORT } from './phone-navigation'
 import { useBackCloses } from './ui/back-closes'
 import { tokenizeCustomEmojis } from './youtube-emojis'
 
 const style = css`
+  /* how far its button stands over the foot of the window */
+  --foot: 2rem;
   position: fixed;
   left: calc(2rem + env(safe-area-inset-left, 0px));
-  bottom: 2rem;
+  bottom: var(--foot);
   z-index: var(--z-popup);
   display: flex;
   flex-direction: column;
@@ -112,7 +113,7 @@ const style = css`
     display: flex;
     flex-direction: column;
     width: min(32rem, calc(100vw - 4rem));
-    height: min(38rem, calc(100dvh - 12rem));
+    height: min(38rem, calc(100dvh - var(--header-bottom) - var(--above, 0px) - var(--foot) - 6.8rem));
     border: 1px solid var(--border);
     border-radius: 1.2rem;
     background: var(--bg-menu);
@@ -134,21 +135,25 @@ const style = css`
   }
 
   /* over the picture where nothing stands beside it, and not on the player's bar, 7.2rem high, which a video of at least 240px has at its foot */
-  html:not([data-phone-keyboard]):has([data-watch-player-stage='wide']):not(:has([data-phone-bar])) & .panel {
-    --bar-top: calc(min(100dvh - var(--header-bottom) - 240px, max(var(--below-player, 113px), 100dvh - var(--header-bottom) - 56.25vw)) + 7.6rem);
-    height: min(38rem, calc(100dvh - var(--header-bottom) - 1rem - var(--bar-top)));
-    margin-bottom: calc(var(--bar-top) - 7.8rem);
+  html:not([data-phone-keyboard]):has([data-watch-player-stage='wide']):not(:has([data-phone-bar])) & {
+    --over-bar: calc(min(100dvh - var(--header-bottom) - 240px, max(var(--below-player, 113px), 100dvh - var(--header-bottom) - (100vw - var(--theater-chat-width, 0px)) * 0.5625)) + 7.6rem);
+    --foot: var(--over-bar);
+
+    /* under it, where an upright window has the room */
+    @media (orientation: portrait) {
+      --foot: 2rem;
+      --above: 56.25vw;
+    }
   }
 
   html:has([data-watch-player-stage='full']):not(:has([data-phone-bar])) & {
-    bottom: 7.6rem;
+    --foot: 7.6rem;
   }
 
-  /* over a phone's keyboard, which has emojis of its own, only the last lines and the message, in the room that the video leaves */
+  /* over a keyboard on the screen, which has emojis of its own, only the last lines and the message, in the room that the video leaves */
   html[data-phone-keyboard] &:focus-within {
-    left: 0;
     /* on a phone on its side hardly more than the message has room, and it stays on the page */
-    bottom: min(var(--phone-keyboard-height), calc(100dvh - 4.4rem));
+    inset: auto 0 min(var(--phone-keyboard-height), calc(100dvh - 4.4rem));
 
     .toggle, .head, form > div { display: none; }
     form { padding-block: 0.3rem; }
@@ -573,6 +578,7 @@ export const PartyChat = ({
     if (!open || !settingsOpen) settingsStore.setPreviewActive(false)
   }, [open, settingsOpen, settingsStore])
 
+  useBackCloses(open, () => setOpen(false))
   useBackCloses(open && settingsOpen, () => setSettingsOpen(false))
 
   // Bubble-phase listener ensures PreviewSelect's capture-phase Escape closes only its listbox first.
@@ -624,7 +630,7 @@ export const PartyChat = ({
     const input = inputRef.current
     const onInput = event.target === input
     if (onInput === (document.activeElement === input)) return
-    if (onInput && !(matchMedia('(pointer: coarse)').matches && matchMedia(PHONE_VIEWPORT).matches)) return
+    if (onInput && !matchMedia('(pointer: coarse)').matches) return
     event.preventDefault()
     input?.focus({ preventScroll: true })
   }

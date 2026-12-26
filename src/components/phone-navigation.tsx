@@ -131,7 +131,10 @@ const activeDestination = (path: string) => {
   if (['/feed/you', '/feed/history', '/feed/playlists', '/feed/clips', '/playlist', '/downloads'].includes(path)) return 'Library'
 }
 
-/** Direct browsing links alongside the existing header search, with no separate account or search state. */
+/**
+ * Direct browsing links alongside the existing header search, with no separate account or search state. It also tells the styles of
+ * a keyboard on the screen, hidden too, as on a tablet, by `data-phone-keyboard` and `--phone-keyboard-height`.
+ */
 export const PhoneNavigation = ({ path, hideShorts, hidden }: { path: string, hideShorts: boolean, hidden: boolean }) => {
   const bar = useRef<HTMLElement>(null)
   const searchOpen = useMobileSearchOpen()
