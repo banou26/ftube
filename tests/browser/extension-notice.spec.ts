@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-import { expect, exposeExtension, test, visitedBefore } from './test'
+import { expect, exposeExtension, hideFknNotice, test, visitedBefore } from './test'
 
 /* exposure is simulated through the extension's own page-visible contract, `data-fkn-extension` on <html> plus the content script's event, which is what `@fkn/lib`'s `isExtensionExposed()` reads */
 
@@ -160,6 +160,7 @@ const speedTip = (page: Page) => page.getByRole('banner').getByRole('button', { 
 
 test('header tips rotate in one space, stay put under the pointer or keyboard, and open their settings', async ({ page }) => {
   await visitedBefore(page)
+  await hideFknNotice(page)
   await page.clock.install()
   await page.setViewportSize({ width: 1920, height: 900 })
   await page.goto('/privacy')
@@ -168,11 +169,19 @@ test('header tips rotate in one space, stay put under the pointer or keyboard, a
   const initial = await offer.boundingBox()
   const search = page.getByRole('search')
   const before = await search.boundingBox()
+  const hovered = page.locator('header .pill:hover')
+  const advance = async () => {
+    // Moving to the screen corner can leave the button hovered in Chrome.
+    await search.hover()
+    await expect(hovered).toHaveCount(0)
+    await page.clock.fastForward(16_000)
+  }
+
   await offer.hover()
+  await expect(hovered).toBeVisible()
   await page.clock.fastForward(16_000)
   await expect(offer).toBeVisible()
-  await page.mouse.move(2, 2)
-  await page.clock.fastForward(16_000)
+  await advance()
   const player = playerTip(page)
   await expect(player).toBeVisible()
   expect(await player.boundingBox()).toEqual(initial)
@@ -183,7 +192,7 @@ test('header tips rotate in one space, stay put under the pointer or keyboard, a
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/settings\?section=player&setting=edit-player-layout$/)
   await expect(page.locator('[data-setting-target="edit-player-layout"]')).toBeFocused()
-  await page.clock.fastForward(16_000)
+  await advance()
   const speed = speedTip(page)
   await expect(speed).toBeVisible()
   await speed.click()
@@ -194,13 +203,11 @@ test('header tips rotate in one space, stay put under the pointer or keyboard, a
 
   const searchSettings = page.getByRole('combobox', { name: 'Search settings' })
   await searchSettings.fill('captions')
-  await page.mouse.move(2, 2)
-  await page.clock.fastForward(16_000)
+  await advance()
   await page.getByRole('banner').getByRole('button', { name: 'Pick an accent color' }).click()
   await expect(searchSettings).toHaveValue('')
   await expect(page.locator('[data-setting-target="custom-theme-color-hex"]')).toBeFocused()
-  await page.mouse.move(2, 2)
-  await page.clock.fastForward(16_000)
+  await advance()
   await expect(offer).toBeVisible()
 })
 
