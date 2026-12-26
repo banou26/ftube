@@ -913,7 +913,7 @@ export const PostCard = (
           ? (
             <>
               <div className='post-shelf-body'>
-                {shelfText ? <p className='post-text'>{shelfText}</p> : undefined}
+                {shelfText ? <p className='post-text' dir='auto'>{shelfText}</p> : undefined}
                 {shelfThumbImage
                   ? (
                     <button
@@ -983,7 +983,7 @@ export const PostCard = (
               {post.text
                 ? readMore
                   ? <ReadMore className='post-text' text={post.text}>{body}</ReadMore>
-                  : <p className='post-text'>{body}</p>
+                  : <p className='post-text' dir='auto'>{body}</p>
                 : undefined}
               {images
                 ? (

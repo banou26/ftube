@@ -657,7 +657,7 @@ export const PartyChat = ({
                       <PartyAvatar person={store.personOf(line.from)} size={avatarSize} />
                       <span>{senderLabel(line, store)}</span>
                     </span>
-                    <span className='text'>
+                    <span className='text' dir='auto'>
                       {tokenizeCustomEmojis(line.text).map((segment, index) =>
                         segment.emojiUrl
                           ? (

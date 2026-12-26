@@ -189,6 +189,18 @@ test('makes avatars in live chat messages and pinned banner clickable channel li
   await expect(chat.getByPlaceholder('Chat…')).toHaveValue('@alice ')
 })
 
+test('a line in Arabic is read from the right, behind the name of who wrote it (APP-2475)', async ({ page }) => {
+  const chat = (await openChat(page)).getByRole('region', { name: 'Live chat' })
+  const text = 'مرحبا بكم!'
+  await page.evaluate((text) => {
+    window.__liveChatHarness?.pushPage({ items: [{ id: 'arabic', kind: 'TEXT', text, runs: [{ text }], author: { id: 'UCdave', name: 'Dave', handle: '@dave' } }] })
+  }, text)
+  const line = chat.locator('[data-chat-id="arabic"]').getByText(text)
+  await expect(line).toHaveCSS('direction', 'rtl')
+  const name = (await chat.locator('[data-chat-id="arabic"]').getByRole('button', { name: 'Mention Dave' }).boundingBox())!
+  expect((await line.boundingBox())!.x).toBeGreaterThan(name.x + name.width)
+})
+
 test('a press reaches the line under it while new lines come in', async ({ page }) => {
   const harness = await openChat(page)
   const chat = harness.getByRole('region', { name: 'Live chat' })

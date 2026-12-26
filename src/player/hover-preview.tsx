@@ -124,6 +124,11 @@ export const hoverPreviewStyle = css`
     pointer-events: auto;
   }
 
+  /* A press that began on the card before the preview came up also ends on the card's own link, or it would open nothing. */
+  *:active &:not(:active) :is(.preview-surface-link, .corner, .scrubber) {
+    pointer-events: none;
+  }
+
   .preview-surface-link {
     position: absolute;
     inset: 0;

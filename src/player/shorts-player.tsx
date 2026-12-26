@@ -14,7 +14,7 @@ import { showToast } from '../components/ui/toast'
 import { startEngine } from '../engine/client'
 import { lineIsToBlame } from '../engine/line'
 import { startedSlowly } from '../engine/slow-start'
-import { captionControlCopy, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
+import { captionControlCopy, captionToTurnOn, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { CANNOT_START, cannotStart, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { useChannelSpeed } from './channel-speed'
@@ -1073,7 +1073,8 @@ const ShortsPlayer = (
     void togglePlayerFullscreen(rootRef.current, videoRef.current).catch(() => {})
   }, [])
 
-  const applyCaption = useCallback((next: CaptionPick | undefined) => {
+  // only a language picked in the menu is kept, as in the watch page's player
+  const applyCaption = useCallback((next: CaptionPick | undefined, fromMenu = true) => {
     manualCaptionRef.current = true
     const controller = controllerRef.current
     const updateCaptionSettings = (patch: Partial<Pick<ReturnType<typeof getSettings>, 'captionsEnabled' | 'captionsLanguage'>>) => {
@@ -1084,6 +1085,8 @@ const ShortsPlayer = (
         selfCaptionWriteRef.current = false
       }
     }
+    const keepOn = (captionsLanguage: string) =>
+      updateCaptionSettings({ captionsEnabled: true, ...(fromMenu ? { captionsLanguage } : {}) })
     if (!next) {
       captionRef.current = undefined
       setCaption(undefined)
@@ -1096,7 +1099,7 @@ const ShortsPlayer = (
         () => {
           captionRef.current = next
           setCaption(next)
-          updateCaptionSettings({ captionsEnabled: true, captionsLanguage: next.translateTo })
+          keepOn(next.translateTo!)
         },
         () => {
           showToast('Auto-translate is not available right now')
@@ -1106,8 +1109,8 @@ const ShortsPlayer = (
     }
     captionRef.current = next
     setCaption(next)
-    const picked = captionTracks.find((track) => track.id === next.trackId)
-    if (picked) updateCaptionSettings({ captionsEnabled: true, captionsLanguage: picked.languageCode })
+    const track = captionTracks.find((candidate) => candidate.id === next.trackId)
+    if (track) keepOn(track.languageCode)
     void controller?.selectCaption(next.trackId).catch(() => {
       setCaption((current) => (current?.trackId === next.trackId && !current.translateTo ? undefined : current))
       showToast('Subtitles are not available for this video right now')
@@ -1120,16 +1123,8 @@ const ShortsPlayer = (
       applyCaption(undefined)
       return
     }
-    const previous = lastCaption.current
-    const restored = previous
-      && captionTracks.some((track) => track.id === previous.trackId)
-      && (!previous.translateTo || translationLanguages.some((language) => language.languageCode === previous.translateTo))
-      ? previous
-      : (() => {
-          const track = defaultTrack(captionTracks, navigator.language)
-          return track ? { trackId: track.id } : undefined
-        })()
-    if (restored) applyCaption(restored)
+    const next = captionToTurnOn(captionTracks, translationLanguages, lastCaption.current, getSettings().captionsLanguage, navigator.language)
+    if (next) applyCaption(next, false)
   }, [applyCaption, captionTracks, translationLanguages])
 
   const shortcutActionsRef = useRef({

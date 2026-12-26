@@ -735,7 +735,7 @@ const PlaylistDescription = ({ description }: { description: string }) => {
 
   return (
     <div className='description-wrap'>
-      <div ref={ref} className={expanded ? 'description' : 'description clamped'}>
+      <div ref={ref} dir='auto' className={expanded ? 'description' : 'description clamped'}>
         <RichText runs={runs} />
       </div>
       {expanded || overflowing

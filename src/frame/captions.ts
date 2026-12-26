@@ -219,6 +219,27 @@ export const startingCaption = (
   return fallback ? { trackId: fallback.id } : undefined
 }
 
+/**
+ * What the subtitles button turns on: what was on before, where this video has it, else the language the viewer once picked in the
+ * menu, else what YouTube recommends or the browser's language asks for.
+ */
+export const captionToTurnOn = (
+  tracks: CaptionTrack[],
+  translations: TranslationLanguage[],
+  previous: CaptionPick | undefined,
+  pickedLanguage: string | undefined,
+  browserLanguage: string | undefined,
+): CaptionPick | undefined => {
+  if (
+    previous
+    && tracks.some((track) => track.id === previous.trackId)
+    && (!previous.translateTo || translations.some((language) => language.languageCode === previous.translateTo))
+  ) return previous
+  const picked = pickedLanguage ? preferredCaption(tracks, translations, pickedLanguage) : undefined
+  const track = defaultTrack(tracks, browserLanguage)
+  return picked ?? (track && { trackId: track.id })
+}
+
 /** youtube.com's name for a caption pick: the track's label, or `<track> >> <language>` for Auto-translate. */
 export const captionLabel = (
   tracks: CaptionTrack[],

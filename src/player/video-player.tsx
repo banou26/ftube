@@ -24,7 +24,7 @@ import type { startShakaPlayback } from './shaka'
 import { Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
 import { CANNOT_START, cannotStart, isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
-import { defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
+import { captionToTurnOn, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { EMBED_ERROR_CODE, refusalErrorCode } from './embed-api'
 
 import { css } from '@emotion/react'
@@ -1633,8 +1633,9 @@ const VideoPlayer = (
     updateSettings({ stableVolume: value })
   }, [])
 
-  // stores the LANGUAGE rather than the track id, since ids are per video and the next video would not recognize one
-  const applyCaption = useCallback((next: CaptionPick | undefined) => {
+  // stores the LANGUAGE rather than the track id, since ids are per video and the next video would not recognize one. Only a
+  // language picked in the menu is stored: the button turns on what the video has, and the next one may have the viewer's own
+  const applyCaption = useCallback((next: CaptionPick | undefined, fromMenu = true) => {
     manualCaptionRef.current = true
     const updateCaptionSettings = (patch: Partial<Pick<ReturnType<typeof getSettings>, 'captionsEnabled' | 'captionsLanguage'>>) => {
       if (embedRef.current?.isolateSettings) return
@@ -1645,6 +1646,8 @@ const VideoPlayer = (
         selfCaptionWriteRef.current = false
       }
     }
+    const keepOn = (captionsLanguage: string) =>
+      updateCaptionSettings({ captionsEnabled: true, ...(fromMenu ? { captionsLanguage } : {}) })
     if (!next) {
       captionRef.current = undefined
       setCaption(undefined)
@@ -1657,7 +1660,7 @@ const VideoPlayer = (
         () => {
           captionRef.current = next
           setCaption(next)
-          updateCaptionSettings({ captionsEnabled: true, captionsLanguage: next.translateTo })
+          keepOn(next.translateTo!)
         },
         () => {
           showToast('Auto-translate is not available right now')
@@ -1667,8 +1670,8 @@ const VideoPlayer = (
     }
     captionRef.current = next
     setCaption(next)
-    const picked = captionTracks.find((track) => track.id === next.trackId)
-    if (picked) updateCaptionSettings({ captionsEnabled: true, captionsLanguage: picked.languageCode })
+    const track = captionTracks.find((candidate) => candidate.id === next.trackId)
+    if (track) keepOn(track.languageCode)
     void selectCaptionRef.current?.(next.trackId).catch(() => {
       setCaption((current) => (current?.trackId === next.trackId && !current.translateTo ? undefined : current))
       showToast('Subtitles are not available for this video right now')
@@ -1681,16 +1684,8 @@ const VideoPlayer = (
   if (caption) lastCaption.current = caption
   const toggleCaption = () => {
     if (caption) return applyCaption(undefined)
-    const previous = lastCaption.current
-    const restored = previous
-      && captionTracks.some((track) => track.id === previous.trackId)
-      && (!previous.translateTo || translationLanguages.some((language) => language.languageCode === previous.translateTo))
-      ? previous
-      : (() => {
-          const track = defaultTrack(captionTracks, navigator.language)
-          return track ? { trackId: track.id } : undefined
-        })()
-    if (restored) applyCaption(restored)
+    const next = captionToTurnOn(captionTracks, translationLanguages, lastCaption.current, getSettings().captionsLanguage, navigator.language)
+    if (next) applyCaption(next, false)
   }
 
   const wake = useCallback(() => {

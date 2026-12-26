@@ -15,9 +15,10 @@ const open = async (page: Page, path: string) => {
       call: async ({ method, args, next }) => {
         const answer = await next(...args) as { results: { id: string }[], related: { id: string }[] }
         if (method === 'search') return { ...answer, results: answer.results.map(arabic) }
+        if (method === 'comments') return { items: [{ id: 'c1', text: line, runs: [{ text: line }], replyCount: 0, author: { id: 'UC1', name: '@viewer' } }] }
         if (method !== 'watch') return answer
         const description = Array.from({ length: 9 }, () => line).join('\n')
-        return { ...answer, title, description, descriptionRuns: [{ text: description }], related: answer.related.map(arabic) }
+        return { ...answer, title, description, descriptionRuns: [{ text: description }], related: answer.related.map(arabic), commentsHidden: false }
       },
     }
   }, { title: TITLE, line: LINE })
@@ -75,4 +76,15 @@ test('a description in Arabic is read from the right, and is cut at its left', a
   await more.click()
   await expect(more).toHaveCount(0)
   await expect(text).toContainText(LINE)
+})
+
+test('a comment in Arabic is read from the right, beside the picture of who wrote it (APP-2475)', async ({ page }) => {
+  // it would come in English by itself
+  await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ autoTranslateComments: false })))
+  await open(page, '/watch?v=dockvid0001')
+  const comment = page.locator('.comments-slot .comment .text')
+  await expect(comment).toHaveText(LINE, { timeout: 60_000 })
+  await expectFromTheRight(comment, ['اشترك', 'MrBeast', '!'])
+  const [text, name] = [await comment.boundingBox(), await page.locator('.comments-slot .comment .byline').boundingBox()]
+  expect(text!.x).toBeCloseTo(name!.x, 0)
 })

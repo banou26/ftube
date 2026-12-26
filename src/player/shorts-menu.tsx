@@ -834,9 +834,9 @@ export const ShortsDescriptionPanel = ({
             )
             : undefined}
           {descriptionRuns && descriptionRuns.length > 0
-            ? <div className='desc-text'><RichText runs={descriptionRuns} videoId={videoId} /></div>
+            ? <div className='desc-text' dir='auto'><RichText runs={descriptionRuns} videoId={videoId} /></div>
             : description
-              ? <div className='desc-text'>{description}</div>
+              ? <div className='desc-text' dir='auto'>{description}</div>
               : !made && tagLinks.length === 0
                 ? <div className='desc-text'>No description.</div>
                 : undefined}

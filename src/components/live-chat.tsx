@@ -1107,35 +1107,37 @@ const ChatLineBody = (
     self?: ViewerIdentity
   },
 ) => (
-  <RichText
-    runs={runs}
-    renderRun={(run: ChatRun, key: string) => {
-      if (run.emojiUrl) {
-        return <img key={key} className='emoji' loading='lazy' src={run.emojiUrl} alt={run.emojiLabel ?? ''} referrerpolicy='no-referrer' />
-      }
-      if (!run.url && !run.videoId && !run.browseId) {
-        const parts = splitMentionRuns(run.text)
-        if (parts.some((part) => Boolean(part.mention))) {
-          return (
-            <span key={key}>
-              {parts.map((part, index) =>
-                part.mention
-                  ? (
-                    <span
-                      key={index}
-                      className={isSelfMention(part.mention, self) ? 'mention self' : 'mention'}
-                    >
-                      {part.text}
-                    </span>
-                  )
-                  : part.text)}
-            </span>
-          )
+  <bdi>
+    <RichText
+      runs={runs}
+      renderRun={(run: ChatRun, key: string) => {
+        if (run.emojiUrl) {
+          return <img key={key} className='emoji' loading='lazy' src={run.emojiUrl} alt={run.emojiLabel ?? ''} referrerpolicy='no-referrer' />
         }
-      }
-      return undefined
-    }}
-  />
+        if (!run.url && !run.videoId && !run.browseId) {
+          const parts = splitMentionRuns(run.text)
+          if (parts.some((part) => Boolean(part.mention))) {
+            return (
+              <span key={key}>
+                {parts.map((part, index) =>
+                  part.mention
+                    ? (
+                      <span
+                        key={index}
+                        className={isSelfMention(part.mention, self) ? 'mention self' : 'mention'}
+                      >
+                        {part.text}
+                      </span>
+                    )
+                    : part.text)}
+              </span>
+            )
+          }
+        }
+        return undefined
+      }}
+    />
+  </bdi>
 )
 
 const ChatBadges = (

@@ -154,7 +154,7 @@ export const ChannelAbout = ({ channel, about, pending }: { channel: Channel, ab
           {text && (
             <>
               <h2>Description</h2>
-              <p className='about-description'>{text}</p>
+              <p className='about-description' dir='auto'>{text}</p>
             </>
           )}
           {about?.biography && (

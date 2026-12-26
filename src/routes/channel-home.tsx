@@ -529,7 +529,7 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
         {descriptionRuns.length > 0
           ? (
             <>
-              <p className='featured-description'>
+              <p className='featured-description' dir='auto'>
                 <RichText runs={descriptionRuns} />
               </p>
               <Link

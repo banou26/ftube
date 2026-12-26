@@ -1,7 +1,7 @@
 import { YTNodes } from 'youtubei.js'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { captionControlCopy, captionLabel, COMMON_CAPTION_LANGUAGES, defaultTrack, detectVideoLanguage, json3ToWebVtt, languageMatches, normalizeLanguageCode, parseCaptionTracks, parseJson3, parseTranslationLanguages, preferredCaption, preferredTrack, signedTextUrl, startingCaption, timedTextUrl } from '../../../src/frame/captions'
+import { captionControlCopy, captionLabel, captionToTurnOn, COMMON_CAPTION_LANGUAGES, defaultTrack, detectVideoLanguage, json3ToWebVtt, languageMatches, normalizeLanguageCode, parseCaptionTracks, parseJson3, parseTranslationLanguages, preferredCaption, preferredTrack, signedTextUrl, startingCaption, timedTextUrl } from '../../../src/frame/captions'
 import answers from '../fixtures/caption-advice.json'
 
 // youtubei.js parses `name` into a Text node, so the label arrives as an object
@@ -209,6 +209,16 @@ describe('Auto-translate helpers', () => {
       .toStrictEqual({ trackId: '.en', translateTo: 'ja' })
     expect(startingCaption(tracks, translations, { captionsChosen: true, captionsEnabled: false, captionsLanguage: 'ja' }, 'en-US'))
       .toBeUndefined()
+  })
+
+  it('turns on what was on before, else the language once picked in the menu, else what YouTube recommends', () => {
+    const turnOn = (previous?: { trackId: string, translateTo?: string }, picked?: string) => captionToTurnOn(tracks, translations, previous, picked, 'fr-FR')
+    expect(turnOn({ trackId: '.en', translateTo: 'ja' }, 'de')).toStrictEqual({ trackId: '.en', translateTo: 'ja' })
+    expect(turnOn({ trackId: '.gone' }, 'de')).toStrictEqual({ trackId: '.en', translateTo: 'de' })
+    expect(turnOn({ trackId: '.en', translateTo: 'gone' })).toStrictEqual({ trackId: '.fr' })
+    // this video has none in the language picked elsewhere
+    expect(turnOn(undefined, 'xx')).toStrictEqual({ trackId: '.fr' })
+    expect(captionToTurnOn([], translations, undefined, 'de', 'fr-FR')).toBeUndefined()
   })
 
   it('names translated picks as track >> language', () => {

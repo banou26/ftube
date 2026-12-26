@@ -1249,7 +1249,7 @@ export const OverScreenOverlay = (
                   {settings.showAuthor && item.authorName
                     ? <span className='overlay-author'>{item.authorName}</span>
                     : undefined}
-                  <span>
+                  <span dir='auto'>
                     {item.runs.length > 0
                       ? item.runs.map((run, idx) =>
                         run.emojiUrl

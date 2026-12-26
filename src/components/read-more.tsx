@@ -51,7 +51,7 @@ export const ReadMore = (
   }, [expanded, text])
   return (
     <div css={style}>
-      <div ref={ref} className={[className, expanded ? undefined : 'clamped'].filter(Boolean).join(' ')}>
+      <div ref={ref} dir='auto' className={[className, expanded ? undefined : 'clamped'].filter(Boolean).join(' ')}>
         {children}
       </div>
       {expanded || overflowing

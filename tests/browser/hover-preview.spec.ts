@@ -72,6 +72,15 @@ test('keeps the thumbnail until the preview has a frame, then fades it in', asyn
   expect(samples.some(sample => sample.painted && sample.opacity > 0.95)).toBe(true)
 })
 
+test('a press that began before the preview came up opens the video, however long it is held (APP-2475)', async ({ page }) => {
+  const card = await openResults(page, { firstFrameAfter: 500 })
+  await card.locator('a.thumb').hover()
+  await page.mouse.down()
+  await expect(card.locator('[data-painted] .preview-surface-link')).toBeAttached({ timeout: 20_000 })
+  await page.mouse.up()
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001$/)
+})
+
 const seconds = (clock: string) => clock.split(':').reduce((total, part) => total * 60 + Number(part), 0)
 
 const countSeeks = async (page: Page, card: Locator) => {
