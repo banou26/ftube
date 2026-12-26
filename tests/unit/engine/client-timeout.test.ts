@@ -44,12 +44,12 @@ describe('notification polling focus guard', () => {
 describe('wrapDirectFrameApi timeouts across background suspension', () => {
   const askLine = vi.fn(async () => new Response(null))
   let wrapDirectFrameApi: typeof import('../../../src/engine/client').wrapDirectFrameApi
-  let lineAnswers: typeof import('../../../src/engine/line').lineAnswers
+  let line: typeof import('../../../src/engine/line')
 
   beforeEach(async () => {
     vi.resetModules()
     ;({ wrapDirectFrameApi } = await import('../../../src/engine/client'))
-    ;({ lineAnswers } = await import('../../../src/engine/line'))
+    line = await import('../../../src/engine/line')
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     askLine.mockReset().mockImplementation(async () => new Response(null))
     vi.stubGlobal('fetch', askLine)
@@ -197,10 +197,17 @@ describe('wrapDirectFrameApi timeouts across background suspension', () => {
     await vi.advanceTimersByTimeAsync(19_000)
     expect(settled).not.toHaveBeenCalled()
     expect(onFatal).not.toHaveBeenCalled()
+    void line.throughFkn(new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(10_001)
+    expect(line.fknIsSilent()).toBe(true)
     tell('body')
     askLine.mockClear()
-    expect(await lineAnswers()).toBe(true)
+    expect(await line.lineAnswers()).toBe(true)
     expect(askLine).not.toHaveBeenCalled()
+    // FKN's servers answer as well then, and are still asked for something
+    expect(line.fknIsSilent()).toBe(false)
+    await vi.advanceTimersByTimeAsync(10_001)
+    expect(line.fknIsSilent()).toBe(true)
   })
 
   it('fails what a video needs as soon as it is known that none can start, and closes what still opens', async () => {

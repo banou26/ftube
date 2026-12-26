@@ -3,7 +3,7 @@ import type { FrameApi, FrameMethod, PlaybackSession } from '../frame/protocol'
 import { FRAME_METHODS } from '../frame/protocol'
 import { onlyReloadHelps } from '../warm-code'
 import { startAgentHost } from './agent-host'
-import { lineIsToBlame, noteLine } from './line'
+import { lineIsToBlame, noteFkn } from './line'
 import { abortPlatformEgress, openPlatform, startPlatform } from './platform'
 import { noteEngine, readSignedIn } from './signed-in'
 import { lineIsBusy, startedSlowly } from './slow-start'
@@ -109,7 +109,7 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
     const onProgress = (phase: string) => {
       if (closed || !pending.has(id)) return
       document.documentElement.dataset.frameProgress = phase
-      if (phase === 'headers' || phase === 'body') noteLine()
+      if (phase === 'headers' || phase === 'body') noteFkn()
       armTimeout(id, request)
     }
     const run = method === 'requestSegment'

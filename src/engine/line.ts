@@ -69,15 +69,21 @@ export const bringFile = async (url: string): Promise<void> => {
 
 const SILENT_MS = 10_000
 
-let unansweredSince: number | undefined
+let silentSince: number | undefined
 
 /** Passes on what FKN's servers are asked for, and notes whether anything comes back: a site's refusal is an answer too. */
 export const throughFkn = async <Answer>(request: Promise<Answer>) => {
-  unansweredSince ??= Date.now()
+  silentSince ??= Date.now()
   const answer = await request
-  unansweredSince = undefined
+  silentSince = undefined
   return answer
 }
 
-/** Whether FKN's servers were asked for something a while ago and have answered nothing since. */
-export const fknIsSilent = () => unansweredSince !== undefined && Date.now() - unansweredSince > SILENT_MS
+/** Tells that a piece of a video came from there just now. Over a slow line every other answer waits behind it. */
+export const noteFkn = () => {
+  noteLine()
+  silentSince &&= Date.now()
+}
+
+/** Whether FKN's servers were asked for something a while ago and nothing came from them since. */
+export const fknIsSilent = () => silentSince !== undefined && Date.now() - silentSince > SILENT_MS
