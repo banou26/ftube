@@ -7,16 +7,10 @@ import type { SeekHandle } from '../theme/seek-handle'
 import {
   AMBIENT_BARS_FILTER_DEFAULT,
   AMBIENT_BARS_FILTER_VIVID,
-  AMBIENT_GLOW_GRID_HEIGHT,
-  AMBIENT_GLOW_GRID_WIDTH,
   AMBIENT_SAMPLE_HEIGHT,
   AMBIENT_SAMPLE_WIDTH,
   ambientBarOpacity,
   ambientOpacity,
-  computeAverageFrameColor,
-  detectSymmetricBarCrop,
-  downsampleForGlow,
-  drawAmbientFrame,
 } from '@banou/media-player/ambient'
 import { css } from '@emotion/react'
 import { AudioLines, Captions, CaptionsOff, Maximize, Minimize, Pause, Play } from 'lucide-react'
@@ -34,6 +28,7 @@ import {
   formatAmbientFilter,
   resolveWatchAmbientSurface,
 } from '../player/ambient-options'
+import { createAmbientPicture } from '../player/ambient-video'
 import { captionDeclarations } from '../player/caption-style'
 import { resolvePreviewCaptions, resolvePreviewQuality } from '../player/playback-preview'
 import { coerceMaxRate, toRate } from '../player/rates'
@@ -880,31 +875,13 @@ export const AmbientPreview = ({
     if (!frameCanvas || !glowCanvas) return
 
     paintSceneOnCanvas(frameCanvas, qualityState.rasterScale)
-    const frameCtx = frameCanvas.getContext('2d', { willReadFrequently: true })
+    const picture = createAmbientPicture()
+    picture.take(frameCanvas)
     const glowCtx = glowCanvas.getContext('2d')
-    if (!frameCtx || !glowCtx) return
-
-    const pixels = frameCtx.getImageData(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT).data
-    const crop = detectSymmetricBarCrop(pixels, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
-    const averageColor = computeAverageFrameColor(pixels, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop)
-
-    const gridCanvas = document.createElement('canvas')
-    gridCanvas.width = AMBIENT_GLOW_GRID_WIDTH
-    gridCanvas.height = AMBIENT_GLOW_GRID_HEIGHT
-    const gridCtx = gridCanvas.getContext('2d')
-    if (gridCtx) {
-      const gridPixels = downsampleForGlow(pixels, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop)
-      const imageData = new ImageData(new Uint8ClampedArray(gridPixels), AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
-      gridCtx.putImageData(imageData, 0, 0)
-      const glowRect = { x: 0, y: 0, width: AMBIENT_SAMPLE_WIDTH, height: AMBIENT_SAMPLE_HEIGHT }
-      drawAmbientFrame(glowCtx, gridCanvas, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, glowRect, undefined, safeFill, averageColor, true)
-    }
-
     const barsCtx = barsCanvas?.getContext('2d')
-    if (barsCtx) {
-      const barsRect = { x: 4, y: 0, width: AMBIENT_SAMPLE_WIDTH - 8, height: AMBIENT_SAMPLE_HEIGHT }
-      drawAmbientFrame(barsCtx, frameCanvas, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, barsRect, crop, safeFill, averageColor, true)
-    }
+    const size = { width: AMBIENT_SAMPLE_WIDTH, height: AMBIENT_SAMPLE_HEIGHT }
+    if (glowCtx) picture.draw(glowCtx, 'glow', { x: 0, y: 0, ...size }, safeFill)
+    if (barsCtx) picture.draw(barsCtx, 'bars', { x: 4, y: 0, ...size, width: size.width - 8 }, safeFill)
   }, [safeFill, safeArea, safeSpread, qualityState.rasterScale, ambientMode, previewFullscreen, safeTheater])
 
   const glowFilter = scaleBlurFilter(vars.filterSpec, PREVIEW_SCALE)

@@ -19,7 +19,7 @@ export {
 export type AmbientPlacement = 'watch' | 'shorts'
 
 const renderer = createAmbientRenderer()
-export const { formatAmbientFilter, subscribeAmbientVideo } = renderer
+export const { formatAmbientFilter } = renderer
 
 /** Shorts uses the portrait spread even when the video inside the stage is landscape. */
 export const computeAmbientGlowVars = (

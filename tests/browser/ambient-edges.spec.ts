@@ -135,3 +135,22 @@ test('letterboxed bars match top and bottom video edges without bleeding interio
     expect(pixel.b, `expected green not blue on bottom bar, got ${JSON.stringify(pixel)}`).toBeLessThan(120)
   }
 })
+
+test('black bars inside a film take the colors of the film, in the player and around it', async ({ page }) => {
+  const film = { mode: 'pillarbox', containerWidth: 1000, containerHeight: 450, videoWidth: 640, videoHeight: 360, orientation: 'horizontal' } as const
+  /** How much red the page's #0f0f0f gets just above the player, and in the player's own bar beside the top of the video. */
+  const light = async (bands: AmbientEdgeScenario['bands']) => {
+    const host = await mount(page, { ...film, bands })
+    const box = (await host.locator('[data-player-root]').boundingBox())!
+    const pixels = await sampleClipPixels(page, [{ x: box.x + box.width / 2, y: box.y - 4 }, { x: box.x + 40, y: box.y + 12 }])
+    return pixels.map(({ r }) => r - 15) as [number, number]
+  }
+  const [around, inside] = await light([{ color: '#ff8c1a', from: 0, to: 1 }])
+  expect(around).toBeGreaterThan(25)
+  expect(inside).toBeGreaterThan(120)
+  const [barredAround, barredInside] = await light([
+    { color: '#000000', from: 0, to: 0.12 }, { color: '#ff8c1a', from: 0.12, to: 0.88 }, { color: '#000000', from: 0.88, to: 1 },
+  ])
+  expect(barredAround).toBeGreaterThan(around * 0.75)
+  expect(barredInside).toBeGreaterThan(inside * 0.5)
+})

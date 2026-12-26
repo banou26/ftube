@@ -7,9 +7,6 @@ import {
   AMBIENT_OPACITY,
   AMBIENT_SAMPLE_HEIGHT,
   AMBIENT_SAMPLE_WIDTH,
-  computeAverageFrameColor,
-  downsampleForGlow,
-  drawAmbientFrame,
 } from '@banou/media-player/ambient'
 import { css } from '@emotion/react'
 import { Check, ChevronDown, Play, Upload } from 'lucide-react'
@@ -18,6 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Bell, Home, Like, More, Search } from './symbols'
 import { useReducedMotion } from '../player/ambient-glow'
 import { AMBIENT_AREA_OPTIONS, computeAmbientGlowVars, formatAmbientFilter } from '../player/ambient-options'
+import { createAmbientPicture } from '../player/ambient-video'
 import { SeekKnob } from '../player/seek-knob'
 import { getSettings, resetCustomAppearance, resetPageBackground } from '../settings'
 import { APP_ICONS, buildAppIconDataUri } from '../theme/app-icon'
@@ -1484,44 +1482,22 @@ const ColorHexRow = ({
 }
 
 const paintWatchPreviewGlow = (canvas: HTMLCanvasElement, fillMode: Settings['ambientFillMode']) => {
-  const source = document.createElement('canvas')
-  source.width = AMBIENT_SAMPLE_WIDTH
-  source.height = AMBIENT_SAMPLE_HEIGHT
-  const sCtx = source.getContext('2d', { willReadFrequently: true })
-  const glowCtx = canvas.getContext('2d')
-  if (!sCtx || !glowCtx) return
+  const [width, height] = [AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT]
+  const scene = Object.assign(document.createElement('canvas'), { width, height })
+  const context = scene.getContext('2d')
+  const glow = canvas.getContext('2d')
+  if (!context || !glow) return
 
-  const grad = sCtx.createLinearGradient(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+  const grad = context.createLinearGradient(0, 0, width, height)
   grad.addColorStop(0, '#0f766e')
   grad.addColorStop(0.5, '#3b2466')
   grad.addColorStop(1, '#9d174d')
-  sCtx.fillStyle = grad
-  sCtx.fillRect(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+  context.fillStyle = grad
+  context.fillRect(0, 0, width, height)
 
-  const pixels = sCtx.getImageData(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT).data
-  const crop = { x: 0, y: 0, w: AMBIENT_SAMPLE_WIDTH, h: AMBIENT_SAMPLE_HEIGHT }
-  const averageColor = computeAverageFrameColor(pixels, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop)
-
-  const gridCanvas = document.createElement('canvas')
-  gridCanvas.width = 8
-  gridCanvas.height = 5
-  const gCtx = gridCanvas.getContext('2d')
-  if (!gCtx) return
-  const gridPixels = downsampleForGlow(pixels, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop)
-  gCtx.putImageData(new ImageData(new Uint8ClampedArray(gridPixels), 8, 5), 0, 0)
-  drawAmbientFrame(
-    glowCtx,
-    gridCanvas,
-    8,
-    5,
-    AMBIENT_SAMPLE_WIDTH,
-    AMBIENT_SAMPLE_HEIGHT,
-    { x: 0, y: 0, width: AMBIENT_SAMPLE_WIDTH, height: AMBIENT_SAMPLE_HEIGHT },
-    undefined,
-    fillMode,
-    averageColor,
-    true,
-  )
+  const picture = createAmbientPicture()
+  picture.take(scene)
+  picture.draw(glow, 'glow', { x: 0, y: 0, width, height }, fillMode)
 }
 
 /** Settings panel tab for theme mode, palette, custom page background, seek handle, and app icon. */

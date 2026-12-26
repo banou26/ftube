@@ -85,37 +85,39 @@ const countOver = (page: Page, ms: number) => page.evaluate(async (wait) => {
   return { video: cost.videoDraws - before.video, glow: cost.drawsOnto(glow) - before.glow, bars: cost.drawsOnto(bars) - before.bars }
 }, ms)
 
-test('reads the playing video back about 10 times a second and bakes the blur of what it draws into small canvases (APP-1212)', async ({ page, browserName }) => {
+test('takes the colors of the playing video about 10 times a second and bakes the blur of what it draws into small canvases (APP-1212)', async ({ page, browserName }) => {
   const host = await mountDynamics(page)
   await page.waitForTimeout(500)
 
-  await test.step('reads one frame in three, through a canvas the GPU shrinks it on', async () => {
+  await test.step('takes one frame in three, on a canvas the GPU shrinks it on', async () => {
     const counts = await countOver(page, 1_500)
-    // The harness video runs at up to 30 fps; the sampler reads one frame in three at most, and keeps reading.
+    // The harness video runs at up to 30 fps
     expect(counts.video).toBeLessThanOrEqual(17)
     expect(counts.video).toBeGreaterThanOrEqual(6)
+    // Eases once more between two of them, except where the page blurs the canvas anew at each paint
+    expect(counts.glow).toBeLessThanOrEqual(counts.video * (browserName === 'webkit' ? 1 : 2) + 1)
 
-    const scratch = await page.evaluate(() => window.__ambientCost!.contexts.filter(c => c.width === 32 && c.height === 18 && !c.connected))
-    expect(scratch.some(c => c.willReadFrequently === false)).toBe(true)
-    expect(scratch.some(c => c.willReadFrequently === true)).toBe(false)
+    const small = await page.evaluate(() => window.__ambientCost!.contexts.filter(c => c.width === 32 && c.height === 18 && !c.connected))
+    expect(small.length).toBeGreaterThan(0)
+    expect(small.some(c => c.willReadFrequently)).toBe(false)
   })
 
   const read = () => host.evaluate((el) => {
     const blurOf = (filter: string) => Number(/blur\((\d+(?:\.\d+)?)px\)/.exec(filter)?.[1] ?? 0)
     return ['[data-ambient-glow] canvas', '[data-ambient-bars] canvas'].map((selector) => {
       const canvas = el.querySelector<HTMLCanvasElement>(selector)!
-      const baked = canvas.dataset.ambientBakedFilter
+      const baked = canvas.getContext('2d')!.filter ?? 'none'
       return {
         css: getComputedStyle(canvas).filter,
-        baked: baked ?? null,
+        baked,
         width: canvas.width,
         cssWidth: canvas.getBoundingClientRect().width,
-        bakedCssBlurPx: baked ? blurOf(baked) * canvas.getBoundingClientRect().width / canvas.width : 0,
+        bakedCssBlurPx: blurOf(baked) * canvas.getBoundingClientRect().width / canvas.width,
       }
     })
   })
 
-  if (browserName !== 'chromium') {
+  if (browserName === 'webkit') {
     await test.step('keeps the CSS blur in WebKit, which has no ctx.filter', async () => {
       const [glow, bars] = await read()
       expect(glow!.css).toContain('blur(76px)')
@@ -125,7 +127,7 @@ test('reads the playing video back about 10 times a second and bakes the blur of
   }
 
   await test.step('leaves no CSS blur where canvases take ctx.filter', async () => {
-    await expect.poll(async () => (await read()).every(c => c.baked !== null)).toBe(true)
+    await expect.poll(async () => (await read()).every(c => c.bakedCssBlurPx > 0)).toBe(true)
     const [glow, bars] = await read()
     expect(glow!.css).toBe('none')
     expect(bars!.css).toBe('none')
@@ -159,7 +161,7 @@ test('reads the playing video back about 10 times a second and bakes the blur of
   })
 })
 
-test('stops reading the video while no ambient canvas is on screen and skips bars the picture fully covers (APP-1212)', async ({ page }) => {
+test('leaves the video alone while no ambient canvas is on screen and skips bars the picture fully covers (APP-1212)', async ({ page }) => {
   const host = await mountDynamics(page)
   await page.waitForTimeout(500)
 
@@ -203,16 +205,19 @@ test('stops reading the video while no ambient canvas is on screen and skips bar
   await expect.poll(() => page.evaluate(() => window.__ambientCost!.drawsOnto(document.querySelector('[data-ambient-bars] canvas'))), { timeout: 5_000 }).toBeGreaterThan(0)
 })
 
-test('keeps a CSS blurred glow opaque around the picture once a still scene stops repainting it (APP-1212)', async ({ page }) => {
+test('a CSS blurred glow is opaque around the picture from its first paint, as a paused video shows it (APP-1212)', async ({ page }) => {
   const host = await mountDynamics(page)
-  const canvas = host.locator('[data-ambient-glow] canvas')
   // A baked canvas holds the blurred result, which fades out along its edges by design, so this reads the one that
   // is the sample-sized frame itself: WebKit's, under a CSS filter.
-  test.skip(await canvas.evaluate(el => (el as HTMLCanvasElement).dataset.ambientBakedFilter !== undefined), 'the glow canvas is baked here')
-  await page.waitForTimeout(1_000)
-  const minAlpha = await canvas.evaluate((el) => {
-    const target = el as HTMLCanvasElement
-    const data = target.getContext('2d')!.getImageData(0, 0, target.width, target.height).data
+  test.skip(await page.evaluate(() => 'filter' in CanvasRenderingContext2D.prototype), 'the glow canvas is baked here')
+  const minAlpha = await host.evaluate((el) => {
+    const video = el.querySelector('video')!
+    const canvas = el.querySelector<HTMLCanvasElement>('[data-ambient-glow] canvas')!
+    video.pause()
+    const context = canvas.getContext('2d')!
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    video.dispatchEvent(new Event('seeked'))
+    const data = context.getImageData(0, 0, canvas.width, canvas.height).data
     let min = 255
     for (let i = 3; i < data.length; i += 4) min = Math.min(min, data[i] ?? 0)
     return min
@@ -250,7 +255,6 @@ test('moves the full-page glow with the video when the page scrolls over a still
     return Math.round(box.top + edge * box.height / height - (video.top + video.height / 2))
   })
   await expect.poll(async () => Math.abs(await offset()), { timeout: 5_000 }).toBeLessThan(40)
-  // By now the still scene has stopped painting the glow.
   await page.waitForTimeout(500)
 
   await page.evaluate(() => window.scrollTo(0, 400))
@@ -294,7 +298,7 @@ test('finishes easing a scene cut long before the next frame of a 1 fps video (A
   expect(done.t - firstMove.t).toBeLessThan(500)
 })
 
-test('redraws a glow being resized from the newest sample, without a readback per resize (APP-1212)', async ({ page }) => {
+test('redraws a glow being resized from the newest sample, without a video frame per resize (APP-1212)', async ({ page }) => {
   const host = await mountDynamics(page)
   await page.waitForTimeout(500)
   const counts = await host.evaluate(async (el) => {
@@ -311,11 +315,11 @@ test('redraws a glow being resized from the newest sample, without a readback pe
     }
     return { video: cost.videoDraws - before.video, glow: cost.drawsOnto(glow) - before.glow, ms: performance.now() - start }
   })
-  // Every resize redraws the glow, while the video is read back only by the loop, about 10 times a second.
+  // Every resize redraws the glow, while only the loop takes a frame of the video, about 10 times a second.
   expect(counts.glow).toBeGreaterThanOrEqual(25)
   expect(counts.video).toBeLessThanOrEqual(Math.ceil(counts.ms / 95) + 2)
 
-  // Scrolled off screen, no canvas is live, so resizing reads nothing back
+  // Scrolled off screen, no canvas is live
   const stage = host.locator('[data-ambient-stage="watch"]')
   await stage.evaluate((el) => { (el as HTMLElement).style.marginTop = '3000px' })
   await page.waitForTimeout(500)

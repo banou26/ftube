@@ -4,33 +4,18 @@ vi.mock('@emotion/react', () => ({ css: () => '' }))
 vi.mock('@emotion/react/jsx-runtime', () => ({ jsx: () => null, jsxs: () => null }))
 vi.mock('@emotion/react/jsx-dev-runtime', () => ({ jsxDEV: () => null }))
 
-import type { AmbientDrawContext } from '@banou/media-player/ambient'
-
 import {
   AMBIENT_BAKED_BLUR_PX,
   AMBIENT_BARS_FILTER_DEFAULT,
-  AMBIENT_CROP_CONFIRM_READBACKS,
-  AMBIENT_CROP_RELAX_READBACKS,
   AMBIENT_FULL_PAGE_BLEND_TAU_MS,
   AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA,
-  AMBIENT_GLOW_GRID_HEIGHT,
-  AMBIENT_GLOW_GRID_WIDTH,
   AMBIENT_INTERVAL_MS,
-  AMBIENT_PAINT_INTERVAL_MS,
-  AMBIENT_SNAP_DT_MS,
   ambientBarOpacity,
   ambientOpacity,
   computeAmbientBakedCanvas,
   computeAmbientBlendAlpha,
-  computeAverageFrameColor,
   computeContainedVideoRect,
-  detectSymmetricBarCrop,
-  downsampleForGlow,
-  drawAmbientFrame,
   drawEdgeMatchedFrame,
-  hasAmbientFrameSignal,
-  nextStabilizedAmbientCrop,
-  shouldUseImageBitmapSampling,
 } from '@banou/media-player/ambient'
 import { isWatchAmbientScrolledPastHalf } from '../../../src/player/ambient-glow'
 import {
@@ -46,21 +31,6 @@ import {
   formatAmbientFilter,
   resolveWatchAmbientSurface,
 } from '../../../src/player/ambient-options'
-
-const makePixels = (width: number, height: number, colorAt: (x: number, y: number) => [number, number, number]) => {
-  const out = new Uint8ClampedArray(width * height * 4)
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const i = (y * width + x) * 4
-      const [r, g, b] = colorAt(x, y)
-      out[i] = r
-      out[i + 1] = g
-      out[i + 2] = b
-      out[i + 3] = 255
-    }
-  }
-  return out
-}
 
 describe('ambientOpacity', () => {
   it('returns zero when ambient mode is disabled, fullscreen, docked, or reduced motion is preferred', () => {
@@ -127,65 +97,6 @@ describe('ambientBarOpacity', () => {
     expect(isWatchAmbientScrolledPastHalf({ playerTop: -400, playerHeight: 600, headerBottom: 56 })).toBe(true)
     expect(isWatchAmbientScrolledPastHalf({ playerTop: -100, playerHeight: 0, headerBottom: 56 })).toBe(false)
     expect(isWatchAmbientScrolledPastHalf({ playerTop: Number.NaN, playerHeight: 600, headerBottom: 56 })).toBe(false)
-  })
-})
-
-describe('detectSymmetricBarCrop', () => {
-  it('crops symmetric encoded pillarbox bars without losing inner picture colors', () => {
-    const pixels = makePixels(32, 18, (x) => (x < 4 || x >= 28 ? [2, 2, 2] : [140, 120, 180]))
-    expect(detectSymmetricBarCrop(pixels, 32, 18)).toEqual({ x: 4, y: 0, w: 24, h: 18 })
-  })
-
-  it('crops symmetric encoded letterbox bars up to 20 percent', () => {
-    const pixels = makePixels(32, 18, (_x, y) => (y < 2 || y >= 16 ? [0, 0, 0] : [200, 90, 40]))
-    expect(detectSymmetricBarCrop(pixels, 32, 18)).toEqual({ x: 0, y: 2, w: 32, h: 14 })
-  })
-
-  it('preserves asymmetric dark scenes and all-black fade frames', () => {
-    const leftOnly = makePixels(32, 18, (x) => (x < 5 ? [0, 0, 0] : [110, 150, 210]))
-    expect(detectSymmetricBarCrop(leftOnly, 32, 18)).toEqual({ x: 0, y: 0, w: 32, h: 18 })
-
-    const allBlack = makePixels(32, 18, () => [0, 0, 0])
-    expect(detectSymmetricBarCrop(allBlack, 32, 18)).toEqual({ x: 0, y: 0, w: 32, h: 18 })
-    expect(hasAmbientFrameSignal(allBlack, 32, 18)).toBe(false)
-    expect(hasAmbientFrameSignal(leftOnly, 32, 18)).toBe(true)
-  })
-
-  it('stabilizes bar crop transitions across noisy dark borders and all-black fade frames (APP-1306)', () => {
-    const fullCrop = { x: 0, y: 0, w: 32, h: 18 }
-    const tightCrop = { x: 0, y: 2, w: 32, h: 14 }
-
-    // Initial frame or seek locks immediately.
-    const seeded = nextStabilizedAmbientCrop({ crop: fullCrop, streak: 0 }, tightCrop, { instant: true, hasSignal: true })
-    expect(seeded.crop).toEqual(tightCrop)
-
-    // Alternating border crossings never flip the stabilized crop.
-    let alternating = { crop: fullCrop, streak: 0 }
-    for (let i = 0; i < 10; i += 1) {
-      alternating = nextStabilizedAmbientCrop(alternating, i % 2 === 0 ? tightCrop : fullCrop, { hasSignal: true })
-      expect(alternating.crop).toEqual(fullCrop)
-    }
-
-    // Tightening requires AMBIENT_CROP_CONFIRM_READBACKS consecutive matching readbacks.
-    let state = { crop: fullCrop, streak: 0 }
-    for (let i = 1; i < AMBIENT_CROP_CONFIRM_READBACKS; i += 1) {
-      state = nextStabilizedAmbientCrop(state, tightCrop, { hasSignal: true })
-      expect(state.crop).toEqual(fullCrop)
-    }
-    state = nextStabilizedAmbientCrop(state, tightCrop, { hasSignal: true })
-    expect(state.crop).toEqual(tightCrop)
-
-    // All-black fade frames preserve the active bar crop instead of snapping edge strips outward.
-    state = nextStabilizedAmbientCrop(state, fullCrop, { hasSignal: false })
-    expect(state.crop).toEqual(tightCrop)
-
-    // Relaxing back out requires AMBIENT_CROP_RELAX_READBACKS matching signal readbacks.
-    for (let i = 1; i < AMBIENT_CROP_RELAX_READBACKS; i += 1) {
-      state = nextStabilizedAmbientCrop(state, fullCrop, { hasSignal: true })
-      expect(state.crop).toEqual(tightCrop)
-    }
-    state = nextStabilizedAmbientCrop(state, fullCrop, { hasSignal: true })
-    expect(state.crop).toEqual(fullCrop)
   })
 })
 
@@ -318,91 +229,12 @@ describe('ambient customization options', () => {
     expect(computeAmbientGlowVars('full-page', 200, 'edge', 'watch').bleed).toBe('36.94rem')
   })
 
-  it('computes cropped average color and dispatches fill modes in drawAmbientFrame', () => {
-    const pixels = makePixels(4, 4, (x) => (x === 0 || x === 3 ? [0, 0, 0] : [120, 60, 180]))
-    expect(computeAverageFrameColor(pixels, 4, 4, { x: 1, y: 0, w: 2, h: 4 })).toBe('rgb(120, 60, 180)')
-    expect(computeAverageFrameColor(pixels, 0, 4)).toBeUndefined()
-
-    const drawCalls: { sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number }[] = []
-    const clearCalls: [number, number, number, number][] = []
-    const fillRectCalls: [number, number, number, number][] = []
-    const ctx: AmbientDrawContext = {
-      clearRect: (x, y, width, height) => { clearCalls.push([x, y, width, height]) },
-      drawImage: (_img, sx, sy, sw, sh, dx, dy, dw, dh) => { drawCalls.push({ sx, sy, sw, sh, dx, dy, dw, dh }) },
-      save: () => {},
-      restore: () => {},
-      translate: () => {},
-      scale: () => {},
-      fillStyle: '',
-      fillRect: (x: number, y: number, width: number, height: number) => {
-        fillRectCalls.push([x, y, width, height])
-      },
-    }
-
-    drawAmbientFrame(ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 0, width: 44, height: 36 }, { x: 4, y: 2, w: 56, h: 32 }, 'average', 'rgb(10, 20, 30)')
-    expect(ctx.fillStyle).toBe('rgb(10, 20, 30)')
-    expect(fillRectCalls).toEqual([[0, 0, 64, 36]])
-    expect(drawCalls).toHaveLength(0)
-
-    drawAmbientFrame(ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 0, width: 44, height: 36 }, { x: 4, y: 2, w: 56, h: 32 }, 'stretch', undefined)
-    expect(clearCalls).toHaveLength(2)
-    expect(drawCalls).toEqual([expect.objectContaining({ sx: 4, sy: 2, sw: 56, sh: 32, dx: 0, dy: 0, dw: 64, dh: 36 })])
-  })
-
-  it('downscales and smooths high-frequency stripes while preserving broad regional colors and stronger blur', () => {
-    const blurOf = (filter: string) => Number(/blur\((\d+(?:\.\d+)?)rem\)/.exec(filter)?.[1] ?? 0)
-    expect(blurOf(computeAmbientGlowVars('around', 100, 'edge', 'watch').filter)).toBeGreaterThanOrEqual(7.4)
-    expect(blurOf(computeAmbientGlowVars('full-page', 150, 'edge', 'watch').filter)).toBeGreaterThanOrEqual(9.5)
-
-    // 8 sharp alternating vertical stripes at sample width 32 collapse cleanly into a soft gradient.
-    const stripes = makePixels(32, 18, x => ((Math.floor((x * 8) / 32) % 2) === 0 ? [255, 0, 64] : [0, 229, 255]))
-    const grid = downsampleForGlow(stripes, 32, 18)
-    expect(grid.length).toBe(AMBIENT_GLOW_GRID_WIDTH * AMBIENT_GLOW_GRID_HEIGHT * 4)
-
-    let minR = 255
-    let maxR = 0
-    const rowMid = Math.floor(AMBIENT_GLOW_GRID_HEIGHT / 2)
-    for (let x = 0; x < AMBIENT_GLOW_GRID_WIDTH; x += 1) {
-      const r = grid[(rowMid * AMBIENT_GLOW_GRID_WIDTH + x) * 4]!
-      if (r < minR) minR = r
-      if (r > maxR) maxR = r
-    }
-    expect(maxR - minR).toBeLessThan(95)
-
-    // Broad two-half split retains strong regional color separation.
-    const split = makePixels(32, 18, x => (x < 16 ? [255, 0, 64] : [0, 64, 255]))
-    const splitGrid = downsampleForGlow(split, 32, 18)
-    const leftIdx = (rowMid * AMBIENT_GLOW_GRID_WIDTH + 1) * 4
-    const rightIdx = (rowMid * AMBIENT_GLOW_GRID_WIDTH + AMBIENT_GLOW_GRID_WIDTH - 2) * 4
-    expect(splitGrid[leftIdx]! - splitGrid[rightIdx]!).toBeGreaterThan(200)
-    expect(splitGrid[rightIdx + 2]! - splitGrid[leftIdx + 2]!).toBeGreaterThan(150)
-  })
-
-  it('reads the video about 10 times a second and eases a scene cut within 200 ms without visible steps (APP-1212)', () => {
-    // At most about 10.5 readbacks a second, the loop allowing 5 ms of frame timing jitter.
-    expect(1000 / (AMBIENT_INTERVAL_MS - 5)).toBeLessThanOrEqual(10.6)
-    expect(computeAmbientBlendAlpha(16, true)).toBe(1)
-
-    // A baked glow repaints at most every AMBIENT_PAINT_INTERVAL_MS between samples: frames of 24, 30 and 60 fps
-    // video. The first paint after a cut eases from one paint interval, as the sampler does after a settled glow.
-    for (const frameMs of [1000 / 24, 1000 / 30, 1000 / 60]) {
-      const paintMs = Math.ceil(AMBIENT_PAINT_INTERVAL_MS / frameMs) * frameMs
-      let shown = 0
-      let largestStep = 0
-      let sinceSample = 0
-      let dt = AMBIENT_PAINT_INTERVAL_MS
-      while (shown < 0.9 && sinceSample < 1000) {
-        const next = shown + (1 - shown) * computeAmbientBlendAlpha(dt)
-        largestStep = Math.max(largestStep, next - shown)
-        shown = next
-        if (shown < 0.9) sinceSample += paintMs
-        dt = paintMs
-      }
-      // The sample comes at most one interval after the cut, so 90% of the change shows within about 200 ms of it,
-      // and no single paint jumps more than half of it.
-      expect(AMBIENT_INTERVAL_MS + sinceSample).toBeLessThanOrEqual(210)
-      expect(largestStep).toBeLessThanOrEqual(0.5)
-    }
+  it('eases a scene cut in steps within 200 ms, and slower on the full page (APP-1212)', () => {
+    const paintMs = AMBIENT_INTERVAL_MS / 2
+    const step = computeAmbientBlendAlpha(paintMs)
+    // The frame after a cut is taken at most one interval later, so three paints from there on end within 200 ms of it
+    expect(step).toBeLessThanOrEqual(0.7)
+    expect(1 - (1 - step) ** 3).toBeGreaterThanOrEqual(0.9)
 
     // A CSS blurred glow paints only at samples: the first one covers most of a cut and the second all but a trace.
     const atSample = computeAmbientBlendAlpha(AMBIENT_INTERVAL_MS)
@@ -410,31 +242,9 @@ describe('ambient customization options', () => {
     expect(atSample).toBeLessThan(1)
     expect(1 - (1 - atSample) ** 2).toBeGreaterThanOrEqual(0.98)
 
-    // Full-page ambient uses slower liquid easing and never snaps on non-instant dtMs spikes.
-    expect(
-      computeAmbientBlendAlpha(AMBIENT_SNAP_DT_MS, false, AMBIENT_FULL_PAGE_BLEND_TAU_MS, AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA),
-    ).toBeLessThan(1)
-    expect(
-      computeAmbientBlendAlpha(1000, false, AMBIENT_FULL_PAGE_BLEND_TAU_MS, AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA),
-    ).toBeLessThan(1)
-
-    let fullPageShown = 0
-    let fullPageLargestStep = 0
-    let elapsedMs = 0
-    while (elapsedMs < 350) {
-      const alpha = computeAmbientBlendAlpha(
-        AMBIENT_PAINT_INTERVAL_MS,
-        false,
-        AMBIENT_FULL_PAGE_BLEND_TAU_MS,
-        AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA,
-      )
-      const next = fullPageShown + (1 - fullPageShown) * alpha
-      fullPageLargestStep = Math.max(fullPageLargestStep, next - fullPageShown)
-      fullPageShown = next
-      elapsedMs += AMBIENT_PAINT_INTERVAL_MS
-    }
-    expect(fullPageLargestStep).toBeLessThanOrEqual(0.25)
-    expect(fullPageShown).toBeGreaterThan(0.85)
+    const slow = computeAmbientBlendAlpha(paintMs, false, AMBIENT_FULL_PAGE_BLEND_TAU_MS, AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA)
+    expect(slow).toBeLessThanOrEqual(0.35)
+    expect(1 - (1 - slow) ** (350 / paintMs)).toBeGreaterThan(0.85)
   })
 
   it('bakes the glow filter into a canvas a few blur radii across that matches the CSS filter it replaces (APP-1212)', () => {
@@ -467,49 +277,5 @@ describe('ambient customization options', () => {
     expect(bars.filter).toContain('saturate(1.55) brightness(0.92)')
 
     expect(computeAmbientBakedCanvas(0, Number.NaN, around.filterSpec, 10)).toMatchObject({ width: 1, height: 1 })
-  })
-
-  it('draws a single seam pass when seamlessPasses is 1 for baked canvases vs 4 passes by default', () => {
-    const createSpyCtx = () => {
-      let drawCalls = 0
-      const ctx: AmbientDrawContext = {
-        clearRect: () => {},
-        drawImage: () => { drawCalls += 1 },
-        save: () => {},
-        restore: () => {},
-        translate: () => {},
-        scale: () => {},
-      }
-      return { ctx, draws: () => drawCalls }
-    }
-
-    const baked = createSpyCtx()
-    drawAmbientFrame(baked.ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 0, width: 44, height: 36 }, undefined, 'edge', undefined, true, 1)
-    expect(baked.draws()).toBe(3)
-
-    const css = createSpyCtx()
-    drawAmbientFrame(css.ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 0, width: 44, height: 36 }, undefined, 'edge', undefined, true)
-    expect(css.draws()).toBe(12)
-
-    const bakedInset = createSpyCtx()
-    drawAmbientFrame(bakedInset.ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 6, width: 44, height: 24 }, undefined, 'edge', undefined, true, 1)
-    const cssInset = createSpyCtx()
-    drawAmbientFrame(cssInset.ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 6, width: 44, height: 24 }, undefined, 'edge', undefined, true)
-    expect(bakedInset.draws()).toBe(9)
-    expect(cssInset.draws()).toBe(36)
-  })
-
-  it('disables createImageBitmap sampling on WebKit/Safari while keeping it enabled on Chromium and Firefox', () => {
-    const prev = (globalThis as { createImageBitmap?: unknown }).createImageBitmap
-    ;(globalThis as { createImageBitmap?: unknown }).createImageBitmap = async () => ({ close() {} })
-    try {
-      expect(shouldUseImageBitmapSampling('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Safari/605.1.15')).toBe(false)
-      expect(shouldUseImageBitmapSampling('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1')).toBe(false)
-      expect(shouldUseImageBitmapSampling('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)')).toBe(false)
-      expect(shouldUseImageBitmapSampling('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36')).toBe(true)
-      expect(shouldUseImageBitmapSampling('Mozilla/5.0 (X11; Linux x86_64; rv:136.0) Gecko/20100101 Firefox/136.0')).toBe(true)
-    } finally {
-      ;(globalThis as { createImageBitmap?: unknown }).createImageBitmap = prev
-    }
   })
 })

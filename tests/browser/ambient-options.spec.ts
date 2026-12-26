@@ -12,7 +12,7 @@ const shownFilter = (canvas: Locator) => canvas.evaluate((el) => {
   const blurOf = (filter: string) => Number(/blur\((\d+(?:\.\d+)?)px\)/.exec(filter)?.[1] ?? 0)
   const css = getComputedStyle(target).filter
   if (css !== 'none') return { css, filter: css, blurPx: blurOf(css) }
-  const baked = target.dataset.ambientBakedFilter ?? 'none'
+  const baked = target.getContext('2d')!.filter ?? 'none'
   return { css, filter: baked, blurPx: blurOf(baked) * target.getBoundingClientRect().width / target.width }
 })
 

@@ -20,8 +20,8 @@ import {
   computeAmbientGlowVars,
   formatAmbientFilter,
   resolveWatchAmbientSurface,
-  subscribeAmbientVideo,
 } from './ambient-options'
+import { paintAmbientVideo } from './ambient-video'
 
 /**
  * Returns true once the Watch player has scrolled past half its own height above the visible header bottom.
@@ -303,7 +303,7 @@ export const AmbientGlow = (
       return
     }
     if (!active || !canvas) return
-    return subscribeAmbientVideo(video, canvas, 'glow', resolvedFillMode, vars.filterSpec, resolvedArea === 'full-page')
+    return paintAmbientVideo(video, canvas, 'glow', resolvedFillMode, vars.filterSpec, resolvedArea === 'full-page')
   }, [active, video, resolvedFillMode, resolvedArea, vars.filter])
 
   if (docked || fullscreen) return null
@@ -372,7 +372,7 @@ export const AmbientBars = (
       return
     }
     if (!active || !canvas) return
-    return subscribeAmbientVideo(video, canvas, 'bars', resolvedFillMode, filter)
+    return paintAmbientVideo(video, canvas, 'bars', resolvedFillMode, filter)
   }, [active, video, resolvedFillMode, filter])
 
   if (docked || (fullscreen && !allowFullscreen)) return null
