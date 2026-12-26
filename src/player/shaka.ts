@@ -631,7 +631,10 @@ export const startShakaPlayback = async ({
   let failed = false
   let destroyed = false
 
-  const destroy = async () => {
+  // Aborting the request starts teardown. The owner also waits for it before reusing the element.
+  let detached: Promise<void> | undefined
+  const destroy = () => detached ??= detach()
+  const detach = async () => {
     if (destroyed) return
     destroyed = true
     if (abortListener) signal.removeEventListener('abort', abortListener)

@@ -57,6 +57,7 @@ import { useEffectiveChapters } from './use-effective-chapters'
 import { useSponsorSegments } from './sponsorblock'
 import { hasNextInQueue, markPlayed, nextQueueIndex, pickAutoplay, previousQueueIndex } from './up-next'
 import { NO_QUEUE, nextInQueueIndex, previousInQueueIndex, syncQueueVideo, useQueue } from './queue'
+import { createVideoPool } from './video-pool'
 import VideoPlayer from './video-player'
 import { toggleVideoMute } from './volume'
 import { conversationOf, descriptionOf, WATCH_META_QUERY } from './watch-query'
@@ -555,6 +556,7 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
   const [drag, setDrag] = useState<{ edge: MiniplayerResizeEdge, width: number, rect?: MiniplayerRect } | undefined>(undefined)
   const [dragMove, setDragMove] = useState<MiniplayerRect | undefined>(undefined)
   const stopDragRef = useRef<(() => void) | undefined>(undefined)
+  const [videoPool] = useState(createVideoPool)
   const [ambientVideo, setAmbientVideo] = useState<HTMLVideoElement | null>(null)
   const ambientVideoRef = useRef<HTMLVideoElement | null>(null)
   ambientVideoRef.current = ambientVideo
@@ -1688,6 +1690,7 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
                   timedComments={timedComments}
                   onTimedComments={() => updateSettings({ timedComments: !timedComments })}
                   commentsHidden={watch?.commentsHidden === true}
+                  videoPool={videoPool}
                   onVideoElement={setAmbientVideo}
                   togglePlayRef={togglePlayRef}
                   toggleCaptionRef={toggleCaptionRef}

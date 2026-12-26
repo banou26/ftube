@@ -101,7 +101,13 @@ const installVideoController = (video, options) => {
       if (trackId) video.dataset.captionTrack = trackId
       else delete video.dataset.captionTrack
     },
-    play: async () => video.play(),
+    play: async () => {
+      if (given.blockFirstSound && options.videoId === 'shortvid001' && !video.muted) {
+        video.muted = true
+        options.onAutoplayMuted?.()
+      }
+      return video.play()
+    },
     destroy: async () => {
       clearInterval(timer)
       if (video.__mockTimer === timer) video.__mockTimer = undefined
@@ -245,7 +251,7 @@ const installShortsAndHomeMock = (page: Page, thumbUrl: string) => installEngine
 }, thumbUrl)
 
 /** Three made-up Shorts, shortvid001 to shortvid003, that play in the real app, and a Home of one video. */
-export const setupShortsRoutes = async (page: Page, video: Pick<MockVideo, 'audioTracks'> = {}) => {
+export const setupShortsRoutes = async (page: Page, video: Pick<MockVideo, 'audioTracks'> & { blockFirstSound?: boolean } = {}) => {
   await hideFknNotice(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
