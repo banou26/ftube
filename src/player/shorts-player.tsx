@@ -6,6 +6,7 @@ import type { ShortsMediaState, ShortsMenuActions } from './shorts-menu'
 // must stay type-only: a value import puts the on-demand shaka chunk back in the entry
 import type { startShakaPlayback } from './shaka'
 
+import { setMuted as setMediaMuted } from '@banou/ponyfill/media-element'
 import { css } from '@emotion/react'
 import { Captions, CaptionsOff, Maximize, Minimize, MoreVertical, Pause, PictureInPicture2, Play, Radio, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -477,7 +478,10 @@ const ShortsPlayer = (
   const [nativePipSupported, setNativePipSupported] = useState(false)
 
   const bindVideo = useCallback((el: HTMLVideoElement | null) => {
-    if (el) borrowPress(el)
+    if (el) {
+      borrowPress(el)
+      setMediaMuted(el, getSettings().muted)
+    }
     videoRef.current = el
     setVideoEl(el)
     onVideoElementRef.current?.(el)

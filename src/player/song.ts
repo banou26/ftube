@@ -4,6 +4,7 @@ import { exitFullscreen } from '@banou/ponyfill/fullscreen'
 
 import { waitForBroker } from '../engine/platform'
 import { getFullscreenElement } from './fullscreen'
+import { keepForOneVideo } from './video-pool'
 
 const MAGNI = 'https:magni.fkn.app'
 
@@ -28,6 +29,7 @@ export const identifySong = async (
   const release = () => { for (const track of stream?.getTracks() ?? []) track.stop() }
   try {
     stream = (video as HTMLVideoElement & { captureStream: () => MediaStream }).captureStream()
+    keepForOneVideo(video)
     for (const picture of stream.getVideoTracks()) picture.stop()
     // the broker first, since FKN's library adopts it as it loads
     await waitForBroker()

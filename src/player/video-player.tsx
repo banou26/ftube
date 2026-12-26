@@ -1,4 +1,5 @@
 import type { TargetedEvent } from 'preact'
+import type { VideoPool } from './video-pool'
 import type shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
 import type { LiveActivityBindingHandle, LiveActivityBroadcastState } from '../social/live-activity'
@@ -40,6 +41,7 @@ import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } 
 import { CLEAR_POSTER, showFirstFrame } from './clear-poster'
 import { followRefusal } from './coming'
 import { borrowPress } from './document-pip'
+import { PlaybackVideo } from './playback-video'
 import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-early'
 import { warmShaka } from './prefetch'
 import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
@@ -543,7 +545,7 @@ const VideoPlayer = (
     defaultLoop = false, docked = false, claimed = true, compactDock,
     isShort = false, onStepShort, canDocumentPip = false, inDocumentPip = false, onToggleDocumentPip,
     theater = 'default', onTheater, onMiniplayer, upNext, embed,
-    chapters, heatmap, segments = [], teasers = [], cardsAvatar, ambientMode, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments, commentsHidden = false, onVideoElement, togglePlayRef, toggleCaptionRef, seekByRef,
+    chapters, heatmap, segments = [], teasers = [], cardsAvatar, ambientMode, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments, commentsHidden = false, videoPool, onVideoElement, togglePlayRef, toggleCaptionRef, seekByRef,
   }: {
     videoId: string
     playerParams?: string
@@ -586,6 +588,7 @@ const VideoPlayer = (
     timedComments?: boolean
     onTimedComments?: () => void
     commentsHidden?: boolean
+    videoPool?: VideoPool
     onVideoElement?: (video: HTMLVideoElement | null) => void
     togglePlayRef?: { current?: () => void }
     toggleCaptionRef?: { current?: () => void }
@@ -1544,7 +1547,8 @@ const VideoPlayer = (
       captionRef.current = undefined
       setAutoMuted(false)
       closeOwnedSession()
-      void controller?.destroy()
+      const detached = controller?.destroy()
+      if (plays && detached && videoPool && !video.isConnected) void detached.then(() => videoPool.retire(video))
     }
   }, [attempt, videoId, playerParams, isEmbed, soundOnly, fromDevice])
 
@@ -2406,24 +2410,25 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      <video
-        key={attempt}
-        ref={bindVideo}
-        poster={hasFrame ? undefined : CLEAR_POSTER}
-        playsInline={embed?.playsInline ?? true}
-        preload='auto'
-        loop={useNativeLoop}
-        disablePictureInPicture={isChromeless || embed?.allowPip === false}
-        disableRemotePlayback={isChromeless || embed?.allowPip === false}
-        onLoadedMetadata={(event: TargetedEvent<HTMLVideoElement>) => showFirstFrame(event.currentTarget)}
-        onLoadedData={() => setHasFrame(true)}
-        onPlaying={() => {
-          setHasFrame(true)
-          setStartsOnPress(false)
-        }}
-        onClick={isChromeless ? undefined : onSurfaceClick}
-        onDblClick={onSurfaceDoubleClick}
-      />
+      <PlaybackVideo key={attempt} videos={videoPool}>
+        <video
+          ref={bindVideo}
+          poster={hasFrame ? undefined : CLEAR_POSTER}
+          playsInline={embed?.playsInline ?? true}
+          preload='auto'
+          loop={useNativeLoop}
+          disablePictureInPicture={isChromeless || embed?.allowPip === false}
+          disableRemotePlayback={isChromeless || embed?.allowPip === false}
+          onLoadedMetadata={(event: TargetedEvent<HTMLVideoElement>) => showFirstFrame(event.currentTarget)}
+          onLoadedData={() => setHasFrame(true)}
+          onPlaying={() => {
+            setHasFrame(true)
+            setStartsOnPress(false)
+          }}
+          onClick={isChromeless ? undefined : onSurfaceClick}
+          onDblClick={onSurfaceDoubleClick}
+        />
+      </PlaybackVideo>
       {!isChromeless && posterUrl
         ? (
           <img

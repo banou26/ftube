@@ -1,5 +1,7 @@
 import { createMediaElementSource } from '@banou/ponyfill/web-audio'
 
+import { keepForOneVideo } from './video-pool'
+
 /** How many times louder than it is a video can play. */
 export const LOUDEST = 2
 
@@ -13,6 +15,7 @@ const start = (video: HTMLMediaElement) => {
   const sound = context ??= new AudioContext()
   const gain = sound.createGain(), off = new AbortController()
   createMediaElementSource(sound, video).connect(gain).connect(sound.destination)
+  keepForOneVideo(video)
   // it keeps the computer awake for as long as it runs
   video.addEventListener('pause', () => void sound.suspend(), { signal: off.signal })
   video.addEventListener('play', () => void sound.resume(), { signal: off.signal })
