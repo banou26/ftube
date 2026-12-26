@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { FKN_SILENT } from '../../src/frame/protocol'
 import { installKeptPlayback } from './kept-playback'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
@@ -9,11 +10,13 @@ import { expect, hideFknNotice, test } from './test'
 /* A line that falls silent, as in a tunnel or a lift: nothing comes, FTube's own address gives no answer, and the browser
    says that it is online. A piece of a video then fails after 8 s (measured 2026-12-25), here at once. */
 
-type Told = { opened: number, engines: number, line: 'gone' | 'slow' | 'fine' }
+/** `silent` and `refused` go for FKN's servers alone, while FTube's own address answers. */
+type Line = 'gone' | 'slow' | 'silent' | 'refused' | 'fine'
+type Told = { opened: number, engines: number, line: Line }
 
 /** Opens a page whose video, for the real Shaka, has its first seconds and nothing after them, or not even opens. */
-const openOver = async (page: Page, path: string, { line, opens = true }: { line: 'gone' | 'slow', opens?: boolean }) => {
-  let now: Told['line'] = line
+const openOver = async (page: Page, path: string, { line, opens = true }: { line: Line, opens?: boolean }) => {
+  let now = line
   await hideFknNotice(page)
   await (path.startsWith('/shorts') ? setupShortsRoutes(page) : installMockPlayback(page))
   await page.unroute('**/src/player/shaka.ts*')
@@ -34,12 +37,21 @@ const openOver = async (page: Page, path: string, { line, opens = true }: { line
           if (method === 'requestSegment') progress('body')
           await new Promise(resolve => setTimeout(resolve, 500))
         }
+        if (waits && told.line !== 'fine') {
+          const { throughFkn } = await import('/src/engine/line.ts' as string) as typeof import('../../src/engine/line')
+          await throughFkn((async () => {
+            for (let looks = 0; told.line === 'silent' || (told.line === 'refused' && looks < 8); looks += 1) {
+              await new Promise(resolve => setTimeout(resolve, 500))
+            }
+            if (told.line === 'refused') throw new Error('Request failed with error code 7: Could not connect to server')
+          })())
+        }
         return next(...args)
       },
     }
   }, { line, opens })
   await page.route(url => url.pathname === '/', (route) => {
-    if (route.request().method() !== 'HEAD' || now === 'fine') return route.fallback()
+    if (route.request().method() !== 'HEAD' || (now !== 'gone' && now !== 'slow')) return route.fallback()
     // behind all that a slow line has to bring first
     if (now === 'gone') return route.abort('connectionfailed')
   })
@@ -121,3 +133,28 @@ test('a video opened while the line is gone is asked for until it comes, and say
   await expect.poll(async () => (await shown(page)).currentTime).toBeGreaterThan(1)
   await expect(words(page)).toHaveCount(0)
 })
+
+for (const [name, path, opens] of [['a video', '/watch?v=dockvid0001', true], ['the start of a video', '/watch?v=dockvid0001', false], ['the start of a Short', '/shorts/shortvid001', false]] as const) {
+  test(`${name} that only FKN's servers keep waiting says so below its spinner, and plays once they answer`, async ({ page }) => {
+    const line = await openOver(page, path, { line: 'silent', opens })
+    await expect(page.getByText(FKN_SILENT)).toBeVisible({ timeout: 40_000 })
+    await expect(page.locator('.spinner')).toBeVisible()
+    const { currentTime } = await shown(page)
+    await line.comesBack()
+    await expect.poll(async () => (await shown(page)).currentTime).toBeGreaterThan(currentTime + 1)
+    await expect(page.getByText(FKN_SILENT)).toHaveCount(0)
+  })
+}
+
+for (const [name, path] of [['a video', '/watch?v=dockvid0001'], ['a Short', '/shorts/shortvid001']] as const) {
+  test(`${name} that FKN's servers fail blames them, and plays at the press of Retry once they are back`, async ({ page }) => {
+    const line = await openOver(page, path, { line: 'refused', opens: false })
+    const retry = page.getByRole('button', { name: 'Retry' })
+    await expect(retry).toBeVisible({ timeout: 40_000 })
+    await expect(page.getByText(FKN_SILENT)).toBeVisible()
+    await line.comesBack()
+    await retry.click()
+    await expect.poll(async () => (await shown(page)).currentTime).toBeGreaterThan(1)
+    await expect(page.getByText(FKN_SILENT)).toHaveCount(0)
+  })
+}

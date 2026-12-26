@@ -7,6 +7,7 @@ import type { FrameApi } from '../src/frame/protocol'
 
 import { expose } from 'osra'
 
+import { throughFkn } from '../src/engine/line'
 import { EGRESS_KEY } from '../src/engine/protocol'
 import { applyLateSession, watchSessionRecovery } from '../src/engine/session-recovery'
 import { BROWSER_SIGN_IN_REASON, clearSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn } from '../src/engine/signed-in'
@@ -143,7 +144,7 @@ export const startLocalEngine = async ({
     signal?.addEventListener('abort', () => {
       void getRemote().then((api) => api.cancelLibcurlFetch(egressRequestId)).catch(() => {})
     }, { once: true })
-    return (await getRemote()).libcurlFetch(egressRequestId, url, options)
+    return throughFkn((await getRemote()).libcurlFetch(egressRequestId, url, options))
   })
   connectAgent(agentHost.openBridge(), {
     isAwaitingConsent: agentHost.isAwaitingConsent,

@@ -23,7 +23,7 @@ import type { startShakaPlayback } from './shaka'
 
 import { Play, Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
-import { cannotStart, isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { cannotStart, FKN_SILENT, isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { captionToTurnOn, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { EMBED_ERROR_CODE, refusalErrorCode } from './embed-api'
 
@@ -33,7 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useHistoryState } from 'wouter/use-browser-location'
 
 import { askRefusal, resetEngine, startEngine } from '../engine/client'
-import { lineIsToBlame } from '../engine/line'
+import { fknIsSilent, lineIsToBlame } from '../engine/line'
 import { freeLine, lineIsBusy, startedSlowly } from '../engine/slow-start'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
@@ -1238,7 +1238,7 @@ const VideoPlayer = (
         ? liveResumeTime(controller.player.seekRange(), video.currentTime)
         : video.currentTime || resumeAt.current
     }
-    const giveUp = (refused?: PlaybackRefusal, words = UNPLAYABLE) => {
+    const giveUp = (refused?: PlaybackRefusal, words = fknIsSilent() ? FKN_SILENT : UNPLAYABLE) => {
       setLoading(false)
       setRefusal(refused)
       setStatus(refused ? '' : words)

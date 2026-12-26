@@ -12,10 +12,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { showToast } from '../components/ui/toast'
 import { startEngine } from '../engine/client'
-import { lineIsToBlame } from '../engine/line'
+import { fknIsSilent, lineIsToBlame } from '../engine/line'
 import { startedSlowly } from '../engine/slow-start'
 import { captionControlCopy, captionToTurnOn, detectVideoLanguage, startingCaption } from '../frame/captions'
-import { cannotStart, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { cannotStart, FKN_SILENT, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { useChannelSpeed } from './channel-speed'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
@@ -627,7 +627,7 @@ const ShortsPlayer = (
       if (hopeless || !await lineIsToBlame()) failures.current += 1
       if (abort.signal.aborted) return
       if (hopeless || failures.current > 2) {
-        setStatus(hopeless ?? UNPLAYABLE)
+        setStatus(hopeless ?? (fknIsSilent() ? FKN_SILENT : UNPLAYABLE))
         return
       }
       retryTimer = setTimeout(() => {

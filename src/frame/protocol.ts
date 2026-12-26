@@ -14,6 +14,9 @@ export type { Storyboard, StoryboardFrame } from './storyboard'
 /** What a player says once its tries are used up and YouTube gave no reason. The reason of ours goes to the console. */
 export const UNPLAYABLE = 'This video can\'t be played right now'
 
+/** What it says once FKN's servers, through which every video comes, answer nothing. */
+export const FKN_SILENT = 'Can\'t reach FKN\'s servers'
+
 /** What it says where this browser lets no video start, as one that keeps FKN's page away. Also the message of the error for that. */
 export const CANNOT_START = 'This video can\'t start in this browser'
 /** The setting has the second name in Cromite. */
