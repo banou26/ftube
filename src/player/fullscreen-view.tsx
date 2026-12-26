@@ -78,7 +78,7 @@ const style = css`
     left: 0;
     right: 0;
     z-index: 2;
-    padding: 2rem 2.4rem 4.8rem;
+    padding: var(--fullscreen-title-top, 2rem) 2.4rem 4.8rem;
     background: linear-gradient(rgba(0, 0, 0, 0.5), transparent);
     pointer-events: none;
   }
