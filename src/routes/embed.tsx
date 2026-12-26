@@ -429,6 +429,29 @@ export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player,
   const refusal: PlaybackRefusal | undefined = asked && asked.videoId === activeVideoId ? asked.refusal : gone
   const refused = failed || Boolean(refusal?.final)
 
+  // More than half of what a press waits for is FKN's page and the way to its servers, 1.1 MB, and a live stream waits for all of
+  // YouTube's check as well, up to 11.5 s in all (2026-12-26). So an embed that stays in sight has these ready.
+  const frameRef = useRef<HTMLDivElement>(null)
+  const idle = !loads && !refusal
+  const live = watch?.live
+  useEffect(() => {
+    if (!idle) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const prepare = () => {
+      if (live) want()
+      else void import('../engine/platform').then(({ waitForBroker }) => waitForBroker()).catch(() => {})
+    }
+    const sight = new IntersectionObserver((entries) => {
+      clearTimeout(timer)
+      if (entries[entries.length - 1]!.isIntersecting) timer = setTimeout(prepare, 3_000)
+    })
+    sight.observe(frameRef.current!)
+    return () => {
+      clearTimeout(timer)
+      sight.disconnect()
+    }
+  }, [idle, live])
+
   const comes = isComing(refusal)
   useEffect(() => {
     if (loads || !activeVideoId || !comes) return
@@ -967,6 +990,7 @@ export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player,
       onFocusIn={want}
     >
       <div
+        ref={frameRef}
         className='embed-frame'
         data-player-root='true'
         data-embed-paused={playerPaused ? 'true' : 'false'}

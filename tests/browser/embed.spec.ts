@@ -273,7 +273,7 @@ const installIframeEngineMock = (page: Page, thumbUrl: string) => installEngineH
 }, thumbUrl, { allowSubframes: true })
 
 /** What YouTube says of a video to the browser itself, which is all that an embed asks until somebody wants the video. */
-type Said = { title?: string, refusal?: PlaybackRefusal, list?: string[] }
+type Said = { title?: string, refusal?: PlaybackRefusal, list?: string[], live?: boolean }
 
 const playabilityOf = (refusal: PlaybackRefusal | undefined) => {
   // to a question without the number of a player, of each video that plays
@@ -309,7 +309,7 @@ const answerBrowser = async (page: Page, said: Said = {}) => {
         ? {
             contents: {
               twoColumnWatchNextResults: {
-                results: { results: { contents: [title ? { videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] } } } : {}] } },
+                results: { results: { contents: [title ? { videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] }, viewCount: { videoViewCountRenderer: { isLive: said.live } } } } : {}] } },
                 playlist: { playlist: { contents: said.list?.map(id => ({ playlistPanelVideoRenderer: { videoId: id } })) } },
               },
             },
@@ -774,6 +774,8 @@ test.describe('until somebody wants the video', () => {
   test('an embed loads its picture and its words, and nothing of the player, the engine or FKN', async ({ page, baseURL }) => {
     await installOfflineEmbedEnv(page)
     const { embed, late } = await open(page, baseURL!)
+    // further down on its page, where nobody sees it yet
+    const further = await page.addStyleTag({ content: '#player { margin-top: 300vh }' })
     await expect(embed.locator('[data-embed-title-bar]')).toHaveText('Asked by the browser: embedvid1Embed Channel')
     await expect(embed.getByRole('link', { name: 'Embed Channel' })).toHaveAttribute('href', /\/channel\/UC_SAME_CHANNEL$/)
     await expect(embed.locator('.embed-poster')).toBeVisible()
@@ -784,13 +786,34 @@ test.describe('until somebody wants the video', () => {
     for (const [func, ...args] of [['mute'], ['setVolume', 30], ['setPlaybackRate', 1.5], ['seekTo', 12, true], ['getDuration']] as const) await sendToEmbed(page, func, [...args])
     await sendToEmbed(page, 'cueVideoById', ['prevvid0002'])
     await expect(embed.locator('[data-embed-title-bar]')).toContainText('Asked by the browser: prevvid0002')
-    await page.waitForTimeout(1_000)
+    await page.waitForTimeout(4_000)
     expect(late).toEqual([])
 
+    await further.evaluate(style => (style as Element).remove())
     await embed.getByRole('button', { name: 'Play' }).click()
     await plays(embed)
     expect(await embed.locator('video').evaluate((video: HTMLVideoElement) => [video.muted, Math.round(video.volume * 100), video.playbackRate])).toEqual([true, 30, 1.5])
     expect(late.length).toBeGreaterThan(5)
+  })
+
+  test('one that stays in sight has FKN ready for a press, and nothing of the player', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    const { embed, late } = await open(page, baseURL!)
+    await expect(embed.locator('[data-embed-title-bar]')).toContainText('Asked by the browser: embedvid1')
+    expect(late).toEqual([])
+    await expect.poll(() => late, { timeout: 10_000 }).toContainEqual(expect.stringMatching(/^https:\/\/fkn\.app\/api/))
+    expect(late.filter(url => !/fkn\.app\/|\/engine\/platform/.test(url))).toEqual([])
+  })
+
+  test('a live stream that stays in sight has all of it ready', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    await answerBrowser(page, { live: true })
+    const { embed, late } = await open(page, baseURL!)
+    await expect(embed.locator('[data-embed-title-bar]')).toContainText('Asked by the browser: embedvid1')
+    expect(late).toEqual([])
+    await expect(embed.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 20_000 })
+    await expect(embed.locator('.embed-poster')).toBeVisible()
+    await expect(embed.locator('video')).toHaveCount(0)
   })
 
   for (const [name, want] of [

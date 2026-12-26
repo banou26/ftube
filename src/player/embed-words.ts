@@ -12,6 +12,7 @@ export type EmbedWords = {
   unavailableText?: string | null
   offerText?: string | null
   channel?: { id: string, name: string } | null
+  live?: boolean
 }
 
 type Text = { runs?: { text: string }[] }
@@ -24,7 +25,7 @@ type NextAnswer = {
       results?: {
         results?: {
           contents?: {
-            videoPrimaryInfoRenderer?: { title?: Text, badges?: Badge[] }
+            videoPrimaryInfoRenderer?: { title?: Text, badges?: Badge[], viewCount?: { videoViewCountRenderer?: { isLive?: boolean } } }
             videoSecondaryInfoRenderer?: { owner?: { videoOwnerRenderer?: { title?: Text, navigationEndpoint?: { browseEndpoint?: { browseId?: string } } } } }
           }[]
         }
@@ -35,7 +36,7 @@ type NextAnswer = {
   currentVideoEndpoint?: { watchEndpoint?: { videoId?: string } }
 }
 
-const NEXT_FIELDS = 'contents/twoColumnWatchNextResults(results/results/contents(videoPrimaryInfoRenderer(title/runs/text,badges/metadataBadgeRenderer(style,label)),videoSecondaryInfoRenderer/owner/videoOwnerRenderer(title/runs/text,navigationEndpoint/browseEndpoint/browseId)),playlist/playlist/contents/playlistPanelVideoRenderer/videoId),currentVideoEndpoint/watchEndpoint/videoId'
+const NEXT_FIELDS = 'contents/twoColumnWatchNextResults(results/results/contents(videoPrimaryInfoRenderer(title/runs/text,badges/metadataBadgeRenderer(style,label),viewCount/videoViewCountRenderer/isLive),videoSecondaryInfoRenderer/owner/videoOwnerRenderer(title/runs/text,navigationEndpoint/browseEndpoint/browseId)),playlist/playlist/contents/playlistPanelVideoRenderer/videoId),currentVideoEndpoint/watchEndpoint/videoId'
 
 const textOf = (text: Text | undefined) => text?.runs?.map(run => run.text).join('')
 
@@ -107,6 +108,7 @@ export const askEmbedWords = async ({ videoId, listId, index }: { videoId?: stri
     title,
     offerText: badges.find(badge => badge.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_YPC')?.metadataBadgeRenderer?.label,
     channel: channelId && channelName ? { id: channelId, name: channelName } : undefined,
+    live: primary?.viewCount?.videoViewCountRenderer?.isLive,
   }
   const videoIds = page?.playlist?.playlist?.contents?.flatMap(entry => entry.playlistPanelVideoRenderer?.videoId ?? []) ?? []
   return { words, refusal, videoIds }

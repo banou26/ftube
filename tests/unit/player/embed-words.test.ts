@@ -50,13 +50,13 @@ const COMING = {
 const BLENDER = { id: 'UCSMOQeBJ2RAnuFungnQOxLg', name: 'Blender' }
 const OWNER = { title: { runs: [{ text: BLENDER.name }] }, navigationEndpoint: { browseEndpoint: { browseId: BLENDER.id } } }
 
-const nextOf = (videoId: string | undefined, title?: string, { badges, list, owner = OWNER }: { badges?: object[], list?: string[], owner?: object } = {}) => ({
+const nextOf = (videoId: string | undefined, title?: string, { badges, list, live, owner = OWNER }: { badges?: object[], list?: string[], live?: boolean, owner?: object } = {}) => ({
   contents: {
     twoColumnWatchNextResults: {
       results: {
         results: {
           contents: title
-            ? [{ videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] }, badges } }, { videoSecondaryInfoRenderer: { owner: { videoOwnerRenderer: owner } } }, {}]
+            ? [{ videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] }, badges, viewCount: { videoViewCountRenderer: { isLive: live } } } }, { videoSecondaryInfoRenderer: { owner: { videoOwnerRenderer: owner } } }, {}]
             : [{}],
         },
       },
@@ -94,7 +94,7 @@ describe('askEmbedWords', () => {
   it('reads what an embed shows out of two small answers, the title in the browser\'s language', async () => {
     answer(nextOf('aqz-KE-bpKQ', 'Big Buck Bunny 60fps 4K'), PLAYS)
     expect(await askEmbedWords({ videoId: 'aqz-KE-bpKQ' })).toEqual({
-      words: { id: 'aqz-KE-bpKQ', title: 'Big Buck Bunny 60fps 4K', offerText: undefined, channel: BLENDER },
+      words: { id: 'aqz-KE-bpKQ', title: 'Big Buck Bunny 60fps 4K', offerText: undefined, channel: BLENDER, live: undefined },
       refusal: undefined,
       videoIds: [],
     })
@@ -107,6 +107,12 @@ describe('askEmbedWords', () => {
     for (const [url, { credentials }] of askThroughFrame.mock.calls) {
       expect([new URL(url).searchParams.has('$fields'), credentials]).toEqual([true, 'omit'])
     }
+  })
+
+  it('tells a live stream', async () => {
+    answer(nextOf('rFZHOHl-L8A', 'News', { live: true }), PLAYS)
+    expect(await askEmbedWords({ videoId: 'rFZHOHl-L8A' })).toMatchObject({ words: { title: 'News', live: true } })
+    expect(new URL(askThroughFrame.mock.calls[0]![0]).searchParams.get('$fields')).toContain('viewCount/videoViewCountRenderer/isLive')
   })
 
   it('says why a film does not play and what it takes to watch it', async () => {
