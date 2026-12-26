@@ -849,6 +849,22 @@ test.describe('until somebody wants the video', () => {
     await page.mouse.move(300, 200)
     await expect(title).toHaveCSS('opacity', '1')
     await expect(title).toHaveCSS('opacity', '0')
+    // also while a pressed button still has the focus
+    await page.mouse.move(310, 200)
+    await embed.getByRole('button', { name: /^Mute/ }).click()
+    await expect(title).toHaveCSS('opacity', '0')
+    // and it stays for who is on the way to its link
+    await page.mouse.move(300, 200)
+    await expect(title).toHaveCSS('opacity', '1')
+    await title.getByRole('link').first().hover()
+    expect(await title.evaluate(async (bar) => {
+      let lowest = 1
+      for (const end = performance.now() + 3_500; performance.now() < end;) {
+        lowest = Math.min(lowest, Number(getComputedStyle(bar).opacity))
+        await new Promise(requestAnimationFrame)
+      }
+      return lowest
+    })).toBe(1)
   })
 
   test('a finger starts it with its first touch, and shows that it loads until it plays', async ({ page, baseURL }) => {

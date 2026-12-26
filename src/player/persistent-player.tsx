@@ -104,6 +104,7 @@ const style = css`
     overflow: visible;
   }
 
+  .dock-slot [data-player-surface],
   .dock-slot [data-player-root] video,
   .dock-slot [data-player-root] .poster {
     border-radius: 1.2rem 1.2rem 0 0;

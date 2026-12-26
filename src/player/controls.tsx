@@ -211,7 +211,6 @@ const style = css`
   --glide: 0s;
 
   &.visible,
-  &:has(:focus-visible),
   [data-player-root]:hover &[data-miniplayer='true'],
   [data-player-root]:hover &[data-pip-controls='true'],
   [data-player-root]:has(:focus-visible) &[data-miniplayer='true'],

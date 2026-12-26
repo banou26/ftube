@@ -237,17 +237,22 @@ test('shows YouTube\'s own length of a video, and the stream\'s beside a clip', 
   await expect(clock).toHaveText(/ \/ 3:00$/)
 })
 
-test('keeps the picture over the seek bar for as long as one holds the bar (APP-2467)', async ({ page }) => {
+test('keeps the picture over the seek bar for as long as one holds the bar, or rests the mouse on it (APP-2467, APP-2518)', async ({ page }) => {
   await installMockPlayback(page)
   await startPlayback(page)
+  const controls = player(page).locator('[aria-label="Seek"]').locator('..')
   const bar = (await player(page).getByRole('slider', { name: 'Seek' }).boundingBox())!
   await page.mouse.move(bar.x + bar.width / 3, bar.y + bar.height / 2)
-  await page.mouse.down()
-  await expect(player(page).locator('.preview-time')).toBeVisible()
-  // longer than the buttons stay for a pointer that rests
-  await page.waitForTimeout(3_500)
-  await expect(player(page).locator('.preview-time')).toBeVisible()
-  await page.mouse.up()
+  for (const press of ['down', 'up'] as const) {
+    await page.mouse[press]()
+    await expect(player(page).locator('.preview-time')).toBeVisible()
+    // longer than the buttons stay for a pointer that rests elsewhere
+    await page.waitForTimeout(3_500)
+    await expect(player(page).locator('.preview-time')).toBeVisible()
+    await expect(controls).toHaveCSS('opacity', '1')
+  }
+  await page.mouse.move(bar.x + bar.width / 3, bar.y - 200)
+  await expect(controls).toHaveCSS('opacity', '0', { timeout: 10_000 })
 })
 
 test('takes the buttons off the picture once a video plays, also when nobody moves the mouse, and keeps them on a paused one (APP-2471)', async ({ page }) => {
@@ -262,6 +267,38 @@ test('takes the buttons off the picture once a video plays, also when nobody mov
   await expect(controls).toHaveClass(/visible/)
   await video.evaluate(element => (element as HTMLVideoElement).play())
   await expect(controls).not.toHaveClass(/visible/, { timeout: 10_000 })
+})
+
+test('takes the buttons off the picture after a press on one and a key too, and shows them to who goes through them with Tab (APP-2471)', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await startPlayback(page)
+  const controls = player(page).locator('[aria-label="Seek"]').locator('..')
+  await player(page).hover()
+  await player(page).getByRole('button', { name: /^Mute/ }).click()
+  await page.keyboard.press('ArrowRight')
+  await expect(controls).toHaveCSS('opacity', '1')
+  await expect(controls).toHaveCSS('opacity', '0', { timeout: 10_000 })
+  await page.keyboard.press('Tab')
+  await expect(controls).toHaveCSS('opacity', '1')
+  await expect(controls).toHaveCSS('opacity', '0', { timeout: 10_000 })
+  // and to who changes the volume there
+  await expect(player(page).getByRole('slider', { name: 'Volume' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(controls).toHaveCSS('opacity', '1')
+})
+
+test('an iPhone draws the subtitles itself in its own full screen, where nobody sees those of the page', async ({ page }) => {
+  await installMockPlayback(page)
+  const video = await startPlayback(page)
+  for (const [mode, drawn] of [['inline', 1], ['fullscreen', 0], ['inline', 1]] as const) {
+    await video.evaluate((element, mode) => {
+      Object.defineProperty(element, 'webkitPresentationMode', { configurable: true, value: mode })
+      element.dispatchEvent(new Event('webkitpresentationmodechanged'))
+    }, mode)
+    await expect(page.locator('[data-caption-overlay]')).toHaveCount(drawn)
+    await expect(page.locator('.custom-captions')).toHaveCount(drawn)
+  }
 })
 
 test('the seek bar glides for somebody who sees it, and stands right as it comes back (APP-2473)', async ({ page }) => {

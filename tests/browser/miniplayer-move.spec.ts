@@ -149,6 +149,8 @@ test('moves miniplayer via drag and keyboard, clamps under header, stays above p
   })
   expect(railOverlap).toBe(true)
 
+  // black in the corners of a light page otherwise
+  await expect(mini.locator('[data-player-surface]')).toHaveCSS('border-radius', '12px 12px 0px 0px')
   const slotBox = (await mini.locator('.dock-slot').boundingBox())!
   await page.mouse.move(slotBox.x + slotBox.width * 0.25, slotBox.y + slotBox.height * 0.5)
   await page.mouse.down()

@@ -76,7 +76,7 @@ const embedStyle = css`
 
   .embed-frame[data-embed-paused='true'] .embed-title-bar,
   .embed-frame:has(.visible) .embed-title-bar,
-  .embed-frame:focus-within .embed-title-bar,
+  .embed-title-bar:is(:hover, :focus-within),
   .embed-facade .embed-title-bar {
     opacity: 1;
     pointer-events: auto;

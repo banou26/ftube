@@ -66,7 +66,7 @@ import { AudioPermissionPrompt } from './audio-prompt'
 import { AmbientBars, useWatchAmbientSurface } from './ambient-glow'
 import { Bezel } from './bezel'
 import { SpeedBoostPill, useLongPressSpeed } from './speed-boost'
-import { CaptionOverlay } from './caption-overlay'
+import { captionBase, CaptionOverlay, drawsOwnCaptions, nativeCueStyle } from './caption-overlay'
 import { captionDeclarations, stepCaptionSize } from './caption-style'
 import { chapterIndexAt, chapterStep } from './chapters'
 import { isSpaceTarget, isTypingTarget, PlayerControls } from './controls'
@@ -75,7 +75,6 @@ import { EndScreen, UpNextCountdown } from './end-screen'
 import { EndScreenElements } from './end-screen-elements'
 import { FrameGenOverlay } from './frame-gen-overlay'
 import { InfoCards } from './info-cards'
-import { pictureOf } from './end-screen-layout'
 import type { NativeTransitionController } from './ios-playback'
 
 import { followTurns, getFullscreenElement, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
@@ -85,7 +84,7 @@ import { endLouder } from './louder'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
 import { MiniplayerControls, MiniplayerCorners } from './miniplayer'
 import { NoConnection, useLineGone } from './no-connection'
-import { isVideoInPip, subscribeVideoPip } from './pip'
+import { subscribeVideoPip } from './pip'
 import { useFrame } from './player-frame'
 import { RefusalScreen } from './refusal-screen'
 import { MAX_RATE, stepRate } from './rates'
@@ -380,14 +379,6 @@ export const playerStyle = css`
     outline-offset: 2px;
   }
 
-  &.custom-captions video::cue {
-    visibility: hidden;
-    opacity: 0;
-    color: transparent;
-    background-color: transparent;
-    text-shadow: none;
-  }
-
   @container player (max-width: 600px) {
     .segment-actions {
       right: 0.8rem;
@@ -457,12 +448,6 @@ const FALLBACK_FPS = 30
 
 type CardTeaser = NonNullable<WatchMetaQuery['watch']>['cardTeasers'][number]
 
-const captionStyle = (declarations: string) => css`
-  video::cue {
-    ${declarations};
-  }
-`
-
 const timesUpStyle = css`
   display: flex;
   gap: 0.8rem;
@@ -495,12 +480,6 @@ const timesUpStyle = css`
     background: var(--bg-inverse-hover);
   }
 `
-
-// Chrome sizes cues to 5% of the smaller side of the picture drawn, not of the element
-const captionBase = (video: HTMLVideoElement) => {
-  const picture = pictureOf(video)
-  return 0.05 * Math.min(picture.width, picture.height)
-}
 
 /** The seconds that play. A clip made on youtube.com has its title and its maker in the history entry (../routes/clip). */
 const ClipLabel = ({ clip }: { clip: ClipRange }) => {
@@ -736,7 +715,7 @@ const VideoPlayer = (
   }, [isLive])
   const [cueStyle, setCueStyle] = useState('')
   const [captionBaseSize, setCaptionBaseSize] = useState(0)
-  const [inPip, setInPip] = useState(false)
+  const [nativeView, setNativeView] = useState(false)
   const [sample, setSample] = useState<number | undefined>(undefined)
   const sampleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [timesUp, setTimesUp] = useState(false)
@@ -1107,10 +1086,10 @@ const VideoPlayer = (
 
   useEffect(() => {
     if (!videoElement) {
-      setInPip(false)
+      setNativeView(false)
       return
     }
-    const sync = () => setInPip(isVideoInPip(videoElement))
+    const sync = () => setNativeView(drawsOwnCaptions(videoElement))
     sync()
     return subscribeVideoPip(videoElement, sync)
   }, [videoElement])
@@ -1268,7 +1247,8 @@ const VideoPlayer = (
       if (isStreamRefusal(error)) {
         // this try ends now, loaded or not, and nothing it still reports starts another
         abort.abort()
-        const early = endsEarly() && !controller?.isLive
+        // one refused before it played was not cut off
+        const early = endsEarly() && !controller?.isLive && (resumeAt.current ?? 0) > 0
         const wait = early ? undefined : restarts.refused()
         if (wait === undefined) {
           giveUp(undefined, early ? ENDS_EARLY : YOUTUBE_REFUSES)
@@ -1744,7 +1724,11 @@ const VideoPlayer = (
   const wake = useCallback(() => {
     setActive(true)
     clearTimeout(idleTimer.current)
-    idleTimer.current = setTimeout(() => setActive(false), IDLE_MS)
+    idleTimer.current = setTimeout(() => {
+      // somebody looks at the picture over the seek bar. A finger leaves the bar hovered once it is gone
+      if (!touchGestureRef.current && surfaceRef.current?.querySelector('.scrubber:hover')) wake()
+      else setActive(false)
+    }, IDLE_MS)
   }, [])
 
   const hideControls = useCallback(() => {
@@ -2179,7 +2163,7 @@ const VideoPlayer = (
 
   const playerClasses = [
     !active && !state.paused && !menu && !grid ? 'idle' : undefined,
-    !inPip ? 'custom-captions' : undefined,
+    !nativeView ? 'custom-captions' : undefined,
   ].filter(Boolean).join(' ') || undefined
 
   const linkElsewhere = () => linkHere(videoId, isShort, { list, clip: activeClip, t: videoRef.current?.currentTime || resumeAt.current })
@@ -2300,7 +2284,7 @@ const VideoPlayer = (
   return (
     <div
       ref={surfaceRef}
-      css={[playerStyle, captionStyle(cueStyle)]}
+      css={[playerStyle, nativeCueStyle(cueStyle)]}
       data-player-surface
       data-ambient-seamless={seamlessSurface ? 'true' : undefined}
       data-embed-bg={embed?.background}
@@ -2400,6 +2384,8 @@ const VideoPlayer = (
             wake()
           }
         }}
+      onFocusCapture={isChromeless ? undefined : wake}
+      onKeyDownCapture={isChromeless ? undefined : wake}
       onContextMenu={isChromeless ? undefined : onContextMenu}
     >
       {!isChromeless
@@ -2455,7 +2441,7 @@ const VideoPlayer = (
           <FrameGenOverlay
             video={video}
             videoKey={`${videoId}:${attempt}`}
-            enabled={frameGeneration && !inPip && !inDocumentPip && !status && !refusal}
+            enabled={frameGeneration && !nativeView && !inDocumentPip && !status && !refusal}
             fps={state.videoFps}
             playbackRate={state.playbackRate}
             controlsVisible={(active || state.paused || settingsOpen) && !grid && !docked && !compact}
@@ -2464,7 +2450,7 @@ const VideoPlayer = (
         : undefined}
       {!isChromeless && showSpinner ? <div className='spinner' /> : undefined}
       {isChromeless ? undefined : <NoConnection gone={lineGone} />}
-      {video && !inPip && !status && !refusal && (!isChromeless || caption !== undefined)
+      {video && !nativeView && !status && !refusal && (!isChromeless || caption !== undefined)
         ? (
           <CaptionOverlay
             video={video}
@@ -2481,7 +2467,7 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {!isChromeless && video && !inPip && !status && !refusal
+      {!isChromeless && video && !nativeView && !status && !refusal
         ? (
           <TimedCommentsOverlay
             video={video}
