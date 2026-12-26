@@ -6,10 +6,10 @@ import type { ShortsMediaState, ShortsMenuActions } from './shorts-menu'
 // must stay type-only: a value import puts the on-demand shaka chunk back in the entry
 import type { startShakaPlayback } from './shaka'
 
-import { setMuted as setMediaMuted } from '@banou/ponyfill/media-element'
+import { borrowPress, setMuted as setMediaMuted } from '@banou/ponyfill/media-element'
 import { css } from '@emotion/react'
 import { Captions, CaptionsOff, Maximize, Minimize, MoreVertical, Pause, PictureInPicture2, Play, Radio, Volume1, Volume2, VolumeX } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { clearOfCamera } from '../components/ui/clear-of-camera'
 import { showToast } from '../components/ui/toast'
@@ -28,7 +28,6 @@ import { captionDeclarations } from './caption-style'
 import { CLEAR_POSTER, showFirstFrame } from './clear-poster'
 import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-early'
 import { isTypingTarget } from './controls'
-import { borrowPress } from './document-pip'
 import { getFullscreenElement, isVideoFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { GetExtension } from './get-extension'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
@@ -478,14 +477,13 @@ const ShortsPlayer = (
   const [nativePipSupported, setNativePipSupported] = useState(false)
 
   const bindVideo = useCallback((el: HTMLVideoElement | null) => {
-    if (el) {
-      borrowPress(el)
-      setMediaMuted(el, getSettings().muted)
-    }
+    if (el) setMediaMuted(el, getSettings().muted)
     videoRef.current = el
     setVideoEl(el)
     onVideoElementRef.current?.(el)
   }, [])
+
+  useLayoutEffect(() => videoEl ? borrowPress(videoEl) : undefined, [videoEl])
 
   const shouldLoad = active || preload
   const [ready, setReady] = useState(false)
