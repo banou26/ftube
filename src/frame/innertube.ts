@@ -34,6 +34,7 @@ import { parseStoryboards } from './storyboard'
 import { catalogContextKey, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
 import { knownPlayer, loadKnownPlayer } from './known-player'
 import { realm } from './realm'
+import { searchPlayer } from './search-player'
 import { fetchPlayerResponse, pageJsUrlOf, pagePlayerOf, pageStsOf, warmChallengePage } from './watch-page'
 
 export { GVS_ORIGIN_KEY }
@@ -664,6 +665,7 @@ const loadPagePlayer = (pageId: string, onSts?: (sts: number) => void) => {
         return new Response(text, { status: response.status, statusText: response.statusText, headers: response.headers })
       }
       const player = await loadKnownPlayer(pageId, youtubeFetch, playerCache).catch(() => undefined)
+        ?? await searchPlayer(pageId, playerFetch, playerCache).catch(() => undefined)
         ?? await Player.create(playerCache, playerFetch, undefined, pageId)
       precompilePlayerProcessor(player)
       if (player.signature_timestamp > 0) {
