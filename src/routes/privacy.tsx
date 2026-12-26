@@ -13,7 +13,7 @@ const SOCIAL_PRIVACY_URL = 'https://social.fkn.app/privacy'
 const KEPT: { title: string, what: string }[] = [
   {
     title: 'Settings',
-    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, the speed you picked for each channel with its ID while FTube remembers it, the audio language you picked, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts, skip sponsors, and use DeArrow titles and thumbnails, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, whether it was there on your last visit, whether you signed in to YouTube, and which parts of what you are watching Social may show. Kept until you change them.',
+    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, the speed you picked for each channel with its ID while FTube remembers it, the audio language you picked, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts, skip sponsors, and use DeArrow titles and thumbnails, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to show tips in the header, whether the FKN extension was present on your last visit, whether you signed in to YouTube, and which parts of what you are watching Social may show. Kept until you change them.',
   },
   {
     title: 'Uploaded background image',
@@ -322,10 +322,11 @@ export const PrivacyPage = () => {
           </li>
           <li id='shared-sign-in'>
             When the FKN extension is installed and your browser is already signed in to youtube.com, signing in asks once
-            for network access to youtube.com and uses this browser's own session, with no cookies stored in FKN's jar;
-            signing out only disconnects FTube. Otherwise, signing in happens in a window FKN opens on youtube.com and
-            Google's sign-in page, and FKN then keeps your YouTube and Google cookies in this browser, in a jar that only
-            FTube's pages use. FTube itself cannot read most of them. Signing out in FTube empties that jar. It also signs
+            for network access to youtube.com and uses this browser's own session, with no cookies stored in FKN's jar.
+            Signing out only disconnects FTube. Otherwise, FKN opens a sign-in window. FTube requests two permissions
+            together so it can interact with the YouTube and Google sign-in pages and run code on www.youtube.com for signed-in playback.
+            FKN then keeps your YouTube and Google cookies in this browser, in a jar that only FTube's pages use.
+            FTube itself cannot read most of them. Signing out in FTube empties that jar. It also signs
             the other fkn.app apps out of YouTube and Google on this device, since a sign-in you made before FTube had a jar
             of its own is still in the one they share. Google is not told, so the session stays valid at Google until it
             lapses.
@@ -333,9 +334,10 @@ export const PrivacyPage = () => {
         </ul>
         <p>
           With the FKN browser extension installed, the other requests to YouTube go from your browser too, through the
-          extension when it can make them, so YouTube sees your IP address. Importing your watch history needs the
-          extension: it reads your history with this browser's own youtube.com sign-in, through the extension and not
-          through FKN.
+          extension when it can make them, so YouTube sees your IP address. The extension keeps your YouTube link choices
+          in this browser. FTube checks those choices before offering to open links here. You can change them in{' '}
+          <Link className='link' href='/settings?section=account&setting=open-youtube-links'>Account &amp; sync</Link>.
+          To import your watch history, the extension reads it directly from YouTube using this browser's own sign-in.
         </p>
         <p id='preview-reporting'>
           When a video or a preview starts, FTube tells YouTube it started playing, with the report youtube.com sends at
