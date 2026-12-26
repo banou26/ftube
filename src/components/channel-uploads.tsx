@@ -17,7 +17,8 @@ import { ContentTypeButtons, FeedFilterChips, FeedViewButtons } from './feed-vie
 import { formatAgo } from './format'
 import GroupSyncBanner from './group-sync-banner'
 import { MessageCard } from './message-card'
-import { chipStyle } from './ui/choice-styles'
+import { chipStyle, pillStyle } from './ui/choice-styles'
+import { useRetryWhenOnline } from './ui/error-boundary'
 import { ProgressBar } from './ui/progress-bar'
 import { FeedSentinel } from './use-infinite-feed'
 import { lastUploadsOf, useEveryUpload, useVideosNow } from './use-uploads'
@@ -51,10 +52,17 @@ const style = css`
   .sorts button { ${chipStyle} }
 
   .notice {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.8rem 1.2rem;
     margin: 0 0 2.4rem;
     font-size: 1.4rem;
     color: var(--text-secondary);
+    overflow-wrap: anywhere;
   }
+
+  .notice button { ${pillStyle} }
 `
 
 const failedLine = (names: string[]) => {
@@ -104,6 +112,15 @@ export const ChannelUploads = ({ channels, whose, keep = false, children }: {
 
   const [last] = useState(() => keep ? groupStore.lastUploads('subscriptions') : {})
   const feeds = useEveryUpload(channels, last, hold)
+  // Finish both passes before retrying. A reconnect can arrive while other channels are still in flight.
+  const [retryPending, setRetryPending] = useState(false)
+  useRetryWhenOnline(() => setRetryPending(true), feeds.failed.length > 0)
+  useEffect(() => {
+    if (!retryPending || !feeds.isDone) return
+    setRetryPending(false)
+    feeds.retry()
+  }, [retryPending, feeds.isDone])
+
   const { answers, durationOf, isWaiting, ask } = useVideosNow(last, hold)
   const loading = channels.some(feeds.isWaiting)
   const isAskedFor = (video: ChannelUpload) => type === 'All' || type === typeOf(video)
@@ -170,7 +187,12 @@ export const ChannelUploads = ({ channels, whose, keep = false, children }: {
       </div>
       {feeds.answered < channels.length * 2 && <ProgressBar label='Loading channels' value={feeds.answered} max={channels.length * 2} />}
       <GroupSyncBanner showWhenSynced={false} />
-      {feeds.failed.length > 0 ? <p className='notice'>{failedLine(feeds.failed.map(({ name }) => name))}</p> : undefined}
+      {feeds.failed.length > 0 && (
+        <div className='notice' role='alert'>
+          <span>{failedLine(feeds.failed.map(({ name }) => name))}</span>
+          <button type='button' disabled={!feeds.isDone || retryPending} onClick={() => setRetryPending(true)}>Retry</button>
+        </div>
+      )}
       {children}
       <VideoGrid
         videos={videos}

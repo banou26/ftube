@@ -343,11 +343,14 @@ describe('channelUploads', () => {
     expect(videos[3]?.thumbnail).toBe('https://i.ytimg.com/vi_webp/aAbSWX4KpUI/hq720.webp')
   })
 
-  it('dates the Shorts of a channel that has nothing else by a list made of them', async () => {
+  it.each([
+    ['returns an error', feedsDown],
+    ['does not respond', async () => { throw new TypeError('Failed to fetch') }],
+  ] as const)('dates the Shorts of a channel that has nothing else when its feed %s', async (_, fetch) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 11, 26, 12, 0, 0))
     const asked: unknown[] = []
-    const source = sourceWith(feedsDown, async (endpoint, args) => {
+    const source = sourceWith(fetch, async (endpoint, args) => {
       asked.push(args)
       if (endpoint.startsWith('/next?')) return madeList
       const { browseId } = args as { browseId: string }

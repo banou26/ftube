@@ -22,7 +22,7 @@ type Engine = {
 }
 
 /** The channels that were asked for their picture, and how many at once at most. */
-type Asked = { pictures: string[], atOnce: number }
+type Asked = { pictures: string[], atOnce: number, feeds: string[], failing: string[] }
 
 const channelOf = (letter: string) => ({ id: `UC${letter.repeat(22)}`, name: `Channel ${letter}`, updatedAt: 1 })
 
@@ -51,6 +51,8 @@ const open = async (page: Page, engine: Engine, path = '/feed/subscriptions', { 
     const state = window as unknown as Asked & { answer: (name: string) => void }
     const waiting = new Map<string, () => void>()
     state.answer = name => waiting.get(name)?.()
+    state.feeds = []
+    state.failing = failing
     state.pictures = []
     state.atOnce = 0
     let asking = 0
@@ -86,8 +88,10 @@ const open = async (page: Page, engine: Engine, path = '/feed/subscriptions', { 
         if (method !== 'channelUploads') return next(...args)
         const letter = String(args[0]).slice(-1)
         const name = `${args[2] ? 'every' : 'long'} ${letter}`
+        state.feeds.push(name)
+        const fail = state.failing.includes(name)
         await wait(name)
-        if (failing.includes(name)) throw new Error('youtube: no list')
+        if (fail) throw new Error('youtube: no list')
         const { long = {}, streams = {}, shorts = {} } = channels[letter]!
         const videos = Object.entries(long).map(entry => upload(entry))
         return args[2]
@@ -340,3 +344,68 @@ for (const [path, width] of [['/feed/subscriptions', 390], ['/feed/channels', 12
     await expect(header.getByRole('button', signIn)).toBeVisible()
   })
 }
+
+const feedRequests = (page: Page) => page.evaluate(() => (window as unknown as Asked).feeds.slice().sort())
+const setFailures = (page: Page, names: string[]) => page.evaluate(failures => {
+  (window as unknown as Asked).failing = failures
+}, names)
+
+test('reconnecting restores the first subscription on the same page', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, {
+    channels: { a: { shorts: { launch: 5 } } },
+    failing: ['long a', 'every a'],
+  })
+  const retry = page.getByRole('button', { name: 'Retry', exact: true })
+  await expect(page.getByText('Could not load everything from Channel a')).toBeVisible({ timeout: 30_000 })
+  await expect(retry).toBeEnabled()
+  await setFailures(page, [])
+  await page.evaluate(() => dispatchEvent(new Event('online')))
+  await expect.poll(() => titles(page)).toEqual(['launch'])
+  await expect(retry).toHaveCount(0)
+  await expect(loading(page)).toHaveCount(0)
+  await expect(page).toHaveURL(/\/feed\/subscriptions$/)
+  expect(await feedRequests(page)).toEqual(['every a', 'every a', 'long a', 'long a'])
+})
+
+test('an automatic retry and a manual retry keep successful uploads and request only the missing parts', async ({ page }) => {
+  await page.clock.install()
+  await open(page, {
+    channels: { a: { long: { first: 6 } }, b: { shorts: { later: 8 } }, c: { long: { kept: 2 } } },
+    failing: ['long a', 'every a', 'every b'],
+  })
+  const retry = page.getByRole('button', { name: 'Retry', exact: true })
+  await expect.poll(() => titles(page), { timeout: 30_000 }).toEqual(['kept'])
+  await expect(retry).toBeEnabled()
+  await setFailures(page, ['every b'])
+  await page.evaluate(() => dispatchEvent(new Event('online')))
+  await expect.poll(() => titles(page)).toEqual(['kept', 'first'])
+  await expect(page.getByText('Could not load everything from Channel b', { exact: true })).toBeVisible()
+  await expect(retry).toBeEnabled()
+  const calls = ['every a', 'every a', 'every b', 'every b', 'every c', 'long a', 'long a', 'long b', 'long c']
+  // A channel can still be unavailable after the browser is online. Do not poll it on each connection check.
+  await page.clock.runFor(6_500)
+  expect(await feedRequests(page)).toEqual(calls)
+  await setFailures(page, [])
+  await retry.click()
+  await expect.poll(() => titles(page)).toEqual(['kept', 'first', 'later'])
+  await expect(retry).toHaveCount(0)
+  await expect(loading(page)).toHaveCount(0)
+  expect(await feedRequests(page)).toEqual([...calls, 'every b'].sort())
+})
+
+test('a reconnect waits for the remaining requests and leaves the working channel alone', async ({ page }) => {
+  await open(page, {
+    channels: { a: { shorts: { one: 2 } }, b: { long: { two: 1 } } },
+    failing: ['every a'], held: ['every b'],
+  })
+  const retry = page.getByRole('button', { name: 'Retry', exact: true })
+  await expect(retry).toBeDisabled({ timeout: 30_000 })
+  await expect.poll(() => titles(page)).toEqual(['two'])
+  await setFailures(page, [])
+  await page.evaluate(() => dispatchEvent(new Event('online')))
+  await answer(page, 'every b')
+  await expect.poll(() => titles(page)).toEqual(['two', 'one'])
+  await expect(retry).toHaveCount(0)
+  expect(await feedRequests(page)).toEqual(['every a', 'every a', 'every b', 'long a', 'long b'])
+})

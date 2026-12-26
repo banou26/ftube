@@ -86,6 +86,7 @@ const useAnswers = <Video extends { id: string, publishedAt?: string | null }>(
   const [answers, setAnswers] = useState<Answers<Video>>(() => ({ ...last, ...Object.fromEntries(answered) }))
   const [, setCount] = useState(0)
   const [isDone, setDone] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [asked] = useState(() => new Set([...answered].flatMap(([channelId, { at }]) => Date.now() - at < FRESH_MS ? [channelId] : [])))
   const [heard] = useState(() => new Set(asked))
   const wanted = useRef<string[]>([])
@@ -142,12 +143,23 @@ const useAnswers = <Video extends { id: string, publishedAt?: string | null }>(
     while (asking.current < ASKED_AT_ONCE && next()) void askNext()
   }
 
+  const retry = () => {
+    const missing = wanted.current.filter(id => answers[id] && !answers[id].videos)
+    if (!missing.length) return
+    for (const id of missing) {
+      asked.delete(id)
+      heard.delete(id)
+    }
+    setDone(false)
+    setAttempt(value => value + 1)
+  }
+
   useEffect(() => () => {
     wanted.current = []
     clearTimeout(showing.current)
   }, [])
 
-  return { answers, ask, isDone, isHeard: (channelId: string) => heard.has(channelId) }
+  return { answers, ask, isDone, retry, attempt, isHeard: (channelId: string) => heard.has(channelId) }
 }
 
 const failedAmong = (channels: readonly GroupChannel[], answers: Answers<unknown>) => channels.filter(({ id }) => answers[id] && !answers[id].videos)
@@ -157,17 +169,18 @@ const failedAmong = (channels: readonly GroupChannel[], answers: Answers<unknown
  * channels have answered, which are still to, and which failed to. For a page that shows the number, `counting`.
  */
 export const useUploads = (channels: readonly GroupChannel[], last: LastUploads, counting = false) => {
-  const { answers, ask, isDone, isHeard } = useAnswers(FEED, last, { counting })
+  const { answers, ask, isDone, retry, attempt, isHeard } = useAnswers(FEED, last, { counting })
   const uploads = useMemo(() => channels.map(channel => (answers[channel.id]?.videos ?? []).map(video => ({ ...video, channel }))), [channels, answers])
   const channelIds = channels.map(({ id }) => id)
 
-  useEffect(() => ask(channelIds), [channelIds.join()])
+  useEffect(() => ask(channelIds), [channelIds.join(), attempt])
 
   return {
     uploads,
     answered: channelIds.filter(isHeard).length,
     videosOf: ({ id }: GroupChannel) => answers[id]?.videos,
     isDone,
+    retry,
     isWaiting: ({ id }: GroupChannel) => !answers[id],
     failed: failedAmong(channels, answers),
   }
@@ -189,7 +202,7 @@ export const useEveryUpload = (channels: readonly GroupChannel[], last: LastUplo
 
   useEffect(() => {
     if (long.isDone) others.ask(channelIds)
-  }, [long.isDone, channelIds.join()])
+  }, [long.isDone, channelIds.join(), others.attempt])
 
   const videos = useMemo(() => new Map(channels.map((channel) => {
     const own: Upload[] = long.videosOf(channel) ?? []
@@ -207,6 +220,10 @@ export const useEveryUpload = (channels: readonly GroupChannel[], last: LastUplo
     answered: long.answered + channelIds.filter(others.isHeard).length,
     videosOf: (channel: GroupChannel) => long.videosOf(channel) && videos.get(channel.id),
     isDone: long.isDone && others.isDone,
+    retry: () => {
+      long.retry()
+      others.retry()
+    },
     isWaiting: (channel: GroupChannel) => long.isWaiting(channel) || !others.answers[channel.id],
     failed: [...new Set([...long.failed, ...failedAmong(channels, others.answers)])],
   }

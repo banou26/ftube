@@ -2597,8 +2597,8 @@ export const createYoutubeSource = (
     subscriptionDirectory,
     channelUploads: async (channelId, includeDurations = true, everyKind = false) => {
       if (!isChannelId(channelId)) throw new Error(`youtube: ${channelId} is not a channel id`)
-      const response = await paceFeed(() => fetch(channelFeedUrl(channelId, Date.now(), { everyKind })))
-      if (response.ok) {
+      const response = await paceFeed(() => fetch(channelFeedUrl(channelId, Date.now(), { everyKind }))).catch(() => undefined)
+      if (response?.ok) {
         const xml = await response.text()
         const feedVideos = parseChannelFeed(xml)
         // Directory checks can lead to bulk unsubscribe. A truncated feed or a skipped entry is not evidence of inactivity.
@@ -2613,7 +2613,7 @@ export const createYoutubeSource = (
         const durations = new Map(rows.map(({ id, durationSeconds }) => [id, durationSeconds]))
         return feedVideos.map((video) => ({ ...video, durationSeconds: durations.get(video.id) }))
       }
-      void response.body?.cancel().catch(() => {})
+      void response?.body?.cancel().catch(() => {})
       return listedUploads(channelId, everyKind)
     },
     videosNow,
