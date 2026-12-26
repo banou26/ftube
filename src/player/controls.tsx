@@ -1915,11 +1915,11 @@ export const PlayerControls = (
   useBackCloses(filmstrip && !scrubbing, cancelFilmstrip)
 
   useEffect(() => {
-    if (!visible) {
+    if (!visible && !scrubbing) {
       setDesktopHover(false)
       setHover(undefined)
     }
-  }, [visible])
+  }, [visible, scrubbing])
 
   const sleepMenuSeen = useRef(sleepMenu)
   useEffect(() => {

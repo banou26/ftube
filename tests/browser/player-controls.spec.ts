@@ -237,6 +237,19 @@ test('shows YouTube\'s own length of a video, and the stream\'s beside a clip', 
   await expect(clock).toHaveText(/ \/ 3:00$/)
 })
 
+test('keeps the picture over the seek bar for as long as one holds the bar (APP-2467)', async ({ page }) => {
+  await installMockPlayback(page)
+  await startPlayback(page)
+  const bar = (await player(page).getByRole('slider', { name: 'Seek' }).boundingBox())!
+  await page.mouse.move(bar.x + bar.width / 3, bar.y + bar.height / 2)
+  await page.mouse.down()
+  await expect(player(page).locator('.preview-time')).toBeVisible()
+  // longer than the buttons stay for a pointer that rests
+  await page.waitForTimeout(3_500)
+  await expect(player(page).locator('.preview-time')).toBeVisible()
+  await page.mouse.up()
+})
+
 test('names the chapter the playhead is in, beside the clock', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
