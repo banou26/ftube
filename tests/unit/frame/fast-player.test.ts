@@ -699,6 +699,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
       ['it plays here', country, () => Response.json({ playabilityStatus: { status: 'OK' } }), ours],
       ['it plays here, and the address there is taken for a VPN\'s', vpn, () => Response.json({ playabilityStatus: { status: 'OK' } }), ours],
       ['this browser is asked for a sign-in', country, () => Response.json(botCheck), ours],
+      ['this browser gets nearly no video', country, () => Response.json(refused('Video unavailable', 'This content isn\u2019t available.')), ours],
       ['this browser gets no answer', country, () => { throw new TypeError('Failed to fetch') }, ours],
       ['it does not play here either', country, () => Response.json(country), { title: 'Video unavailable', description: COUNTRY, final: true }],
     ])('says so where %s, and reads no watch page', async (_case, atFkn, here, says) => {

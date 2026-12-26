@@ -1205,12 +1205,14 @@ const refusedWith = (refusal: PlaybackRefusal) => new Error(`${PLAYBACK_REFUSED}
 const askFromHere = async (videoId: string) => {
   const body = fastPlayerRequestBody(videoId, playerHint()?.signatureTimestamp ?? 0)
   const response = await askThroughFrame(`${PLAYER_ENDPOINT}&$fields=playabilityStatus`, simpleRequest('POST', body, AbortSignal.timeout(DIRECT_PATIENCE_MS)))
-  return readRefusal(await response.json() as Record<string, unknown>)
+  return await response.json() as Record<string, unknown>
 }
 
 /**
  * Why YouTube does not play a video, in its own words where they are true of the viewer. What it refuses for where FKN's
- * server is, the viewer's browser asks once more itself, though not for an account (privacy.tsx).
+ * server is, the viewer's browser asks once more itself, though not for an account (privacy.tsx). No other refusal there
+ * tells of the video: to an address that it does not trust, YouTube says of nearly every one that a person has to sign in,
+ * or that it isn't available (measured 2026-12-26).
  */
 const refusalOf = async (videoId: string, raw: Record<string, unknown>): Promise<PlaybackRefusal> => {
   const refusal = readRefusal(raw)
@@ -1219,7 +1221,7 @@ const refusalOf = async (videoId: string, raw: Record<string, unknown>): Promise
   const askedFromHere = loadedLib()?.isExtensionExposed() && !(signedIn && readAuthSource() === 'cloud')
   if (askedFromHere || !refusesPlace(raw)) return refusal
   const own = signedIn || isSandboxOrigin() ? undefined : await askFromHere(videoId).catch(() => undefined)
-  return own?.final ? own : { status: refusal.status, title: NOT_IN_FTUBE, final: true }
+  return own && refusesPlace(own) ? readRefusal(own) : { status: refusal.status, title: NOT_IN_FTUBE, final: true }
 }
 
 /**
