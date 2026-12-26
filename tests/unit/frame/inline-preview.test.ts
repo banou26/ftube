@@ -135,7 +135,7 @@ it.each([401, 403, 404])('keeps the final HTTP %i and never loops through the sa
   respond = () => new Response(null, { status })
   const { getSabrSource } = await import('../../../src/frame/innertube')
   await expect(getSabrSource(VIDEO, PARAMS)).rejects.toThrow(`the watch page returned ${status}`)
-  expect(fetched.map(request => request.url)).toEqual(status === 404 ? [card, plain] : [card])
+  expect(fetched.map(request => request.url).filter(url => url.includes('/watch?'))).toEqual(status === 404 ? [card, plain] : [card])
 })
 
 it('reads the plain page without a visitor when the answer to a card\'s params does not play, and registers that playback only', async () => {

@@ -865,12 +865,18 @@ const fetchFastPlayerResponse = async (videoId: string, { playerId, signatureTim
 const fetchFresh: typeof youtubeFetch = (input, init) =>
   youtubeFetch(input, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), ...freshHeaders() } })
 
+const namedPlayer = async (fetch: typeof youtubeFetch) => {
+  const response = await fetch('https://www.youtube.com/iframe_api')
+  const playerId = (await response.text()).match(/player\\\/([\w-]+)\\\//)?.[1]
+  if (!playerId) throw new Error('youtube: /iframe_api names no player')
+  return playerId
+}
+
 /* YouTube can refuse the watch page and still answer /player: 89 of 192 first visits got a redirect to a page that asks
    whether a person is there (measured 2026-12-23). The video then starts from /player, as every later one does, with the
    player YouTube names to any site. */
 const readWithoutWatchPage = async (videoId: string) => {
-  const { player_id: playerId } = await Player.create(playerCache, youtubeFetch)
-    .catch(() => Player.create(playerCache, fetchFresh))
+  const playerId = await namedPlayer(youtubeFetch).catch(() => namedPlayer(fetchFresh))
   const player = await loadPagePlayer(playerId)
   const matched = await fetchStsMatchedPlayerResponse(videoId, player)
   return matched && { ...matched, player, playerId }
