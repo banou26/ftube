@@ -56,6 +56,7 @@ test('deep in a long playlist, whose nearest rows alone come, numbers and links 
   const list = page.getByRole('region', { name: 'Playlist queue' })
   await expect(list.getByText('251 / 3483', { exact: true })).toBeVisible({ timeout: 60_000 })
   await expect(list.getByRole('listitem').getByText(/^\d+$/)).toHaveText(['250', '252', '253', '254'])
+  await expect(list.getByText('252', { exact: true })).toHaveCSS('color', 'rgb(96, 96, 96)')
   await expect(list.getByRole('listitem').nth(2).getByRole('link')).toHaveAttribute('href', '/watch?v=dockvid0003&list=PLlong&index=252')
   await list.getByRole('button', { name: 'Next video' }).click()
   await expect(page).toHaveURL(/\?v=dockvid0003&list=PLlong&index=252$/)

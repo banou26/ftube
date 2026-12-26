@@ -192,7 +192,7 @@ const style = css`
     justify-content: center;
     width: 2.8rem;
     font-size: 1.2rem;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
 
   .row[data-current='true'] .position {

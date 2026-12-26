@@ -63,7 +63,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: PreferenceProps
   return (
     <SettingsGroup title='Emoji picker' action={
       <button type='button' className='text-action' data-setting-target='reset-emoji-picker'
-        aria-label='Reset emoji picker settings' onClick={reset}>Reset picker</button>
+        aria-label='Reset emoji picker settings' onClick={reset}>Reset emoji picker</button>
     }>
       <div css={style} role='region' aria-label='Emoji picker customization'>
         <div className='picker-controls'>

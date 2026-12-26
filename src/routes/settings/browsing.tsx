@@ -80,8 +80,8 @@ export const HomeSettings = ({ settings, onUpdate }: PreferenceProps) => {
   return (
     <>
       <SettingsGroup title='Feed display' action={
-        <button type='button' className='text-action' aria-label='Reset feed display' data-setting-target='reset-feed-display'
-          onClick={resetDisplay}>Reset display</button>
+        <button type='button' className='text-action' data-setting-target='reset-feed-display'
+          onClick={resetDisplay}>Reset feed display</button>
       }>
         <SelectRow id='subscriptions-view' label='Default Subscriptions view' value={feed.subscriptionsView}
           options={SUBSCRIPTION_VIEWS}
@@ -128,7 +128,7 @@ export const HomeSettings = ({ settings, onUpdate }: PreferenceProps) => {
         <HiddenTopics home={feed.home} />
         <div className='row' data-setting-row='reset-hidden-recommendations' tabIndex={-1}>
           <span className='row-label'>Hidden videos and channels ({dismissedCount})</span>
-          <button type='button' className='choice' aria-label='Reset hidden recommendations'
+          <button type='button' className='choice' aria-label='Restore all hidden videos and channels'
             data-setting-target='reset-hidden-recommendations' disabled={!dismissedCount}
             onClick={() => {
               const snapshot = getDismissed()

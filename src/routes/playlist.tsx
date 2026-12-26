@@ -603,7 +603,7 @@ const style = css`
     width: 2.4rem;
     text-align: center;
     font-size: 1.2rem;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
 
   .card {

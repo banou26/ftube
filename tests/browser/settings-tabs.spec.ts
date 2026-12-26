@@ -111,7 +111,7 @@ test('Undo of Restore all keeps a video that another tab hid meanwhile', async (
 
   // a press in a tab that lies behind another one takes seconds
   await settings.bringToFront()
-  await settings.getByRole('button', { name: 'Reset hidden recommendations' }).click()
+  await settings.getByRole('button', { name: 'Restore all hidden videos and channels' }).click()
   expect(await hidden(settings)).toEqual([])
   await hide(other, 'second')
   await expect.poll(() => hidden(settings)).toEqual(['second'])
