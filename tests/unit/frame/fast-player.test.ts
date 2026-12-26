@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { clearLastPlayer, PLAYER_ENDPOINT, readLastPlayer, writeLastPlayer } from '../../../src/engine/last-player'
-import { playbackRefusal } from '../../../src/frame/protocol'
+import { NOT_IN_FTUBE, playbackRefusal } from '../../../src/frame/protocol'
 import { streamed, watchPage } from './watch-page-fakes'
 
 const state = vi.hoisted(() => ({
@@ -663,12 +663,68 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
   it('says why a video does not play when YouTube refuses its watch page, and /player has the last word (APP-2449)', async () => {
     state.extExposed = false
     state.fetchResponder = (url) => new Response(null, { status: url.includes('/watch') ? 302 : 200 })
-    const errorScreen = { playerErrorMessageRenderer: { subreason: { simpleText: 'The uploader has not made this video available in your country' } } }
+    const errorScreen = { playerErrorMessageRenderer: { subreason: { simpleText: 'This video has been removed by the uploader' } } }
     state.egressResponder = () => Response.json({ playabilityStatus: { status: 'UNPLAYABLE', reason: 'Video unavailable', errorScreen } })
     const { getSabrSource } = await import('../../../src/frame/innertube')
     const failure = await getSabrSource(VIDEO).catch((error: unknown) => error)
     expect(playbackRefusal(failure)).toMatchObject({
-      title: 'Video unavailable', description: 'The uploader has not made this video available in your country', final: true,
+      title: 'Video unavailable', description: 'This video has been removed by the uploader', final: true,
+    })
+  })
+
+  describe('a video that YouTube refuses for where FKN\'s server is', () => {
+    const refused = (title: string, content: string) => ({
+      playabilityStatus: {
+        status: 'UNPLAYABLE',
+        reason: title,
+        errorScreen: { playerInterstitialRenderer: { content: { interstitialViewModel: { title: { content: title }, description: { content } } } } },
+      },
+    })
+    const COUNTRY = 'The uploader has not made this video available in your country'
+    const country = refused('Video unavailable', COUNTRY)
+    const vpn = refused('Unavailable with a VPN or proxy', 'This channel doesn\'t make regionally-restricted content available when a VPN or proxy is turned on.')
+    const botCheck = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you\u2019re not a bot' } }
+    const ours = { status: 'UNPLAYABLE', title: NOT_IN_FTUBE, final: true }
+    const asked = () => state.fetchCalls.filter(({ url }) => url.startsWith(PLAYER_ENDPOINT))
+
+    const refusals = async (atFkn: unknown) => {
+      writeLastPlayer(PLAYER_ID, 20788, true)
+      state.egressResponder = () => Response.json(atFkn)
+      state.actionsResponder = async () => ({ data: atFkn })
+      const { askRefusal, getSabrSource } = await import('../../../src/frame/innertube')
+      return [playbackRefusal(await getSabrSource(VIDEO).catch((error: unknown) => error)), await askRefusal(VIDEO)]
+    }
+
+    it.each([
+      ['it plays here', country, () => Response.json({ playabilityStatus: { status: 'OK' } }), ours],
+      ['it plays here, and the address there is taken for a VPN\'s', vpn, () => Response.json({ playabilityStatus: { status: 'OK' } }), ours],
+      ['this browser is asked for a sign-in', country, () => Response.json(botCheck), ours],
+      ['this browser gets no answer', country, () => { throw new TypeError('Failed to fetch') }, ours],
+      ['it does not play here either', country, () => Response.json(country), { title: 'Video unavailable', description: COUNTRY, final: true }],
+    ])('says so where %s, and reads no watch page', async (_case, atFkn, here, says) => {
+      state.extExposed = false
+      state.fetchResponder = (url) => url.startsWith(PLAYER_ENDPOINT) ? here() : new Response(okWatchHtml(VIDEO))
+      expect(await refusals(atFkn)).toEqual([expect.objectContaining(says), expect.objectContaining(says)])
+      expect(asked().map(({ url }) => url)).toEqual(Array(2).fill(`${PLAYER_ENDPOINT}&$fields=playabilityStatus`))
+      expect(asked().map(({ init }) => JSON.parse(init!.body as string))).toMatchObject(Array(2).fill({ videoId: VIDEO }))
+      expect(state.fetchCalls.filter(({ url }) => url.includes('/watch'))).toEqual([])
+    })
+
+    it('keeps YouTube\'s words with the extension, which asks from here, and asks nothing more', async () => {
+      state.fetchResponder = (url) => Response.json(url.startsWith(PLAYER_ENDPOINT) ? country : {})
+      expect(await refusals(country)).toMatchObject([{ description: COUNTRY }, { description: COUNTRY }])
+      expect(asked().map(({ url }) => url)).toEqual([PLAYER_ENDPOINT])
+    })
+
+    it.each([[false, undefined], [true, undefined], [true, 'browser']])('asks this browser nothing for an account (extension: %s, session: %s)', async (extension, source) => {
+      state.extExposed = extension
+      if (source) localStorage.setItem('yt-client:auth-source', source)
+      const { realm } = await import('../../../src/frame/realm')
+      realm.cookie = 'SAPISID=signed-in'
+      // the browser's own session is asked from here, FKN's from its server also with the extension
+      const says = source ? { description: COUNTRY } : ours
+      expect(await refusals(country)).toMatchObject([says, says])
+      expect(asked()).toEqual([])
     })
   })
 

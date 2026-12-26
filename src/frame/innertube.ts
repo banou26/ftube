@@ -11,11 +11,12 @@ import { INTERFACE_ACCEPT_LANGUAGE, INTERFACE_LANGUAGE } from '../engine/accept-
 import { clearLastPlayer, fastPlayerRequestBody, lastPlayerClearRevision, PLAYER_ENDPOINT, readLastPlayer, writeLastPlayer } from '../engine/last-player'
 import { loadedLib, startPlatform, takeEarlyPlayerPrefetch } from '../engine/platform'
 import { freshHeaders } from '../engine/relay-nonce'
-import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
+import { readAuthSource, readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { lineIsBusy } from '../engine/slow-start'
 import { keepOnSuccess } from '../keep-on-success'
 import { WEB_APP_SWITCHES, WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
+import { askThroughFrame } from './ask-frame'
 import { awaitWarmPoTokenSession, clearStoredToken, hasLivePoTokenSession, mintPoToken, recoverPoTokenSession, warmPoTokenSession } from './botguard'
 import type { CaptionSource, TranslationLanguage } from './captions'
 import type { EndScreenElement } from './end-screen'
@@ -25,9 +26,10 @@ import { parseCaptionTracks, parseTranslationLanguages } from './captions'
 import { egressFetch } from './egress'
 import { parseEndScreen } from './end-screen'
 import { evenAudioBitrates, manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
+import { DIRECT_PATIENCE_MS, simpleRequest } from './lanes'
 import { buildVodManifest } from './live-manifest'
-import { COLD_START_MAX_MS, isComing, isWatchPageNotFound, PLAYBACK_REFUSED } from './protocol'
-import { readRefusal } from './refusal'
+import { COLD_START_MAX_MS, isComing, isWatchPageNotFound, NOT_IN_FTUBE, PLAYBACK_REFUSED } from './protocol'
+import { readRefusal, refusesPlace } from './refusal'
 import { parseStoryboards } from './storyboard'
 import { catalogContextKey, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
 import { knownPlayer, loadKnownPlayer } from './known-player'
@@ -1194,11 +1196,31 @@ const plays = (raw: Record<string, unknown>) => (raw.playabilityStatus as { stat
 const playsWithParams = (raw: Record<string, unknown>) =>
   plays(raw) && Boolean((raw.streamingData as { serverAbrStreamingUrl?: string } | undefined)?.serverAbrStreamingUrl)
 
-// the watch page says nothing more of a stream that has not begun
+// the watch page says nothing more of a stream that has not begun, nor of a video refused for where it is asked from
 const isAnswered = (raw: Record<string, unknown>) =>
-  playsWithParams(raw) || isComing(raw.playabilityStatus as { status?: string } | undefined)
+  playsWithParams(raw) || isComing(raw.playabilityStatus as { status?: string } | undefined) || refusesPlace(raw)
 
 const refusedWith = (refusal: PlaybackRefusal) => new Error(`${PLAYBACK_REFUSED}${JSON.stringify(refusal)}`)
+
+const askFromHere = async (videoId: string) => {
+  const body = fastPlayerRequestBody(videoId, playerHint()?.signatureTimestamp ?? 0)
+  const response = await askThroughFrame(`${PLAYER_ENDPOINT}&$fields=playabilityStatus`, simpleRequest('POST', body, AbortSignal.timeout(DIRECT_PATIENCE_MS)))
+  return readRefusal(await response.json() as Record<string, unknown>)
+}
+
+/**
+ * Why YouTube does not play a video, in its own words where they are true of the viewer. What it refuses for where FKN's
+ * server is, the viewer's browser asks once more itself, though not for an account (privacy.tsx).
+ */
+const refusalOf = async (videoId: string, raw: Record<string, unknown>): Promise<PlaybackRefusal> => {
+  const refusal = readRefusal(raw)
+  const signedIn = hasSessionCookie()
+  // FKN's page, which holds an account's session, asks from FKN's server with the extension too
+  const askedFromHere = loadedLib()?.isExtensionExposed() && !(signedIn && readAuthSource() === 'cloud')
+  if (askedFromHere || !refusesPlace(raw)) return refusal
+  const own = signedIn || isSandboxOrigin() ? undefined : await askFromHere(videoId).catch(() => undefined)
+  return own?.final ? own : { status: refusal.status, title: NOT_IN_FTUBE, final: true }
+}
 
 /**
  * Why YouTube does not play a video, in 150 to 750 bytes, or undefined when it does. Asked the way the video itself
@@ -1209,7 +1231,7 @@ export const askRefusal = async (videoId: string): Promise<PlaybackRefusal | und
   const raw = hasSessionCookie()
     ? await askPlayerSignedIn(resolvedCatalog ?? await catalogInnertube(), videoId, signatureTimestamp)
     : await (await askPlayer(fastPlayerRequestBody(videoId, signatureTimestamp), '&$fields=playabilityStatus')).json() as Record<string, unknown>
-  return plays(raw) ? undefined : readRefusal(raw)
+  return plays(raw) ? undefined : refusalOf(videoId, raw)
 }
 
 const fetchPreviewPlayerResponse = async (
@@ -1385,7 +1407,7 @@ export const getSabrSource = async (
     ? catalogClient.actions
     : ({ session: {} } as never)
   // before VideoInfo, whose own error for a video that no longer exists leaves out YouTube's reason
-  if (!plays(raw)) throw refusedWith(readRefusal(raw))
+  if (!plays(raw)) throw refusedWith(await refusalOf(videoId, raw))
   const info = new YT.VideoInfo([{ data: raw } as never], actions, Utils.generateRandomString(16))
   const streaming = info.streaming_data
   /* `is_live` rather than `is_live_content`, which stays true for the VOD a finished stream leaves behind. */

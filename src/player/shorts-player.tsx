@@ -15,7 +15,7 @@ import { startEngine } from '../engine/client'
 import { lineIsToBlame } from '../engine/line'
 import { startedSlowly } from '../engine/slow-start'
 import { captionControlCopy, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
-import { CANNOT_START, cannotStart, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
+import { CANNOT_START, cannotStart, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { useChannelSpeed } from './channel-speed'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
@@ -30,6 +30,7 @@ import { NoConnection, useLineGone } from './no-connection'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { warmShaka } from './prefetch'
 import { toRate } from './rates'
+import { GetExtension } from './refusal-screen'
 import { ShortsScrubber } from './shorts-scrubber'
 import { planPlayerSettingsSync } from './settings-sync'
 import { ShortsOptionsMenu } from './shorts-menu'
@@ -146,6 +147,8 @@ const playerStyle = css`
   }
 
   .retry {
+    display: flex;
+    align-items: center;
     height: 3.6rem;
     padding: 0 1.6rem;
     border: none;
@@ -153,7 +156,14 @@ const playerStyle = css`
     background: #ffffff;
     color: #0f0f0f;
     font: inherit;
+    text-decoration: none;
+    text-shadow: none;
     cursor: pointer;
+  }
+
+  .retry.extension {
+    background: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
   }
 
   .retry:focus-visible {
@@ -1334,6 +1344,16 @@ const ShortsPlayer = (
                 >
                   Retry
                 </button>
+              )
+              : undefined}
+            {visibleStatus === NOT_IN_FTUBE
+              ? (
+                <>
+                  <a className='retry' href={`https://www.youtube.com/shorts/${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>
+                    Watch on YouTube
+                  </a>
+                  <GetExtension className='retry extension' onInstalled={() => setAttempt((value) => value + 1)} />
+                </>
               )
               : undefined}
           </div>

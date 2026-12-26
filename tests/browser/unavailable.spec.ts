@@ -2,11 +2,11 @@ import type { Page } from '@playwright/test'
 import type { PlaybackRefusal } from '../../src/frame/protocol'
 import type { SourceWatchMeta } from '../../src/sources/types'
 
-import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { NOT_IN_FTUBE, PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { readRefusal } from '../../src/frame/refusal'
 import { holdEnginePlayback, installEngineHook } from './mock-engine'
 import { installMockPlayback, keepFknAway, rejectFramePlayback } from './mock-playback'
-import { expect, hideFknNotice, test } from './test'
+import { expect, extensionArrives, hideFknNotice, test } from './test'
 
 /* What youtube.com shows for a video it refuses or no longer has, as checked on youtube.com on 2026-11-10. The refusals
    are made up, and tests/unit/frame/refusal.test.ts holds how YouTube's own are read. */
@@ -267,6 +267,57 @@ test('a film says what it takes to watch it, with a link to youtube.com', async 
   await expect(page.getByRole('complementary', { name: 'Miniplayer' })).toBeVisible()
   await expect(refusal(page)).toBeVisible()
   await expect(link).toBeHidden()
+})
+
+test.describe('a video that YouTube refuses for where FKN\'s server is', () => {
+  const link = (page: Page) => refusal(page).getByRole('link', { name: 'Watch on YouTube' })
+  const extension = (page: Page) => refusal(page).getByRole('button', { name: 'Get the extension' })
+  // longer than the page waits before it says that there is no extension
+  const EXTENSION_KNOWN_MS = 1_500
+
+  /** Opens one that plays once the extension is there, which FKN's server refuses to an account too. */
+  const open = async (page: Page, signedIn = false) => {
+    await installMockPlayback(page, { waitsForEngine: true })
+    await installEngineHook(page, ({ reply, signedIn }) => ({
+      call: ({ method, args, next }) => {
+        if (method !== 'openPlayback' || document.documentElement.dataset.fknExtension) return next(...args)
+        if (signedIn) localStorage.setItem('yt-client:signed-in', '1')
+        return Promise.reject(new Error(reply))
+      },
+    }), { reply: PLAYBACK_REFUSED + JSON.stringify({ status: 'UNPLAYABLE', title: NOT_IN_FTUBE, final: true }), signedIn })
+    await page.goto('/watch?v=dockvid0001')
+    await expect(refusal(page).locator('.refusal-title')).toHaveText('YouTube doesn\'t play this video in FTube', { timeout: 60_000 })
+    await expect(link(page)).toHaveAttribute('href', 'https://www.youtube.com/watch?v=dockvid0001')
+    await expect(link(page)).toHaveAttribute('target', '_blank')
+  }
+
+  test('leads to YouTube, and on a computer to the extension, with which it plays at once', async ({ page }) => {
+    await open(page)
+    await extension(page).click()
+    await expect(page.frameLocator('iframe[title="FKN"]').getByText('Play this video in FTube')).toBeVisible({ timeout: 30_000 })
+    await extensionArrives(page)
+    await expect.poll(() => page.locator('[data-player-root] video').evaluate((video: HTMLVideoElement) => !video.paused && video.currentTime > 0)).toBe(true)
+    await expect(refusal(page)).toHaveCount(0)
+  })
+
+  test('leads an account to YouTube alone, since FKN\'s server asks for it with the extension too', async ({ page }) => {
+    await open(page, true)
+    await page.waitForTimeout(EXTENSION_KNOWN_MS)
+    await expect(extension(page)).toHaveCount(0)
+  })
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
+
+    test('leads to YouTube alone', async ({ page }) => {
+      await open(page)
+      await page.waitForTimeout(EXTENSION_KNOWN_MS)
+      await expect(extension(page)).toHaveCount(0)
+      const [player, way] = await Promise.all([page.locator('[data-player-root]').boundingBox(), link(page).boundingBox()])
+      expect(way!.y).toBeGreaterThan(player!.y)
+      expect(way!.y + way!.height).toBeLessThan(player!.y + player!.height)
+    })
+  })
 })
 
 test('a refusal a new identity can clear is asked again, then shown and logged', async ({ page }) => {

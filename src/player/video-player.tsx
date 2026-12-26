@@ -2465,7 +2465,9 @@ const VideoPlayer = (
           </div>
         )
         : undefined}
-      {!isChromeless && refusal ? <RefusalScreen refusal={refusal} videoId={videoId} offer={offer} embedded={isEmbed} /> : undefined}
+      {!isChromeless && refusal
+        ? <RefusalScreen refusal={refusal} videoId={videoId} offer={offer} embedded={isEmbed} onInstalled={() => setAttempt((value) => value + 1)} />
+        : undefined}
       {!isChromeless && (!embed || embed.showControls) && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} />
         : undefined}

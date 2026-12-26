@@ -19,6 +19,9 @@ export const CANNOT_START = 'This video can\'t start in this browser'
 
 export const cannotStart = (error: unknown) => error instanceof Error && error.message === CANNOT_START
 
+/** What it says of a video that YouTube refuses where FKN's server is, and not, as far as is known, where the viewer is. */
+export const NOT_IN_FTUBE = 'YouTube doesn\'t play this video in FTube'
+
 /** A missing watch page can be retried within the same engine. */
 export const isWatchPageNotFound = (error: unknown) =>
   error instanceof Error && error.message === 'youtube: the watch page returned 404'

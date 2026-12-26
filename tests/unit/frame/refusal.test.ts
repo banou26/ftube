@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { PLAYBACK_REFUSED, playbackRefusal } from '../../../src/frame/protocol'
-import { readRefusal } from '../../../src/frame/refusal'
+import { readRefusal, refusesPlace } from '../../../src/frame/refusal'
 
 // trimmed from the watch pages youtube.com answered on 2026-11-10, signed out
 const MEMBERS_ONLY = {
@@ -74,6 +74,36 @@ const DELETED = {
     errorScreen: {
       playerInterstitialRenderer: {
         content: { interstitialViewModel: { title: { content: 'Video unavailable' }, description: { content: 'This video is unavailable' } } },
+      },
+    },
+  },
+}
+
+// trimmed from the answers to /player on 2026-12-26, asked from Prague: of NBC Sports, for the US alone, and of Serie A, for every country
+const OTHER_COUNTRY = {
+  playabilityStatus: {
+    status: 'UNPLAYABLE',
+    reason: 'Video unavailable',
+    errorScreen: {
+      playerInterstitialRenderer: {
+        content: { interstitialViewModel: { title: { content: 'Video unavailable' }, description: { content: 'The uploader has not made this video available in your country' } } },
+      },
+    },
+  },
+}
+
+const NO_VPN = {
+  playabilityStatus: {
+    status: 'UNPLAYABLE',
+    reason: 'Unavailable with a VPN or proxy',
+    errorScreen: {
+      playerInterstitialRenderer: {
+        content: {
+          interstitialViewModel: {
+            title: { content: 'Unavailable with a VPN or proxy' },
+            description: { content: 'This channel doesn\'t make regionally-restricted content available when a VPN or proxy is turned on.' },
+          },
+        },
       },
     },
   },
@@ -190,6 +220,12 @@ describe('a refused video', () => {
   it('keeps a refusal of the player at hand retryable, since another player can clear it', () => {
     const playabilityStatus = { status: 'UNPLAYABLE', reason: 'The page needs to be reloaded.', errorScreen: { playerErrorMessageRenderer: { reason: { simpleText: 'The page needs to be reloaded.' } } } }
     expect(readRefusal({ playabilityStatus })).toMatchObject({ title: 'The page needs to be reloaded.', final: false })
+  })
+
+  it('tells one for where it was asked from, by the country or by the address, from every other', () => {
+    expect([OTHER_COUNTRY, NO_VPN].map(refusesPlace)).toEqual([true, true])
+    const film = { playabilityStatus: { status: 'UNPLAYABLE', reason: 'Video unavailable', errorScreen: { playerErrorMessageRenderer: { subreason: { simpleText: 'This video is not available' } } } } }
+    expect([MEMBERS_ONLY, AGE_GATE, PRIVATE, DELETED, COMING, film, { playabilityStatus: { status: 'OK' } }, {}].filter(refusesPlace)).toEqual([])
   })
 
   it('falls back to upstream\'s reason for a screen it does not read', () => {

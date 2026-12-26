@@ -79,3 +79,10 @@ export const readRefusal = (raw: Record<string, unknown>): PlaybackRefusal => {
     final,
   }
 }
+
+/**
+ * Whether YouTube refuses a video for where it was asked from: for the country, or for an address that it takes for a
+ * VPN's, as Serie A has it. Only its words tell, and only in English, in which FTube asks /player (measured 2026-12-26).
+ */
+export const refusesPlace = (raw: Record<string, unknown>) =>
+  /in your country|VPN/.test(JSON.stringify(raw.playabilityStatus ?? null))

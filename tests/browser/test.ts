@@ -57,6 +57,12 @@ export const exposeExtension = (page: Page) => page.addInitScript(() => {
   }).observe(document, { childList: true })
 })
 
+/** As FKN's extension arrives in a page that is open already, which it does in Firefox. */
+export const extensionArrives = (page: Page) => page.evaluate(() => {
+  document.documentElement.dataset.fknExtension = 'true'
+  document.dispatchEvent(new CustomEvent('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY', { detail: { enabled: true } }))
+})
+
 /** Presses Sign in where it is without the extension, in the header's More menu. */
 export const pressSignIn = async (page: Page) => {
   await page.locator('header').getByRole('button', { name: 'More', exact: true }).click()

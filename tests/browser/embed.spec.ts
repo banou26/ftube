@@ -5,7 +5,7 @@ import type { SourceWatchMeta } from '../../src/sources/types'
 import { installEngineHook } from './mock-engine'
 import { keepFknAway, rejectFramePlayback } from './mock-playback'
 import { expect, test } from './test'
-import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { NOT_IN_FTUBE, PLAYBACK_REFUSED } from '../../src/frame/protocol'
 
 const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1e293b"/></svg>',
@@ -658,6 +658,22 @@ test.describe('before the press', () => {
     await expect(page.locator('.refusal-title')).toHaveText('Free with ads', { timeout: 20_000 })
     await expect(page.getByRole('link', { name: 'Watch on YouTube' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=embedvid1')
     await expect(page.locator('[data-embed-play]')).toHaveCount(0)
+  })
+
+  test('an embed of a video that YouTube refuses for where FKN\'s server is leads to YouTube, and to nothing else', async ({ page, baseURL }) => {
+    await installOfflineEmbedEnv(page)
+    await answerRefused(page, { status: 'UNPLAYABLE', title: NOT_IN_FTUBE, final: true })
+    const embed = page.frameLocator('#player')
+    for (const start of ['', '&autoplay=1']) {
+      await mountHostWithIframe(page, `/embed/embedvid1?enablejsapi=1&origin=${encodeURIComponent(new URL(baseURL!).origin)}${start}`)
+      await expect(embed.locator('.refusal-title')).toHaveText('YouTube doesn\'t play this video in FTube', { timeout: 20_000 })
+      await expect(embed.getByRole('link')).toHaveText(['Watch on YouTube'])
+      await expect(embed.getByRole('link')).toHaveAttribute('href', 'https://www.youtube.com/watch?v=embedvid1')
+      // longer than a page waits before it says that the extension is not there
+      await page.waitForTimeout(1_500)
+      await expect(embed.getByRole('button')).toHaveCount(0)
+      await expect.poll(() => errorsHeard(page)).toEqual([150])
+    }
   })
 
   test('an embed leads to FTube, unless the site asks for no name on it', async ({ page, context }) => {

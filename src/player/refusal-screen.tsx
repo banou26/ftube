@@ -2,7 +2,10 @@ import type { PlaybackRefusal } from '../frame/protocol'
 
 import { css } from '@emotion/react'
 
-import { isComing } from '../frame/protocol'
+import { EXTENSION_URL, useExtensionExposed } from '../components/extension-notice'
+import { promptExtensionInstall } from '../engine/platform'
+import { readSignedIn } from '../engine/signed-in'
+import { isComing, NOT_IN_FTUBE } from '../frame/protocol'
 import { signIn } from '../sign-in'
 import { startText } from './coming'
 
@@ -62,6 +65,21 @@ const style = css`
 
   .refusal-action:hover {
     background: #d9d9d9;
+  }
+
+  .refusal-ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.8rem;
+  }
+
+  .refusal-action.extension {
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+  }
+
+  .refusal-action.extension:hover {
+    background: rgba(255, 255, 255, 0.2);
   }
 
   .refusal-action:focus-visible {
@@ -186,14 +204,31 @@ const style = css`
 `
 
 /**
- * What the player shows in place of a video upstream refused, laid out as youtube.com does. A film, which says in `offer`
- * what it takes to watch it, leads to youtube.com. A player on another site has no Sign in.
+ * The way to FKN's extension on a computer without it, which plays a video that YouTube refuses where FKN's server is.
+ * Not for an account: the page that holds its session asks from that server with the extension too.
  */
-export const RefusalScreen = ({ refusal, videoId, offer, embedded = false }: {
+export const GetExtension = ({ className, onInstalled }: { className: string, onInstalled?: () => void }) => {
+  if (useExtensionExposed() !== false || readSignedIn() || matchMedia('(pointer: coarse)').matches) return null
+  const install = () => {
+    void promptExtensionInstall('Play this video in FTube').then(
+      (installed) => { if (installed) onInstalled?.() },
+      () => window.open(EXTENSION_URL, '_blank', 'noreferrer'),
+    )
+  }
+  return <button type='button' className={className} onClick={install}>Get the extension</button>
+}
+
+/**
+ * What the player shows in place of a video upstream refused, laid out as youtube.com does. A film, which says in `offer`
+ * what it takes to watch it, and a video refused where FKN's server is lead to youtube.com. A player on another site offers
+ * neither the extension nor Sign in.
+ */
+export const RefusalScreen = ({ refusal, videoId, offer, embedded = false, onInstalled }: {
   refusal: PlaybackRefusal
   videoId: string
   offer?: string | null
   embedded?: boolean
+  onInstalled?: () => void
 }) => {
   if (isComing(refusal)) {
     return (
@@ -222,13 +257,16 @@ export const RefusalScreen = ({ refusal, videoId, offer, embedded = false }: {
       </div>
     )
   }
-  if (offer && refusal.status === 'UNPLAYABLE') {
+  if (refusal.title === NOT_IN_FTUBE || (offer && refusal.status === 'UNPLAYABLE')) {
     return (
       <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
-        <p className='refusal-title'>{offer}</p>
-        <a className='refusal-action' href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>
-          Watch on YouTube
-        </a>
+        <p className='refusal-title'>{offer || refusal.title}</p>
+        <div className='refusal-ways'>
+          <a className='refusal-action' href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>
+            Watch on YouTube
+          </a>
+          {offer || embedded ? undefined : <GetExtension className='refusal-action extension' onInstalled={onInstalled} />}
+        </div>
       </div>
     )
   }

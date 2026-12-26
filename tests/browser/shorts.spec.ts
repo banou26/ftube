@@ -1,10 +1,10 @@
 import type { Locator, Page } from '@playwright/test'
 
-import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { NOT_IN_FTUBE, PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { installEngineHook } from './mock-engine'
 import { keepFknAway } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
-import { expect, plainTest, startCaptionsOff, test } from './test'
+import { expect, extensionArrives, plainTest, startCaptionsOff, test } from './test'
 
 // the refusal yt-client was given for the Short aOAe17zPggA on 2026-11-10
 const REFUSAL = `${PLAYBACK_REFUSED}${JSON.stringify({ title: 'Video unavailable', description: 'The uploader has not made this video available in your country', final: true })}`
@@ -164,6 +164,30 @@ test('a refused Short the address names says so in the middle, off its title', a
   const [line, title] = await Promise.all([status.boundingBox(), slide.locator('.short-title').boundingBox()])
   expect(line!.y + line!.height, 'the refusal runs into the title').toBeLessThanOrEqual(title!.y)
   expect(shownShort(page)).toBe(NAMED_SHORT)
+})
+
+test('a Short that YouTube refuses for where FKN\'s server is leads to YouTube, and to the extension, with which it plays at once', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await installEngineHook(page, reply => ({
+    call: ({ method, args, next }) => method === 'openPlayback' && args[0] === 'shortvid001' && !document.documentElement.dataset.fknExtension
+      ? Promise.reject(new Error(reply))
+      : next(...args),
+  }), PLAYBACK_REFUSED + JSON.stringify({ status: 'UNPLAYABLE', title: NOT_IN_FTUBE, final: true }))
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/shorts/shortvid001')
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  const status = slide.locator('.status')
+  await expect(status).toHaveText('YouTube doesn\'t play this video in FTubeWatch on YouTubeGet the extension')
+  await expect(status.getByRole('link')).toHaveAttribute('href', 'https://www.youtube.com/shorts/shortvid001')
+  await expect(status.getByRole('link')).toHaveCSS('text-shadow', 'none')
+  const [words, buttons] = await Promise.all([status.boundingBox(), slide.locator('.rail').boundingBox()])
+  expect(words!.x + words!.width, 'the words run under the buttons').toBeLessThanOrEqual(buttons!.x)
+
+  await status.getByRole('button', { name: 'Get the extension' }).click()
+  await expect(page.frameLocator('iframe[title="FKN"]').getByText('Play this video in FTube')).toBeAttached({ timeout: 30_000 })
+  await extensionArrives(page)
+  await playing(slide)
+  await expect(status).toHaveCount(0)
 })
 
 plainTest('the next Short preloads while paused and plays immediately on ArrowDown, without a click or reopening playback', async ({ page }) => {
