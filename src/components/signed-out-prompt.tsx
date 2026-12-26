@@ -40,16 +40,20 @@ const style = css`
     color: var(--text-secondary);
   }
 
-  > .prompt-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 1.2rem;
-    max-width: 100%;
-    margin-top: 2.4rem;
+  @media (max-width: 656px) {
+    padding: 4.8rem 0 3.2rem;
   }
+`
 
-  > .prompt-actions .sign-in {
+const actionsStyle = css`
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1.2rem;
+  max-width: 100%;
+  margin-top: 2.4rem;
+
+  .sign-in {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -68,33 +72,39 @@ const style = css`
     transition: background 0.15s ease, border-color 0.15s ease;
   }
 
-  > .prompt-actions .sign-in svg {
+  .sign-in svg {
     flex: none;
   }
 
-  > .prompt-actions .sign-in:hover {
+  .sign-in:hover {
     background: var(--accent-hover);
     border-color: transparent;
   }
 
-  > .prompt-actions .sign-in:focus-visible {
+  .sign-in:focus-visible {
     outline: 2px solid var(--accent-focus, var(--accent));
     outline-offset: 2px;
   }
 
-  > .prompt-actions .sign-in:disabled {
+  .sign-in:disabled {
     cursor: default;
     opacity: 0.6;
   }
 
   @media (max-width: 656px) {
-    padding: 4.8rem 0 3.2rem;
-
-    > .prompt-actions .sign-in {
-      min-height: 4.4rem;
-    }
+    .sign-in { min-height: 4.4rem; }
   }
 `
+
+export const SignedOutActions = ({ onSignIn = signIn, children }: { onSignIn?: () => void, children?: ComponentChildren }) => (
+  <div css={actionsStyle} className='prompt-actions'>
+    <button type='button' className='sign-in' onClick={onSignIn}>
+      <Account size={24} aria-hidden='true' />
+      Sign in
+    </button>
+    {children}
+  </div>
+)
 
 /**
  * Centered signed-out empty state for feed pages: a large icon, heading, subtitle, and Sign in pill button.
@@ -104,7 +114,7 @@ export const SignedOutPrompt = ({
   icon: Icon,
   title,
   subtitle,
-  onSignIn = signIn,
+  onSignIn,
   actions,
   children,
 }: {
@@ -121,13 +131,7 @@ export const SignedOutPrompt = ({
     </span>
     <h2>{title}</h2>
     <p className='prompt-subtitle'>{subtitle}</p>
-    <div className='prompt-actions'>
-      <button type='button' className='sign-in' onClick={onSignIn}>
-        <Account size={24} aria-hidden='true' />
-        Sign in
-      </button>
-      {actions}
-    </div>
+    <SignedOutActions onSignIn={onSignIn}>{actions}</SignedOutActions>
     {children}
   </div>
 )

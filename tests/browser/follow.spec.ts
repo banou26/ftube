@@ -44,16 +44,17 @@ const followAges = (page: Page, ages: number[]) => page.evaluate((follows) => {
 test('subscriptions brought over from the file YouTube exports make the page, the guide and the channel list', async ({ page }) => {
   test.setTimeout(120_000)
   const harness = await mountSignedOut(page, '/feed/subscriptions')
-  const dialog = page.getByRole('dialog', { name: 'Import from YouTube' })
+  const dialog = page.getByRole('dialog', { name: 'Import subscriptions' })
   const pick = async (...files: Parameters<typeof takeoutZip>[0]) => {
     await dialog.locator('input[type=file]').setInputFiles({
       name: 'takeout-20261226T090000Z-001.zip', mimeType: 'application/zip', buffer: await takeoutZip(files),
     })
   }
   const own: [string, string] = ['Takeout/YouTube und YouTube Music/Kanäle/Kanal.csv', 'Kanal-ID,Kanaltitel (Original),Land des Kanals\nUCownownownownownownown_,Mein Kanal,DE\n']
-  await harness.getByRole('button', { name: 'Import from YouTube', exact: true }).click()
+  await harness.getByRole('button', { name: 'Import subscriptions', exact: true }).click()
+  await expect(dialog.getByText('Choose a Google Takeout ZIP or a subscriptions CSV.', { exact: true })).toBeVisible()
   await pick(own)
-  await expect(page.getByText('No channels in this file. Choose the ZIP file from Google Takeout.')).toBeVisible()
+  await expect(page.getByText('No channels found. Choose a Google Takeout ZIP or a subscriptions CSV.')).toBeVisible()
   await pick(own, ['Takeout/YouTube und YouTube Music/Abos/Abos.csv', [
     'Kanal-ID,Kanal-URL,Kanaltitel',
     'UCbbbbbbbbbbbbbbbbbbbbbb,http://www.youtube.com/channel/UCbbbbbbbbbbbbbbbbbbbbbb,Beta Music',
@@ -84,8 +85,8 @@ test('subscriptions brought over from the file YouTube exports make the page, th
 test('the import dialog keeps the keyboard in it, also while the page behind it changes, and its button readable', async ({ page }) => {
   test.setTimeout(120_000)
   const harness = await mountSignedOut(page, '/feed/subscriptions')
-  await harness.getByRole('button', { name: 'Import from YouTube', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Import from YouTube' })
+  await harness.getByRole('button', { name: 'Import subscriptions', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Import subscriptions' })
   const close = dialog.getByRole('button', { name: 'Close', exact: true })
   const choose = dialog.getByRole('button', { name: 'Choose file', exact: true })
   await expect(close).toBeFocused()

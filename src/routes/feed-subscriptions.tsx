@@ -15,7 +15,7 @@ import { useDismissed } from '../components/dismissed-videos'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
 import { ContentTypeButtons, FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
 import { PostCard } from '../components/post-card'
-import { ImportFollows } from '../components/import-follows'
+import { FindOrImportChannels } from '../components/import-follows'
 import { MessageCard } from '../components/message-card'
 import { SignedOutPrompt } from '../components/signed-out-prompt'
 import { SubscriptionsGroupBar } from '../components/subscriptions-group-bar'
@@ -496,7 +496,7 @@ const SubscriptionSource = ({ home }: { home?: HomeOptions }) => {
       icon={Subscriptions}
       title="Don't miss new videos"
       subtitle='Follow channels, or sign in to see your YouTube subscriptions'
-      actions={<ImportFollows className='sign-in' />}
+      actions={<FindOrImportChannels />}
     />
   )
   // Discard loaded cursors, channel checks and component-local controls on account changes.

@@ -15,10 +15,11 @@ import { CreatorLink } from '../components/creator-link'
 import { lineFor } from '../components/data-failure'
 import { formatAgo, formatCount } from '../components/format'
 import { GroupsButton } from '../components/groups-button'
-import { ImportFollows } from '../components/import-follows'
+import { FindOrImportChannels, ImportFollows } from '../components/import-follows'
 import { MessageCard } from '../components/message-card'
+import { SignedOutActions } from '../components/signed-out-prompt'
 import { SET_NOTIFICATION_LEVEL, SET_SUBSCRIBED, SubscribeButton } from '../components/subscribe-button'
-import { Account, ExpandLess, ExpandMore, Grid, List } from '../components/symbols'
+import { ExpandLess, ExpandMore, Grid, List } from '../components/symbols'
 import { chipStyle, pillStyle } from '../components/ui/choice-styles'
 import { ProgressBar } from '../components/ui/progress-bar'
 import { Dialog } from '../components/ui/dialog'
@@ -28,7 +29,6 @@ import { triggerBrowserSave } from '../downloads/store'
 import { gql } from '../generated'
 import { groupHrefFor, groupTreeOrder, useGroups } from '../groups/store'
 import { useSession } from '../session'
-import { signIn } from '../sign-in'
 import { useChannelPages } from '../subscriptions/channel-pages'
 import { useSubscriptionDirectory } from '../subscriptions/directory'
 import { byName, useFollows } from '../subscriptions/follows'
@@ -71,6 +71,10 @@ const style = css`
 
   .directory-links > a, .directory-links > button {
     ${pillStyle}
+    max-width: 100%;
+    height: auto;
+    min-height: var(--action-height, 3.6rem);
+    white-space: normal;
   }
 
   .layout-choices {
@@ -411,29 +415,6 @@ const style = css`
     color: var(--text-secondary);
   }
 
-  .sign-in {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.8rem;
-    min-height: 3.6rem;
-    margin: 1.6rem 0.4rem 0;
-    padding: 0.4rem 1.5rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 1.8rem;
-    background: transparent;
-    color: var(--accent);
-    font-size: 1.4rem;
-    font-weight: 500;
-    vertical-align: top;
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
-  }
-
-  .sign-in:hover {
-    background: var(--accent-hover);
-    border-color: transparent;
-  }
-
   @container (max-width: 68rem) {
     .list .row {
       flex-wrap: wrap;
@@ -695,11 +676,7 @@ const FeedChannelsPage = () => {
           <h1 className='heading'>All subscriptions</h1>
         </div>
         <MessageCard title='Follow channels, or sign in to see your YouTube subscriptions'>
-          <button type='button' className='sign-in' onClick={signIn}>
-            <Account size={24} />
-            Sign in
-          </button>
-          <ImportFollows className='sign-in' />
+          <SignedOutActions><FindOrImportChannels /></SignedOutActions>
         </MessageCard>
       </main>
     )

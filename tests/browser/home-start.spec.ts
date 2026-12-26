@@ -84,7 +84,7 @@ test('Home asks for Explore\'s rows once YouTube has nothing for it, leads to th
   await expect(sports).toBeHidden()
   await expect(page.getByRole('group', { name: 'Feed view controls' })).toHaveCount(0)
   const link = heading(page).getByRole('link')
-  for (const target of [link, page.getByRole('button', { name: 'Search videos' }), page.getByRole('button', { name: 'Import from YouTube' })]) {
+  for (const target of [link, page.getByRole('button', { name: 'Search videos' }), page.getByRole('button', { name: 'Import subscriptions' })]) {
     expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   }
 
@@ -163,8 +163,8 @@ test('channels brought over from YouTube have their videos on Home at once, and 
   await open(page)
   await page.goto('/')
   await expect(heading(page)).toBeVisible({ timeout: 30_000 })
-  await page.getByRole('button', { name: 'Import from YouTube' }).click()
-  await page.getByRole('dialog', { name: 'Import from YouTube' }).locator('input[type=file]').setInputFiles({
+  await page.getByRole('button', { name: 'Import subscriptions' }).click()
+  await page.getByRole('dialog', { name: 'Import subscriptions' }).locator('input[type=file]').setInputFiles({
     name: 'subscriptions.csv', mimeType: 'text/csv',
     buffer: Buffer.from(['Channel Id,Channel Url,Channel Title', ...['b', 'a'].map(letter => `UC${letter.repeat(22)},http://www.youtube.com/channel/UC${letter.repeat(22)},Channel ${letter}`)].join('\n')),
   })

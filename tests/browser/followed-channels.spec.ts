@@ -64,6 +64,11 @@ const open = async (page: Page, engine: Engine, path = '/feed/subscriptions', { 
     return {
       call: async ({ method, args, next }) => {
         if (method === 'session') return { signedIn: false, accounts: [] }
+        if (method === 'searchSuggestions') return []
+        if (method === 'search') return {
+          results: [{ kind: 'channel', id: 'UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Channel a', handle: '@channela' }],
+          refinements: [],
+        }
         if (method === 'channelPicture') {
           state.pictures.push(String(args[0]))
           asking += 1
@@ -252,9 +257,9 @@ test('the followed channels go out in a file, which brings the same ones to an e
   await answerLookups(context)
   const empty = await context.newPage()
   await open(empty, { channels: {} }, '/feed/channels')
-  await empty.getByRole('main').getByRole('button', { name: 'Import from YouTube', exact: true }).click({ timeout: 60_000 })
+  await empty.getByRole('main').getByRole('button', { name: 'Import subscriptions', exact: true }).click({ timeout: 60_000 })
   await expect(empty.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0)
-  await empty.getByLabel('Export from Google Takeout').setInputFiles(await download.path())
+  await empty.getByLabel('Google Takeout ZIP or subscriptions CSV').setInputFiles(await download.path())
   await expect(empty.getByText('Following 4 channels', { exact: true })).toBeVisible()
   await expect(empty.getByRole('main').getByRole('button', { name: 'Export', exact: true })).toBeVisible()
   expect(await empty.evaluate(() =>
@@ -288,17 +293,50 @@ test('signed out, a new group takes its channels from those that are followed, a
   await expect(main.getByRole('link', { name: 'Browse channels' })).toHaveAttribute('href', '/feed/channels')
 })
 
-test('without anybody followed, the channel list names both ways to have one', async ({ page }) => {
+test('without anybody followed, the channel list offers search, sign-in and import', async ({ page }) => {
   await open(page, { channels: {} }, '/feed/channels')
   await expect(page.getByRole('heading', { name: 'Follow channels, or sign in to see your YouTube subscriptions' })).toBeVisible({ timeout: 60_000 })
-  const ways = () => Promise.all(['Sign in', 'Import from YouTube'].map(async (name) => {
+  const ways = () => Promise.all(['Sign in', 'Find channels', 'Import subscriptions'].map(async (name) => {
     const { x, y, width } = (await page.getByRole('main').getByRole('button', { name, exact: true }).boundingBox())!
     return { top: y, middle: Math.round(x + width / 2) }
   }))
   const beside = await ways()
-  expect(beside[1]!.top).toBe(beside[0]!.top)
+  expect(new Set(beside.map(button => button.top)).size).toBe(1)
 
   // one under the other
   await page.setViewportSize({ width: 320, height: 640 })
-  await expect.poll(async () => (await ways()).map(({ middle }) => middle)).toEqual([160, 160])
+  await expect.poll(async () => (await ways()).map(({ middle }) => middle)).toEqual([160, 160, 160])
 })
+
+for (const [path, width] of [['/feed/subscriptions', 390], ['/feed/channels', 1280]] as const) {
+  test(`Find channels on ${path} starts a first follow without an account at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await open(page, { channels: { a: { long: { first: 2 } } } }, path, { follows: [] })
+    const main = page.getByRole('main')
+    const header = page.getByRole('banner')
+    const signIn = { name: 'Sign in', exact: true } as const
+    await expect(main.getByRole('button', signIn)).toBeVisible({ timeout: 30_000 })
+    await expect(header.getByRole('button', signIn)).toBeVisible()
+    const find = main.getByRole('button', { name: 'Find channels', exact: true })
+    await expect(find).toBeInViewport()
+    await find.click()
+    const input = header.getByRole('combobox', { name: 'Search', exact: true })
+    await expect(input).toBeFocused()
+    await input.fill('Channel a')
+    await input.press('Enter')
+    await main.getByRole('button', { name: 'Follow', exact: true }).first().click()
+    await expect(main.getByRole('button', { name: 'Following', exact: true }).first()).toBeVisible()
+
+    await page.goto('/feed/subscriptions')
+    await expect.poll(() => titles(page)).toEqual(['first'])
+    await expect(find).toHaveCount(0)
+    await page.reload()
+    await expect.poll(() => titles(page)).toEqual(['first'])
+    await main.getByRole('link', { name: 'Manage channels', exact: true }).click()
+    await main.getByRole('button', { name: 'Following', exact: true }).click()
+    await expect(find).toBeVisible()
+    await page.goto('/feed/subscriptions')
+    await expect(find).toBeVisible()
+    await expect(header.getByRole('button', signIn)).toBeVisible()
+  })
+}

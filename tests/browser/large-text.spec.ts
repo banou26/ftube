@@ -59,7 +59,7 @@ for (const width of [320, 390]) {
       await page.getByRole('region', { name, exact: true }).scrollIntoViewIfNeeded({ timeout: 30_000 })
       await expect(page.getByRole('region', { name, exact: true }).getByText('Rye').first()).toBeVisible()
     }
-    await expect(page.getByRole('button', { name: 'Import from YouTube' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Import subscriptions' })).toBeVisible()
     await fits()
     const share = await page.getByRole('region', { name: 'Technology', exact: true }).locator('article').first()
       .evaluate(card => card.querySelector('.title')!.clientWidth / card.clientWidth)
