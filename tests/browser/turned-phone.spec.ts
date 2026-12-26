@@ -28,6 +28,19 @@ const underTheCamera = (page: Page) => page.evaluate((camera) => {
   return [...found]
 }, CAMERA)
 
+/** The color of the screen at a point. */
+const colorAt = async (page: Page, x: number, y: number) => {
+  const dot = await page.screenshot({ clip: { x, y, width: 1, height: 1 }, scale: 'css' })
+  return page.evaluate(async (url) => {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    const context = document.createElement('canvas').getContext('2d')!
+    context.drawImage(image, 0, 0)
+    return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3)
+  }, `data:image/png;base64,${dot.toString('base64')}`)
+}
+
 /** Twelve comments of one line for every video. */
 const answerComments = (page: Page) => installEngineHook(page, () => ({
   call: async ({ method, args, next }) => {
@@ -154,6 +167,15 @@ test.describe('nothing stands under the camera of a phone on its side', () => {
     }, '/src/components/ui/toast.tsx')
     await expect(page.getByText('Saved to Watch later')).toBeVisible()
     expect(await underTheCamera(page)).toEqual([])
+  })
+
+  test('and beside the video it is black there, on a light page too', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
+    await openVideo(page)
+    for (const x of [20, 854]) await expect.poll(() => colorAt(page, x, 150)).toEqual([0, 0, 0])
+    // it is high enough for that once its words are there
+    await expect.poll(() => page.evaluate(() => { scrollTo(0, 300); return scrollY })).toBe(300)
+    for (const x of [20, 854]) await expect.poll(() => colorAt(page, x, 150)).toEqual([249, 249, 249])
   })
 
   test('in the guide and the miniplayer', async ({ page }) => {

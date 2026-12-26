@@ -1147,6 +1147,16 @@ const style = css`
       --header-height: 0px;
       --below-player: 0px;
     }
+
+    /* black beside it too, where the phone has its camera and the page keeps clear */
+    html:has(&)::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      inset: 0 0 auto;
+      height: 100svh;
+      background: #000000;
+    }
   }
 
   /* youtube.com's title column never goes under 426.667 px, a 240 px tall
