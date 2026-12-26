@@ -227,16 +227,20 @@ const api = {
     requests.delete(requestId)
   },
   leaveServer: async () => {
-    const { relayOf } = await import('@fkn/lib')
+    // Two players can ask together. Report the connections each saw at the time
+    // of its call, but let only one close each socket, even if its close event is late.
     const connections = [...open]
+    if (!connections.length) return false
+    const { relayOf } = await import('@fkn/lib')
     for (const [socket, end] of connections) {
+      if (!open.delete(socket)) continue
       const server = relayOf(socket)
       if (server) left.add(server)
       socket.destroy()
       // the socket says so only later, and curl would send its next request over it
       end()
     }
-    return connections.length > 0
+    return true
   },
 } satisfies EgressApi
 

@@ -9,7 +9,7 @@ type Transport = { readyState: number, onopen: () => void, onerror: (error: unkn
 
 const SERVERS = ['one', 'two']
 const expose = vi.fn()
-const sockets: { server: string, destroyed: boolean }[] = []
+const sockets: { server: string, destroyed: boolean, destroy: () => void }[] = []
 const idle: Transport[] = []
 let slow = false
 
@@ -23,11 +23,11 @@ const connect = vi.fn(({ relay }: { relay?: { exclude: string[] } }) => {
     destroyed: false,
     on: (event: string, listener: Listener) => { listeners.set(event, [...listeners.get(event) ?? [], listener]) },
     write: () => true,
-    destroy: () => {
+    destroy: vi.fn(() => {
       socket.destroyed = true
       // FKN ends the connection first, and says so then
       setTimeout(() => emit('close'), 5)
-    },
+    }),
   }
   queueMicrotask(() => {
     if (!server) {
@@ -96,6 +96,8 @@ describe('the server of FKN that the tunnel goes by (APP-2508)', () => {
     // two videos refused at once both hear that the next try goes by another
     expect(await Promise.all([api.leaveServer(), api.leaveServer()])).toEqual([true, true])
     expect(sockets[0]!.destroyed).toBe(true)
+    expect(sockets[0]!.destroy).toHaveBeenCalledTimes(1)
+    expect(await api.leaveServer()).toBe(false)
     await ask()
     await ask()
     expect(used()).toEqual(['one', 'two'])
