@@ -74,7 +74,9 @@ test('reveals aligned heatmap on desktop hover and scrub with peak heights, hide
   const scrubber = player.locator('.scrubber')
   const rail = player.locator('.rail')
 
-  // Hidden during idle playback even when controls are visible
+  // The last click in Settings can leave the pointer directly over the new seek bar.
+  await player.hover({ position: { x: 40, y: 40 } })
+  await expect.poll(() => scrubber.evaluate(el => el.matches(':hover'))).toBe(false)
   await expect(heatmap).toHaveAttribute('data-heatmap-visible', 'false')
   await expect(heatmap).toHaveCSS('opacity', '0')
 

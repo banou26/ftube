@@ -3,8 +3,8 @@ import type { Page } from '@playwright/test'
 import { installMockPlayback } from './mock-playback'
 import { expect, plainTest, test } from './test'
 
-/* The Sleep timer against the live source: `dQw4w9WgXcQ` is a 213 s video. Its End of video runs on a made-up video that
-   ends. Playwright's clock, installed once the video plays, stands in for the minutes. */
+/* Time the countdown on a local video. Playwright's clock advances the page's timers but a live
+   stream can spend real minutes catching up. The docking and Back checks use the live player. */
 
 const VIDEO = '/watch?v=dQw4w9WgXcQ'
 
@@ -24,9 +24,10 @@ const openSettings = async (page: Page) => {
 
 const sleepPanel = (page: Page) => page.getByRole('menu', { name: 'Sleep timer' })
 
-plainTest('the Sleep timer counts down in the main menu and pauses the video when its minutes are up', async ({ page }) => {
-  plainTest.setTimeout(300_000)
-  await startPlayback(page)
+test('the Sleep timer counts down in the main menu and pauses the video when its minutes are up', async ({ page }) => {
+  await installMockPlayback(page)
+  await page.goto('/watch?v=dockvid0001')
+  await expect.poll(() => page.locator('video').evaluate((el: HTMLVideoElement) => el.currentTime), { timeout: 30_000 }).toBeGreaterThan(0)
   await page.clock.install()
 
   const settings = await openSettings(page)
