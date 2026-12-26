@@ -1884,7 +1884,7 @@ describe('pooled Shaka players', () => {
   let resetConfigSpy: ReturnType<typeof vi.fn<() => void>>
 
   beforeEach(() => {
-    pageListeners.clear()
+    // The Shaka module registers pagehide only once, across all the players in this suite.
     detachSpy = vi.fn(async () => {})
     resetConfigSpy = vi.fn()
     Reflect.set(fake.shaka.Player.prototype, 'detach', detachSpy)
@@ -1907,6 +1907,22 @@ describe('pooled Shaka players', () => {
     Reflect.deleteProperty(fake.shaka.Player.prototype, 'resetConfiguration')
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('waits for the element to detach even when abort began teardown', async () => {
+    const abort = new AbortController()
+    const detached = Promise.withResolvers<void>()
+    detachSpy.mockReturnValueOnce(detached.promise)
+    const { controller } = await start({}, undefined, undefined, { signal: abort.signal })
+    abort.abort()
+    const ready = vi.fn()
+    const cleanup = controller.destroy().then(ready)
+    await Promise.resolve()
+    expect(detachSpy).toHaveBeenCalledOnce()
+    expect(ready).not.toHaveBeenCalled()
+    detached.resolve()
+    await cleanup
+    expect(ready).toHaveBeenCalledOnce()
   })
 
   it('parks a healthy VOD player on destroy via detach + resetConfiguration and reuses it next load', async () => {
