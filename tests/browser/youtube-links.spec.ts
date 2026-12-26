@@ -364,3 +364,45 @@ test('offers Open original once on 404 only when ABI 9 urlHandlers is supported 
   const orig = calls.find(c => c.action === 'openOriginalOnce')!
   expect(orig.userActivation).toBe(true)
 })
+
+const headerOffer = (page: Page) => page.getByRole('banner').getByRole('button', { name: REASON, exact: true })
+const requests = (page: Page) => page.evaluate(() =>
+  (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.calls.filter(call => call.action === 'request'))
+
+test('the header offers YouTube links on an installed extension and waits for a press to ask', async ({ page }) => {
+  await blockExternal(page)
+  await installUrlHandlerBridge(page)
+  await page.setViewportSize({ width: 1920, height: 900 })
+  await page.goto('/settings?section=account')
+  const offer = headerOffer(page)
+  await expect(offer).toBeVisible({ timeout: 20_000 })
+  await expect(offer.locator('.label')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Faster with the FKN extension' })).toHaveCount(0)
+  expect(await requests(page)).toEqual([])
+  await offer.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('YouTube links now open in FTube.', { exact: true })).toBeVisible()
+  await expect(page.locator('[data-youtube-links-status]')).toHaveAttribute('data-youtube-links-status', 'enabled')
+  await expect(offer).toHaveCount(0)
+  expect(await requests(page)).toEqual([{ action: 'request', input: { hosts: [...HOSTS], destination: DESTINATION, reason: REASON }, userActivation: true }])
+})
+
+test('the header follows link choices made elsewhere without suggesting a change to an existing choice', async ({ page }) => {
+  await blockExternal(page)
+  await installUrlHandlerBridge(page)
+  await page.goto('/privacy')
+  const offer = headerOffer(page)
+  await expect(offer).toBeVisible({ timeout: 20_000 })
+  const change = (state: HostState) => page.evaluate((next) => {
+    const bridge = (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge
+    bridge.setHosts({ 'www.youtube.com': next })
+    bridge.emitChanged()
+  }, state)
+  for (const state of ['enabled', 'denied', 'revoked', 'unavailable'] as const) {
+    await change(state)
+    await expect(offer).toHaveCount(0)
+    await change('off')
+    await expect(offer).toBeVisible()
+  }
+  expect(await requests(page)).toEqual([])
+})

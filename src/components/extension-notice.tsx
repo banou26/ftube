@@ -1,12 +1,13 @@
 import { css } from '@emotion/react'
-import { Zap } from 'lucide-react'
+import { Link2, Zap } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { promptExtensionInstall } from '../engine/platform'
 import { readSignedIn } from '../engine/signed-in'
 import { watchedEarlier } from '../history/watched'
-import { getSettings, subscribeSettings, updateSettings } from '../settings'
+import { getSettings, updateSettings, useSetting } from '../settings'
 import { signIn } from '../sign-in'
+import { useYoutubeLinks, YOUTUBE_LINK_HOSTS, YOUTUBE_LINK_REASON } from '../url-handlers'
 import { showToast } from './ui/toast'
 
 // the marketing page rather than a store listing: it picks the right store per browser, so this app never carries an extension id
@@ -125,27 +126,14 @@ const style = css`
   }
 `
 
-/**
- * A one-line offer in the header for readers running without the extension, and
- * nothing at all for everyone else, nor for somebody who is new here.
- *
- * Clicking the button hands off directly to `@fkn/lib`'s `promptInstall()` inside
- * the trusted fkn.app overlay instead of opening a local intermediate dialog.
- * That keeps a single prompt on screen while `startPlatform()` leaves the
- * automatic prompt switched off so extension-gated calls do not interrupt
- * browsing unasked.
- *
- * The tone the copy has to carry is that a missing extension is the ORDINARY
- * case here and not a fault: the relay is a complete answer on its own, so this
- * is an offer, never a warning.
- */
+const INSTALL_LABEL = 'Faster with the FKN extension'
+
 export const ExtensionNotice = () => {
   const extension = useExtensionExposed()
-  const [suggest, setSuggest] = useState(() => getSettings().suggestExtension)
+  const suggest = useSetting('suggestExtension')
+  const links = useYoutubeLinks()
   const [known] = useState(() => readSignedIn() || watchedEarlier())
   const pendingRef = useRef(false)
-
-  useEffect(() => subscribeSettings(settings => setSuggest(settings.suggestExtension)), [])
 
   // the dataset flag marks the request the way the rest of the app marks engine state, and is what the browser test asserts on
   const install = useCallback(() => {
@@ -171,19 +159,30 @@ export const ExtensionNotice = () => {
     )
   }, [])
 
-  // `undefined` is "not answered yet", and it renders as nothing
-  if (extension !== false || !suggest || !known) return null
+  const enableLinks = async () => {
+    const feedback = await links.runAction('enable', YOUTUBE_LINK_HOSTS)
+    if (feedback?.message) showToast(feedback.message)
+  }
 
+  if (!suggest || extension === undefined) return null
+  if (extension) {
+    if (!links.supported || links.loading || links.summary.status !== 'ok' || !links.summary.rows.every(row => row.state === 'off')) return null
+  } else if (!known) return null
+
+  const label = extension ? YOUTUBE_LINK_REASON : INSTALL_LABEL
+  const Icon = extension ? Link2 : Zap
   return (
     <div css={style}>
       <button
         type='button'
         className='pill'
-        aria-label='Faster with the FKN extension'
-        onClick={install}
+        aria-label={label}
+        title={label}
+        disabled={extension && links.busy}
+        onClick={extension ? enableLinks : install}
       >
-        <Zap size={18} strokeWidth={1.75} />
-        <span className='label'>Faster with the FKN extension</span>
+        <Icon size={18} strokeWidth={1.75} aria-hidden='true' />
+        <span className='label'>{label}</span>
       </button>
     </div>
   )

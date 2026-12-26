@@ -1069,7 +1069,6 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
         {kbNav ? <kbd className='open-search-kbd' aria-hidden='true' data-kb-nav-hint='search'>/</kbd> : undefined}
       </button>
       <div className='end'>
-        {/* renders nothing at all with the extension installed, or once declined */}
         <ExtensionNotice />
         <DownloadsMenu />
         <PartyWidget store={partyStore} />

@@ -15,7 +15,7 @@ import {
   type UrlHandlerResult,
   type UrlHandlerState,
 } from '@fkn/lib/extension'
-import { useEffect, useState } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { FTUBE_ORIGIN, isSandboxHostname } from './origins'
 
@@ -295,4 +295,75 @@ export const useCanRegisterUrlHandler = (): boolean => {
     return subscribeExtensionCapability(sync)
   }, [])
   return supported
+}
+
+/** Read choices from the extension and keep the header and Settings current when another tab changes them. */
+export const useYoutubeLinks = () => {
+  const supported = useCanRegisterUrlHandler()
+  const [summary, setSummary] = useState<YoutubeLinkSummary>(EMPTY_YOUTUBE_LINK_SUMMARY)
+  const [loading, setLoading] = useState(() => supported)
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<YoutubeLinkFeedback | undefined>()
+  const revisionRef = useRef(0)
+
+  const refresh = useCallback(async () => {
+    const pending = ++revisionRef.current
+    try {
+      const result = await readYoutubeLinkHandlers()
+      if (pending !== revisionRef.current) return
+      setSummary(summarizeYoutubeLinkState(result))
+    } catch {
+      if (pending !== revisionRef.current) return
+      setSummary(summarizeYoutubeLinkState({ status: 'unavailable', hosts: [] }))
+    } finally {
+      if (pending === revisionRef.current) setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!supported) {
+      revisionRef.current++
+      setSummary(EMPTY_YOUTUBE_LINK_SUMMARY)
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setFeedback(undefined)
+    const unsubscribe = onUrlHandlersChange(() => {
+      setFeedback(undefined)
+      void refresh()
+    })
+    void refresh()
+    return () => {
+      unsubscribe()
+      revisionRef.current++
+    }
+  }, [supported, refresh])
+
+  const runAction = async (
+    action: 'enable' | 'disable',
+    hosts: readonly typeof YOUTUBE_LINK_HOSTS_EVER[number][],
+    targetHost?: YoutubeLinkHost,
+  ) => {
+    if (busy) return
+    const support = detectYoutubeLinkSupport()
+    setBusy(true)
+    setFeedback(undefined)
+    try {
+      // The extension needs the user activation from the original press.
+      const result = await (action === 'enable' ? requestYoutubeLinkHandlers(hosts) : removeYoutubeLinkHandlers(hosts))
+      const next = describeYoutubeLinkActionOutcome(action, result, support, targetHost)
+      setFeedback(next.message ? next : undefined)
+      if (result.status !== 'dismissed' && supported) await refresh()
+      return next
+    } catch {
+      const failure = { message: 'The FKN extension did not answer. Try again.' }
+      setFeedback(failure)
+      return failure
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return { supported, summary, loading, busy, feedback, runAction }
 }
