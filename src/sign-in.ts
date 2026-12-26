@@ -23,11 +23,7 @@ import { mountSignInModal } from './sign-in-modal'
 import { clearSeenSubscriptions } from './subscriptions/seen'
 import { clearUndo, setUndoAccountScope } from './undo'
 
-setUndoAccountScope(() => (
-  typeof localStorage === 'undefined'
-    ? 'ssr'
-    : `${readSignedIn() ? 'in' : 'out'}:${readAuthUser() ?? '0'}:${readChannel() ?? ''}`
-))
+setUndoAccountScope(() => `${readSignedIn() ? 'in' : 'out'}:${readAuthUser() ?? '0'}:${readChannel() ?? ''}`)
 
 /**
  * How a sign-in through FKN's window ended: `'authed'` once youtube.com had the person signed in there, the window
@@ -128,6 +124,14 @@ const forgetTab = () => {
 
 const sessionSync = createSessionSync<TabMessage>({
   channelName: SIGNED_IN_CHANNEL,
+  broadcastChannel: (name) => {
+    try {
+      return new BroadcastChannel(name)
+    } catch {
+      // where the browser lets a site keep nothing, Firefox opens none (measured 2026-12-26): a port that nobody listens to
+      return new MessageChannel().port1
+    }
+  },
   closeOnMessage: (message) => message === SIGNED_IN && !finishing,
   onMessage: (message) => {
     if (message === FORGET) keepNothing()

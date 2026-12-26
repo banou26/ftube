@@ -74,6 +74,16 @@ describe("cleaning up Scramjet's leftovers", () => {
     expect(browser.unregister).not.toHaveBeenCalled()
   })
 
+  it('ends in peace in a browser that lets a site keep nothing', async () => {
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new DOMException('The operation is insecure.', 'SecurityError') } })
+    const { scope: { serviceWorker, caches } } = leftovers()
+    const indexedDB = { databases: async () => { throw new Error('insecure') }, deleteDatabase: () => { throw new Error('insecure') } }
+    await expect(cleanUpScramjet({ serviceWorker, caches, indexedDB })).resolves.toBeUndefined()
+    if (own) Object.defineProperty(globalThis, 'localStorage', own)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+
   it('finds nothing to do on a second run', async () => {
     const browser = leftovers()
     await cleanUpScramjet(browser.scope)

@@ -38,7 +38,7 @@ export const cleanUpScramjet = async ({
   serviceWorker = globalThis.navigator?.serviceWorker,
   indexedDB = globalThis.indexedDB,
   caches = globalThis.caches,
-  storage = globalThis.localStorage,
+  storage,
 }: CleanupScope = {}) => {
   await serviceWorker?.getRegistration(SCRAMJET_SCOPE)
     .then((registration) => registration && new URL(registration.scope).pathname === SCRAMJET_SCOPE ? registration.unregister() : undefined)
@@ -55,9 +55,9 @@ export const cleanUpScramjet = async ({
     .catch(() => {})
 
   try {
-    if (storage) {
-      const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index) ?? '')
-      for (const key of keys) if (PREFIXED_KEY.test(key) && !ENGINE_KEY.test(key)) storage.removeItem(key)
-    }
+    // read here, as reading it alone throws in a browser that lets a site keep nothing
+    const kept = storage ?? globalThis.localStorage
+    const keys = Array.from({ length: kept.length }, (_, index) => kept.key(index) ?? '')
+    for (const key of keys) if (PREFIXED_KEY.test(key) && !ENGINE_KEY.test(key)) kept.removeItem(key)
   } catch {}
 }
