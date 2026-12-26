@@ -91,6 +91,22 @@ test('makes Watch Together room creation, connecting state, playback control cop
   await expect(dialog).toHaveCount(0)
 })
 
+test('opened with a key, the panel is reached by Tab', async ({ page }) => {
+  await page.goto('/privacy')
+  const host = await mount(page)
+  await host.getByRole('button', { name: /Watch together/ }).focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Watch together', exact: true })
+  await expect(dialog).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Start a room', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(host.getByRole('button', { name: /Joining/ })).toBeFocused()
+})
+
 test('says it once a guest stops following the host', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.goto('/privacy')

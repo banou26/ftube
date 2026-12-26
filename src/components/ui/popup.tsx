@@ -254,6 +254,21 @@ export const Popup = (
     }
   }, [anchor, panelRef, align, side, root])
 
+  // It is drawn at the end of the page, out of reach of Tab from its button. Whoever opened it by a key is taken into it, and once
+  // more when what had the focus is gone, as "Start a room" is once there is one.
+  const byKey = useRef<boolean | undefined>(undefined)
+  useLayoutEffect(() => {
+    const panel = panelRef?.current
+    const trigger = anchor?.current
+    if (!panel || !trigger) return
+    const entering = byKey.current === undefined && role === 'dialog'
+    byKey.current ??= trigger.matches(':focus-visible')
+    const { activeElement, body } = panel.ownerDocument
+    if (!byKey.current || (!entering && activeElement !== body)) return
+    const target = panel.querySelector<HTMLElement>('[role^="menuitem"]') ?? panel
+    target.focus({ preventScroll: true })
+  })
+
   const panel = (
     <div
       css={panelCss ? [popupStyle, panelCss] : popupStyle}
@@ -261,6 +276,7 @@ export const Popup = (
       ref={panelRef}
       role={role}
       aria-label={label}
+      tabIndex={anchor && role === 'dialog' ? -1 : undefined}
       onKeyDown={onKeyDown}
     >
       {children}

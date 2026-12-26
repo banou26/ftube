@@ -94,8 +94,9 @@ const finish = async (page: Page, seek = false) => {
 test('the direct action adds and removes the exact Watch later slot and supports Undo', async ({ page }) => {
   await page.setViewportSize({ width: 1450, height: 900 })
   const button = await open(page, { saved: false, automatic: false })
-  await button.click()
+  await button.press('Enter')
   await expect(button).toHaveAccessibleName('Remove from Watch later')
+  await expect(button).toBeFocused()
   await expect(button.getByText('Watch later')).toBeVisible()
   await finish(page)
   await expect(button).toHaveAttribute('aria-pressed', 'true')

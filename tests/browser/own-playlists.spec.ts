@@ -65,6 +65,23 @@ test('signed out, a video goes to Watch later and to a new playlist from its men
   await expect(main.getByRole('region', { name: 'Watch later' }).getByRole('article', { name: 'Second Preview Video' })).toBeVisible()
 })
 
+test('the menu that saves a video goes on by keys once its first row is gone', async ({ page }) => {
+  await installMockPlayback(page)
+  await page.goto('/watch?v=dockvid0001')
+  const save = page.locator('main .actions').getByRole('button', { name: 'Save', exact: true })
+  await expect(save).toBeVisible({ timeout: 60_000 })
+  await save.focus()
+  await page.keyboard.press('Enter')
+  // in place of "Loading…"
+  const none = page.getByRole('menuitem', { name: 'No playlists yet' })
+  await expect(none).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: 'Create new playlist' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(none).toHaveCount(0)
+  await expect(save).toBeFocused()
+})
+
 test('the button under a video keeps it for later (APP-2013)', async ({ page }) => {
   await installMockPlayback(page)
   await page.goto('/watch?v=dockvid0001')

@@ -30,12 +30,12 @@ const style = css`
   color: var(--text-primary);
   cursor: pointer;
 
-  &:hover:not(:disabled) { background: var(--bg-chip-hover); }
+  &:hover:not(:disabled, [aria-busy='true']) { background: var(--bg-chip-hover); }
   &:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; }
   &:disabled { cursor: default; }
   &[aria-busy='true'] { cursor: progress; opacity: 0.65; }
   &[aria-pressed='true'] { background: var(--bg-inverse); color: var(--text-inverse); }
-  &[aria-pressed='true']:hover:not(:disabled) { background: var(--bg-inverse-hover); }
+  &[aria-pressed='true']:hover:not([aria-busy='true']) { background: var(--bg-inverse-hover); }
   @media (min-width: 601px) {
     &:has(span) { padding-inline: 1.4rem; }
   }
@@ -94,8 +94,9 @@ const LoadedButton = ({ store, videoId, compact }: Props & { store: Store }) => 
       title={label}
       aria-pressed={entry?.saved}
       aria-busy={busy}
-      disabled={busy}
-      onClick={() => { void (retry ? store.refresh(true, true) : store.toggle(videoId, index)) }}
+      // `disabled` would take the keyboard's focus away
+      aria-disabled={busy}
+      onClick={() => { if (!busy) void (retry ? store.refresh(true, true) : store.toggle(videoId, index)) }}
     >
       {entry?.saved ? <Check size={20} /> : <WatchLater size={20} />}
       {entry?.saved && !compact && <span>Watch later</span>}
