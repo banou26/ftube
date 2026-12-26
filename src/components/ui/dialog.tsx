@@ -135,9 +135,11 @@ type DialogProps = {
   wide?: boolean
   closeButton?: boolean
   bottomSheet?: boolean
+  /** The content has its own title and close button. */
+  ownHeader?: boolean
 }
 
-const DialogWindow = ({ title, onClose, onEscape = onClose, children, wide = false, closeButton = true, bottomSheet = false }: DialogProps) => {
+const DialogWindow = ({ title, onClose, onEscape = onClose, children, wide = false, closeButton = true, bottomSheet = false, ownHeader }: DialogProps) => {
   const panelRef = useRef<HTMLDivElement>(null)
   // often a new function at each draw, for which the effect below must not run again and take the focus
   const escape = useRef(onEscape)
@@ -191,7 +193,7 @@ const DialogWindow = ({ title, onClose, onEscape = onClose, children, wide = fal
     <div css={style} className={bottomSheet ? 'bottom-sheet' : undefined}>
       <div className='scrim' onClick={onClose} />
       <div className={wide ? 'panel wide' : 'panel'} ref={panelRef} role='dialog' aria-modal='true' aria-label={title} tabIndex={-1} data-dialog-panel=''>
-        {!bottomSheet && (
+        {!ownHeader && (
           <div className='head'>
             <h2 className='heading'>{title}</h2>
             {closeButton

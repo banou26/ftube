@@ -107,6 +107,19 @@ const expectVideo = async (page: Page) => {
   await expect(page.locator('.player-slot [data-player-root] video').first()).toBeVisible({ timeout: 30_000 })
 }
 
+// Some engines remember a failed import for the life of the document. Measure that
+// independently so an unnecessary reload in a browser that can retry still fails.
+const retriesImport = async (page: Page) => {
+  const path = '/retry-import.mjs'
+  await page.route('**' + path, route => route.fulfill({ contentType: 'text/javascript', body: 'export default true' }))
+  await page.route('**' + path, route => route.abort('internetdisconnected'), { times: 1 })
+  return page.evaluate(async url => {
+    const load = () => import(url).then(() => true, () => false)
+    if (await load()) throw new Error('Expected the first import to fail')
+    return load()
+  }, path)
+}
+
 for (const [where, viewport] of [
   ['under the video', { width: 1440, height: 900 }],
   ['in their window on a phone', { width: 390, height: 844 }],
@@ -117,11 +130,23 @@ for (const [where, viewport] of [
     await opened
     const place = viewport.width < 1000 ? page.getByRole('dialog', { name: 'Comments' }) : page.locator('main .comments-slot')
     await expect(place.getByRole('alert').locator('p')).toHaveText(FAILED_LINE)
+    if (viewport.width < 1000) {
+      await expect(place.getByRole('heading', { name: 'Comments' })).toBeVisible()
+      await expect(place.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+    }
     await expect(page.getByRole('alert')).toHaveCount(1)
     await expectVideo(page)
 
+    const canRetry = await retriesImport(page)
     await place.getByRole('button', { name: 'Try again' }).click()
+    if (!canRetry) {
+      const reload = place.getByRole('button', { name: 'Reload' })
+      await Promise.all([page.waitForEvent('domcontentloaded'), reload.click()])
+      await expectVideo(page)
+      if (viewport.width < 1000) await page.locator('main .comment-trigger').click()
+    }
     await expect(place.getByText('The one comment')).toBeVisible({ timeout: 30_000 })
+    if (viewport.width < 1000) await expect(place.getByRole('button', { name: /^Close/ })).toHaveCount(1)
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
 }

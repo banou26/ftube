@@ -31,13 +31,13 @@ const swipeBack = async (page: Page) => {
   await page.goBack()
 }
 
-/** A video with two comments, opened from a search, that has `more` than that. */
-const openVideo = async (page: Page, more: Record<string, unknown> = {}) => {
+/** Open a video from search, with two comments or two pages of comments. */
+const openVideo = async (page: Page, more: Record<string, unknown> = {}, longThread = false) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
-  await installEngineHook(page, (more) => ({
+  await installEngineHook(page, ({ more, longThread }) => ({
     call: async ({ method, args, next }) => {
-      if (method === 'watch') return { ...await next(...args) as object, commentsHidden: false, commentCountText: '2', ...more }
+      if (method === 'watch') return { ...await next(...args) as object, commentsHidden: false, commentCountText: longThread ? '24' : '2', ...more }
       if (method === 'liveChat') return args[1] ? new Promise(() => {}) : { items: [], cursor: 'next', view: 'TOP' }
       if (method === 'transcript') return { sections: [{ lines: [{ startMs: 0, timeText: '0:00', text: 'Hello' }] }] }
       if (method !== 'comments') return next(...args)
@@ -46,15 +46,20 @@ const openVideo = async (page: Page, more: Record<string, unknown> = {}) => {
         isPinned: false, isHearted: false, isCreator: false, isLiked: false, isDisliked: false,
         author: { id: `UC${id}`, name: `@viewer${id}`, isVerified: false, isVerifiedArtist: false },
       })
+      const numbered = (start: number, length: number) =>
+        Array.from({ length }, (_, i) => comment(String(i + start), [{ text: `Comment number ${i + start}` }]))
+      if (longThread && args[2]) return { disabled: false, items: numbered(13, 12) }
       return {
         disabled: false,
+        cursor: longThread ? 'page2' : undefined,
         items: [
           comment('1', [{ text: 'As in ' }, { text: 'the other video', videoId: 'prevvid0002' }]),
           comment('2', [{ text: 'So good' }]),
+          ...numbered(3, longThread ? 10 : 0),
         ],
       }
     },
-  }), more)
+  }), { more, longThread })
   await page.goto('/results?search_query=mock')
   await page.locator('main a[href^="/watch?v=dockvid0001"]').first().tap()
   await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
@@ -113,6 +118,65 @@ test.describe('on a touch screen', () => {
     await page.setViewportSize({ width: 820, height: 1180 })
     await expect(dialog(page, 'Comments').getByText('So good')).toBeVisible()
     await settled(page, 1)
+  })
+
+  test('a tablet keeps the comment being read when starting wide, until Back', async ({ page }) => {
+    const wide = { width: 1180, height: 688 }
+    const upright = { width: 820, height: 1048 }
+    await page.setViewportSize(wide)
+    await openVideo(page, {}, true)
+    const row = (n: number) => page.getByText(`Comment number ${n}`, { exact: true })
+    const center = (n: number) => row(n).evaluate(el => el.scrollIntoView({ block: 'center' }))
+    const newest = page.getByRole('tab', { name: 'Newest' })
+    await newest.tap()
+    await center(10)
+    await center(14)
+    await expect(row(14)).toBeInViewport()
+    const before = await time(page)
+    await page.setViewportSize(upright)
+    await expect(dialog(page, 'Comments')).toBeVisible()
+    await expect(row(14)).toBeInViewport()
+    await expect(newest).toHaveAttribute('aria-selected', 'true')
+    await settled(page, 1)
+    await center(20)
+    await expect(row(20)).toBeInViewport()
+    await page.setViewportSize(wide)
+    await expect(dialog(page, 'Comments')).toHaveCount(0)
+    await expect(row(20)).toBeInViewport()
+    await settled(page, 0)
+    await expect(newest).toHaveAttribute('aria-selected', 'true')
+    await page.setViewportSize(upright)
+    await expect(row(20)).toBeInViewport()
+    await settled(page, 1)
+    await page.goBack()
+    await expect(dialog(page, 'Comments')).toHaveCount(0)
+    await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
+    await expect.poll(() => time(page)).toBeGreaterThan(before)
+    expect(await back(page)).toEqual({ presses: 1, layers: 0 })
+  })
+
+  test('turning at the video or below the comments leaves the discussion closed', async ({ page }) => {
+    const wide = { width: 1180, height: 688 }
+    const upright = { width: 820, height: 1048 }
+    await page.setViewportSize(wide)
+    await openVideo(page, {}, true)
+    const row = page.getByText('Comment number 12', { exact: true })
+    await expect(row).toBeAttached()
+    for (const at of ['video', 'suggestions']) {
+      if (at === 'suggestions') {
+        await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
+        await expect(row).toBeInViewport()
+        const suggestions = page.locator('[data-comments-end-grid]')
+        await suggestions.evaluate(el => el.scrollIntoView({ block: 'start' }))
+        await expect(suggestions).toBeInViewport()
+      }
+      await page.setViewportSize(upright)
+      await expect(button(page, 'Comments')).toHaveAttribute('aria-expanded', 'false')
+      await expect(dialog(page, 'Comments')).toHaveCount(0)
+      await settled(page, 0)
+      await page.setViewportSize(wide)
+      await expect(row).toBeAttached()
+    }
   })
 
   test('a link in the comments leads on, and Back from there finds them closed', async ({ page }) => {

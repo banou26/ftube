@@ -1,4 +1,4 @@
-import type { ComponentChildren, TargetedEvent } from 'preact'
+import type { ComponentChildren, TargetedEvent, VNode } from 'preact'
 
 import type { CommentCoreFragment, CommentRepliesQuery, CommentSort, CommentsQuery } from '../generated/graphql'
 
@@ -2135,6 +2135,8 @@ type CommentsProps = {
   variant?: 'default' | 'compact'
   onClose?: () => void
   onEndReached?: (ended: boolean) => void
+  listRef?: (list: HTMLDivElement | null) => void
+  place?: (content: ComponentChildren) => VNode
 }
 
 /** Reset search pages, filter selection and open profiles when a reused panel moves to another discussion. */
@@ -2142,7 +2144,7 @@ export const Comments = (props: CommentsProps) => (
   <Discussion key={props.post ? `post:${props.post.channelId}:${props.post.id}` : props.videoId} {...props} />
 )
 
-const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, variant = 'default', onClose, onEndReached }: CommentsProps) => {
+const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, variant = 'default', onClose, onEndReached, listRef, place }: CommentsProps) => {
   const compact = variant === 'compact'
   const [compactScroll, setCompactScroll] = useState<HTMLDivElement | null>(null)
   const scrollActivated = useScrollActivated(compactScroll, compact)
@@ -2250,7 +2252,7 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
   )
 
   const commentList = (
-    <div id={panelId} role='tabpanel' aria-labelledby={`${panelId}-${view}`} className='list'>
+    <div id={panelId} role='tabpanel' aria-labelledby={`${panelId}-${view}`} className='list' ref={listRef}>
       {!items.length && !fetching && !error && !isEmpty && search.results?.phase !== 'running'
         ? (
           <p className='empty-notice'>
@@ -2267,7 +2269,7 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
         const inlineReplies = comment.replies ?? []
         const hasReplies = Boolean(comment.repliesCursor || inlineReplies.length > 0 || comment.replyCount)
         return (
-          <div className={hasReplies ? 'comment has-replies' : 'comment'} key={search.query ? `${comment.id}:search:${inlineReplies.length > 0}` : comment.id}>
+          <div className={hasReplies ? 'comment has-replies' : 'comment'} data-comment-id={comment.id} key={search.query ? `${comment.id}:search:${inlineReplies.length > 0}` : comment.id}>
             <AuthorAvatarButton
               profileKey={comment.id}
               author={author}
@@ -2349,7 +2351,7 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
   )
 
   if (compact) {
-    return (
+    const content = (
       <section css={style} className='compact'>
         <div className='compact-header'>
           <h2 className='compact-title'>
@@ -2387,6 +2389,7 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
           : undefined}
       </section>
     )
+    return place ? place(content) : content
   }
 
   // a first-page failure REPORTS rather than unmounting: returning null reads as "no comments"
