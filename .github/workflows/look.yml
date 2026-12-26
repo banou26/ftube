@@ -1,0 +1,76 @@
+name: look
+on: { push: { branches: ['try/look-*'] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 100
+    env: { DEVICE: 'iPad (A16)', EARLY: 'yes' }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm i --no-audit --no-fund
+      - run: bash setup.sh
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: setup, path: /tmp/tab/logs } }
+      - { if: always(), run: bash batch.sh 01 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b01, path: /tmp/tab/out/01, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 02 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b02, path: /tmp/tab/out/02, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 03 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b03, path: /tmp/tab/out/03, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 04 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b04, path: /tmp/tab/out/04, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 05 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b05, path: /tmp/tab/out/05, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 06 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b06, path: /tmp/tab/out/06, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 07 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b07, path: /tmp/tab/out/07, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 08 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b08, path: /tmp/tab/out/08, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 09 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b09, path: /tmp/tab/out/09, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 10 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b10, path: /tmp/tab/out/10, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 11 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b11, path: /tmp/tab/out/11, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 12 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b12, path: /tmp/tab/out/12, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 13 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b13, path: /tmp/tab/out/13, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 14 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b14, path: /tmp/tab/out/14, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 15 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b15, path: /tmp/tab/out/15, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 16 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b16, path: /tmp/tab/out/16, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 17 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b17, path: /tmp/tab/out/17, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 18 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b18, path: /tmp/tab/out/18, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 19 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b19, path: /tmp/tab/out/19, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 20 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b20, path: /tmp/tab/out/20, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 21 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b21, path: /tmp/tab/out/21, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 22 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b22, path: /tmp/tab/out/22, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 23 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b23, path: /tmp/tab/out/23, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 24 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b24, path: /tmp/tab/out/24, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 25 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b25, path: /tmp/tab/out/25, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 26 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b26, path: /tmp/tab/out/26, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 27 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b27, path: /tmp/tab/out/27, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 28 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b28, path: /tmp/tab/out/28, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 29 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b29, path: /tmp/tab/out/29, if-no-files-found: ignore } }
+      - { if: always(), run: bash batch.sh 30 }
+      - { uses: actions/upload-artifact@v4, if: always(), with: { name: b30, path: /tmp/tab/out/30, if-no-files-found: ignore } }
