@@ -170,6 +170,14 @@ const WatchRedirect = ({ videoId }: { videoId: string }) => (
   <Redirect to={`${watchRedirectHref(videoId, useSearch())}${window.location.hash}`} replace />
 )
 
+// youtube.com leads to its front page from here where no video is named
+const WatchRoute = () => {
+  const params = new URLSearchParams(useSearch())
+  if (params.get('v')) return <WatchPage />
+  const list = params.get('list')
+  return <Redirect to={list ? `/playlist?${new URLSearchParams({ list })}` : '/'} replace />
+}
+
 const ShortsRoute = ({ videoId }: { videoId?: string }) => {
   const hideShorts = useSetting('hideShorts')
   const search = useSearch()
@@ -428,7 +436,7 @@ const MainApp = () => {
             <Switch>
               <Route path='/' component={HomePage} />
               <Route path='/results' component={SearchPage} />
-              <Route path='/watch' component={WatchPage} />
+              <Route path='/watch' component={WatchRoute} />
               <Route path='/playlist' component={PlaylistPage} />
               <Route path='/shorts/:videoId?'>{(params: { videoId?: string }) => <ShortsRoute videoId={params.videoId} />}</Route>
               <Route path='/feed/subscriptions' component={FeedSubscriptionsPage} />
@@ -477,9 +485,12 @@ const MainApp = () => {
               <Route path='/clip/:id'>{(params: { id: string }) => <ClipPage id={safeDecode(params.id)} />}</Route>
               {/* claims the first segment because wouter's parser never matches `/@:handle`, so it MUST stay declared after every real single- and two-segment route: Switch takes the first match, and this can then only see paths nothing else wanted */}
               <Route path='/:segment/:tab?'>
-                {(params: { segment?: string, tab?: string }) => params.segment?.startsWith('@')
-                  ? <ChannelRoute id={params.segment} base={`/${params.segment}`} word={params.tab} />
-                  : <NotFound />}
+                {({ segment = '', tab }: { segment?: string, tab?: string }) => segment.startsWith('@')
+                  ? <ChannelRoute id={segment} base={`/${segment}`} word={tab} />
+                  // a youtu.be link whose site was changed for this one
+                  : !tab && /^[\w-]{11}$/.test(segment)
+                    ? <WatchRedirect videoId={segment} />
+                    : <NotFound />}
               </Route>
               <Route component={NotFound} />
             </Switch>

@@ -29,6 +29,15 @@ test('a link that another app shares opens its video, and Back does not lead to 
   await expect(page).toHaveURL(/\/privacy$/)
 })
 
+test('a youtu.be link opens its video here once its site is changed for this one, and an address without a video leads on (APP-2467)', async ({ page }) => {
+  await page.goto('/dockvid0001?si=who&t=30')
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001&t=30$/)
+  await page.goto('/watch?list=PLsprights')
+  await expect(page).toHaveURL(/\/playlist\?list=PLsprights$/)
+  await page.goto('/watch')
+  await expect(page).toHaveURL(/:\d+\/$/)
+})
+
 test('a share without a link to YouTube opens Home (APP-2280)', async ({ page }) => {
   await page.goto('/share?text=cats+https%3A%2F%2Fexample.com%2F')
   await expect(page).toHaveURL(/:\d+\/$/)
