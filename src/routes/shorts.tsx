@@ -518,6 +518,19 @@ const style = css`
     }
   }
 
+  /* a phone on its side has no room to spare for the header and the bar */
+  @media (max-width: 900px) and (max-height: 500px) {
+    &.comments-open .slide[data-active='true'] {
+      z-index: var(--z-dialog);
+    }
+
+    .comments-panel {
+      inset: var(--fkn-inset-top, 0px) 0 0;
+      max-width: 70rem;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+  }
+
   .slide:not([data-active='true']) .rail {
     pointer-events: none;
   }

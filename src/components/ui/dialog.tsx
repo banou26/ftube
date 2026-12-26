@@ -70,6 +70,12 @@ const style = css`
     overflow: hidden;
   }
 
+  @media (max-height: 500px) {
+    &.bottom-sheet > .panel {
+      height: calc(100dvh - var(--fkn-inset-top, 0px));
+    }
+  }
+
   .head {
     display: flex;
     align-items: center;

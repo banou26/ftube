@@ -1007,6 +1007,28 @@ const style = css`
   &.compact .empty-notice {
     margin-top: 0;
   }
+
+  /* on a phone on its side the close button stands beside the tools, which scroll away with the comments */
+  @media (max-height: 500px) {
+    &.compact {
+      position: relative;
+    }
+
+    &.compact .compact-header {
+      position: absolute;
+      top: 0;
+      right: 0;
+      border: none;
+    }
+
+    &.compact .compact-title {
+      display: none;
+    }
+
+    &.compact .compact-scroll {
+      padding-right: 6rem;
+    }
+  }
 `
 
 const MemberBadge = ({ badge }: { badge: CommentNode['memberBadge'] }) =>
