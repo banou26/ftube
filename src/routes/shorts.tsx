@@ -520,8 +520,9 @@ const style = css`
 
   /* a phone on its side has no room to spare for the header and the bar */
   @media (max-width: 900px) and (max-height: 500px) {
+    /* Safari cuts what is fixed in it to the slide as long as that is a layer of its own (iOS 26.5, 2026-12-26) */
     &.comments-open .slide[data-active='true'] {
-      z-index: var(--z-dialog);
+      isolation: auto;
     }
 
     .comments-panel {

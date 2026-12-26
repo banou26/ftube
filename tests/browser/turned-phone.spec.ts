@@ -78,15 +78,26 @@ for (const height of [338, 292]) {
   })
 }
 
+/** Safari cuts what is fixed to every layer around it that hides what reaches over its sides (iOS 26.5, 2026-12-26), Chrome does not. */
+const cutAsSafari = (page: Page) => page.evaluate(() => {
+  for (const part of document.querySelectorAll<HTMLElement>('body *')) {
+    const { isolation, overflowX, position, zIndex } = getComputedStyle(part)
+    const layer = isolation === 'isolate' || (position !== 'static' && zIndex !== 'auto')
+    if (layer && overflowX !== 'visible') part.style.clipPath = 'inset(0)'
+  }
+})
+
 test('a Short\'s comments show two of them at once on a phone on its side', async ({ page }) => {
   await setInsets(page, { right: CAMERA, bottom: 20, left: CAMERA })
   await setupShortsRoutes(page)
   await answerComments(page)
   await page.goto('/shorts/shortvid001')
   await page.locator('[data-active="true"]').getByRole('button', { name: 'Comments', exact: true }).tap()
+  await expect(page.locator('.compact-scroll .comment').first()).toBeVisible()
+  await cutAsSafari(page)
   await expect.poll(() => wholeComments(page)).toBeGreaterThanOrEqual(2)
-  await page.getByRole('button', { name: 'Sign in to comment' }).tap({ trial: true })
-  await page.getByRole('button', { name: 'Close comments' }).tap()
+  await page.getByRole('button', { name: 'Sign in to comment' }).tap({ trial: true, timeout: 10_000 })
+  await page.getByRole('button', { name: 'Close comments' }).tap({ timeout: 10_000 })
   await expect(page.locator('.compact-scroll')).toHaveCount(0)
 })
 
