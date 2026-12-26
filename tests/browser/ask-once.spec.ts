@@ -29,3 +29,26 @@ test('a video in many sizes and languages has the browser asked about each size 
   expect(asked).toHaveLength(videoFormats.length + 1)
   expect(new Set(asked).size).toBe(asked.length)
 })
+
+test('an AV1 container needs a decoder before FTube chooses it for the first picture', async ({ page }) => {
+  await page.route('**/format-check', route => route.fulfill({ contentType: 'text/html', body: '<title>Formats</title>' }))
+  for (const supported of [false, true]) {
+    await page.goto('/format-check')
+    const selected = await page.evaluate(async ({ path, supported }) => {
+      Object.defineProperties(window, {
+        MediaSource: { value: undefined, configurable: true },
+        ManagedMediaSource: { value: { isTypeSupported: () => true }, configurable: true },
+      })
+      Object.defineProperty(navigator, 'mediaCapabilities', {
+        value: { decodingInfo: async () => ({ supported }) },
+      })
+      const { pickInitialVideoFormat } = await import(path) as typeof import('../../src/frame/formats')
+      const formats = [
+        { mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 800_000, width: 1280, height: 720 },
+        { mimeType: 'video/mp4; codecs="avc1.4d401e"', bitrate: 500_000, width: 854, height: 480 },
+      ]
+      return pickInitialVideoFormat(formats)?.height
+    }, { path: '/src/frame/formats.ts', supported })
+    expect(selected).toBe(supported ? 720 : 480)
+  }
+})
