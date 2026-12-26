@@ -105,6 +105,22 @@ test('opened with a key, the panel is reached by Tab', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   await expect(host.getByRole('button', { name: /Joining/ })).toBeFocused()
+
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  const trigger = host.getByRole('button', { name: /Watch together/ })
+  await expect(trigger).toBeFocused()
+
+  await page.evaluate(invite => window.__partyWidgetHarness?.setParty('peer-host', ['peer-host', 'peer-guest'], invite), VALID_INVITE)
+  await page.keyboard.press('Enter')
+  const leave = dialog.getByRole('button', { name: 'Leave room' })
+  for (let i = 0; i < 12 && !await leave.evaluate(button => button === document.activeElement); i++) await page.keyboard.press('Tab')
+  await expect(leave).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused()
 })
 
 test('says it once a guest stops following the host', async ({ page }) => {

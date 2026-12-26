@@ -288,8 +288,9 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
 
   const close = useCallback(() => {
     setOpen(false)
-    // a button that took its own row away, such as Decline, left the focus nowhere
-    if (document.activeElement === document.body) triggerRef.current?.focus()
+    // A button such as Decline can remove its own row before the panel closes.
+    const active = document.activeElement
+    if (active === document.body || panelRef.current?.contains(active)) triggerRef.current?.focus()
   }, [])
   useDismiss({ open, onClose: close, rootRef, panelRef, triggerRef })
 
