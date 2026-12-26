@@ -306,6 +306,13 @@ test.describe('a video that YouTube refuses for where FKN\'s server is', () => {
     await expect(extension(page)).toHaveCount(0)
   })
 
+  test('leads to YouTube alone in Safari, for which there is no extension', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'vendor', { get: () => 'Apple Computer, Inc.' }))
+    await open(page)
+    await page.waitForTimeout(EXTENSION_KNOWN_MS)
+    await expect(extension(page)).toHaveCount(0)
+  })
+
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
 
