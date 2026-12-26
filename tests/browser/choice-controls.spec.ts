@@ -30,6 +30,18 @@ test('a playlist cover provides two independent native links and reveals actions
   await expect(page).toHaveURL(/\/playlist\?list=PL-demo-1$/)
 })
 
+test('a press where Play all is not to be seen, as a finger on a laptop makes it, opens the playlist', async ({ page }) => {
+  const card = await library(page)
+  const pressed = () => card.locator('.play-all').evaluate(button => {
+    const { x, y, width, height } = button.getBoundingClientRect()
+    return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('a')?.getAttribute('aria-label')
+  })
+  await expect(card.locator('.cover-actions')).toHaveCSS('opacity', '0')
+  expect(await pressed()).toBe('View playlist Saved Demo')
+  await card.hover()
+  await expect.poll(pressed).toBe('Play all in Saved Demo')
+})
+
 test.describe('touch playlist actions', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 720 } })
 

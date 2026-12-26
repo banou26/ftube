@@ -62,6 +62,9 @@ export const playlistCardStyle = css`
   @media (hover: hover) and (pointer: fine) {
     &:not(:hover, :focus-within) .cover-actions {
       opacity: 0;
+
+      /* a finger on a laptop with a touch screen gets the playlist that it sees */
+      .play-all { pointer-events: none; }
     }
 
     .cover-actions {
