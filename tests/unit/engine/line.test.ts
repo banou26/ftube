@@ -71,6 +71,35 @@ it('counts as gone for a moment after the browser says that it is back', async (
   expect(await lineAnswers()).toBe(false)
 })
 
+it('does not treat two cached worker files as a connection during consecutive playback retries', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const { bringFile, lineIsToBlame, lineIsGone } = await import('../../../src/engine/line')
+  const head = vi.fn().mockRejectedValue(new TypeError('Offline'))
+  vi.stubGlobal('navigator', { onLine: true })
+  vi.stubGlobal('fetch', (url: string) => url === '/' ? head() : Promise.resolve(new Response('code')))
+
+  await bringFile('/page.worker.js')
+  vi.setSystemTime(Date.now() + 175)
+  const first = await lineIsToBlame()
+  vi.setSystemTime(Date.now() + 110)
+  await bringFile('/egress.worker.js')
+  vi.setSystemTime(Date.now() + 895)
+  const second = await lineIsToBlame()
+  expect([first, second, lineIsGone()]).toEqual([true, true, true])
+  expect(head).toHaveBeenCalledTimes(1)
+})
+
+it('still notices a file making progress while a slow connection check is pending', async () => {
+  const { bringFile, lineAnswers } = await import('../../../src/engine/line')
+  const pending = Promise.withResolvers<Response>()
+  vi.stubGlobal('navigator', { onLine: true })
+  vi.stubGlobal('fetch', (url: string) => url === '/' ? pending.promise : Promise.resolve(new Response('code')))
+  const check = lineAnswers()
+  await bringFile('/page.worker.js')
+  pending.reject(new DOMException('too late', 'TimeoutError'))
+  expect(await check).toBe(true)
+})
+
 it('has a file asked for again until it comes, after an error and after silence, and fails for one that it did not lose', async () => {
   vi.useFakeTimers()
   const { bringFile } = await import('../../../src/engine/line')

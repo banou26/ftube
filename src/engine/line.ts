@@ -4,6 +4,9 @@ const JUST_GONE_MS = 30_000
 
 let heardAt = -Infinity
 let goneAt = -Infinity
+// Worker files can come from cache. Progress while a probe waits is useful on
+// a slow connection, but a completed download must not suppress the next probe.
+let fileProgress = 0
 // what is asked for right as the browser is back online can still fail while the connection settles (a real drop, 2026-11-11)
 globalThis.addEventListener?.('online', () => { goneAt = Date.now() })
 
@@ -25,13 +28,14 @@ export const lineIsGone = () => lineWasGone() && heardAt < goneAt
 export const lineAnswers = async (patienceMs = 10_000) => {
   const askedAt = Date.now()
   if (!lineIsGone() && askedAt - heardAt < 1_000) return true
+  const before = fileProgress
   const answered = navigator.onLine !== false
     // The service worker answers no HEAD. Without credentials it has a connection of its own in Chromium, which nothing else that
     // loads holds up: the longest answer over 400 kbit/s took 8 s there, and 58 s with them (measured 2026-12-25).
     && await fetch('/', { method: 'HEAD', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(patienceMs) }).then(() => true, () => false)
   if (answered) noteLine()
   // over a slow line the answer waits behind what comes for a video
-  if (heardAt >= askedAt) return true
+  if (heardAt >= askedAt || fileProgress !== before) return true
   goneAt = Date.now()
   return false
 }
@@ -57,7 +61,7 @@ export const bringFile = async (url: string, priority?: RequestPriority): Promis
       write: (part) => {
         parts.push(part)
         cameAt = Date.now()
-        noteLine()
+        fileProgress++
       },
     }))
     return new Blob(parts, { type: headers.get('content-type') ?? '' })
