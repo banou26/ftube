@@ -717,6 +717,13 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
       expect(asked().map(({ url }) => url)).toEqual([PLAYER_ENDPOINT])
     })
 
+    it('asks this browser nothing while YouTube leaves its requests without an answer', async () => {
+      state.extExposed = false
+      localStorage.setItem('yt-client:direct-skip-until', String(Date.now() + 60_000))
+      expect(await refusals(country)).toMatchObject([ours, ours])
+      expect(asked()).toEqual([])
+    })
+
     it.each([[false, undefined], [true, undefined], [true, 'browser']])('asks this browser nothing for an account (extension: %s, session: %s)', async (extension, source) => {
       state.extExposed = extension
       if (source) localStorage.setItem('yt-client:auth-source', source)

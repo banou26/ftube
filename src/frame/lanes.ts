@@ -22,7 +22,8 @@ export const DIRECT_PATIENCE_MS = 4_000
 // the pause outlives the page, or the next one would wait as long again
 const SKIP_UNTIL_KEY = 'yt-client:direct-skip-until'
 
-const directPauses = (now: number) => {
+/** Whether direct calls pause now, as YouTube left one from this browser without an answer. */
+export const directPauses = (now = Date.now()) => {
   try {
     const until = Number(localStorage.getItem(SKIP_UNTIL_KEY))
     // a clock set back since then must not make it longer

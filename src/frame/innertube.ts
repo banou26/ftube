@@ -26,7 +26,7 @@ import { parseCaptionTracks, parseTranslationLanguages } from './captions'
 import { egressFetch } from './egress'
 import { parseEndScreen } from './end-screen'
 import { evenAudioBitrates, manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
-import { DIRECT_PATIENCE_MS, simpleRequest } from './lanes'
+import { DIRECT_PATIENCE_MS, directPauses, simpleRequest } from './lanes'
 import { buildVodManifest } from './live-manifest'
 import { COLD_START_MAX_MS, isComing, isWatchPageNotFound, NOT_IN_FTUBE, PLAYBACK_REFUSED } from './protocol'
 import { readRefusal, refusesPlace } from './refusal'
@@ -1220,7 +1220,7 @@ const refusalOf = async (videoId: string, raw: Record<string, unknown>): Promise
   // FKN's page, which holds an account's session, asks from FKN's server with the extension too
   const askedFromHere = loadedLib()?.isExtensionExposed() && !(signedIn && readAuthSource() === 'cloud')
   if (askedFromHere || !refusesPlace(raw)) return refusal
-  const own = signedIn || isSandboxOrigin() ? undefined : await askFromHere(videoId).catch(() => undefined)
+  const own = signedIn || isSandboxOrigin() || directPauses() ? undefined : await askFromHere(videoId).catch(() => undefined)
   return own && refusesPlace(own) ? readRefusal(own) : { status: refusal.status, title: NOT_IN_FTUBE, final: true }
 }
 
