@@ -145,7 +145,7 @@ export const startLocalEngine = async ({
       void getRemote().then((api) => api.cancelLibcurlFetch(egressRequestId)).catch(() => {})
     }, { once: true })
     return throughFkn((await getRemote()).libcurlFetch(egressRequestId, url, options))
-  })
+  }, async () => await (await remotePromise)?.leaveServer() ?? false)
   connectAgent(agentHost.openBridge(), {
     isAwaitingConsent: agentHost.isAwaitingConsent,
     onConsentWait: agentHost.onConsentWait,

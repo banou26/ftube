@@ -34,7 +34,7 @@ vi.mock('../../../src/frame/botguard', () => ({
   warmPoTokenSession: vi.fn(),
 }))
 
-vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn(async () => new Response(null)) }))
+vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn(async () => new Response(null)), leaveServer: async () => false }))
 
 const VIDEO = 'jfKfPfyJRdk'
 const PARAMS = 'YAHIAQGiBhUBqHapMykbq0UjDjSaUZvbMaJKQibS='

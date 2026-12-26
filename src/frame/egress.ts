@@ -13,11 +13,17 @@ const handlerReady = new Promise<DirectEgressHandler>((resolve) => {
   resolveHandler = resolve
 })
 
+let leave: () => Promise<boolean> = async () => false
+
 /** Connects the media lane directly to an in-realm handler without posting through a local MessagePort. */
-export const connectDirectEgress = (handler: DirectEgressHandler) => {
+export const connectDirectEgress = (handler: DirectEgressHandler, leaves: typeof leave) => {
   currentHandler = handler
+  leave = leaves
   resolveHandler(handler)
 }
+
+/** Has the media lane go by another of FKN's servers from now on. False where it goes by none. */
+export const leaveServer = () => leave().catch(() => false)
 
 const abortReason = (signal?: AbortSignal) => signal?.reason ?? new DOMException('The operation was aborted', 'AbortError')
 

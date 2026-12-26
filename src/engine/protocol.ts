@@ -19,6 +19,8 @@ export type EgressApi = {
     options: TransportRequest,
   ): Promise<TransportResponse>
   cancelLibcurlFetch(requestId: string): Promise<void>
+  /** Closes every connection and has the next ones go by another of FKN's servers. False when there was none. */
+  leaveServer(): Promise<boolean>
 }
 
 export const EGRESS_KEY = 'yt-client-egress'

@@ -8,6 +8,8 @@ const state = vi.hoisted(() => ({
   extExposed: true,
   exposedByStart: false,
   hasLiveSession: false,
+  // what was done about a refusal, in its order
+  recovery: [] as ('another server' | 'new check')[],
   playerCreates: [] as string[],
   baseJsBody: undefined as string | undefined,
   baseJsFetchBarrier: undefined as (() => Promise<void>) | undefined,
@@ -43,6 +45,11 @@ vi.mock('../../../src/frame/egress', () => ({
     state.egressCalls.push({ url, init })
     return Promise.resolve(state.egressResponder?.(url, init) ?? new Response(null))
   }),
+  // the extension goes by none
+  leaveServer: async () => {
+    if (!state.extExposed) state.recovery.push('another server')
+    return !state.extExposed
+  },
 }))
 
 vi.mock('../../../src/frame/botguard', () => ({
@@ -51,7 +58,7 @@ vi.mock('../../../src/frame/botguard', () => ({
   clearStoredTokens: vi.fn(),
   hasLivePoTokenSession: vi.fn(() => state.hasLiveSession),
   mintPoToken: vi.fn(async () => 'token'),
-  recoverPoTokenSession: vi.fn(async () => {}),
+  recoverPoTokenSession: vi.fn(async () => { state.recovery.push('new check') }),
   resetPoTokenSession: vi.fn(async () => {}),
   warmPoTokenSession: vi.fn(),
 }))
@@ -197,6 +204,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     state.extExposed = true
     state.exposedByStart = false
     state.hasLiveSession = false
+    state.recovery = []
     state.playerCreates = []
     state.baseJsBody = undefined
     state.baseJsFetchBarrier = undefined
@@ -670,6 +678,53 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     await expect(getSabrSource(VIDEO)).rejects.toThrow(`youtube: the watch page returned ${status}`)
     // a video that does not exist needs no second question
     expect(state.egressCalls.some(({ url }) => url === PLAYER_ENDPOINT)).toBe(asks)
+  })
+
+  describe('YouTube that refuses one of FKN\'s servers (APP-2508)', () => {
+    const botCheck = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you\u2019re not a bot' } }
+    const byAnother = () => state.recovery.includes('another server')
+
+    it.each([
+      ['its page sends elsewhere', () => new Response(null, { status: 302 })],
+      ['its page wants a sign-in', () => new Response(okWatchHtml(VIDEO, { payload: botCheck }))],
+    ])('starts the video by another where %s and /player wants a sign-in', async (_case, page) => {
+      state.extExposed = false
+      state.fetchResponder = (url) => url.includes('/watch') ? page() : iframeApi()
+      state.egressResponder = () => Response.json(byAnother() ? okPlayerPayload(VIDEO) : botCheck)
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      expect((await getSabrSource(VIDEO)).streamingUrl).toContain(`player=${PLAYER_ID}`)
+      expect(state.recovery).toEqual(['another server'])
+    })
+
+    it('stays with it while /player starts the video', async () => {
+      state.extExposed = false
+      state.fetchResponder = (url) => url.includes('/watch') ? new Response(okWatchHtml(VIDEO, { payload: botCheck })) : iframeApi()
+      state.egressResponder = () => Response.json(okPlayerPayload(VIDEO))
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      expect((await getSabrSource(VIDEO)).streamingUrl).toContain(`player=${PLAYER_ID}`)
+      expect(state.recovery).toEqual([])
+    })
+
+    it('asks no other for somebody signed in, whom YouTube knows', async () => {
+      state.extExposed = false
+      const { realm } = await import('../../../src/frame/realm')
+      realm.cookie = 'SAPISID=signed-in'
+      state.fetchResponder = (url) => url.includes('/watch') ? new Response(null, { status: 302 }) : iframeApi()
+      state.actionsResponder = async () => ({ data: botCheck })
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      await expect(getSabrSource(VIDEO)).rejects.toThrow('youtube: the watch page returned 302')
+      expect(state.recovery).toEqual([])
+    })
+
+    it('has a stream that was refused twice come by another, which is there before the new check', async () => {
+      state.extExposed = false
+      state.fetchResponder = () => new Response(okWatchHtml(VIDEO))
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      const source = await getSabrSource(VIDEO)
+      expect(state.recovery).toEqual([])
+      await source.recoverMint()
+      expect(state.recovery).toEqual(['another server', 'new check'])
+    })
   })
 
   it('says why a video does not play when YouTube refuses its watch page, and /player has the last word (APP-2449)', async () => {

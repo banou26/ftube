@@ -26,7 +26,7 @@ describe('direct frame egress', () => {
           },
         }),
       }
-    })
+    }, async () => false)
 
     const controller = new AbortController()
     const response = await egressFetch('https://rr1---sn.googlevideo.com/videoplayback', { method: 'POST', body: null }, controller.signal)

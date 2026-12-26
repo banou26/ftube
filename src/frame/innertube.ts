@@ -24,7 +24,7 @@ import type { EndScreenElement } from './end-screen'
 import type { Storyboard } from './storyboard'
 
 import { parseCaptionTracks, parseTranslationLanguages } from './captions'
-import { egressFetch } from './egress'
+import { egressFetch, leaveServer } from './egress'
 import { parseEndScreen } from './end-screen'
 import { evenAudioBitrates, manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats, shownFormats } from './formats'
 import { DIRECT_PATIENCE_MS, directPauses, simpleRequest } from './lanes'
@@ -968,10 +968,13 @@ const readWatchWithStsRecovery = async (
         return matched.raw
       }
     }
-    return winner.kind === 'watch' ? winner.raw : await watchRaw
+    const raw = winner.kind === 'watch' ? winner.raw : await watchRaw
+    if (takesForProgram(raw)) throw refusedWith(readRefusal(raw))
+    return raw
   } catch (error) {
     if (isWatchPageNotFound(error)) throw error
     const started = await readWithoutWatchPage(videoId).catch(() => undefined)
+      ?? (!hasSessionCookie() && await leaveServer() ? await readWithoutWatchPage(videoId).catch(() => undefined) : undefined)
     if (!started) {
       const refusal = await askRefusal(videoId).catch(() => undefined)
       throw refusal?.final ? refusedWith(refusal) : error
@@ -1218,6 +1221,10 @@ const isAnswered = (raw: Record<string, unknown>) =>
   playsWithParams(raw) || isComing(raw.playabilityStatus as { status?: string } | undefined) || refusesPlace(raw)
 
 const refusedWith = (refusal: PlaybackRefusal) => new Error(`${PLAYBACK_REFUSED}${JSON.stringify(refusal)}`)
+
+// "Sign in to confirm you're not a bot", which it says of any video, and to one in five who ask (measured 2026-12-26)
+const takesForProgram = (raw: Record<string, unknown>) =>
+  !hasSessionCookie() && (raw.playabilityStatus as { status?: string } | undefined)?.status === 'LOGIN_REQUIRED' && !readRefusal(raw).final
 
 const askFromHere = async (videoId: string) => {
   const body = fastPlayerRequestBody(videoId, playerHint()?.signatureTimestamp ?? 0)
@@ -1578,9 +1585,10 @@ export const getSabrSource = async (
       coldUpgradeInFlight = upgrade
       return upgrade
     },
-    recoverMint: () => {
+    recoverMint: async () => {
       allowColdStart = false
-      return recoverPoTokenSession()
+      await leaveServer()
+      await recoverPoTokenSession()
     },
     clearStoredToken: () => clearStoredToken(mintIdentifier),
     registerPlayback: !preview || playerParams ? triggerRegistration : undefined,
