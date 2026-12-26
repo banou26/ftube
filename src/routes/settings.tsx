@@ -6,14 +6,13 @@ import { Link, useLocation, useSearch } from 'wouter'
 
 import { useDocumentTitle, useMediaQuery } from '../app'
 import { CustomAppearance } from '../components/custom-appearance'
-import { useExtensionExposed } from '../components/extension-notice'
 import { PlayerCustomization } from '../components/player-customization'
 import { Back, Close, Search } from '../components/symbols'
 import { ErrorBoundary } from '../components/ui/error-boundary'
 import { usesAccount } from '../engine/signed-in'
 import { useSession } from '../session'
 import { updateSettings, useSettings } from '../settings'
-import { AccountSettings, NotificationSettings, PrivacySettings } from './settings/account'
+import { AccountSettings, ExtensionSettings, NotificationSettings, PrivacySettings } from './settings/account'
 import { CommentSettings, HomeSettings } from './settings/browsing'
 import { AddOnSettings, PlaybackSettings, SubtitleSettings } from './settings/watching'
 import { SettingsNavigation, SettingsResults } from './settings-navigation'
@@ -88,7 +87,6 @@ export const SettingsPage = () => {
   const lastNavigation = useRef<number | undefined>(undefined)
   const preserveFocus = useRef(false)
   const session = useSession()
-  const extension = useExtensionExposed()
   const directory = compact && !search && !hash
   const searching = Boolean(query.trim())
   const Heading = compact && !directory ? 'h1' : 'h2'
@@ -191,7 +189,8 @@ export const SettingsPage = () => {
       case 'player': return <PlayerCustomization {...props} />
       case 'subtitles': return <SubtitleSettings {...props} />
       case 'addons': return <AddOnSettings {...props} />
-      case 'account': return <AccountSettings {...props} session={session} extension={extension} />
+      case 'extension': return <ExtensionSettings {...props} />
+      case 'account': return <AccountSettings session={session} />
       case 'notifications': return <NotificationSettings session={session} />
       case 'privacy': return <PrivacySettings {...props} session={session} />
     }

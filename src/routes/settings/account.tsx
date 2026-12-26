@@ -8,7 +8,7 @@ import { ArrowUpRight, ChevronRight, Copy } from 'lucide-react'
 import { useId, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
-import { EXTENSION_URL } from '../../components/extension-notice'
+import { EXTENSION_URL, useExtensionExposed } from '../../components/extension-notice'
 import { CheckboxRow, Disclosure, SelectRow, SettingsGroup } from '../../components/settings-fields'
 import { ConfirmDialog } from '../../components/ui/confirm-dialog'
 import { openDialogFromButton } from '../../components/ui/dialog'
@@ -62,9 +62,7 @@ const SettingsSync = () => {
 type SessionProps = { session: SessionState }
 
 /** Keep YouTube's active identity separate from the FKN account that syncs preferences. */
-export const AccountSettings = ({ settings, onUpdate, session, extension }: PreferenceProps & SessionProps & {
-  extension: boolean | undefined
-}) => {
+export const AccountSettings = ({ session }: SessionProps) => {
   const handle = session.signedIn && session.handle ? atHandle(session.handle) : undefined
   const copyHandle = async (value: string) => {
     try {
@@ -101,8 +99,16 @@ export const AccountSettings = ({ settings, onUpdate, session, extension }: Pref
         )}
       </SettingsGroup>
       <SettingsSync />
-      <SettingsGroup title='Browser extension'>
-        <div className='row'>
+    </>
+  )
+}
+
+export const ExtensionSettings = ({ settings, onUpdate }: PreferenceProps) => {
+  const extension = useExtensionExposed()
+  return (
+    <>
+      <SettingsGroup title='FKN extension'>
+        <div className='row' data-setting-target='extension-status' tabIndex={-1}>
           <span className='row-label'>{extension === undefined ? 'Checking extension…' : extension ? 'FKN extension connected' : 'FKN relay'}</span>
           {extension === false && (
             <a className='action-pill' href={EXTENSION_URL} target='_blank' rel='noreferrer'>
@@ -110,9 +116,11 @@ export const AccountSettings = ({ settings, onUpdate, session, extension }: Pref
             </a>
           )}
         </div>
+        <YoutubeLinksSettings />
+      </SettingsGroup>
+      <SettingsGroup title='Header'>
         <CheckboxRow label='Show tips in the header' targetId='offer-extension' checked={settings.suggestExtension}
           onChange={() => onUpdate({ suggestExtension: !settings.suggestExtension })} />
-        <YoutubeLinksSettings />
       </SettingsGroup>
     </>
   )

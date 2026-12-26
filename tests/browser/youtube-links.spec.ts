@@ -180,7 +180,7 @@ const blockExternal = async (page: Page) => {
 
 test('stays off by default without prompting and explains context only after clicking Enable', async ({ page }) => {
   await blockExternal(page)
-  await page.goto('/settings?section=account')
+  await page.goto('/settings?section=extension')
   const row = page.locator('[data-setting-row="open-youtube-links"]')
   await expect(row).toBeVisible({ timeout: 20_000 })
   await expect(row.locator('[data-youtube-links-status]')).toHaveAttribute('data-youtube-links-status', 'off')
@@ -192,14 +192,14 @@ test('stays off by default without prompting and explains context only after cli
   await expect(feedback).toContainText('ftube.fkn.app')
   await expect(feedback.getByRole('link', { name: 'Open ftube.fkn.app' })).toHaveAttribute(
     'href',
-    'https://ftube.fkn.app/settings?section=account&setting=open-youtube-links',
+    'https://ftube.fkn.app/settings?section=extension&setting=open-youtube-links',
   )
 })
 
 test('manages partial, granted, dismissed, changed, per-host, external revocation, and keeps grants out of localStorage', async ({ page }) => {
   await blockExternal(page)
   await installUrlHandlerBridge(page, { mode: 'partial' })
-  await page.goto('/settings?section=account')
+  await page.goto('/settings?section=extension')
 
   const row = page.locator('[data-setting-row="open-youtube-links"]')
   await expect(row.locator('[data-youtube-links-status]')).toHaveText('Off. Browser-only; not synced with FKN.', { timeout: 20_000 })
@@ -275,7 +275,7 @@ test('manages partial, granted, dismissed, changed, per-host, external revocatio
 test('a choice that still opens the old address shows as one to update, and a press renews it', async ({ page }) => {
   await blockExternal(page)
   await installUrlHandlerBridge(page, { hosts: { 'www.youtube.com': 'enabled' }, destination: 'https://youtube.fkn.app' })
-  await page.goto('/settings?section=account')
+  await page.goto('/settings?section=extension')
   const row = page.locator('[data-setting-row="open-youtube-links"]')
   const status = row.locator('[data-youtube-links-status]')
   await expect(status).toHaveText('YouTube links open youtube.fkn.app, the old address.', { timeout: 20_000 })
@@ -373,7 +373,7 @@ test('the header offers YouTube links on an installed extension and waits for a 
   await blockExternal(page)
   await installUrlHandlerBridge(page)
   await page.setViewportSize({ width: 1920, height: 900 })
-  await page.goto('/settings?section=account')
+  await page.goto('/settings?section=extension')
   const offer = headerOffer(page)
   await expect(offer).toBeVisible({ timeout: 20_000 })
   await expect(offer.locator('.label')).toBeVisible()

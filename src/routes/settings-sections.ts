@@ -3,11 +3,12 @@ export const SETTINGS_SECTIONS = [
   { id: 'home', label: 'Home & feeds', group: 'Browsing', hint: 'Cards, recommendations, Shorts and navigation' },
   { id: 'appearance', label: 'Appearance', group: 'Browsing', hint: 'Theme, background, seek handle and app icon' },
   { id: 'comments', label: 'Comments & emoji', group: 'Browsing', hint: 'Comment order, translation and emoji picker' },
+  { id: 'extension', label: 'Browser extension', group: 'Browsing', hint: 'FKN extension, YouTube links and header tips' },
   { id: 'playback', label: 'Playback', group: 'Watching', hint: 'Quality, speed, ambient mode and sleep timer' },
   { id: 'player', label: 'Player controls', group: 'Watching', hint: 'Toolbar, settings menu, profiles and repeat' },
   { id: 'subtitles', label: 'Subtitles', group: 'Watching', hint: 'Languages, automatic captions and style' },
   { id: 'addons', label: 'Add-ons', group: 'Watching', hint: 'SponsorBlock, DeArrow and dislike counts' },
-  { id: 'account', label: 'Account & sync', group: 'Account', hint: 'YouTube account, FKN settings and extension' },
+  { id: 'account', label: 'Account & sync', group: 'Account', hint: 'YouTube account and FKN settings sync' },
   { id: 'notifications', label: 'Notifications', group: 'Account', hint: 'Channel alerts and YouTube preferences' },
   { id: 'privacy', label: 'Privacy & sharing', group: 'Account', hint: 'Watch history, sharing and live activity' },
 ] as const
@@ -63,6 +64,9 @@ const destination = (search: string, hash: string) => {
   const old = legacy[base]
   const match = old && Object.hasOwn(old, group) ? old[group] : undefined
   const requested = params.get('setting') ?? ''
+  if (base === 'account' && (requested === 'open-youtube-links' || requested === 'offer-extension')) {
+    return { section: 'extension' as const, target: requested }
+  }
   const fallback = name === 'time-management' || name === 'time' || anchor === 'time' || anchor === 'time-management'
     ? 'sleep-timer-enabled' : name === 'emoji-picker' || anchor === 'emoji-picker' ? 'emoji-skin-tone' : undefined
   return {

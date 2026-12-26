@@ -117,11 +117,11 @@ describe('settings search', () => {
     }
   })
 
-  it('finds Open YouTube links in FTube under Account & sync regardless of extension exposure', () => {
+  it('finds Open YouTube links in FTube under Browser extension regardless of extension exposure', () => {
     for (const query of ['open youtube links', 'youtube redirect', 'youtube.com']) {
       const hit = searchSettings(query).find(item => item.id === 'open-youtube-links')
-      expect(hit?.section, query).toBe('account')
-      expect(settingsSearchHref(hit!), query).toBe('/settings?section=account&setting=open-youtube-links')
+      expect(hit?.section, query).toBe('extension')
+      expect(settingsSearchHref(hit!), query).toBe('/settings?section=extension&setting=open-youtube-links')
     }
   })
 

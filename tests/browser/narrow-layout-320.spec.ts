@@ -89,7 +89,7 @@ test('Search, Watch, and Appearance fit without horizontal scroll at every narro
   await back.click()
   const directory = settingsMain.getByRole('navigation', { name: 'Settings', exact: true })
   const links = directory.getByRole('link')
-  await expect(links).toHaveCount(10)
+  await expect(links).toHaveCount(11)
   await expect(links.last().getByText('Privacy & sharing')).toBeVisible()
   await expectFits(page, 'Settings directory')
   await directory.getByRole('link', { name: 'Player controls' }).click()

@@ -6,7 +6,7 @@ describe('Settings destinations', () => {
   it('has a single address for each task, with no catch-all tabs', () => {
     const ids = SETTINGS_SECTIONS.map(section => section.id)
     expect(ids).toEqual([
-      'home', 'appearance', 'comments', 'playback', 'player', 'subtitles', 'addons', 'account', 'notifications', 'privacy',
+      'home', 'appearance', 'comments', 'extension', 'playback', 'player', 'subtitles', 'addons', 'account', 'notifications', 'privacy',
     ])
     for (const id of ids) {
       const url = new URL(settingsHref(id), 'https://ftube.fkn.app')

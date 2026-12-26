@@ -221,7 +221,8 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ...group('account', 'Settings sync', [
     ['settings-sync', 'Settings sync', 'fkn|account|devices|storage|cloud|backup|privacy|sign in to fkn'],
   ]),
-  ...group('account', 'Browser extension', [
+  ...group('extension', 'Browser extension', [
+    ['extension-status', 'FKN extension status', 'browser extension|fkn extension|connected|relay|install|get the extension'],
     ['offer-extension', 'Show tips in the header', 'extension|relay|offer|tips|features|rotate|header|connection|banner'],
     ['open-youtube-links', 'Open YouTube links in FTube', 'youtube|links|redirect|handler|open links|extension|youtube.com|www.youtube.com|m.youtube.com|browser|default'],
   ]),

@@ -2,7 +2,7 @@ import type { TargetedKeyboardEvent } from 'preact'
 import type { SettingsSectionId } from './settings-sections'
 import type { SettingsSearchItem } from './settings-search'
 
-import { ArrowUpRight, ShieldCheck } from 'lucide-react'
+import { ArrowUpRight, Puzzle, ShieldCheck } from 'lucide-react'
 import { Link } from 'wouter'
 
 import { Account, AddOns, Bell, Captions, ChevronRight, Comments, Filter, Home, Palette, Videos } from '../components/symbols'
@@ -13,6 +13,7 @@ const icons = {
   home: Home,
   appearance: Palette,
   comments: Comments,
+  extension: Puzzle,
   playback: Videos,
   player: Filter,
   subtitles: Captions,

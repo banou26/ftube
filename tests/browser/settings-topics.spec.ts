@@ -10,6 +10,8 @@ test.beforeEach(async ({ page }) => {
 
 test('old topic links open the new controls, including disclosures and the single player editor', async ({ page }) => {
   for (const [query, section, target] of [
+    ['?section=account&setting=open-youtube-links', 'extension', 'open-youtube-links'],
+    ['?section=advanced&setting=offer-extension', 'extension', 'offer-extension'],
     ['?section=customization&tab=emoji-picker&group=behavior', 'comments', 'emoji-show-search'],
     ['?section=customization&tab=player&group=menu', 'player', 'edit-player-layout'],
   ]) {

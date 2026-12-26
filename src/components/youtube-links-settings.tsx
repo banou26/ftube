@@ -11,7 +11,7 @@ import {
 import { EXTENSION_URL } from './extension-notice'
 import { Disclosure } from './settings-fields'
 
-const OPEN_WEB_SETTINGS_URL = `${FTUBE_ORIGIN}/settings?section=account&setting=open-youtube-links`
+const OPEN_WEB_SETTINGS_URL = `${FTUBE_ORIGIN}/settings?section=extension&setting=open-youtube-links`
 
 const STATE_LABELS: Record<YoutubeLinkRow['state'], string> = {
   enabled: 'Enabled',

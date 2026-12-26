@@ -26,7 +26,7 @@ test('one sidebar groups the current pages and preserves the feed selection with
   await expect(main.getByRole('tablist')).toHaveCount(0)
   await expect(nav.getByRole('heading')).toHaveText(['Browsing', 'Watching', 'Account'])
   await expect(nav.getByRole('link')).toHaveText([
-    'Home & feeds', 'Appearance', 'Comments & emoji',
+    'Home & feeds', 'Appearance', 'Comments & emoji', 'Browser extension',
     'Playback', 'Player controls', 'Subtitles', 'Add-ons',
     'Account & sync', 'Notifications', 'Privacy & sharing',
   ])
@@ -53,6 +53,12 @@ test('one sidebar groups the current pages and preserves the feed selection with
   await nav.getByRole('link', { name: 'Account & sync' }).click()
   await expect(main.getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href', '/signin')
   await expect(main.locator('[data-setting-target="settings-sync"]')).toBeVisible()
+  await expect(main.locator('[data-setting-row="open-youtube-links"]')).toHaveCount(0)
+  await expect(main.getByLabel('Show tips in the header')).toHaveCount(0)
+  await nav.getByRole('link', { name: 'Browser extension' }).click()
+  await expect(main.locator('[data-setting-row="open-youtube-links"]')).toBeVisible()
+  await expect(main.getByLabel('Show tips in the header')).toBeVisible()
+  await expect(main.locator('[data-setting-target="settings-sync"]')).toHaveCount(0)
   await nav.getByRole('link', { name: 'Privacy & sharing' }).click()
   await expect(main.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
   await expect(main.getByRole('link', { name: 'Watch history' })).toHaveAttribute('href', '/feed/history')

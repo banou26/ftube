@@ -15,7 +15,7 @@ test('is not offered on a first visit, also not in its second tab', async ({ pag
   await visitedBefore(page, 0)
   // left by the first tab, a second after it opened
   await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ extensionSeen: false })))
-  await page.goto('/settings?section=advanced')
+  await page.goto('/settings?section=extension')
   // it stands there as soon as the page knows that there is no extension
   await expect(settingsLinkOf(page)).toBeVisible()
   await expect(pillOf(page)).toHaveCount(0)
@@ -64,7 +64,7 @@ test('paints the offer on the first render once it has been seen before, for som
 
 test('offers the extension while it is absent and settings do not turn the offer off', async ({ page }) => {
   await visitedBefore(page)
-  await page.goto('/settings?section=advanced')
+  await page.goto('/settings?section=extension')
   await expect(pillOf(page)).toBeVisible()
   await expect(pillOf(page)).not.toHaveAttribute('aria-haspopup')
   await expect(settingsLinkOf(page)).toHaveAttribute('href', 'https://www.fkn.app/#why')
@@ -93,7 +93,7 @@ test('offers the extension while it is absent and settings do not turn the offer
 test('keeps the tips switch without offering to install an extension that is present', async ({ page }) => {
   await visitedBefore(page)
   await exposeExtension(page)
-  await page.goto('/settings?section=advanced')
+  await page.goto('/settings?section=extension')
   await expect(page.getByText('FKN extension connected')).toBeVisible()
   await expect(pillOf(page)).toHaveCount(0)
   await expect(toggleOf(page)).toBeChecked()
@@ -301,7 +301,7 @@ test('header tips respect reduced motion, the header switch and phone space with
   await exposeExtension(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.clock.install()
-  await page.goto('/settings?section=account')
+  await page.goto('/settings?section=extension')
   await expect(playerTip(page)).toBeVisible({ timeout: 30_000 })
   await expect(playerTip(page)).toHaveCSS('animation-name', 'none')
   await page.clock.fastForward(46_000)
