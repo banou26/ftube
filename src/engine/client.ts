@@ -1,6 +1,7 @@
 import type { FrameApi, FrameMethod, PlaybackSession } from '../frame/protocol'
 
 import { FRAME_METHODS } from '../frame/protocol'
+import { onlyReloadHelps } from '../warm-code'
 import { startAgentHost } from './agent-host'
 import { lineIsToBlame, noteLine } from './line'
 import { abortPlatformEgress, openPlatform, startPlatform } from './platform'
@@ -236,6 +237,7 @@ export const startEngine = (options?: { deferAgent?: boolean, warmAgent?: boolea
         if (generation !== engineGeneration) return
         const message = error instanceof Error ? error.message : String(error)
         if (isTransientLoadError(message)) {
+          if (retryCount > 0) void onlyReloadHelps()
           scheduleRetry()
           return
         }

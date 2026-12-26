@@ -24,7 +24,7 @@ export const lineIsGone = () => lineWasGone() && heardAt < goneAt
  */
 export const lineAnswers = async (patienceMs = 10_000) => {
   const askedAt = Date.now()
-  if (askedAt - heardAt < 1_000) return true
+  if (!lineIsGone() && askedAt - heardAt < 1_000) return true
   const answered = navigator.onLine !== false
     // The service worker answers no HEAD. Without credentials it has a connection of its own in Chromium, which nothing else that
     // loads holds up: the longest answer over 400 kbit/s took 8 s there, and 58 s with them (measured 2026-12-25).

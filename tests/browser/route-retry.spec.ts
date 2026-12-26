@@ -33,6 +33,12 @@ const expectSearchPage = async (page: Page, sameDocument = true) => {
 // the app asks its own address whether the connection is back once a retry failed
 const isProbe = (url: URL) => url.pathname === '/'
 
+/* A line that goes behind the router: requests fail, and the browser still says that it is online. */
+const lineGone = async (page: Page) => {
+  await page.route(isProbe, route => route.request().method() === 'HEAD' ? route.abort('internetdisconnected') : route.fallback())
+  return () => page.unroute(isProbe)
+}
+
 test('a page whose code failed to download says so in one line and loads on Try again', async ({ page }) => {
   await page.route(SEARCH_CODE, route => route.abort('internetdisconnected'), { times: 1 })
   await openSettings(page)
@@ -112,6 +118,22 @@ test('a page whose code failed to download while offline loads once the browser 
   await expectSearchPage(page)
 })
 
+// a second download that fails would have the page reload
+test('a page whose code failed to download while offline waits for a connection that is still settling', async ({ page, context }) => {
+  await openSettings(page)
+  await context.setOffline(true)
+  await search(page)
+  const line = page.getByRole('alert').locator('p')
+  await expect(line).toHaveText(OFFLINE_LINE, { timeout: 30_000 })
+
+  const settles = await lineGone(page)
+  await context.setOffline(false)
+  await page.waitForTimeout(2_000)
+  await expect(line).toHaveText(OFFLINE_LINE)
+  await settles()
+  await expectSearchPage(page)
+})
+
 test('a connection that comes back as the line shows still loads the page', async ({ page }) => {
   await page.route(SEARCH_CODE, route => route.abort('internetdisconnected'), { times: 1 })
   await openSettings(page)
@@ -141,28 +163,50 @@ test('the line stops saying offline once the browser is back online while the do
   await expect(line).toHaveText(FAILED_LINE)
 })
 
-// Chrome downloads a failed page again on Try again, so this keeps the download failing as Firefox and WebKit do
-test('a Try again that fails keeps Try again while the app\'s address does not answer, and becomes a Reload that works once it does', async ({ page }) => {
+test('a page whose code failed over a line that went unseen by the browser says so, and loads once the line is back', async ({ page }) => {
   await page.route(SEARCH_CODE, route => route.abort('internetdisconnected'))
   await openSettings(page)
-  await page.route(isProbe, route => route.request().method() === 'HEAD' ? route.abort('internetdisconnected') : route.fallback())
+  const comesBack = await lineGone(page)
+  await search(page)
+  await expect(page.getByRole('alert').locator('p')).toHaveText(OFFLINE_LINE, { timeout: 30_000 })
+  expect(await page.evaluate(() => navigator.onLine)).toBe(true)
+
+  await page.unroute(SEARCH_CODE)
+  await comesBack()
+  await expectSearchPage(page)
+})
+
+// Chrome 159 downloads a failed page again, so these keep the download failing as Firefox and Safari do
+test('a Try again that fails over a line that answers becomes a Reload that works', async ({ page }) => {
+  await page.route(SEARCH_CODE, route => route.abort('internetdisconnected'))
+  await openSettings(page)
   await search(page)
   const alert = page.getByRole('alert')
   const tryAgain = alert.getByRole('button', { name: 'Try again' })
-  const probeFailed = page.waitForEvent('requestfailed', request => request.method() === 'HEAD')
   await tryAgain.click({ timeout: 30_000 })
-  await probeFailed
-  // long enough for an answer to have turned the button
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 500)))
-  await expect(tryAgain).toBeVisible()
-  await expect(alert.getByRole('button', { name: 'Reload' })).toHaveCount(0)
-
-  // the same retry once the app's address answers
-  await page.unroute(isProbe)
-  await tryAgain.click()
   await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible()
   await expect(tryAgain).toHaveCount(0)
   await page.unroute(SEARCH_CODE)
   await alert.getByRole('button', { name: 'Reload' }).click()
+  await expectSearchPage(page, false)
+})
+
+test('a page whose code stays lost once the line is back reloads by itself, and not while the line is gone', async ({ page }) => {
+  let reloaded = false
+  await page.route(SEARCH_CODE, route => reloaded ? route.fallback() : route.abort('internetdisconnected'))
+  await openSettings(page)
+  page.on('request', (request) => { reloaded ||= request.isNavigationRequest() && request.frame() === page.mainFrame() })
+  const comesBack = await lineGone(page)
+  await search(page)
+  const alert = page.getByRole('alert')
+  const tryAgain = alert.getByRole('button', { name: 'Try again' })
+  await expect(alert.locator('p')).toHaveText(OFFLINE_LINE, { timeout: 30_000 })
+  await tryAgain.click()
+  // longer than the page takes to ask for the line twice
+  await page.waitForTimeout(7_000)
+  await expect(tryAgain).toBeVisible()
+  expect(reloaded).toBe(false)
+
+  await comesBack()
   await expectSearchPage(page, false)
 })

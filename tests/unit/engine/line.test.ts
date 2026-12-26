@@ -56,12 +56,19 @@ it('was gone for 30 s after a no, and is so no longer once something comes over 
 })
 
 it('counts as gone for a moment after the browser says that it is back', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
   const browser = new EventTarget()
   vi.stubGlobal('addEventListener', browser.addEventListener.bind(browser))
-  const { lineWasGone } = await import('../../../src/engine/line')
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
+  const { lineAnswers, lineWasGone, noteLine } = await import('../../../src/engine/line')
+  noteLine()
+  expect(await lineAnswers()).toBe(true)
   expect(lineWasGone()).toBe(false)
+  vi.setSystemTime(Date.now() + 500)
   browser.dispatchEvent(new Event('online'))
   expect(lineWasGone()).toBe(true)
+  // what came before that says nothing of it
+  expect(await lineAnswers()).toBe(false)
 })
 
 it('has a file asked for again until it comes, after an error and after silence, and fails for one that it did not lose', async () => {

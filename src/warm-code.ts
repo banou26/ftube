@@ -1,3 +1,6 @@
+import { lineAnswers, lineWasGone } from './engine/line'
+import { startupTiming } from './perf'
+
 let waiting: string[] = []
 
 const warm = () => {
@@ -36,13 +39,26 @@ export const warmLazyCode = (hrefs: readonly string[], retryMs = 30_000) => {
 }
 
 /**
- * Reloads the page once every file `warmLazyCode` still waits for was fetched again. WebKit hands a module whose
- * modulepreload link failed (Vite adds one with each import) on to the next document from its memory cache, so a plain
- * reload fails that page once more; a fetch of the file that works replaces it (measured 2026-11-11, WebKit 26.5).
+ * Reloads the page once every file it starts with, and every one `warmLazyCode` still waits for, was fetched again. WebKit
+ * hands a module whose modulepreload link failed on to the next document from its memory cache, so a plain reload fails
+ * that page once more; a fetch of the file that works replaces it (measured 2026-11-11, WebKit 26.5).
  */
 export const reloadPage = async () => {
-  await warm()
+  const preloads = [...document.querySelectorAll<HTMLLinkElement>('link[rel=modulepreload]')]
+  await Promise.all([warm(), ...preloads.map(({ href }) => fetch(href).catch(() => {}))])
   location.reload()
+}
+
+/**
+ * For a file of code that failed more than once: whether only a reload brings it. Firefox, Safari and Chromium 149 never ask again
+ * for one that failed, Chrome 159 does (measured 2026-12-26). Where the line was gone until now and nothing has played yet, the
+ * page reloads by itself.
+ */
+export const onlyReloadHelps = async () => {
+  const wasGone = lineWasGone()
+  if (!await lineAnswers()) return false
+  if (wasGone && startupTiming('first-frame') === undefined) void reloadPage()
+  return true
 }
 
 /** The files the build listed in the app's `index.html` for `warmLazyCode`; none under the dev server. */

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { reloadPage, warmLazyCode } from '../../src/warm-code'
+import { onlyReloadHelps, reloadPage, warmLazyCode } from '../../src/warm-code'
 
 type Link = { rel?: string, crossOrigin?: string, href?: string }
 
@@ -45,7 +45,7 @@ beforeEach(() => {
   reloads = 0
   online = undefined
   requests = []
-  vi.stubGlobal('document', { createElement: () => ({}), head: { append: (link: Link) => links.push(link) } })
+  vi.stubGlobal('document', { createElement: () => ({}), head: { append: (link: Link) => links.push(link) }, querySelectorAll: () => links })
   vi.stubGlobal('location', { reload: () => reloads++ })
   vi.stubGlobal('addEventListener', (type: string, listener: () => void) => {
     if (type === 'online') online = listener
@@ -127,20 +127,52 @@ describe('warmLazyCode', () => {
 })
 
 describe('reloadPage', () => {
-  it('fetches every file still waiting again, and reloads only once each fetch settled', async () => {
-    warmLazyCode(['/assets/search-a.js', '/assets/watch-b.js', '/assets/privacy-c.js'])
-    answer('/assets/search-a.js', 200)
+  it('fetches every file still waiting and every one the page starts with, and reloads only once each fetch settled', async () => {
+    links = [{ href: '/assets/frame-d.js' }]
+    warmLazyCode(['/assets/watch-b.js', '/assets/privacy-c.js'])
     answer('/assets/privacy-c.js', 404)
     failAll()
     await settle()
 
     const reloaded = reloadPage()
-    expect(fetched().slice(3)).toEqual(['/assets/watch-b.js'])
+    expect(fetched().slice(2)).toEqual(['/assets/watch-b.js', '/assets/frame-d.js'])
+    answer('/assets/watch-b.js', 200)
     await settle()
     expect(reloads).toBe(0)
 
-    answer('/assets/watch-b.js', 200)
+    failAll()
     await reloaded
+    expect(reloads).toBe(1)
+  })
+})
+
+describe('a file of code that failed again', () => {
+  const asked = async (line: 'answers' | 'is gone') => {
+    const helps = onlyReloadHelps()
+    if (line === 'is gone') failAll()
+    else if (waitingFor('/').length) answer('/', 200)
+    return helps
+  }
+
+  afterEach(() => { performance.clearMarks() })
+
+  it('needs a reload once the line answers, which the page does by itself where the line was gone and nothing has played', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    expect(await asked('answers')).toBe(true)
+    expect(reloads).toBe(0)
+
+    vi.setSystemTime(Date.now() + 5_000)
+    expect(await asked('is gone')).toBe(false)
+    expect(reloads).toBe(0)
+
+    performance.mark('yt:first-frame')
+    expect(await asked('answers')).toBe(true)
+    await settle()
+    expect(reloads).toBe(0)
+
+    performance.clearMarks()
+    expect(await asked('answers')).toBe(true)
+    await settle()
     expect(reloads).toBe(1)
   })
 })
