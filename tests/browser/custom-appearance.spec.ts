@@ -264,7 +264,7 @@ test('adapts settings accent preview player to light, dark, and live device colo
   await custom.getByRole('button', { name: 'Reset custom appearance' }).click()
 })
 
-test('refreshes the browser favicon immediately when picking a custom theme accent', async ({ page }) => {
+test('refreshes the browser favicon immediately when picking a custom theme accent', async ({ page, browserName }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
@@ -281,9 +281,7 @@ test('refreshes the browser favicon immediately when picking a custom theme acce
     })
     const href = document.querySelector('link[rel="icon"][type="image/svg+xml"]')!.getAttribute('href')!
     const scratch = document.createElement('div')
-    scratch.innerHTML = href.startsWith('data:')
-      ? decodeURIComponent(href.slice(href.indexOf(',') + 1))
-      : await fetch(href).then(r => r.text())
+    scratch.innerHTML = await fetch(href).then(r => r.text())
     document.body.append(scratch)
     const tab = readMark(scratch)
     scratch.remove()
@@ -299,20 +297,19 @@ test('refreshes the browser favicon immediately when picking a custom theme acce
   // the icons that a phone cuts its own shape out of, with how solid their corner is, from 0 to 255
   const readFullIcons = () => page.evaluate(async () => {
     const link = (rel: string) => document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`)!.href
-    const { icons } = await fetch(link('manifest')).then(r => r.json()) as { icons: { src: string, purpose: string }[] }
-    const maskable = icons.filter(icon => icon.purpose === 'maskable').map(icon => new URL(icon.src, location.origin).href)
-    return Promise.all([link('apple-touch-icon'), ...maskable].map(async (src) => {
+    const { icons } = await fetch(link('manifest')).then(r => r.json()) as { icons: { src: string, sizes: string, purpose: string }[] }
+    const maskable = icons.filter(icon => icon.purpose === 'maskable').map(icon => ({ sizes: icon.sizes, src: new URL(icon.src, location.origin).href }))
+    return Promise.all([{ sizes: undefined, src: link('apple-touch-icon') }, ...maskable].map(async ({ sizes, src }) => {
       const image = new Image()
       image.src = src
       await image.decode()
       const context = document.createElement('canvas').getContext('2d')!
       context.drawImage(image, 0, 0)
-      return { size: image.naturalWidth, corner: context.getImageData(0, 0, 1, 1).data[3] }
+      return { sizes, corner: context.getImageData(0, 0, 1, 1).data[3] }
     }))
   })
-  const FULL_ICONS = [{ size: 180, corner: 255 }, { size: 512, corner: 255 }]
   const appleIcon = page.locator('link[rel="apple-touch-icon"]')
-  await expect.poll(readFullIcons).toEqual(FULL_ICONS)
+  await expect.poll(readFullIcons).toEqual([{ corner: 255 }, { sizes: '512x512', corner: 255 }])
 
   // With no custom color, only the default icon differs between a dark page and the browser's tab.
   await openWebAppIcon(custom)
@@ -324,8 +321,9 @@ test('refreshes the browser favicon immediately when picking a custom theme acce
     else expect(marks.tab, `${iconLabel} tab vs header`).toEqual(marks.header)
     expect(marks.badge, `${iconLabel} leaves the page's own colors`).toEqual({ color: BLACK, bg: YELLOW })
   }
-  await expect(appleIcon).toHaveAttribute('href', /^data:image\/png/)
-  await expect.poll(readFullIcons).toEqual(FULL_ICONS)
+  await expect(appleIcon).toHaveAttribute('href', browserName === 'chromium' ? /^data:image\/png/ : /^data:image\/svg/)
+  // a drawing, but for a browser that installs the app, which needs a picture
+  await expect.poll(readFullIcons).toEqual([{ corner: 255 }, { sizes: browserName === 'chromium' ? '512x512' : 'any', corner: 255 }])
 
   await custom.getByRole('button', { name: 'Ocean', exact: true }).click()
   for (const mode of ['Dark', 'Light'] as const) {
@@ -339,14 +337,15 @@ test('refreshes the browser favicon immediately when picking a custom theme acce
 
   await page.getByRole('button', { name: 'Dark', exact: true }).click()
   await custom.getByRole('button', { name: 'Emerald', exact: true }).click()
-  await expect(svgIcon).toHaveAttribute('href', /data:image\/svg\+xml.*%2310b981/i)
+  const drawing = async () => atob((await svgIcon.getAttribute('href'))!.split(',')[1] ?? '')
+  await expect.poll(drawing).toContain('#10b981')
   await expect(fallbackIcon).not.toHaveAttribute('href', '/favicon.ico')
   const emerald = await readMarks()
   expect(emerald.tab).toEqual(emerald.header)
 
   const hexInput = custom.getByLabel('Custom primary color hex')
   await hexInput.fill('#2563eb')
-  await expect(svgIcon).toHaveAttribute('href', /data:image\/svg\+xml.*%232563eb/i)
+  await expect.poll(drawing).toContain('#2563eb')
 
   for (const iconLabel of ['Dark icon', 'Light icon', 'Default icon'] as const) {
     await custom.getByRole('button', { name: iconLabel, exact: true }).click()

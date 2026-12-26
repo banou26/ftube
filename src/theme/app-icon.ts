@@ -73,8 +73,9 @@ export const buildAppIconSvg = (id: AppIconId, themeColor?: string, mode?: Theme
 </svg>
 `
 
+/** In base64, the only kind that Firefox for Android decodes in a manifest (its DataUriIconLoader, 2026-12-26). */
 export const buildAppIconDataUri = (id: AppIconId, themeColor?: string, mode?: ThemeMode, full?: boolean): string =>
-  `data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildAppIconSvg(id, themeColor, mode, full))}`
+  `data:image/svg+xml;base64,${btoa(buildAppIconSvg(id, themeColor, mode, full))}`
 
 let activeManifestBlobUrl: string | undefined
 let activeIconVersion = 0
@@ -175,27 +176,27 @@ export const applyAppIcon = (
 
   const normalizedCustom = normalizeHexColor(customThemeColor)
   const palette = normalizedCustom ? generateThemePalette(normalizedCustom, mode) : undefined
-  const dataUri = buildAppIconDataUri(iconId, normalizedCustom, mode)
+  const iconUri = buildAppIconDataUri(iconId, normalizedCustom, mode)
+  const fullUri = buildAppIconDataUri(iconId, normalizedCustom, mode, true)
   const bgColor = palette?.['--bg-base'] ?? (mode === 'light' ? '#f9f9f9' : '#0f0f0f')
-  const svgIcon: ManifestIcon = { src: dataUri, sizes: 'any', type: 'image/svg+xml', purpose: 'any' }
+  const svg = (src: string, purpose: string): ManifestIcon => ({ src, sizes: 'any', type: 'image/svg+xml', purpose })
 
-  replaceHeadLink('link[rel="icon"][type="image/svg+xml"]', { rel: 'icon', type: 'image/svg+xml', href: dataUri })
-  replaceHeadLink('link[rel="icon"]:not([type="image/svg+xml"])', { rel: 'icon', sizes: 'any', href: dataUri })
-  updateManifestLink(manifestLink, bgColor, [svgIcon])
+  replaceHeadLink('link[rel="icon"][type="image/svg+xml"]', { rel: 'icon', type: 'image/svg+xml', href: iconUri })
+  replaceHeadLink('link[rel="icon"]:not([type="image/svg+xml"])', { rel: 'icon', sizes: 'any', href: iconUri })
+  replaceHeadLink('link[rel="apple-touch-icon"]', { rel: 'apple-touch-icon', href: fullUri })
+  updateManifestLink(manifestLink, bgColor, [svg(iconUri, 'any'), svg(fullUri, 'maskable')])
 
-  if (typeof Image !== 'function') return
-  void Promise.all([dataUri, buildAppIconDataUri(iconId, normalizedCustom, mode, true)].map(loadImage)).then(([image, full]) => {
+  // Chrome on Android installs no SVG from a data: address, and an iPhone before iOS 26 puts none on its Home Screen, so these
+  // get PNGs. The others must not: LibreWolf and its kin ask the person first when a page reads a canvas (2026-12-26).
+  if (!('onbeforeinstallprompt' in globalThis) && !('standalone' in navigator)) return
+  void Promise.all([iconUri, fullUri].map(loadImage)).then(([image, full]) => {
     if (version !== activeIconVersion || !image || !full) return
-    const png32 = renderIconPng(image, 32)
-    if (png32) {
-      replaceHeadLink('link[rel="icon"]:not([type="image/svg+xml"])', { rel: 'icon', sizes: '32x32', type: 'image/png', href: png32 })
-    }
-    const applePng = renderIconPng(full, 180)
-    if (applePng) replaceHeadLink('link[rel="apple-touch-icon"]', { rel: 'apple-touch-icon', href: applePng })
+    const touchIcon = renderIconPng(full, 180)
+    if (touchIcon) replaceHeadLink('link[rel="apple-touch-icon"]', { rel: 'apple-touch-icon', href: touchIcon })
     const icons = ([[image, 192, 'any'], [image, 512, 'any'], [full, 512, 'maskable']] as const).flatMap(([from, size, purpose]) => {
       const src = renderIconPng(from, size)
       return src ? [{ src, sizes: `${size}x${size}`, type: 'image/png', purpose }] : []
     })
-    updateManifestLink(manifestLink, bgColor, [...icons, svgIcon])
+    updateManifestLink(manifestLink, bgColor, [...icons, svg(iconUri, 'any')])
   }).catch(() => {})
 }
