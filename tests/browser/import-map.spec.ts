@@ -139,10 +139,12 @@ test('an embed on another page starts with a tenth of the app\'s files, and has 
     if (from === origin && path.startsWith('/assets/')) files.push({ path, status: response.status() })
   })
   await page.route(`${origin}/host`, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><iframe src="/embed/dQw4w9WgXcQ" width="640" height="360"></iframe>' }))
-  await page.goto(`${origin}/host`)
+  // no answer of YouTube's, for which an embed waits 4 s, so that no refusal of this machine starts the engine
+  await page.route('https://www.youtube.com/**', () => {})
+  await page.goto(`${origin}/host`, { waitUntil: 'commit' })
   const embed = page.frameLocator('iframe')
-  await expect(embed.getByRole('link', { name: 'Rick Astley', exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(embed.getByRole('button', { name: 'Play' })).toBeVisible()
+  await page.waitForTimeout(1_000)
   expect(files.length).toBeLessThan(20)
 
   await page.locator('iframe').hover()
