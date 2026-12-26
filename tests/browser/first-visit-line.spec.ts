@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test'
 
-import { startBuildServer } from './built-server'
+import { readFileSync } from 'node:fs'
+
+import { BUILD, startBuildServer } from './built-server'
 import { holdAnswers, releaseAnswer } from './mock-channel'
 import { installEngineHook } from './mock-engine'
 import { expect, test } from './test'
@@ -53,6 +55,8 @@ const watchSite = async (page: Page, held?: string | RegExp) => {
 const FKN_PAGE = 'https://fkn.app/api**'
 // a search's own request, and the page through which it is asked again
 const SEARCH_ANSWER = /^https:\/\/(www\.youtube\.com\/youtubei\/v1\/search|fkn\.app\/api)/
+// the page's own file: every page starts with the icon, whose file has the same name
+const searchCode = () => origin + /id="lazy-code">.*?"(\/assets\/search-[\w-]+\.js)"/.exec(readFileSync(`${BUILD}index.html`, 'utf8'))![1]
 
 // longer than any page took to fetch the rest of the app
 const FETCHED_BY_MS = 6_000
@@ -105,7 +109,7 @@ test('a video plays by itself once the line is back, where it went before the co
   await expect.poll(() => page.locator('[data-player-root] video').evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(1)
 })
 
-for (const [what, held] of [['answer', () => SEARCH_ANSWER], ['code', () => `${origin}/assets/search-*.js`]] as const) {
+for (const [what, held] of [['answer', () => SEARCH_ANSWER], ['code', searchCode]] as const) {
   test(`nothing is fetched ahead until a search has its ${what}`, async ({ page }) => {
     test.setTimeout(240_000)
     const { asked, arrive } = await watchSite(page, held())
