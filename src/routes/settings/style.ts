@@ -60,6 +60,7 @@ export const settingsStyle = css`
     color: var(--text-primary);
     border: 0;
     padding: 0;
+    text-overflow: ellipsis;
   }
   .settings-search input::placeholder { opacity: 1; color: var(--text-secondary); }
   .settings-search input::-webkit-search-cancel-button { display: none; }

@@ -53,7 +53,11 @@ const style = css`
   }
 
   /* the last place is the button's of a party's chat (party-chat.tsx) */
-  html:has([data-party-chat-root]) & { padding-right: calc(5.6rem + env(safe-area-inset-right, 0px)); }
+  html:has([data-party-chat-root]) & {
+    padding-right: calc(min(5.6rem, 100vw / 6) + env(safe-area-inset-right, 0px));
+
+    a, button { font-size: min(1.1rem, 4.6vw); }
+  }
 
   :is(a, button):hover .symbol { background: var(--bg-hover); }
   :is(a, button):focus-visible { outline: 2px solid var(--accent-focus); outline-offset: -2px; }

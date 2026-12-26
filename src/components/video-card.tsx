@@ -540,6 +540,12 @@ const style = css`
     margin-left: 1.2rem;
   }
 
+  /* a phone with the browser's text at double size: a title beside the picture is cut to a few letters */
+  @media (max-width: 15em) {
+    .details > .avatar { display: none; }
+    .text { margin-left: 0; }
+  }
+
   .title {
     margin: 0 0 0.4rem;
     font-family: var(--feed-font-family, inherit);

@@ -82,7 +82,7 @@ const style = css`
       bottom: 0;
       flex-direction: column;
       gap: 0.2rem;
-      width: calc(5.6rem + env(safe-area-inset-right, 0px));
+      width: calc(min(5.6rem, 100vw / 6) + env(safe-area-inset-right, 0px));
       height: var(--phone-bar-height);
       padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) 0;
       border: 0;
@@ -90,7 +90,7 @@ const style = css`
       background: none;
       box-shadow: none;
       color: var(--text-secondary);
-      font-size: 1.1rem;
+      font-size: min(1.1rem, 4.6vw);
       font-weight: 500;
       line-height: 1.4rem;
     }

@@ -5,11 +5,12 @@ import { expect, hideFknNotice, test } from './test'
 
 /** An engine without videos for Home, which then shows a row of Explore for each topic, and with one channel for every search. */
 const answer = (page: Page) => installEngineHook(page, () => {
-  const videos = ['Rye', 'Oats'].map(title => ({ id: `${title}-bread`, title, durationSeconds: 300, badges: [] }))
+  const videos = ['Rye', 'Oats'].map(title => ({ id: `${title}-bread`, title, durationSeconds: 300, badges: [], channel: { id: 'UCbakers', name: 'The Bakers' } }))
   return {
     call: ({ method, args, next }) => {
       switch (method) {
         case 'session': return { signedIn: false, accounts: [] }
+        case 'channelPicture': return undefined
         case 'home': return { items: [], shorts: [], playlists: [], newsShelves: [], chips: [] }
         case 'hashtag': return { tag: 'technology', title: '#technology', tab: 'ALL', availableTabs: ['ALL'], items: videos }
         case 'channel': return {
@@ -34,18 +35,21 @@ for (const width of [320, 390]) {
     await answer(page)
     const browser = await page.context().newCDPSession(page)
     await browser.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
-    const fits = async () => {
-      await expect(page.locator('html')).toHaveCSS('font-size', '20px')
-      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-      const words = await page.locator('[data-phone-bar] :is(a, button)').evaluateAll(all => all.map((one) => {
+    const barFits = async (...more: string[]) => {
+      const words = await page.locator('[data-phone-bar] :is(a, button), [data-party-chat-root] .bar-label').evaluateAll(all => all.map((one) => {
         const range = document.createRange()
         range.selectNodeContents(one.lastChild!)
         const { left, right } = range.getBoundingClientRect()
         return { text: range.toString(), left, right }
-      }))
-      expect(words.map(({ text }) => text)).toEqual(['Home', 'Shorts', 'Search', 'Subs', 'Library'])
+      }).sort((one, other) => one.left - other.left))
+      expect(words.map(({ text }) => text)).toEqual(['Home', 'Shorts', 'Search', 'Subs', 'Library', ...more])
       for (const [index, { left }] of words.entries()) expect(left).toBeGreaterThan(words[index - 1]?.right ?? 0)
       expect(words.at(-1)!.right).toBeLessThan(width)
+    }
+    const fits = async () => {
+      await expect(page.locator('html')).toHaveCSS('font-size', '20px')
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      await barFits()
     }
 
     await page.goto('/')
@@ -55,10 +59,14 @@ for (const width of [320, 390]) {
     }
     await expect(page.getByRole('button', { name: 'Import from YouTube' })).toBeVisible()
     await fits()
+    const share = await page.getByRole('region', { name: 'Technology', exact: true }).locator('article').first()
+      .evaluate(card => card.querySelector('.title')!.clientWidth / card.clientWidth)
+    expect(share, 'the title\'s share of its card').toBeGreaterThan(0.5)
 
     await page.goto('/results?search_query=bread')
     await expect(page.getByRole('button', { name: 'Add to group' })).toBeVisible({ timeout: 30_000 })
     await fits()
+    await expect(page.locator('.filter-chip').nth(1)).toBeInViewport({ ratio: 1 })
 
     await page.goto('/settings?section=appearance')
     await expect(page.getByRole('textbox', { name: 'Custom primary color hex' })).toBeVisible({ timeout: 30_000 })
@@ -70,5 +78,14 @@ for (const width of [320, 390]) {
     await page.goto('/settings?section=feed')
     await expect(page.getByRole('heading', { name: 'Recommendations' })).toBeVisible({ timeout: 30_000 })
     await fits()
+
+    // in a party the bar has a sixth word
+    await page.goto('/privacy')
+    await page.evaluate(async (path) => {
+      const { mountPartyOverScreenHarness } = await import(path) as typeof import('./fixtures/party-over-screen-harness')
+      await mountPartyOverScreenHarness()
+    }, '/tests/browser/fixtures/party-over-screen-harness.tsx')
+    await expect(page.locator('[data-party-chat-root] .bar-label')).toBeVisible()
+    await barFits('Chat')
   })
 }

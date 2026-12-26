@@ -116,6 +116,12 @@ const style = css`
     .filter-toggle, .filter-clear { width: 3.6rem; padding: 0; }
     .filter-clear span { display: none; }
   }
+
+  /* a phone with the browser's text at double size: the buttons alone fill the row */
+  @media (max-width: 15em) {
+    .toolbar { flex-wrap: wrap; }
+    .filter-chips { order: 1; flex-basis: 100%; }
+  }
 `
 
 const sheet = css`
