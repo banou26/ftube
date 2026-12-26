@@ -9,7 +9,7 @@ import type { VideoCardData } from '../components/video-card'
 
 import { css } from '@emotion/react'
 import { Flag, FolderPlus, Sparkles } from 'lucide-react'
-import { lazy, Suspense } from 'preact/compat'
+import { Suspense } from 'preact/compat'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -26,9 +26,10 @@ import { AvatarStack, BylineNames, CollaboratorsButton } from '../components/byl
 import { ChatReplay, ChatReplayTeaser } from '../components/chat-replay'
 import { CreatorLink } from '../components/creator-link'
 import { DataFailure } from '../components/data-failure'
-import { useRetryWhenOnline } from '../components/ui/error-boundary'
+import { ErrorBoundary, useRetryWhenOnline } from '../components/ui/error-boundary'
 import DescriptionBox from '../components/description-box'
 import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
+import { lazyRoute } from '../components/lazy-route'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { OpenOriginalOnceButton } from '../components/open-original-once'
@@ -79,7 +80,7 @@ import { useFollows } from '../subscriptions/follows'
 import { resolveWatchBackdropLayers } from '../theme/background'
 import { useBackgroundImage } from '../theme/background-storage'
 
-const Comments = lazy(() => import('../components/comments'))
+const Comments = lazyRoute(() => import('../components/comments'))
 
 // youtube.com's one column, from 999 px down, which also opens the chat replay and chapters under the player
 const ONE_COLUMN = '(max-width: 999px)'
@@ -2150,15 +2151,16 @@ const WatchPage = () => {
         <div className='comments-slot' ref={commentsSlotRef}>
           {!oneColumn && commentsReady && !watchFetching && watch && !watch.commentsHidden
             ? (
-              <Suspense fallback={null}>
-                <Comments
-                  key={`comments:${videoId}`}
-                  videoId={videoId}
-                  commentCountText={watch.commentCountText}
-                  extraCustomEmojis={chatEmojis.videoId === videoId ? chatEmojis.items : undefined}
-                  onEndReached={setCommentsEnded}
-                />
-              </Suspense>
+              <ErrorBoundary key={`comments:${videoId}`}>
+                <Suspense fallback={null}>
+                  <Comments
+                    videoId={videoId}
+                    commentCountText={watch.commentCountText}
+                    extraCustomEmojis={chatEmojis.videoId === videoId ? chatEmojis.items : undefined}
+                    onEndReached={setCommentsEnded}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             )
             : undefined}
         </div>
@@ -2234,15 +2236,17 @@ const WatchPage = () => {
       {sharing ? <ShareDialog videoId={videoId} title={watch?.title ?? undefined} list={listId} isLive={watch?.isLive === true} onClose={() => setSharing(false)} /> : undefined}
       {sheetOpen && watch && (
         <Dialog title='Comments' onClose={closeComments} bottomSheet>
-          <Suspense fallback={<p role='status'>Loading comments…</p>}>
-            <Comments
-              variant='compact'
-              videoId={videoId}
-              commentCountText={watch.commentCountText}
-              extraCustomEmojis={chatEmojis.videoId === videoId ? chatEmojis.items : undefined}
-              onClose={closeComments}
-            />
-          </Suspense>
+          <ErrorBoundary>
+            <Suspense fallback={<p role='status'>Loading comments…</p>}>
+              <Comments
+                variant='compact'
+                videoId={videoId}
+                commentCountText={watch.commentCountText}
+                extraCustomEmojis={chatEmojis.videoId === videoId ? chatEmojis.items : undefined}
+                onClose={closeComments}
+              />
+            </Suspense>
+          </ErrorBoundary>
         </Dialog>
       )}
       {saving ? <SaveDialog includeWatchLater={false} videoId={videoId} onClose={() => setSaving(false)} /> : undefined}

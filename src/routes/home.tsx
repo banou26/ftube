@@ -4,12 +4,13 @@ import type { HomePreferences, HomeTag } from '../feeds/home-tags'
 import type { HomeFeedPage } from './home-feed'
 
 import { css } from '@emotion/react'
-import { lazy, Suspense } from 'preact/compat'
+import { Suspense } from 'preact/compat'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link } from 'wouter'
 
 import { chipStyle, pillStyle } from '../components/ui/choice-styles'
+import { LateDialog } from '../components/ui/late-dialog'
 import { ChevronLeft, ChevronRight, Filter, Search } from '../components/symbols'
 import { PlaylistCard } from '../components/playlist-card'
 import { HomeTopicRow } from '../components/home-topic-row'
@@ -85,8 +86,8 @@ const collectHomeNews = (pages: readonly HomeFeedPage[]) => {
   }
 }
 
-const HomeEditor = lazy(() => import('../components/home-editor'))
-const Subscriptions = lazy(() => import('./feed-subscriptions').then(module => ({ default: module.HomeSubscriptionsFeed })))
+const HomeEditor = lazyRoute(() => import('../components/home-editor'))
+const Subscriptions = lazyRoute(() => import('./feed-subscriptions').then(module => ({ default: module.HomeSubscriptionsFeed })))
 const ExploreRows = lazyRoute(() => import('./explore').then(module => ({ default: module.ExploreRows })))
 
 const HOME_FEED_QUERY = gql(`
@@ -701,7 +702,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
         )
         : undefined}
       {editing && (
-        <Suspense fallback={null}>
+        <LateDialog title='Personalized feed' onClose={closeEditor}>
           <HomeEditor
             settings={feedSettings}
             groups={groups}
@@ -710,7 +711,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
             onClose={closeEditor}
             onSave={save}
           />
-        </Suspense>
+        </LateDialog>
       )}
       {all && hasFeedContent && !feedSettings.hide.homeMissed && <HomeMissedShelf videos={[...visibleItems, ...uploads.videos.filter(video => video !== undefined), ...visibleShorts]} />}
       {showSubscriptions

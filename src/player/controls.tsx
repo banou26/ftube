@@ -3,7 +3,7 @@ import type shaka from 'shaka-player/dist/shaka-player.dash-es2021'
 
 import { css } from '@emotion/react'
 import { Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Headphones, Languages, LayoutPanelTop, Maximize, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Radio, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, X } from 'lucide-react'
-import { createPortal, lazy, Suspense } from 'preact/compat'
+import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import type { AudioTrack, CaptionPick, CaptionTrack, Storyboard, TranslationLanguage } from '../frame/protocol'
@@ -26,8 +26,10 @@ import { formatClockSeconds } from '../downloads/trim'
 import { captionControlCopy, captionLabel } from '../frame/captions'
 import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
 
+import { lazyRoute } from '../components/lazy-route'
 import { CONTROL_ICONS, MENU_ICONS, MENU_LABELS, QUALITY_ICONS } from '../components/player-control-icons'
 import { useBackCloses } from '../components/ui/back-closes'
+import { LateDialog } from '../components/ui/late-dialog'
 import { MenuItem, Popup, useDismiss } from '../components/ui/popup'
 import { DEFAULT_SETTINGS, getSettings, updateSettings, useSettings } from '../settings'
 import { liveActivityBroadcastLabel } from '../social/live-activity'
@@ -59,7 +61,7 @@ import { VolumeControl } from './volume-control'
 import { WatchOnFTube } from './watch-on-ftube'
 
 // Keep the editor off the normal playback path.
-const LayoutEditor = lazy(() => import('../components/player-layout-editor').then(module => ({ default: module.PlayerLayoutEditor })))
+const LayoutEditor = lazyRoute(() => import('../components/player-layout-editor').then(module => ({ default: module.PlayerLayoutEditor })))
 
 // A picker can be reached from a menu page or from its own bar button.
 // Keep that origin through nested pages such as Subtitles > Options.
@@ -3651,7 +3653,7 @@ export const PlayerControls = (
       }}
     >
       {layoutEditor && (
-        <Suspense fallback={null}>
+        <LateDialog title='Customize player' onClose={closeEditor}>
           <LayoutEditor
             settings={settings}
             menuDetails={{
@@ -3666,7 +3668,7 @@ export const PlayerControls = (
               closeEditor()
             }}
           />
-        </Suspense>
+        </LateDialog>
       )}
       {filmstrip && filmWindow
         ? (

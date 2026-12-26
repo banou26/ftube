@@ -1,11 +1,14 @@
 import type { ComponentChildren, TargetedFocusEvent, TargetedKeyboardEvent, TargetedPointerEvent } from 'preact'
 import type { CommentProfileAuthor } from './comment-profile-card'
 
-import { lazy, Suspense } from 'preact/compat'
+import { Suspense } from 'preact/compat'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
-const CreatorCard = lazy(() => import('./comment-profile-card').then(module => ({ default: module.CommentProfileCard })))
+import { lazyRoute } from './lazy-route'
+import { ErrorBoundary } from './ui/error-boundary'
+
+const CreatorCard = lazyRoute(() => import('./comment-profile-card').then(module => ({ default: module.CommentProfileCard })))
 
 type Preview = { id: string, anchor: HTMLAnchorElement, mode: 'hover' | 'focus' | 'touch' | 'keyboard' }
 
@@ -105,17 +108,19 @@ export const CreatorLink = (
         {children}
       </Link>
       {preview && (
-        <Suspense fallback={null}>
-          <CreatorCard
-            key={preview.id}
-            author={channel}
-            anchor={preview.anchor}
-            focusOnOpen={preview.mode === 'keyboard'}
-            onEnter={cancel}
-            onLeave={leave}
-            onClose={close}
-          />
-        </Suspense>
+        <ErrorBoundary place={() => null}>
+          <Suspense fallback={null}>
+            <CreatorCard
+              key={preview.id}
+              author={channel}
+              anchor={preview.anchor}
+              focusOnOpen={preview.mode === 'keyboard'}
+              onEnter={cancel}
+              onLeave={leave}
+              onClose={close}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </>
   )

@@ -1,12 +1,18 @@
 import type { Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 // the search route's own code: its source module under vite dev, its chunk in a build
 const SEARCH_CODE = /\/src\/routes\/search\.tsx|\/assets\/search-[\w-]+\.js/
 
 const PLAYER_CODE = /\/src\/player\/persistent-player\.tsx|\/assets\/persistent-player-[\w-]+\.js/
+
+// parts of a page, or over it, that come once they are needed
+const COMMENTS_CODE = /\/src\/components\/comments\.tsx/
+const CREATOR_CARD_CODE = /\/src\/components\/comment-profile-card\.tsx/
+const DOWNLOAD_CODE = /\/src\/components\/download-dialog\.tsx/
 
 const OFFLINE_LINE = 'You\'re offline. Check your connection.'
 const FAILED_LINE = 'Something went wrong.'
@@ -73,6 +79,78 @@ test('a player whose code failed to download says so in its own place only, and 
 
   await alert.getByRole('button', { name: 'Try again' }).click()
   await expect(page.locator('.player-slot video').first()).toBeAttached({ timeout: 30_000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+/** Opens a video with one comment, or none, where `code` fails to download the first time it is asked for. */
+const openVideoWithout = async (page: Page, code: RegExp, { viewport = { width: 1440, height: 900 }, commentsHidden = false } = {}) => {
+  await page.setViewportSize(viewport)
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installEngineHook(page, ({ commentsHidden }) => ({
+    call: async ({ args, method, next }) => {
+      const author = { id: 'UC-1', name: '@one', isVerified: false, isVerifiedArtist: false }
+      if (method === 'comments') return { items: [{ id: 'c1', text: 'The one comment', runs: [{ text: 'The one comment' }], replyCount: 0, author }], disabled: false, countText: '1 Comment' }
+      const answer = await next(...args)
+      return method === 'watch' ? { ...answer as object, commentsHidden, commentCountText: '1 Comment' } : answer
+    },
+  }), { commentsHidden })
+  await page.route(code, route => route.abort('internetdisconnected'), { times: 1 })
+  const refused = page.waitForEvent('requestfailed', { predicate: request => code.test(request.url()), timeout: 90_000 })
+  await page.goto('/watch?v=dockvid0001')
+  await expectVideo(page)
+  return refused
+}
+
+const expectVideo = async (page: Page) => {
+  await expect(page.locator('main h1')).toHaveText('First Search Video', { timeout: 60_000 })
+  await expect(page.locator('.player-slot [data-player-root] video').first()).toBeVisible({ timeout: 30_000 })
+}
+
+for (const [where, viewport] of [
+  ['under the video', { width: 1440, height: 900 }],
+  ['in their window on a phone', { width: 390, height: 844 }],
+] as const) {
+  test(`comments whose code failed to download say so in their own place, and come on Try again, ${where} (APP-2464)`, async ({ page }) => {
+    const opened = openVideoWithout(page, COMMENTS_CODE, { viewport })
+    if (viewport.width < 1000) await page.locator('main .comment-trigger').click({ timeout: 60_000 })
+    await opened
+    const place = viewport.width < 1000 ? page.getByRole('dialog', { name: 'Comments' }) : page.locator('main .comments-slot')
+    await expect(place.getByRole('alert').locator('p')).toHaveText(FAILED_LINE)
+    await expect(page.getByRole('alert')).toHaveCount(1)
+    await expectVideo(page)
+
+    await place.getByRole('button', { name: 'Try again' }).click()
+    await expect(place.getByText('The one comment')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+}
+
+test('a creator\'s card whose code failed to download leaves the page as it is, and comes at the next hover (APP-2464)', async ({ page }) => {
+  // comments need the same code
+  const opened = openVideoWithout(page, CREATOR_CARD_CODE, { commentsHidden: true })
+  const creator = page.locator('main a[aria-haspopup="dialog"]').first()
+  await creator.hover({ timeout: 60_000 })
+  await opened
+  await page.mouse.move(2, 2)
+  await expect(creator).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expectVideo(page)
+
+  await creator.hover()
+  await expect(page.locator('[data-comment-profile-card]')).toBeVisible({ timeout: 30_000 })
+})
+
+test('a window whose code failed to download says so over the page, and opens on Try again (APP-2464)', async ({ page }) => {
+  const opened = openVideoWithout(page, DOWNLOAD_CODE)
+  await page.getByRole('button', { name: 'Download', exact: true }).click({ timeout: 60_000 })
+  await opened
+  const window = page.getByRole('dialog', { name: 'Download' })
+  await expect(window.getByRole('alert').locator('p')).toHaveText(FAILED_LINE)
+  await expectVideo(page)
+
+  await window.getByRole('button', { name: 'Try again' }).click()
+  await expect(window).toContainText('First Search Video', { timeout: 30_000 })
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 

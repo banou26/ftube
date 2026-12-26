@@ -2,15 +2,16 @@ import './fonts/roboto.css'
 
 import { Global } from '@emotion/react'
 import { render } from 'preact'
-import { lazy, Suspense } from 'preact/compat'
 import { Provider } from 'urql'
 import { Router } from 'wouter'
 
 import App from './app'
 import { storageFull } from './account/kept'
+import { lazyRoute } from './components/lazy-route'
 import { leaveFromPage, startBackCloses } from './components/ui/back-closes'
+import { LateDialog } from './components/ui/late-dialog'
 import Toasts, { showToast } from './components/ui/toast'
-import { useDownloadDialogTarget } from './downloads/store'
+import { closeDownloadDialog, useDownloadDialogTarget } from './downloads/store'
 import { globalStyles } from './global-styles'
 import { client } from './graphql'
 import { startGroupSync } from './groups/sync-live'
@@ -192,15 +193,15 @@ void startSource({ deferAgent: isBrowseBootRoute }).then((source) => {
     void cleanUpScramjet()
   }, 1_000)
 })
-const LazyDownloadDialogHost = lazy(() => import('./components/download-dialog').then((mod) => ({ default: mod.DownloadDialogHost })))
+const DownloadDialogHost = lazyRoute(() => import('./components/download-dialog').then((mod) => ({ default: mod.DownloadDialogHost })))
 
 const DownloadDialogGate = () => {
   const target = useDownloadDialogTarget()
   if (!target) return null
   return (
-    <Suspense fallback={null}>
-      <LazyDownloadDialogHost />
-    </Suspense>
+    <LateDialog title='Download' onClose={closeDownloadDialog}>
+      <DownloadDialogHost />
+    </LateDialog>
   )
 }
 

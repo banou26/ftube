@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import type { EmbedPageProps } from './routes/embed'
 
 import { css } from '@emotion/react'
@@ -284,7 +285,7 @@ const Player = ({ phone }: { phone: boolean }) => {
   }, [location, search])
   if (!started.current) return null
   return (
-    <ErrorBoundary Place={PlayerPlace}>
+    <ErrorBoundary place={(line: ComponentChildren) => <PlayerPlace>{line}</PlayerPlace>}>
       <Suspense fallback={<PlayerPlace />}><PersistentPlayer phone={phone} lastPage={lastPage} /></Suspense>
     </ErrorBoundary>
   )

@@ -98,6 +98,9 @@ export default defineConfig({
       'vite-plus/prefer-vite-plus-imports': 'error',
       'no-var': 'error',
       'prefer-const': 'error',
+      'no-restricted-imports': ['error', {
+        paths: [{ name: 'preact/compat', importNames: ['lazy'], message: 'It keeps a failed download for the life of the page. Use lazyRoute (src/components/lazy-route.ts).' }],
+      }],
     },
     options: { typeAware: true, typeCheck: true },
     overrides: [

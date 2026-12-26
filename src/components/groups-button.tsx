@@ -4,7 +4,6 @@ import type { Group, GroupChannel } from '../groups/store'
 
 import { css } from '@emotion/react'
 import { FolderCheck, FolderPlus, Plus, Sparkles, Square, SquareCheck } from 'lucide-react'
-import { Suspense } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
@@ -16,11 +15,12 @@ import { showUndoableToast } from '../undo'
 import { lazyRoute } from './lazy-route'
 import { useBackCloses } from './ui/back-closes'
 import Dialog from './ui/dialog'
+import { LateDialog } from './ui/late-dialog'
 import { Menu, MenuItem, MenuSection, MenuSeparator } from './ui/menu'
 
 // with its emoji picker it is more code than a page of search results
 const GroupDialogCode = lazyRoute(() => import('./group-dialog'))
-const GroupDialog = (props: ComponentProps<typeof GroupDialogCode>) => <Suspense fallback={null}><GroupDialogCode {...props} /></Suspense>
+const GroupDialog = (props: ComponentProps<typeof GroupDialogCode>) => <LateDialog title='New group' onClose={props.onClose}><GroupDialogCode {...props} /></LateDialog>
 
 const CHANNEL_TAGS_QUERY = gql(`
   query ChannelTags($id: ID!) {
