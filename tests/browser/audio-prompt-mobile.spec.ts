@@ -363,8 +363,28 @@ test('the audio permission prompt leaves the title in sight in full screen', asy
   await page.keyboard.press('f')
   const title = player.locator('.fs-heading')
   await expect(title).toBeVisible()
+  const prompt = player.locator('[data-audio-prompt]')
   const { y, height } = (await title.boundingBox())!
-  expect((await player.locator('[data-audio-prompt]').boundingBox())!.y).toBeGreaterThan(y + height)
+  const before = (await prompt.boundingBox())!.y
+  expect(before).toBeGreaterThan(y + height)
+
+  // The bottom of Safari's own close button is 79 px down on the iPad simulator.
+  for (const [width, screenHeight] of [[820, 1180], [1180, 820]] as const) {
+    await page.keyboard.press('f')
+    await expect(title).toHaveCount(0)
+    await page.setViewportSize({ width, height: screenHeight })
+    await page.keyboard.press('f')
+    await expect(title).toBeVisible()
+    await player.evaluate(el => (el as HTMLElement).style.setProperty('--fullscreen-controls-bottom', '79px'))
+    const titleBox = (await title.boundingBox())!
+    const sound = (await prompt.boundingBox())!
+    expect(titleBox.y).toBeGreaterThanOrEqual(79)
+    expect(sound.y).toBeGreaterThan(titleBox.y + titleBox.height)
+    await expect(prompt.getByRole('button', { name: 'Tap for sound' })).toBeInViewport({ ratio: 1 })
+  }
+  await player.evaluate(el => (el as HTMLElement).style.setProperty('--fullscreen-controls-bottom', '0px'))
+  expect((await title.boundingBox())!.y).toBe(y)
+  expect((await prompt.boundingBox())!.y).toBe(before)
 })
 
 test('the audio permission prompt leaves the picture over the seek bar free on a phone', async ({ page }) => {

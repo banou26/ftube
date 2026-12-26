@@ -98,6 +98,9 @@ const frameStyle = css`
      100%/100% also survives whatever the ancestor grid was doing. */
   &:fullscreen {
     ${clearOfCamera}
+    /* Safari puts its own close and picture-in-picture buttons below the ordinary safe area. */
+    --fullscreen-controls-bottom: env(fullscreen-inset-top, 0px);
+    --fullscreen-title-top: max(2rem, var(--fullscreen-controls-bottom) + 0.8rem);
     width: 100vw;
     height: 100vh;
     max-width: none;
