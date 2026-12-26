@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { createYoutubeFetch } from '../../../src/frame/lanes'
 import { askEmbedWords } from '../../../src/player/embed-words'
 
 const askThroughFrame = vi.hoisted(() => vi.fn<(url: string, init: RequestInit) => Promise<Response>>())
@@ -84,6 +85,11 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { language: 'ja' })
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
 describe('askEmbedWords', () => {
   it('reads what an embed shows out of two small answers, the title in the browser\'s language', async () => {
     answer(nextOf('aqz-KE-bpKQ', 'Big Buck Bunny 60fps 4K'), PLAYS)
@@ -146,6 +152,31 @@ describe('askEmbedWords', () => {
     await expect(askEmbedWords({ listId: 'PLPRIVATE' })).rejects.toThrow('without a video')
     answer(nextOf('aqz-KE-bpKQ'), ROBOT)
     await expect(askEmbedWords({ videoId: 'aqz-KE-bpKQ' })).rejects.toThrow('without a title')
+  })
+
+  it('asks nothing while the engine leaves YouTube alone, which did not answer this browser', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => String(Date.now() + 60_000) })
+    answer(nextOf('aqz-KE-bpKQ', 'A title'), PLAYS)
+    await expect(askEmbedWords({ videoId: 'aqz-KE-bpKQ' })).rejects.toThrow('does not answer')
+    expect(askThroughFrame).not.toHaveBeenCalled()
+  })
+
+  it('waits for a silent YouTube in the engine\'s place, which then asks through FKN at once', async () => {
+    askThroughFrame.mockRejectedValue(new DOMException('signal timed out', 'TimeoutError'))
+    await expect(askEmbedWords({ videoId: 'aqz-KE-bpKQ' })).rejects.toThrow('timed out')
+    vi.useFakeTimers()
+    const throughFkn = vi.fn(() => new Promise<Response>(() => {}))
+    const youtubeFetch = createYoutubeFetch({
+      signedIn: false,
+      direct: () => new Promise(() => {}),
+      catalog: throughFkn,
+      session: throughFkn,
+      media: throughFkn,
+      report: () => {},
+    })
+    void youtubeFetch('https://www.youtube.com/youtubei/v1/player', { method: 'POST', body: '{}' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(throughFkn).toHaveBeenCalledOnce()
   })
 
   it.each([

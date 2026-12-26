@@ -19,6 +19,11 @@ export const DIRECT_SKIP_MS = 5 * 60_000
  */
 export const DIRECT_PATIENCE_MS = 4_000
 
+let patience = DIRECT_PATIENCE_MS
+
+/** For who waited that long before the engine was there: its first calls ask the lane behind at once. */
+export const directWaitedInVain = () => { patience = 0 }
+
 // the pause outlives the page, or the next one would wait as long again
 const SKIP_UNTIL_KEY = 'yt-client:direct-skip-until'
 
@@ -208,7 +213,7 @@ export const createYoutubeFetch = ({ signedIn, direct, answered = true, catalog,
     const asked = direct(url, method === 'POST'
       ? simpleRequest('POST', withVisitorData(text!, headers['x-goog-visitor-id']), signal)
       : simpleRequest('GET', undefined, signal))
-    const late = new Promise<undefined>((resolve) => { setTimeout(resolve, DIRECT_PATIENCE_MS) })
+    const late = new Promise<undefined>((resolve) => { setTimeout(resolve, patience) })
     const answer = await Promise.race([asked, late]).catch((error: unknown) => {
       if (signal?.aborted || (error as { name?: unknown } | null)?.name !== 'TypeError') throw error
       return undefined
@@ -223,6 +228,7 @@ export const createYoutubeFetch = ({ signedIn, direct, answered = true, catalog,
       return response
     })
     const first = await Promise.any([asked, other]).catch(() => other)
+    patience = DIRECT_PATIENCE_MS
     if (instead && first.ok) {
       pauseDirect(now())
       report('skipped')

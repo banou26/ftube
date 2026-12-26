@@ -4,7 +4,7 @@ import type { TransportRequest, TransportResponse } from '../../../src/engine/pr
 import type { DirectReport, Lane, LaneRequest } from '../../../src/frame/lanes'
 
 import { AUTH_USER_KEY, CHANNEL_KEY } from '../../../src/engine/signed-in'
-import { createCatalogLane, createSessionLane, createYoutubeFetch, DIRECT_PATIENCE_MS, DIRECT_SKIP_MS, laneOf, toResponse } from '../../../src/frame/lanes'
+import { createCatalogLane, createSessionLane, createYoutubeFetch, DIRECT_PATIENCE_MS, DIRECT_SKIP_MS, directWaitedInVain, laneOf, toResponse } from '../../../src/frame/lanes'
 import { accountsListAnswer, BRAND_PAGE_ID, multiAccountsListAnswer, OTHER_PAGE_ID, twoChannels, twoGoogleAccounts } from '../fixtures/accounts-list'
 
 const SEARCH = 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false&alt=json'
@@ -286,6 +286,22 @@ describe('the engine fetch, signed out', () => {
     void youtubeFetch(...youtubeiCall())
     await vi.advanceTimersByTimeAsync(0)
     expect(directSent).toHaveLength(2)
+  })
+
+  it('asks both lanes at once where an embed has waited in vain already, and waits again after that', async () => {
+    vi.useFakeTimers()
+    const { youtubeFetch, catalog } = wire({ direct: () => new Promise(resolve => { setTimeout(resolve, 500, new Response('direct')) }) })
+    catalog.lane.mockImplementation(() => new Promise(() => {}))
+    directWaitedInVain()
+    const answer = youtubeFetch(...youtubeiCall())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(catalog.lane).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(await (await answer).text()).toBe('direct')
+    const next = youtubeFetch(...youtubeiCall())
+    await vi.advanceTimersByTimeAsync(500)
+    expect(await (await next).text()).toBe('direct')
+    expect(catalog.lane).toHaveBeenCalledOnce()
   })
 
   it('goes direct again after a clock that was ahead is set right', async () => {

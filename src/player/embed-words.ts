@@ -1,6 +1,6 @@
 import { INTERFACE_LANGUAGE } from '../engine/accept-language'
 import { askThroughFrame } from '../frame/ask-frame'
-import { simpleRequest } from '../frame/lanes'
+import { DIRECT_PATIENCE_MS, directPauses, directWaitedInVain, simpleRequest } from '../frame/lanes'
 import { isComing } from '../frame/protocol'
 import { readRefusal } from '../frame/refusal'
 import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
@@ -41,9 +41,8 @@ const textOf = (text: Text | undefined) => text?.runs?.map(run => run.text).join
 
 type PlayerAnswer = { videoDetails?: { author?: string, channelId?: string } }
 
-const PATIENCE_MS = 4_000
-
 const ask = async <Answer>(endpoint: 'next' | 'player', fields: string, client: object, request: object) => {
+  if (directPauses()) throw new Error('youtube: does not answer this browser')
   const body = {
     context: { client: { clientName: 'WEB', clientVersion: WEB_CLIENT_VERSION, ...client } },
     racyCheckOk: true,
@@ -52,8 +51,11 @@ const ask = async <Answer>(endpoint: 'next' | 'player', fields: string, client: 
   }
   const response = await askThroughFrame(
     `https://www.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false&$fields=${fields}`,
-    simpleRequest('POST', JSON.stringify(body), AbortSignal.timeout(PATIENCE_MS)),
-  )
+    simpleRequest('POST', JSON.stringify(body), AbortSignal.timeout(DIRECT_PATIENCE_MS)),
+  ).catch((error: Error) => {
+    if (error.name === 'TimeoutError') directWaitedInVain()
+    throw error
+  })
   if (!response.ok) throw new Error(`youtube: HTTP ${response.status} from /${endpoint}`)
   return await response.json() as Answer
 }
