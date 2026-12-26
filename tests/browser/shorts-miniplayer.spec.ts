@@ -60,7 +60,7 @@ test('main Shorts advance only when enabled, with a next clip and no open overla
   await advance.click()
   await expect(advance).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
-  await expect(advance.locator('.menu-switch')).toHaveCSS('background-color', 'rgb(255, 194, 26)')
+  await expect(advance.locator('.menu-switch')).toHaveCSS('background-color', 'rgb(255, 0, 51)')
   await expectLoop()
   await page.keyboard.press('Escape')
   await expect(video).toHaveJSProperty('loop', false)

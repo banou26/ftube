@@ -56,7 +56,7 @@ test('renders player settings as a bottom sheet on phone viewports and as a popu
   await expect(editLayout).toHaveCSS('background-color', 'rgb(63, 63, 63)')
 
   await sheet.getByRole('menuitem', { name: 'More options' }).click()
-  await expect(sheet.getByRole('menuitemcheckbox', { name: /^Ambient mode/ }).locator('.menu-switch')).toHaveCSS('background-color', 'rgb(255, 194, 26)')
+  await expect(sheet.getByRole('menuitemcheckbox', { name: /^Ambient mode/ }).locator('.menu-switch')).toHaveCSS('background-color', 'rgb(255, 0, 51)')
   await sheet.getByRole('button', { name: 'Back', exact: true }).click()
 
   // Navigate to Quality submenu, verify clean choices without duplicate ChevronLeft menuitem, and go back.

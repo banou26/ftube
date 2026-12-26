@@ -53,7 +53,7 @@ import {
 import { applyAppIcon, coerceAppIcon } from './theme/app-icon'
 import { cloneDefaultPageBackground, coercePageBackground, DEFAULT_PAGE_BACKGROUND } from './theme/background'
 import { deleteBackgroundImage } from './theme/background-storage'
-import { applyCustomPalette, normalizeHexColor } from './theme/palette'
+import { applyCustomPalette, normalizeHexColor, resolvedThemeColor } from './theme/palette'
 import { coerceSeekHandle } from './theme/seek-handle'
 
 export type ThemePreference = 'device' | 'light' | 'dark'
@@ -136,7 +136,7 @@ export type Settings = PlayerProfileDraft & {
   youtubeSignIn?: boolean
   // set when a person picks a theme; before 2026-11-05 the first visit saved the old Dark default as if chosen
   themeChosen?: boolean
-  customThemeColor?: string
+  customThemeColor?: string | null
   seekHandle: SeekHandle
   appIcon: AppIconId
   appIconChosen?: boolean
@@ -236,6 +236,8 @@ const coerceChannelSpeeds = (value: unknown) => record(value)
   ? Object.fromEntries(Object.entries(value).flatMap(([id, rate]) => typeof rate === 'number' && Number.isFinite(rate) ? [[id, toRate(rate)]] : []))
   : undefined
 
+const coerceThemeColor = (choice: unknown) => choice === null ? null : normalizeHexColor(choice)
+
 // storage is user-editable and survives across versions of this code, so one bad entry must not take out the whole store
 const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
   const theme = stored.theme
@@ -305,7 +307,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     extensionSeen: typeof stored.extensionSeen === 'boolean' ? stored.extensionSeen : undefined,
     youtubeSignIn: stored.youtubeSignIn === true ? true : undefined,
     themeChosen: stored.themeChosen === true ? true : undefined,
-    customThemeColor: normalizeHexColor(stored.customThemeColor),
+    customThemeColor: coerceThemeColor(stored.customThemeColor),
     seekHandle: coerceSeekHandle(stored.seekHandle),
     appIcon: coerceAppIcon(stored.appIcon),
     appIconChosen: stored.appIconChosen === true ? true : undefined,
@@ -514,7 +516,7 @@ const applyPatch = (base: Settings, patch: Partial<Settings>): Settings => {
     ...('ambientArea' in patch ? { ambientArea: coerceAmbientArea(patch.ambientArea) } : {}),
     ...('ambientSpread' in patch ? { ambientSpread: coerceAmbientSpread(patch.ambientSpread) } : {}),
     ...('ambientFillMode' in patch ? { ambientFillMode: coerceAmbientFillMode(patch.ambientFillMode) } : {}),
-    ...('customThemeColor' in patch ? { customThemeColor: normalizeHexColor(patch.customThemeColor) } : {}),
+    ...('customThemeColor' in patch ? { customThemeColor: coerceThemeColor(patch.customThemeColor) } : {}),
     ...(
       'sponsorColor' in patch
         ? {
@@ -663,9 +665,10 @@ export const applyTheme = (preference: ThemePreference = current.theme) => {
   const resolved = resolveTheme(preference)
   if (typeof document === 'undefined') return resolved
   document.documentElement.dataset.theme = resolved
-  const palette = applyCustomPalette(current.customThemeColor, resolved)
+  const color = resolvedThemeColor(current.customThemeColor)
+  const palette = applyCustomPalette(color, resolved)
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette?.['--bg-base'] ?? THEME_COLOR[resolved])
-  applyAppIcon(current.appIcon, current.customThemeColor, resolved)
+  applyAppIcon(current.appIcon, color, resolved)
   return resolved
 }
 
@@ -680,7 +683,7 @@ export const watchDeviceTheme = () => {
     if (current.theme === 'device') applyTheme('device')
   }
   media.addEventListener('change', onChange)
-  const lookOf = ({ theme, customThemeColor, appIcon }: Settings) => [theme, customThemeColor, appIcon].join()
+  const lookOf = ({ theme, customThemeColor, appIcon }: Settings) => [theme, resolvedThemeColor(customThemeColor), appIcon].join()
   let look = lookOf(current)
   const unsubscribe = subscribeSettings((settings) => {
     if (lookOf(settings) === look) return

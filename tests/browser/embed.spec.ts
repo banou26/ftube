@@ -1078,7 +1078,7 @@ test('standard embed supports pre-play facade, YouTube styling/feature params, c
   await page.goto('/embed/embedvid1')
   await page.locator('[data-embed-play="true"]').hover()
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
-  await expect(page.locator('[data-embed-play="true"]')).toHaveCSS('background-color', 'rgb(255, 194, 26)')
+  await expect(page.locator('[data-embed-play="true"]')).toHaveCSS('background-color', 'rgb(255, 41, 84)')
 
   // 2. start & end advances playlist automatically when loop=0, and playlist buttons + videoseries work.
   await page.goto('/embed/embedvid1?playlist=embedvid1,prevvid0002&autoplay=1&mute=1&start=2&end=5&enablejsapi=1')

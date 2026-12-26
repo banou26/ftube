@@ -207,7 +207,7 @@ test('a live row previews muted under a LIVE badge, and a click opens the stream
   await expect(preview.locator('.time')).toHaveCSS('background-color', 'rgb(225, 0, 45)')
   await expect(preview.locator('.scrubber .fill')).toHaveAttribute('style', /width: 100%/)
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
-  await expect(preview.locator('.scrubber .fill')).toHaveCSS('background-color', 'rgb(255, 194, 26)')
+  await expect(preview.locator('.scrubber .fill')).toHaveCSS('background-color', 'rgb(255, 41, 84)')
 
   await preview.click({ position: { x: 40, y: 40 } })
   await expect(page).toHaveURL(/\/watch\?v=dockvid0001$/)

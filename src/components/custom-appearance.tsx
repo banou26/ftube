@@ -33,7 +33,7 @@ import {
   summarizePageBackground,
 } from '../theme/background'
 import { restoreBackgroundImageBlob, saveBackgroundImage, useBackgroundImage } from '../theme/background-storage'
-import { BRAND_BLACK, BRAND_YELLOW, isHexEditableDraft, normalizeHexColor, THEME_PRESETS } from '../theme/palette'
+import { BRAND_BLACK, BRAND_YELLOW, isHexEditableDraft, normalizeHexColor, THEME_PRESETS, resolvedThemeColor } from '../theme/palette'
 import { filterSeekIcons, SEEK_ICON_CATEGORIES, SEEK_ICONS } from '../theme/seek-handle'
 import { SEEK_ICON_COMPONENTS } from '../theme/seek-icons'
 import { showUndoableToast } from '../undo'
@@ -1367,7 +1367,7 @@ type Props = {
   onUpdate: (patch: Partial<Settings>) => void
 }
 
-const formatDisplayHex = (color: string | undefined) => (color ?? BRAND_YELLOW).toUpperCase()
+const formatDisplayHex = (color: string | null | undefined) => (resolvedThemeColor(color) ?? BRAND_YELLOW).toUpperCase()
 
 const ColorHexRow = ({
   id,
@@ -1593,13 +1593,13 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   const updateBg = (patch: Partial<PageBackgroundSettings>) =>
     onUpdate({ pageBackground: { ...bg, ...patch } })
 
-  const activeColor = settings.customThemeColor
+  const activeColor = resolvedThemeColor(settings.customThemeColor)
   const colorPickerValue = activeColor ?? BRAND_YELLOW
   const resolvedMode = settings.theme === 'device' ? (deviceLight ? 'light' : 'dark') : settings.theme
   const activeModeLabel = THEMES.find(mode => mode.value === settings.theme)?.label ?? 'Device theme'
   const activePreset = THEME_PRESETS.find(preset => preset.color === activeColor)
   const isCustomColor = Boolean(activeColor && !activePreset)
-  const paletteLabel = activePreset ? activePreset.name : activeColor ? `Custom (${activeColor.toUpperCase()})` : 'Default'
+  const paletteLabel = activePreset ? activePreset.name : activeColor ? `Custom (${activeColor.toUpperCase()})` : 'Classic'
   const bgSummary = summarizePageBackground(bg, bgImage.status)
 
   const homeBackdropActive = isPageBackgroundActive(bg, 'browsing', bgImage.status)
@@ -1648,7 +1648,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   const appIconUri = buildAppIconDataUri(settings.appIcon, activeColor, resolvedMode)
   const visibleIcons = filterSeekIcons(iconQuery, iconCategory === 'All' ? undefined : iconCategory)
 
-  const applyColorChoice = (color: string | undefined) => {
+  const applyColorChoice = (color: string | null | undefined) => {
     hexDirtyRef.current = false
     setInvalidHex(false)
     setHexDraft(formatDisplayHex(color))
@@ -1708,7 +1708,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     if (event.key === 'Escape') {
       event.preventDefault()
       hexDirtyRef.current = false
-      setHexDraft(formatDisplayHex(activeColor))
+      setHexDraft(formatDisplayHex(settings.customThemeColor))
       setInvalidHex(false)
     }
   }
@@ -2171,14 +2171,14 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                   type='button'
                   className={!activeColor ? 'palette-btn active' : 'palette-btn'}
                   aria-pressed={!activeColor}
-                  onClick={() => applyColorChoice(undefined)}
+                  onClick={() => applyColorChoice(null)}
                 >
                   <span
                     className='swatch'
                     style={{ background: `linear-gradient(115deg, ${BRAND_BLACK} 50%, ${BRAND_YELLOW} 50%)` }}
                     aria-hidden='true'
                   />
-                  <span className='palette-name'>Default</span>
+                  <span className='palette-name'>Classic</span>
                 </button>
                 {THEME_PRESETS.map((preset) => {
                   const active = activeColor === preset.color

@@ -509,7 +509,7 @@ test('Reset background and Reset custom appearance stay independent with Undo re
 
   // Reset custom appearance resets accent/handle/icon while retaining custom background
   await panel.getByRole('button', { name: 'Reset custom appearance', exact: true }).click()
-  await expect(panel.getByLabel('Custom primary color hex')).toHaveValue(/^#ffc21a$/i)
+  await expect(panel.getByLabel('Custom primary color hex')).toHaveValue(/^#ff0033$/i)
   await expect(panel.locator('[data-handle-summary]')).toHaveText('Default')
   await expect(panel.locator('[data-icon-summary]')).toHaveText('Default')
   await expect(previewBackdrop).toHaveAttribute('data-backdrop-kind', 'image')
