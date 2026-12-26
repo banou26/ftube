@@ -165,8 +165,32 @@ test('one without WebAssembly, which every stream comes through, reads what to a
     route.fulfill({ contentType: 'text/html', body: '<script>parent.postMessage("here", "*")</script>' }))
   await holdEnginePlayback(page)
   await page.addInitScript(() => { Reflect.deleteProperty(window, 'WebAssembly') })
+  await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/watch?v=dockvid0001')
-  await expect(page.locator('.playback-status')).toHaveText('This browser blocks WebAssembly. Allow it, or JavaScript JIT, for this site.Retry')
+  const status = page.locator('.playback-status')
+  await expect(status).toHaveText('This browser blocks WebAssembly. Allow it, or JavaScript JIT, for this site.Retry')
+  const lines = await status.evaluate((status) => {
+    const words = document.createRange()
+    words.selectNodeContents(status.firstChild!)
+    const { left, right } = status.getBoundingClientRect()
+    return [...words.getClientRects()].map(line => [line.left - left, right - line.right] as const)
+  })
+  expect(lines.length).toBeGreaterThan(1)
+  for (const [left, right] of lines) {
+    expect(left).toBeGreaterThan(14)
+    expect(Math.abs(left - right)).toBeLessThan(2)
+  }
+})
+
+test('the bar of a phone has a sign where the words have no room', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await rejectFramePlayback(page, NO_SOUND_FORMAT)
+  await page.goto('/watch?v=aqz-KE-bpKQ')
+  await expect(page.locator('.playback-status')).toHaveText('This browser can\'t play this stream\'s soundRetry', { timeout: 30_000 })
+  await page.getByRole('link', { name: 'Home', exact: true }).last().click()
+  const bar = page.getByRole('complementary', { name: 'Miniplayer' })
+  await expect(bar.getByRole('img', { name: NO_SOUND_FORMAT })).toBeVisible()
+  await expect(bar.locator('.playback-status')).toHaveText('')
 })
 
 test('one that has nothing for the sound of a live stream reads so, after one try', async ({ page }) => {

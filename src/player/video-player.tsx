@@ -21,7 +21,7 @@ import type { UpNext } from './up-next'
 // must stay type-only: a value import puts the on-demand shaka chunk back in the entry
 import type { startShakaPlayback } from './shaka'
 
-import { Play, Scissors } from 'lucide-react'
+import { AlertCircle, Play, Scissors } from 'lucide-react'
 import { logPlayerFailure } from '../frame/failure-log'
 import { cannotStart, FKN_SILENT, isComing, playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { captionToTurnOn, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
@@ -212,9 +212,12 @@ export const playerStyle = css`
     place-content: center;
     justify-items: center;
     gap: 1.2rem;
+    padding: 0 1.6rem;
     pointer-events: none;
     color: var(--text-on-media);
     font: 600 14px/1.4 system-ui, sans-serif;
+    text-align: center;
+    text-wrap: balance;
     text-shadow: 0 1px 4px #000;
   }
 
@@ -2490,7 +2493,10 @@ const VideoPlayer = (
           compactDock,
         )
         : undefined}
-      {!isChromeless && status
+      {!isChromeless && status && compact
+        ? <div className='playback-status'><AlertCircle size={20} role='img' aria-label={status} /></div>
+        : undefined}
+      {!isChromeless && status && !compact
         ? (
           <div className='playback-status'>
             {status}

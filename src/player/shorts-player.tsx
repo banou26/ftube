@@ -150,6 +150,7 @@ const playerStyle = css`
     font: 500 1.3rem/1.4 system-ui, sans-serif;
     text-shadow: 0 1px 4px #000;
     text-align: center;
+    text-wrap: balance;
   }
 
   .retry {
