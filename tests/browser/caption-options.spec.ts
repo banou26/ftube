@@ -29,26 +29,28 @@ const shownTrack = (page: Page) => page.locator('video').evaluate((element) => {
   return track && { label: track.label, language: track.language, cues: [...track.cues ?? []].map(cue => (cue as VTTCue).text) }
 })
 
-// Deterministic browser specs stand in for the translation answer so test runs never trigger bursts of translation
-// fetches while still inspecting the real signed URL.
+// Direct and fallback reads can race, particularly when the saved language opens
+// during startup. Route either through the same fixture and count distinct URLs.
 const answerTranslations = async (page: Page, status: number, body: string) => {
-  const asked: URL[] = []
-  // A slow startup can pause direct requests. The route below needs the direct path for
-  // both a manual selection and the saved language, which is requested during startup.
+  const asked = new Set<string>()
   await installEngineHook(page, () => ({
-    call: ({ method, args, next }) => {
-      if (method === 'captionCues' && args[2]) localStorage.removeItem('yt-client:direct-skip-until')
-      return next(...args)
+    extFetch: async (input, options, signal, next) => {
+      const url = new URL(input)
+      if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/api/timedtext' || !url.searchParams.has('tlang')) {
+        return next(input, options, signal)
+      }
+      const response = await fetch(input, { signal, credentials: 'omit' })
+      return { status: response.status, statusText: response.statusText, body: response.body, headers: {} }
     },
   }))
-  await page.route(url => url.hostname === 'www.youtube.com' && url.pathname === '/api/timedtext' && url.searchParams.has('tlang'), async (route) => {
-    asked.push(new URL(route.request().url()))
+  await page.route(url => url.origin === 'https://www.youtube.com' && url.pathname === '/api/timedtext' && url.searchParams.has('tlang'), async route => {
+    asked.add(route.request().url())
     await route.fulfill({ status, body, headers: { 'access-control-allow-origin': '*' } })
   })
   return asked
 }
 
-const FRENCH = 'Je ne te laisserai jamais tomber'
+const FRENCH = 'Bonjour à bord'
 const french = JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 600_000, segs: [{ utf8: FRENCH }] }] })
 
 const subtitlesRow = (page: Page) => page.getByRole('menuitem', { name: /^Subtitles/ })
@@ -100,8 +102,8 @@ test('the Subtitles list offers Auto-translate for a track on screen, and a pick
   await pickFrench(page)
   await expect.poll(async () => (await shownTrack(page))?.label, { timeout: 60_000 }).toBe('English >> French')
   expect(await shownTrack(page)).toMatchObject({ language: 'fr', cues: [FRENCH] })
-  expect(asked).toHaveLength(1)
-  const params = asked[0]!.searchParams
+  expect(asked.size).toBe(1)
+  const params = new URL([...asked][0]!).searchParams
   expect([params.get('lang'), params.get('tlang'), params.get('fmt')]).toStrictEqual(['en', 'fr', 'json3'])
   expect(params.get('signature')).toBeTruthy()
 
@@ -116,10 +118,11 @@ test('the Subtitles list offers Auto-translate for a track on screen, and a pick
 
   // youtube.com remembers the language it translated into, and the next video opens translated into it
   expect(await remembered(page)).toBe('fr')
+  asked.clear()
   await startPlayback(page, url)
   await expect.poll(async () => (await shownTrack(page))?.label, { timeout: 60_000 }).toBe('English >> French')
   expect(await shownTrack(page)).toMatchObject({ language: 'fr', cues: [FRENCH] })
-  expect(asked).toHaveLength(2)
+  expect(asked.size).toBe(1)
 })
 
 test('a refused Auto-translate keeps the captions on screen and named, and a remembered one opens on its track', async ({ page, baseURL }) => {
@@ -133,7 +136,7 @@ test('a refused Auto-translate keeps the captions on screen and named, and a rem
   await pickFrench(page)
 
   await expect(page.getByRole('status').getByText('Auto-translate is not available right now')).toBeVisible({ timeout: 30_000 })
-  expect(asked.length).toBeGreaterThan(0)
+  expect(asked.size).toBeGreaterThan(0)
   expect(await shownTrack(page)).toStrictEqual(english)
   await page.getByRole('button', { name: 'Settings' }).click()
   await expect(subtitlesRow(page)).toHaveText('SubtitlesEnglish')
@@ -144,11 +147,11 @@ test('a refused Auto-translate keeps the captions on screen and named, and a rem
     ...JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}'),
     captionsLanguage: 'fr',
   })))
-  const beforeReload = asked.length
+  asked.clear()
   await startPlayback(page, url)
   await expect.poll(async () => (await shownTrack(page))?.label, { timeout: 60_000 }).toBe('English')
   await expect.poll(async () => (await shownTrack(page))?.cues.length ?? 0, { timeout: 60_000 }).toBeGreaterThan(0)
-  expect(asked.length).toBeGreaterThan(beforeReload)
+  expect(asked.size).toBeGreaterThan(0)
 })
 
 test('the Options panel restyles the captions, the look stays for the next visit, and Reset puts it back', async ({ page }) => {
