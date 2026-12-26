@@ -11,6 +11,7 @@ import { css } from '@emotion/react'
 import { createContext } from 'preact'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 
+import { clearOfCamera } from '../components/ui/clear-of-camera'
 import { watchPanel } from '../components/watch-panel'
 import { useSetting } from '../settings'
 import { visibleActions, type FullscreenAction } from './action-layout'
@@ -96,6 +97,7 @@ const frameStyle = css`
      a correctly-fullscreened container. Sizing off the viewport rather than
      100%/100% also survives whatever the ancestor grid was doing. */
   &:fullscreen {
+    ${clearOfCamera}
     width: 100vw;
     height: 100vh;
     max-width: none;

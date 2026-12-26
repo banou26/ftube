@@ -11,7 +11,7 @@ import { useSetting } from '../settings'
 import { emojiPickerMetrics } from './emoji-picker-settings'
 import { lazyRoute } from './lazy-route'
 import { ErrorBoundary } from './ui/error-boundary'
-import { floatingTopInset, useDismiss } from './ui/popup'
+import { floatingTopInset, placeAcross, useDismiss } from './ui/popup'
 
 // it holds the names and search words of 1,900 emojis, which a page with a comment box needs once somebody opens it
 const EmojiPickerPanel = lazyRoute(() => import('./emoji-picker').then(({ EmojiPickerPanel }) => ({ default: EmojiPickerPanel })))
@@ -61,7 +61,7 @@ const GAP = 8
 const placePanel = (panel: HTMLElement, trigger: HTMLElement) => {
   const topEdge = floatingTopInset(panel)
   const anchor = trigger.getBoundingClientRect()
-  const { clientWidth: width, clientHeight: height } = panel.ownerDocument.documentElement
+  const { clientHeight: height } = panel.ownerDocument.documentElement
   const belowTop = Math.max(topEdge + GAP, anchor.bottom + GAP)
   const roomBelow = height - belowTop
   const roomAbove = anchor.top - topEdge - GAP
@@ -77,8 +77,7 @@ const placePanel = (panel: HTMLElement, trigger: HTMLElement) => {
     panel.style.top = 'auto'
     panel.style.bottom = `${height - anchor.top + GAP}px`
   }
-  const maxLeft = Math.max(GAP, width - panel.offsetWidth - GAP)
-  panel.style.left = `${Math.max(GAP, Math.min(anchor.left, maxLeft))}px`
+  placeAcross(panel, anchor.left, GAP)
 }
 
 /** Button opening a portalled YouTube-style Unicode and optional channel custom emoji picker beside the trigger. */

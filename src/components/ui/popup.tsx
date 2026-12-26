@@ -140,6 +140,12 @@ export const floatingTopInset = (panel: HTMLElement): number => {
   return getFullscreenElement() ? 0 : fknInsetTop()
 }
 
+/** Moves a panel sideways as far as it takes to stay `gap` px inside the viewport, and clear of a turned phone's camera. */
+export const placeAcross = (panel: HTMLElement, left: number, gap: number) => {
+  const room = panel.ownerDocument.documentElement.clientWidth - panel.offsetWidth - gap
+  panel.style.left = `clamp(${gap}px + env(safe-area-inset-left, 0px), ${left}px, ${room}px - env(safe-area-inset-right, 0px))`
+}
+
 const place = (panel: HTMLElement, anchor: HTMLElement, align: 'start' | 'end', side: 'below' | 'above') => {
   const topEdge = floatingTopInset(panel)
   const button = anchor.getBoundingClientRect()
@@ -159,7 +165,7 @@ const place = (panel: HTMLElement, anchor: HTMLElement, align: 'start' | 'end', 
   const left = align === 'start'
     ? (startLeft + panel.offsetWidth <= width ? startLeft : endLeft)
     : (endLeft >= 0 ? endLeft : startLeft)
-  panel.style.left = `${Math.max(GAP, Math.min(left, width - panel.offsetWidth - GAP))}px`
+  placeAcross(panel, left, GAP)
 }
 
 export type Point = { x: number, y: number }
@@ -168,10 +174,9 @@ export type Point = { x: number, y: number }
 // viewport rather than flipping (measured 2026-11-10)
 const placeAt = (panel: HTMLElement, { x, y }: Point) => {
   const topEdge = floatingTopInset(panel)
-  const { clientWidth: width, clientHeight: height } = panel.ownerDocument.documentElement
-  const maxTop = Math.max(topEdge, height - panel.offsetHeight)
+  const maxTop = Math.max(topEdge, panel.ownerDocument.documentElement.clientHeight - panel.offsetHeight)
   panel.style.top = `${Math.max(topEdge, Math.min(y + 1, maxTop))}px`
-  panel.style.left = `${Math.max(0, Math.min(x + 1, Math.max(0, width - panel.offsetWidth)))}px`
+  placeAcross(panel, x + 1, 0)
 }
 
 /**

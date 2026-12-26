@@ -10,6 +10,7 @@ import { css } from '@emotion/react'
 import { Captions, CaptionsOff, Maximize, Minimize, MoreVertical, Pause, PictureInPicture2, Play, Radio, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
+import { clearOfCamera } from '../components/ui/clear-of-camera'
 import { showToast } from '../components/ui/toast'
 import { startEngine } from '../engine/client'
 import { fknIsSilent, lineIsToBlame } from '../engine/line'
@@ -77,6 +78,7 @@ const playerStyle = css`
   -webkit-touch-callout: none;
 
   &:fullscreen {
+    ${clearOfCamera}
     border-radius: 0;
 
     .scrubber {

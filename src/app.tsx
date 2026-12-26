@@ -17,6 +17,7 @@ import { RESUMED_INVITE } from './party/store'
 import { useParty } from './party/use-party'
 import { useTruncatedTooltips } from './components/truncated-title'
 import { leaveFromPage } from './components/ui/back-closes'
+import { clearOfCamera } from './components/ui/clear-of-camera'
 import ErrorBoundary from './components/ui/error-boundary'
 import { KeyboardNavigationHost } from './navigation/keyboard-nav'
 import { InboxPreferences } from './notifications/preferences'
@@ -96,6 +97,7 @@ const style = css`
   }
 
   .content {
+    ${clearOfCamera}
     padding-top: var(--header-height);
     padding-bottom: var(--phone-bottom-inset);
   }

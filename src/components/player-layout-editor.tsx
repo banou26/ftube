@@ -35,7 +35,7 @@ const style = css`
   position: fixed;
   inset: var(--fkn-inset-top, 0px) 0 0;
   margin: auto;
-  width: min(130rem, 100vw - 3.2rem);
+  width: min(130rem, 100vw - 3.2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   max-width: none;
   max-height: calc(100dvh - var(--fkn-inset-top, 0px) - 3.2rem);
   padding: 0;

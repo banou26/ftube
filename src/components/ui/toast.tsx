@@ -65,7 +65,7 @@ export const showToast = (message: string, action?: Toast['action'], options?: S
 
 const style = css`
   position: fixed;
-  left: 2.4rem;
+  left: calc(2.4rem + env(safe-area-inset-left, 0px));
   bottom: calc(2.4rem + var(--phone-bottom-inset, 0px));
   z-index: var(--z-toast);
   display: flex;

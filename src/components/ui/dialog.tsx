@@ -17,7 +17,7 @@ const style = css`
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  padding: 2.4rem;
+  padding: 2.4rem max(2.4rem, env(safe-area-inset-right, 0px)) 2.4rem max(2.4rem, env(safe-area-inset-left, 0px));
 
   /* Lead with * so Emotion's compat pass keeps :fullscreen on the ancestor rather than prefixing it with &. */
   *:fullscreen & {

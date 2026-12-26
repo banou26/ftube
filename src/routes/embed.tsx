@@ -11,6 +11,7 @@ import { css } from '@emotion/react'
 import { Play } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
+import { clearOfCamera } from '../components/ui/clear-of-camera'
 import { isComing } from '../frame/protocol'
 import { followRefusal } from '../player/coming'
 import { EmbedPoster } from '../player/embed-poster'
@@ -34,6 +35,7 @@ const embedStyle = css`
   width: 100%;
   height: 100%;
   overflow: hidden;
+  ${clearOfCamera}
   background: #000;
   color: #ffffff;
   color-scheme: dark;

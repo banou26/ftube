@@ -6,7 +6,7 @@ import { createPortal } from 'preact/compat'
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { getFullscreenElement } from '../player/fullscreen'
-import { useDismiss } from './ui/popup'
+import { placeAcross, useDismiss } from './ui/popup'
 
 export type PreviewSelectOption<T extends string = string> = {
   value: T
@@ -356,7 +356,7 @@ const placeListbox = (panel: HTMLElement, trigger: HTMLElement, align: 'start' |
   const left = align === 'start'
     ? (startLeft + panel.offsetWidth <= width - GAP ? startLeft : endLeft)
     : (endLeft >= GAP ? endLeft : startLeft)
-  panel.style.left = `${Math.max(GAP, Math.min(left, width - panel.offsetWidth - GAP))}px`
+  placeAcross(panel, left, GAP)
 }
 
 /**

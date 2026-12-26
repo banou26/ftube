@@ -901,7 +901,8 @@ const drawerStyle = css`
     top: 0;
     left: 0;
     bottom: 0;
-    width: var(--guide-width);
+    width: calc(var(--guide-width) + env(safe-area-inset-left, 0px));
+    padding: 0 0 env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     overflow-y: auto;
     background: var(--bg-base);
     animation: guide-slide-in 0.2s ease;

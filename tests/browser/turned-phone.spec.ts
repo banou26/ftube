@@ -14,6 +14,20 @@ const setInsets = async (page: Page, insets: { top?: number, right?: number, bot
   await browser.send('Emulation.setSafeAreaInsetsOverride', { insets })
 }
 
+/** What can be read or pressed at both ends of a turned phone, on one of which is its camera. */
+const underTheCamera = (page: Page) => page.evaluate((camera) => {
+  const found = new Set<string>()
+  for (let y = 2; y < innerHeight; y += 6) {
+    for (let x = 2; x < camera; x += 10) {
+      for (const at of [x, innerWidth - x]) {
+        const part = document.elementFromPoint(at, y)?.closest('a, button, input, img, video, svg, h1, h2, h3, p, span')
+        if (part) found.add(part.outerHTML.slice(0, 160))
+      }
+    }
+  }
+  return [...found]
+}, CAMERA)
+
 /** Twelve comments of one line for every video. */
 const answerComments = (page: Page) => installEngineHook(page, () => ({
   call: async ({ method, args, next }) => {
@@ -93,4 +107,140 @@ test('a party\'s chat stands over the player\'s buttons on a phone on its side, 
     expect(panel!.y).toBeGreaterThanOrEqual(0)
     expect(panel!.y + panel!.height).toBeLessThanOrEqual(buttons!.y)
   }
+})
+
+test.describe('nothing stands under the camera of a phone on its side', () => {
+  test.beforeEach(({ page }) => setInsets(page, { right: CAMERA, bottom: 20, left: CAMERA }))
+
+  test('on a page, with a message, the comments and a party\'s chat', async ({ page }) => {
+    await createRelayRoom().seat(page, 'me')
+    await openVideo(page)
+    expect(await underTheCamera(page)).toEqual([])
+    await page.evaluate(() => scrollTo(0, 400))
+    expect(await underTheCamera(page)).toEqual([])
+    await page.getByRole('button', { name: 'Comments', exact: true }).tap()
+    await expect(page.getByText('Comment 0', { exact: true })).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+    await page.getByRole('button', { name: 'Close comments' }).tap()
+
+    await page.evaluate(async (path) => {
+      const { party } = await import(path) as typeof import('../../src/party')
+      await party.create()
+    }, '/src/party/index.ts')
+    await page.getByRole('button', { name: 'Party chat', exact: true }).tap()
+    await expect(page.getByRole('region', { name: 'Party chat' })).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+    await page.getByRole('textbox', { name: 'Party message' }).tap()
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport!, 'height', { configurable: true, value: innerHeight - 200 })
+      visualViewport!.dispatchEvent(new Event('resize'))
+    })
+    await expect(page.getByRole('button', { name: 'Close chat' })).toBeHidden()
+    expect(await underTheCamera(page)).toEqual([])
+    await page.evaluate(async (path) => {
+      const { showToast } = await import(path) as typeof import('../../src/components/ui/toast')
+      showToast('Saved to Watch later')
+    }, '/src/components/ui/toast.tsx')
+    await expect(page.getByText('Saved to Watch later')).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+  })
+
+  test('in the guide and the miniplayer', async ({ page }) => {
+    await hideFknNotice(page)
+    await page.goto('/settings')
+    await page.getByRole('button', { name: 'Guide', exact: true }).tap()
+    const guide = page.getByRole('dialog', { name: 'Guide' })
+    await expect.poll(async () => (await guide.boundingBox())?.x).toBe(0)
+    expect(await underTheCamera(page)).toEqual([])
+
+    await openVideo(page)
+    await expect.poll(() => page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0)
+    await page.keyboard.press('i')
+    await expect(page.getByRole('complementary', { name: 'Miniplayer' })).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+  })
+
+  test('in a wide window and a feed\'s settings', async ({ page }) => {
+    await setupShortsRoutes(page)
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Personalized feed' }).tap()
+    const editor = page.getByRole('dialog', { name: 'Personalized feed' })
+    await expect(editor).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+    await editor.getByRole('button', { name: 'Cancel' }).tap()
+    await page.getByRole('button', { name: 'Feed display settings' }).tap()
+    await expect(page.getByRole('heading', { name: 'Feed settings' })).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+  })
+
+  test('in the settings and the window for the player\'s layout', async ({ page }) => {
+    await page.goto('/settings?section=customization&tab=player')
+    const open = page.getByRole('button', { name: 'Edit player layout', exact: true })
+    await expect(open).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+    await open.tap()
+    await expect(page.getByRole('dialog', { name: 'Customize player', exact: true })).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+  })
+
+  test('in a menu near the side', async ({ page }) => {
+    await openVideo(page)
+    await page.mouse.click(800, 150, { button: 'right' })
+    await expect(page.getByRole('menu', { name: 'Player menu' })).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+  })
+
+  test('in a post\'s picture', async ({ page }) => {
+    await hideFknNotice(page)
+    await page.goto('/privacy')
+    await page.evaluate(async (path) => {
+      const { mountPostCardHarness } = await import(path) as typeof import('./fixtures/post-card-harness')
+      mountPostCardHarness('multi')
+    }, '/tests/browser/fixtures/post-card-harness.tsx')
+    await page.getByRole('button', { name: 'View image 2 of 3 full size' }).tap()
+    await expect(page.getByRole('button', { name: 'Close image' })).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+  })
+
+  test('in Shorts on a wide phone, with the button for the next one', async ({ page }) => {
+    await page.setViewportSize({ width: 956, height: 360 })
+    await setupShortsRoutes(page)
+    await page.goto('/shorts/shortvid001')
+    await expect(page.getByRole('button', { name: 'Next short' })).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+  })
+
+  test('in a video by itself', async ({ page }) => {
+    await hideFknNotice(page)
+    await installMockPlayback(page)
+    await page.goto('/embed/dockvid0001?autoplay=1&mute=1')
+    await expect(page.locator('video')).toBeVisible()
+    expect(await underTheCamera(page)).toEqual([])
+  })
+
+  for (const [name, address] of [['a video', '/watch?v=dockvid0001'], ['a Short', '/shorts/shortvid001']] as const) {
+    test(`with ${name} on the whole screen`, async ({ page }) => {
+      if (name === 'a Short') await setupShortsRoutes(page)
+      else await openVideo(page)
+      await page.goto(address)
+      await expect(page.locator('video').first()).toBeVisible()
+      const filled = () => page.evaluate(() => Boolean(document.fullscreenElement))
+      await expect(async () => {
+        if (!await filled()) await page.keyboard.press('f')
+        await expect.poll(filled, { timeout: 2_000 }).toBe(true)
+      }).toPass()
+      await expect.poll(() => underTheCamera(page)).toEqual([])
+    })
+  }
+})
+
+test('from the Home Screen the words of the bar stand above the line of an iPhone', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.setViewportSize({ width: 402, height: 874 })
+  await setInsets(page, { top: 62, bottom: 34 })
+  await page.goto('/privacy')
+  // Chrome answers with the insets also when a page doesn't ask for the whole screen, Safari with none
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/)
+  const home = (await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('link', { name: 'Home' }).boundingBox())!
+  expect(home.y + home.height).toBeLessThanOrEqual(874 - 34)
 })

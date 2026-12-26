@@ -21,6 +21,7 @@ import { PHONE_SIDEWAYS } from './phone-navigation'
 import { readSavedSearchFilters, searchQueryHref } from './search-filters'
 import { splitSuggestion } from './suggestion'
 import { useBackCloses } from './ui/back-closes'
+import { clearOfCamera } from './ui/clear-of-camera'
 import Keycaps from '../navigation/keycaps'
 import { chordForRoute, GLOBAL_SHORTCUTS, spokenShortcut } from '../navigation/spatial'
 import { isPlainHomeClick, requestHomeRefresh } from '../home-refresh'
@@ -168,6 +169,7 @@ const style = css`
   grid-template-columns: 1fr minmax(0, 68.4rem) 1fr;
   align-items: center;
   padding: 0 1.6rem;
+  ${clearOfCamera}
   background: var(--bg-base);
   transition: background 0.2s ease;
 

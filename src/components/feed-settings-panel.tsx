@@ -53,7 +53,8 @@ const panelStyle = css`
   right: 0;
   bottom: 0;
   z-index: 1500;
-  width: min(36rem, 100vw);
+  width: min(36rem + env(safe-area-inset-right, 0px), 100vw);
+  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-menu);

@@ -23,6 +23,7 @@ import { PlaylistCard } from './playlist-card'
 import { ReadMore } from './read-more'
 import { RichText } from './rich-text'
 import { MembersOnly } from './row-marks'
+import { clearOfCamera } from './ui/clear-of-camera'
 import { Menu, MenuItem } from './ui/menu'
 import { showToast } from './ui/toast'
 import { VerifiedBadge } from './verified-badge'
@@ -580,6 +581,7 @@ const lightboxStyle = css`
   align-items: center;
   justify-content: center;
   padding: 2.4rem;
+  ${clearOfCamera}
   background: rgba(0, 0, 0, 0.88);
 
   .viewer-img {

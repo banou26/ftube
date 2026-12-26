@@ -378,7 +378,7 @@ const style = css`
      than to a slide: the pager scrolls under them. */
   .pager {
     position: fixed;
-    right: var(--pager-offset);
+    right: calc(var(--pager-offset) + env(safe-area-inset-right, 0px));
     top: 50%;
     transform: translateY(-50%);
     display: flex;
