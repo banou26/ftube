@@ -17,6 +17,7 @@ import { Link, useLocation, useSearch } from 'wouter'
 import { Check, Comments as CommentsIcon, Downloads, More, Save, Share as Share2 } from '../components/symbols'
 import { stickyPlayerStyle, useStickyPlayer } from '../player/sticky-player'
 import { WatchSideTabs, useFullscreenChat } from '../components/watch-side-tabs'
+import { useWatchCommentPlace } from '../components/watch-comment-place'
 import { WatchLaterButton } from '../components/watch-later'
 import { WatchFacts } from '../components/watch-facts'
 import { useBackCloses } from '../components/ui/back-closes'
@@ -1362,14 +1363,14 @@ const WatchPage = () => {
   useEffect(() => {
     setFrozenSidebarCount(undefined)
   }, [activeChipId, oneColumn, commentsEnded])
-  const [commentsFor, setCommentsFor] = useState<string>()
-  const closeComments = useCallback(() => setCommentsFor(undefined), [])
+  const comments = useWatchCommentPlace(videoId, ONE_COLUMN)
   const canDiscuss = Boolean(watch && !watch.commentsHidden)
-  const reading = canDiscuss && commentsFor === videoId
-  const sheetOpen = oneColumn && reading
-  // a tablet that turns with the comments open has them on the page, and in their window again after the way back
+  const sheetOpen = oneColumn && canDiscuss && comments.reading
+  // Keep the discussion mounted across a turn so a later page or a different sort survives.
+  const inSheet = (content: ComponentChildren, ownHeader = false) =>
+    <Dialog title='Comments' onClose={comments.close} bottomSheet ownHeader={ownHeader}>{content}</Dialog>
   useLayoutEffect(() => {
-    if (reading && !oneColumn) commentsSlotRef.current?.scrollIntoView()
+    if (!oneColumn && comments.reading && !comments.hasRow) commentsSlotRef.current?.scrollIntoView()
   }, [oneColumn])
   const commentCount = watch?.commentCountText?.replace(/\s*comments?$/i, '').trim()
   const compactCount = commentCount && /^\d{1,3}(,\d{3})+$/.test(commentCount)
@@ -1900,7 +1901,7 @@ const WatchPage = () => {
                       aria-haspopup='dialog'
                       onClick={() => {
                         commentRef.current?.focus({ preventScroll: true })
-                        setCommentsFor(videoId)
+                        comments.open()
                       }}
                     >
                       <CommentsIcon size={20} filled={sheetOpen} />
@@ -2164,11 +2165,15 @@ const WatchPage = () => {
           )
           : undefined}
         <div className='comments-slot' ref={commentsSlotRef}>
-          {!oneColumn && commentsReady && !watchFetching && watch && !watch.commentsHidden
+          {watch && (sheetOpen || (!oneColumn && commentsReady && !watchFetching && canDiscuss))
             ? (
-              <ErrorBoundary key={`comments:${videoId}`}>
-                <Suspense fallback={null}>
+              <ErrorBoundary key={`comments:${videoId}`} place={sheetOpen ? inSheet : undefined}>
+                <Suspense fallback={sheetOpen ? inSheet(<p role='status'>Loading comments…</p>) : null}>
                   <Comments
+                    variant={sheetOpen ? 'compact' : 'default'}
+                    place={sheetOpen ? (content: ComponentChildren) => inSheet(content, true) : undefined}
+                    listRef={comments.follow}
+                    onClose={comments.close}
                     videoId={videoId}
                     commentCountText={watch.commentCountText}
                     extraCustomEmojis={chatEmojis.videoId === videoId ? chatEmojis.items : undefined}
@@ -2249,21 +2254,6 @@ const WatchPage = () => {
         )
         : undefined}
       {sharing ? <ShareDialog videoId={videoId} title={watch?.title ?? undefined} list={listId} isLive={watch?.isLive === true} onClose={() => setSharing(false)} /> : undefined}
-      {sheetOpen && watch && (
-        <Dialog title='Comments' onClose={closeComments} bottomSheet>
-          <ErrorBoundary>
-            <Suspense fallback={<p role='status'>Loading comments…</p>}>
-              <Comments
-                variant='compact'
-                videoId={videoId}
-                commentCountText={watch.commentCountText}
-                extraCustomEmojis={chatEmojis.videoId === videoId ? chatEmojis.items : undefined}
-                onClose={closeComments}
-              />
-            </Suspense>
-          </ErrorBoundary>
-        </Dialog>
-      )}
       {saving ? <SaveDialog includeWatchLater={false} videoId={videoId} onClose={() => setSaving(false)} /> : undefined}
       {hyping && effectiveHype
         ? (
