@@ -127,6 +127,7 @@ const answers: Record<string, unknown> = {
   HomeFeed: {
     home: {
       __typename: 'HomeFeed',
+      posts: [],
       playlists: [],
       newsShelves: [],
       items: [
@@ -313,6 +314,7 @@ const createMockClient = (home?: 'shelf' | 'paged') => new Client({
       data = {
         home: {
           __typename: 'HomeFeed',
+          posts: [],
           playlists: [],
           newsShelves: [],
           items,

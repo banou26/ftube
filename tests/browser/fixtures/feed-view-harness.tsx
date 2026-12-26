@@ -239,6 +239,7 @@ const answers = (operationName: string, variables: Record<string, unknown> = {})
       home: {
         __typename: 'HomeFeed',
         playlists: [],
+        posts: [],
         newsShelves: [],
         items: [
           makeVideo({
