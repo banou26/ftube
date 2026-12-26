@@ -75,8 +75,8 @@ const YOUTUBE_ONE_COLUMN = [
   { width: 999, height: 800, player: { x: 0, y: 56, width: 999, height: 561.94, radius: 0 }, title: { x: 16, width: 967 }, cardsPerRow: 3, cardWidth: 311.67 },
   { width: 800, height: 600, player: { x: 0, y: 56, width: 800, height: 431, radius: 0 }, title: { x: 16, width: 768 }, cardsPerRow: 2, cardWidth: 376 },
   { width: 600, height: 800, player: { x: 0, y: 56, width: 600, height: 337.5, radius: 0 }, title: { x: 16, width: 568 }, cardsPerRow: 1, cardWidth: 568 },
-  // the title there is yt-client's own, with 12 px margins: youtube.com holds a 426.67 px column and scrolls sideways
-  { width: 412, height: 800, player: { x: 0, y: 56, width: 412, height: 240, radius: 0 }, cardsPerRow: 1, cardWidth: 388 },
+  // yt-client's own below 426.67 px, with 12 px margins: youtube.com holds a column of that width there, for a player of 240 px, and scrolls sideways
+  { width: 412, height: 800, player: { x: 0, y: 56, width: 412, height: 231.75, radius: 0 }, cardsPerRow: 1, cardWidth: 388 },
 ] as const
 
 // youtube.com's theater on this video, signed out, 2026-11-10: the window height less 169 px, never under 480 px in two
@@ -91,7 +91,7 @@ const YOUTUBE_THEATER = [
   // the title column holds 640 px, so the two overflow the window's margins evenly
   { width: 1000, height: 800, player: { x: 0, y: 56, width: 1000, height: 562.5 }, title: { x: 12, width: 640 }, aside: { x: 668, width: 320 }, thumb: { width: 200, height: 112.5, below: 24 } },
   { width: 800, height: 600, player: { x: 0, y: 56, width: 800, height: 431 }, title: { x: 16, width: 768 } },
-  { width: 412, height: 800, player: { x: 0, y: 56, width: 412, height: 240 }, title: { x: 12, width: 388 } },
+  { width: 412, height: 800, player: { x: 0, y: 56, width: 412, height: 231.75 }, title: { x: 12, width: 388 } },
 ] as const
 
 const defaultLayoutFor = (size: typeof YOUTUBE_SIZES[number], headerBottom: number) => {

@@ -1126,7 +1126,7 @@ const style = css`
     .stage :is([data-player-root]:not(:fullscreen), .player-place),
     &.theater .stage :is([data-player-root]:not(:fullscreen), .player-place) {
       max-height: calc(100svh - var(--below-player, 113px) - var(--header-bottom));
-      min-height: 240px;
+      min-height: min(240px, 56.25vw);
       border-radius: 0;
     }
 

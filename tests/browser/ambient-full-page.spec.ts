@@ -517,7 +517,7 @@ for (const mode of [
       const stageTopY = Math.round(layout.headerBox.bottom + 1)
       if (isMobile) {
         expect(Math.abs(rootBox.y - layout.headerBox.bottom)).toBeLessThanOrEqual(1)
-        expect(videoMetrics.top).toBeGreaterThan(stageTopY)
+        expect(Math.abs(videoMetrics.top - rootBox.y)).toBeLessThanOrEqual(1)
       }
       const stageLowerY = Math.round(rootBox.y + 16)
       const [lhTop, lhBot, lsTop, lsLow, rhTop, rhBot, rsTop, rsLow] = await sampleViewportPixels(page, [
@@ -533,10 +533,14 @@ for (const mode of [
       return { lhTop: lhTop!, lhBot: lhBot!, lsTop: lsTop!, lsLow: lsLow!, rhTop: rhTop!, rhBot: rhBot!, rsTop: rsTop!, rsLow: rsLow! }
     }
 
+    // No sharp jump across the header/stage boundary at y=56px on either side of the search bar. On a phone the video begins there.
+    const expectNoSeam = (strips: Awaited<ReturnType<typeof sampleSeamStrips>>) => {
+      if (isMobile) return
+      expect(channelMaxDelta(strips.lhBot.pixel, strips.lsTop.pixel), `left seam jump ${JSON.stringify(strips)}`).toBeLessThanOrEqual(5)
+      expect(channelMaxDelta(strips.rhBot.pixel, strips.rsTop.pixel), `right seam jump ${JSON.stringify(strips)}`).toBeLessThanOrEqual(5)
+    }
     const first = await sampleSeamStrips()
-    // No sharp jump across the header/stage boundary at y=56px on either side of the search bar.
-    expect(channelMaxDelta(first.lhBot.pixel, first.lsTop.pixel), `left seam jump ${JSON.stringify(first)}`).toBeLessThanOrEqual(5)
-    expect(channelMaxDelta(first.rhBot.pixel, first.rsTop.pixel), `right seam jump ${JSON.stringify(first)}`).toBeLessThanOrEqual(5)
+    expectNoSeam(first)
     // Header glow is not clipped/darkened along the top edge (top vs bottom of header stay close and colorful).
     expect(channelMaxDelta(first.lhTop.pixel, first.lhBot.pixel), `left top darkening ${JSON.stringify(first)}`).toBeLessThanOrEqual(12)
     expect(channelMaxDelta(first.rhTop.pixel, first.rhBot.pixel), `right top darkening ${JSON.stringify(first)}`).toBeLessThanOrEqual(12)
@@ -577,8 +581,7 @@ for (const mode of [
     await page.waitForTimeout(450)
     const shifted = await sampleSeamStrips()
     expect(shifted.lhBot.pixel.b - shifted.lhBot.pixel.r).toBeGreaterThan(first.lhBot.pixel.b - first.lhBot.pixel.r)
-    expect(channelMaxDelta(shifted.lhBot.pixel, shifted.lsTop.pixel), `left seam jump after color shift ${JSON.stringify(shifted)}`).toBeLessThanOrEqual(5)
-    expect(channelMaxDelta(shifted.rhBot.pixel, shifted.rsTop.pixel), `right seam jump after color shift ${JSON.stringify(shifted)}`).toBeLessThanOrEqual(5)
+    expectNoSeam(shifted)
     expect(channelMaxDelta(shifted.lhTop.pixel, shifted.lhBot.pixel)).toBeLessThanOrEqual(12)
     expect(channelMaxDelta(shifted.rhTop.pixel, shifted.rhBot.pixel)).toBeLessThanOrEqual(12)
 

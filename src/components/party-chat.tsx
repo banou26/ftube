@@ -123,7 +123,7 @@ const style = css`
 
   /* from where the video ends down to the bar, with the video as high as routes/watch.tsx makes it in one column */
   html:has([data-phone-bar]):has([data-watch-player-stage]) & .panel {
-    height: max(18rem, calc(100dvh - var(--header-bottom) - max(240px, 56.25vw) - var(--phone-bar-height) - 1rem));
+    height: max(18rem, calc(100dvh - var(--header-bottom) - 56.25vw - var(--phone-bar-height) - 1rem));
   }
 
   /* over the suggestions beside a video: the small player is never there */
@@ -162,7 +162,7 @@ const style = css`
   }
 
   html[data-phone-keyboard]:has([data-watch-player-stage], [data-short-id]) &:focus-within .panel {
-    height: max(8.8rem, calc(100dvh - var(--header-bottom) - max(240px, 56.25vw) - var(--phone-keyboard-height)));
+    height: max(8.8rem, calc(100dvh - var(--header-bottom) - 56.25vw - var(--phone-keyboard-height)));
   }
 
   .head {

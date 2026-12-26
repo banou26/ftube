@@ -179,8 +179,8 @@ test('in a party the chat fills the room between the video and the keyboard, and
 
   // an iPhone 17 in Safari, a phone with Chrome, and a narrow one that has no room left, where the message counts
   for (const { width, height, keyboard, room } of [
-    { width: 402, height: 714, keyboard: 330, room: 88 },
-    { width: 412, height: 784, keyboard: 312, room: 176 },
+    { width: 402, height: 714, keyboard: 330, room: 102 },
+    { width: 412, height: 784, keyboard: 312, room: 184 },
     { width: 320, height: 568, keyboard: 280, room: 88 },
   ]) {
     await page.setViewportSize({ width, height })
@@ -225,7 +225,7 @@ test('in a party the keyboard leaves a Short in sight, and the message on a page
   await message.tap()
   await page.setViewportSize({ width: 402, height: 714 })
   await setKeyboard(page, 330)
-  await expect.poll(async () => (await sheet.boundingBox())!.y).toBeCloseTo(56 + 240, 0)
+  await expect.poll(async () => (await sheet.boundingBox())!.y).toBeCloseTo(56 + 402 * 9 / 16, 0)
 
   await setKeyboard(page, 0)
   await phone(page).getByRole('link', { name: 'Library' }).tap()

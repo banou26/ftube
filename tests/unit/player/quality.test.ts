@@ -315,8 +315,8 @@ describe('resolveQualityDisplay with FPS and HDR metadata', () => {
 })
 
 describe('estimatedWatchHeight', () => {
-  it('uses the single-column Watch minimum and rounds fractional sizes up before scaling', () => {
-    expect(estimatedWatchHeight(390, 844, 'default')).toBe(240)
+  it('fills the width of a single column and rounds fractional sizes up before scaling', () => {
+    expect(estimatedWatchHeight(390, 844, 'default')).toBe(220)
     expect(estimatedWatchHeight(430, 932, 'theater')).toBe(242)
     expect(estimatedWatchHeight(481, 1012, 'default')).toBe(271)
   })
