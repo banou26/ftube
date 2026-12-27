@@ -1,46 +1,11 @@
 import type { Page } from '@playwright/test'
 
-import { installEngineHook } from './mock-engine'
+import { frameApiLog, installFrameApiMonitor } from './live-monitor'
 import { expect, plainTest as test } from './test'
 
-// a 24/7 stream with its chat on, and the VOD a finished NASA broadcast left behind (both read 2026-11-06)
-const LIVE = 'rFZHOHl-L8A'
+// Ashland's 24/7 rail camera has a twelve-hour window and live chat. The finished broadcast is from NASA.
+const LIVE = '4XYbh4Pegzw'
 const ENDED = 'rSvCuSQhC3w'
-
-type FrameApiLog = {
-  openPlayback: number
-  selectedVideoKeys: string[]
-  videoKeys: string[]
-  chatAnswers: number[]
-}
-
-declare global {
-  interface Window { frameApiLog?: FrameApiLog }
-}
-
-const installFrameApiMonitor = (page: Page) => installEngineHook(page, () => {
-  const log: FrameApiLog = { openPlayback: 0, selectedVideoKeys: [], videoKeys: [], chatAnswers: [] }
-  window.frameApiLog = log
-  const generations = new Set<number>()
-  ;(window as unknown as { __engineGenerations?: number }).__engineGenerations = 0
-  return {
-    call: async ({ method, args, generation, next }) => {
-      if (!generations.has(generation)) {
-        generations.add(generation)
-        ;(window as unknown as { __engineGenerations?: number }).__engineGenerations = generations.size
-      }
-      if (method === 'openPlayback') log.openPlayback += 1
-      const segment = method === 'requestSegment' ? (args[0] as { track?: string, kind?: string, formatKey?: string } | undefined) : undefined
-      if (segment?.track === 'video' && segment.kind === 'media' && segment.formatKey) log.videoKeys.push(segment.formatKey)
-      const result = await next(...args) as { selectedVideoKey?: string } | undefined
-      if (method === 'openPlayback' && result?.selectedVideoKey) log.selectedVideoKeys.push(result.selectedVideoKey)
-      if (method === 'liveChat') log.chatAnswers.push(Date.now())
-      return result
-    },
-  }
-})
-
-const frameApiLog = (page: Page) => page.evaluate(() => window.frameApiLog!)
 
 const sample = (page: Page) => page.evaluate(() => {
   const video = document.querySelector<HTMLVideoElement>('[data-player-root] video')
@@ -66,10 +31,8 @@ test('a 24/7 live stream plays near its head for 60 s on one engine, with its ch
   test.setTimeout(300_000)
   await installFrameApiMonitor(page)
   await page.goto(`/watch/${LIVE}`)
-  await expect.poll(async () => {
-    const point = await sample(page)
-    return point.readyState >= 3 && point.time > 0
-  }, { timeout: 120_000 }).toBe(true)
+  await page.waitForFunction(() => performance.getEntriesByName('yt:first-frame').length > 0, null, { timeout: 120_000 })
+  const chatAtStart = (await frameApiLog(page)).chatAnswers.length
   const samples: Awaited<ReturnType<typeof sample>>[] = []
   for (let second = 0; second <= 60; second += 1) {
     samples.push(await sample(page))
@@ -86,22 +49,27 @@ test('a 24/7 live stream plays near its head for 60 s on one engine, with its ch
   const edges = samples.map((point) => point.edge ?? 0)
   const advanced = edges.at(-1)! - edges[0]!
   const log = await frameApiLog(page)
-  const engineLoads = await page.evaluate(() => (window as unknown as { __engineGenerations?: number }).__engineGenerations ?? 0)
+  const { engineLoads, openPlayback, firstStream } = log
   const rows = await chatRows(page)
-  console.log(`live: played ${played.toFixed(1)} s of 60 (${playedLast.toFixed(1)} of the last 10), at most ${behind.toFixed(1)} s behind the timeline's end, `
-    + `which moved ${advanced.toFixed(1)} s; engine loads ${engineLoads}, playback opens ${log.openPlayback}, `
-    + `video formats ${[...new Set(log.videoKeys)].join(' ')} against ${log.selectedVideoKeys.join(' ')}, chat rows ${rows}`)
-  expect(played, 'the stream did not keep playing').toBeGreaterThan(45)
-  expect(playedLast, 'the stream stopped playing before the end').toBeGreaterThan(7)
-  expect(behind, 'the playhead fell behind the live timeline').toBeLessThan(60)
+  const report = `live: played ${played.toFixed(1)} s of 60 (${playedLast.toFixed(1)} of the last 10), at most ${behind.toFixed(1)} s behind the timeline's end, `
+    + `which moved ${advanced.toFixed(1)} s; engine loads ${engineLoads}, playback attempts ${openPlayback}, first stream on attempt ${firstStream?.openPlayback}, `
+    + `video formats ${[...new Set(log.videoKeys)].join(' ')} against ${log.selectedVideoKeys.join(' ')}, chat rows ${rows}`
+  console.log(report)
+  expect(played, `the stream did not keep playing\n${report}`).toBeGreaterThan(45)
+  expect(playedLast, `the stream stopped playing before the end\n${report}`).toBeGreaterThan(7)
+  expect(behind, `the playhead fell behind the live timeline\n${report}`).toBeLessThan(60)
   // the timeline follows the server's head in real time, not a race through the 12 h DVR window behind it
   expect(advanced).toBeGreaterThan(30)
   expect(advanced).toBeLessThan(90)
-  expect(engineLoads, 'the engine was replaced').toBe(1)
-  expect(log.openPlayback, 'the playback was opened again').toBe(1)
+  // An unanswered attempt before YouTube sends the first stream is a startup retry.
+  // Once it sends one, even an unsuccessful attempt to reopen it must fail this check.
+  expect(log.selectedVideoKeys, report).toHaveLength(1)
+  expect(engineLoads, `the engine was replaced\n${report}`).toBe(firstStream?.engineLoads)
+  expect(openPlayback, `the playback was opened again\n${report}`).toBe(firstStream?.openPlayback)
   // Shaka asks for the format the frame's session already streams
   expect([...new Set(log.videoKeys)]).toEqual(log.selectedVideoKeys)
-  expect(rows).toBeGreaterThan(0)
+  expect(rows, report).toBeGreaterThan(0)
+  expect(log.chatAnswers.length, report).toBeGreaterThan(chatAtStart)
 })
 
 test('the live bar seeks back through the stream\'s 12 h window, and Live takes it back to the edge', async ({ page }) => {

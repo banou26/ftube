@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { PlaybackSession, SegmentRequest } from '../../src/frame/protocol'
 
+import { frameApiLog, installFrameApiMonitor } from './live-monitor'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
@@ -75,12 +76,14 @@ for (const [how, wait] of [['at once', 0], ['only after eleven seconds', 11_000]
     test.setTimeout(120_000)
     await hideFknNotice(page)
     await installLiveStream(page, wait)
+    await installFrameApiMonitor(page)
     await page.goto('/watch?v=dockvid0001')
     const time = () => page.locator('[data-player-root] video').evaluate(video => (video as HTMLVideoElement).currentTime)
     await expect.poll(time, { timeout: 60_000 }).toBeGreaterThan(20.5)
     const started = await time()
     await expect.poll(time, { timeout: 30_000 }).toBeGreaterThan(started + 3)
     await expect(page.getByRole('button', { name: 'Live', exact: true })).toBeDisabled()
+    expect(await frameApiLog(page)).toMatchObject({ engineLoads: 1, openPlayback: 1, selectedVideoKeys: ['278:'] })
   })
 }
 
