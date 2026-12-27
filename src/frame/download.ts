@@ -8,17 +8,15 @@ import type {
   StartDownloadResult,
 } from './protocol'
 
-import { VideoPlaybackAbrRequest } from 'googlevideo/protos'
-import { base64ToU8, FormatKeyUtils } from 'googlevideo/utils'
+import { FormatKeyUtils } from 'googlevideo/utils'
 
 import { MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_ERROR, toStandaloneBuffer } from '../downloads/bytes'
 import { estimateTrimmedBytes, normalizeTrimRange } from '../downloads/trim'
 import { clearLastPlayer } from '../engine/last-player'
 import { egressFetch } from './egress'
 import { codecLabel } from './formats'
-import { getSabrSource } from './innertube'
-import { applyClientAbrDefaults } from './sabr'
-import { type DownloadRequest, runSabrDownload } from './sabr-download'
+import { getSabrSource, type SabrSource } from './innertube'
+import { type DownloadPlayer, type DownloadRequest, runSabrDownload } from './sabr-download'
 
 type DownloadSession = {
   id: string
@@ -191,52 +189,34 @@ export const getDownloadFormats = async (videoId: string): Promise<DownloadForma
   }
 }
 
-const patchAbrBody = (
-  raw: Uint8Array,
-  audioFormat: SabrFormat,
-  poTokenOverride?: Uint8Array,
-): Uint8Array => {
-  const decoded = VideoPlaybackAbrRequest.decode(raw)
-  applyClientAbrDefaults(decoded, audioFormat)
-  if (poTokenOverride && decoded.streamerContext) {
-    decoded.streamerContext.poToken = poTokenOverride
-  }
-  return VideoPlaybackAbrRequest.encode(decoded).finish()
-}
+const fetchDownload = (url: URL, { method, headers, body, signal }: DownloadRequest) =>
+  egressFetch(url.href, {
+    method,
+    headers: {
+      ...headers,
+      origin: 'https://www.youtube.com',
+      referer: 'https://www.youtube.com/',
+    },
+    body: Uint8Array.from(body).buffer,
+    redirect: 'manual',
+  }, signal)
 
-const createDownloadFetch = (
-  audioFormat: SabrFormat,
-  recoverPoToken: () => Promise<string | undefined>,
-) => {
-  const perform = async (
-    input: URL,
-    init: DownloadRequest,
-    attempt: number,
-    poTokenOverride?: Uint8Array,
-  ): Promise<Response> => {
-    const { method, headers, body, signal } = init
-    signal.throwIfAborted()
-    const url = input.href
-    const bodyBytes = url.includes('googlevideo.com') ? patchAbrBody(body, audioFormat, poTokenOverride) : body
-    const response = await egressFetch(url, {
-      method,
-      headers: {
-        ...headers,
-        origin: 'https://www.youtube.com',
-        referer: 'https://www.youtube.com/',
-      },
-      body: Uint8Array.from(bodyBytes).buffer,
-      redirect: 'manual',
-    }, signal)
-    if (response.status === 403 && attempt === 0) {
-      clearLastPlayer()
-      await response.body?.cancel().catch(() => {})
-      const refreshed = await recoverPoToken()
-      return perform(input, init, attempt + 1, refreshed ? base64ToU8(refreshed) : undefined)
-    }
-    return response
+const downloadPlayer = async (source: SabrSource): Promise<DownloadPlayer> => {
+  let replacedOnStatus2 = false
+  let pending: Promise<string> | undefined
+  return {
+    streamingUrl: source.streamingUrl,
+    ustreamerConfig: source.ustreamerConfig,
+    clientInfo: source.clientInfo,
+    poToken: await source.mint(),
+    refreshPoToken: async status2Only => {
+      if (status2Only && replacedOnStatus2) return
+      if (status2Only) replacedOnStatus2 = true
+      return pending ??= source.recoverMint()
+        .then(() => source.mint())
+        .finally(() => { pending = undefined })
+    },
   }
-  return (input: URL, init: DownloadRequest) => perform(input, init, 0)
 }
 
 /** Starts a unified SABR VOD download session in the engine frame for `options`. */
@@ -295,25 +275,7 @@ export const startDownloadSession = async (options: StartDownloadOptions): Promi
   }
 
   const controller = new AbortController()
-  let currentPoToken = await source.mint()
-  let replacedOnStatus2 = false
-  let pendingRefresh: Promise<string> | undefined
-  const refreshPoToken = (status2Only: boolean): Promise<string | undefined> => {
-    if (status2Only && replacedOnStatus2) return Promise.resolve(undefined)
-    if (status2Only) replacedOnStatus2 = true
-    if (!pendingRefresh) {
-      pendingRefresh = source.recoverMint()
-        .then(() => source.mint())
-        .then((token) => {
-          currentPoToken = token
-          return token
-        })
-        .finally(() => { pendingRefresh = undefined })
-    }
-    return pendingRefresh
-  }
-  const fetch = createDownloadFetch(audioFormat, () => refreshPoToken(false))
-
+  const player = await downloadPlayer(source)
   const id = `dl:${++nextSessionSeq}`
   const session: DownloadSession = {
     id,
@@ -330,22 +292,24 @@ export const startDownloadSession = async (options: StartDownloadOptions): Promi
   const fallbackVideoFormat = videoFormat ?? source.formats.find((format) => Boolean(format.width)) ?? audioFormat
 
   void runSabrDownload({
-    streamingUrl: source.streamingUrl,
-    ustreamerConfig: source.ustreamerConfig,
-    clientInfo: source.clientInfo,
-    reloadPlayer: async () => {
+    ...player,
+    reloadPlayer: async refusal => {
+      if (refusal) source.clearStoredToken?.()
       clearLastPlayer()
-      const next = await getSabrSource(options.videoId)
+      const failed = (error: unknown): never => { throw refusal ?? error }
+      // A prefetch can finish while the format picker is open. A refresh needs a new player response.
+      const next = await getSabrSource(options.videoId, undefined, false, undefined, true).catch(failed)
       controller.signal.throwIfAborted()
       for (const selected of [audioFormat, videoFormat]) {
         if (!selected) continue
         const key = FormatKeyUtils.fromFormat(selected)
-        if (!next.formats.some(format => FormatKeyUtils.fromFormat(format) === key
-          && format.lastModified === selected.lastModified && format.mimeType === selected.mimeType)) {
+        if (next.isLive || !next.formats.some(format => FormatKeyUtils.fromFormat(format) === key
+          && format.lastModified === selected.lastModified && format.mimeType === selected.mimeType
+          && format.audioTrackId === selected.audioTrackId)) {
           throw new Error('The available formats changed. Choose a format again.')
         }
       }
-      return next
+      return downloadPlayer(next).catch(failed)
     },
     audioFormat,
     videoFormat,
@@ -353,12 +317,9 @@ export const startDownloadSession = async (options: StartDownloadOptions): Promi
     mode: options.mode,
     effectiveDurationMs,
     trim: trimmedRange,
-    initialPoToken: currentPoToken,
-    getPoToken: () => currentPoToken,
     signal: controller.signal,
     maxBytes,
-    fetch,
-    refreshPoToken,
+    fetch: fetchDownload,
     onChunk: (kind, data) => {
       if (kind === 'video') session.videoQueue.push(data)
       else session.audioQueue.push(data)

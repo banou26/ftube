@@ -205,6 +205,16 @@ describe('keepVideo', () => {
     expect([device.ids(), keptVideos.all().length]).toEqual([['a'], 1])
   })
 
+  it('removes the unfinished offline copy when a source refuses the rest', async () => {
+    const error = 'YouTube declined this download. Try again later.'
+    const { start } = engine({
+      pollDownload: async () => ({ videoChunks: [], audioChunks: [new ArrayBuffer(2)], loadedBytes: 2, done: true, error }),
+    })
+    expect(await keepVideo(TARGET, start)).toMatchObject({ status: 'failed', error })
+    expect(device.begun).toEqual([{ name: 'audio', state: 'aborted' }])
+    expect([device.ids(), keptVideos.all()]).toEqual([[], []])
+  })
+
   it('keeps nothing once it was cancelled, even after the last byte came', async () => {
     const { start } = engine({
       watch: async () => {

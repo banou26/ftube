@@ -290,13 +290,18 @@ describe('runSabrDownload unified VOD loop', () => {
     const parts = (...numbers: number[]) => writeUmpResponse(writer => {
       for (const n of numbers) audioPart(writer, n)
     })
-    const run = (fetch: Parameters<typeof runSabrDownload>[0]['fetch'], controller = new AbortController(), effectiveDurationMs = 6_000) => {
+    const run = (
+      fetch: Parameters<typeof runSabrDownload>[0]['fetch'],
+      controller = new AbortController(),
+      effectiveDurationMs = 6_000,
+      reloadPlayer?: Parameters<typeof runSabrDownload>[0]['reloadPlayer'],
+    ) => {
       const chunks: number[] = []
       const settled = vi.fn()
       void runSabrDownload({
         streamingUrl: 'https://example.invalid/file', ustreamerConfig: 'YQ==', clientInfo: {},
         audioFormat: audioFormat as never, fallbackVideoFormat: audioFormat as never,
-        mode: 'audio', effectiveDurationMs, signal: controller.signal, fetch,
+        mode: 'audio', effectiveDurationMs, signal: controller.signal, fetch, reloadPlayer,
         refreshPoToken: async () => undefined, onChunk: (_, data) => chunks.push(...data),
       }).then(() => settled('done'), error => settled(error))
       return { chunks, settled }
@@ -433,6 +438,22 @@ describe('runSabrDownload unified VOD loop', () => {
       await vi.advanceTimersByTimeAsync(30_000)
       expect(fetch).toHaveBeenCalledTimes(2)
       expect(settled).toHaveBeenCalledExactlyOnceWith(new Error('YouTube declined this download. Try again later.'))
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it.each(['cancel', 'timeout'])('stops a stalled player refresh after a declined request (%s)', async how => {
+      const fetch = vi.fn(async () => new Response(null, { status: 403 }))
+      const controller = new AbortController()
+      const reload = vi.fn(() => new Promise<never>(() => {}))
+      const { settled } = run(fetch, controller, 6_000, reload)
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(reload).toHaveBeenCalledOnce()
+      expect(settled).not.toHaveBeenCalled()
+      if (how === 'cancel') controller.abort(new Error('Cancelled'))
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settled).toHaveBeenCalledExactlyOnceWith(new Error(how === 'cancel' ? 'Cancelled' : 'YouTube declined this download. Try again later.'))
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(askLine).not.toHaveBeenCalled()
       expect(vi.getTimerCount()).toBe(0)
     })
 
@@ -591,20 +612,137 @@ describe('runSabrDownload unified VOD loop', () => {
     })
   })
 
+  it.each(['first request', 'after progress', 'still refused', 'changed file', 'changed voice', 'refresh failed', 'same address'])(
+    'revalidates a declined media address once and never retries the old address (%s)', async outcome => {
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      const { egressFetch } = await import('../../../src/frame/egress')
+      const { startDownloadSession, pollDownloadSession } = await import('../../../src/frame/download')
+      const player = (fresh: boolean) => ({
+        streamingUrl: 'https://example.googlevideo.com/' + (fresh ? 'current' : 'old'),
+        formats: [{
+          ...audioFormat,
+          lastModified: fresh && outcome === 'changed file' ? '2' : '1',
+          audioTrackId: fresh && outcome === 'changed voice' ? 'fr' : 'en',
+        }],
+        durationMs: 6_000, isLive: false, clientInfo: { clientVersion: fresh ? 'new' : 'old' },
+        ustreamerConfig: fresh ? 'Yg==' : 'YQ==', mint: async () => fresh ? 'ZA==' : 'Yw==',
+        recoverMint: vi.fn(async () => {}), clearStoredToken: vi.fn(),
+      })
+      const old = player(false)
+      const getSource = vi.mocked(getSabrSource).mockReset().mockResolvedValueOnce(old as never)
+      if (outcome === 'refresh failed') getSource.mockRejectedValueOnce(new Error('Cannot refresh'))
+      else getSource.mockResolvedValueOnce(player(outcome !== 'same address') as never)
+      const requests: string[] = []
+      const responses = vi.fn()
+      const refused = () => new Response(new ReadableStream({ cancel: responses }), { status: 403 })
+      const progress = outcome === 'after progress' || outcome === 'still refused'
+      let resumed: ReturnType<typeof VideoPlaybackAbrRequest.decode> | undefined
+      vi.mocked(egressFetch).mockImplementation(async (url, init) => {
+        const target = new URL(String(url))
+        requests.push(target.pathname + target.search)
+        if (requests.length > 4) throw new Error('Too many reads')
+        if (progress && requests.length === 1) return writeUmpResponse(writer => {
+          audioPart(writer, 0)
+          audioPart(writer, 1)
+          writer.write(UMPPartId.NEXT_REQUEST_POLICY, NextRequestPolicy.encode({ playbackCookie: { resolution: 720 } }).finish())
+        })
+        if (target.pathname === '/old' || outcome === 'still refused') return refused()
+        resumed = VideoPlaybackAbrRequest.decode(new Uint8Array(init.body as ArrayBuffer))
+        return writeUmpResponse(writer => {
+          audioPart(writer, 0)
+          audioPart(writer, 1)
+          audioPart(writer, 2)
+        })
+      })
+      const { downloadId } = await startDownloadSession({
+        videoId: 'video', mode: 'audio', audioKey: FormatKeyUtils.fromFormat(audioFormat as never)!,
+      })
+      const chunks: number[] = []
+      let last
+      for (let i = 0; i < 6 && !last?.done; i++) {
+        last = await pollDownloadSession(downloadId)
+        for (const chunk of last.audioChunks) chunks.push(...new Uint8Array(chunk))
+      }
+      expect(last?.done).toBe(true)
+      const changed = outcome === 'changed file' || outcome === 'changed voice'
+      const stop = changed || outcome === 'refresh failed' || outcome === 'same address'
+      const expected = ['/old?rn=0']
+      if (progress) expected.push('/old?rn=1')
+      if (!stop) expected.push('/current?rn=0')
+      expect(requests).toEqual(expected)
+      expect(getSource).toHaveBeenCalledTimes(2)
+      expect(getSource).toHaveBeenLastCalledWith('video', undefined, false, undefined, true)
+      expect(old.clearStoredToken).toHaveBeenCalledOnce()
+      expect(responses).toHaveBeenCalledTimes(outcome === 'still refused' ? 2 : 1)
+      expect(old.recoverMint).not.toHaveBeenCalled()
+      if (outcome === 'still refused' || outcome === 'refresh failed' || outcome === 'same address') {
+        expect(last?.error).toBe('YouTube declined this download. Try again later.')
+        expect(chunks).toEqual(progress ? [0, 1] : [])
+      } else if (changed) {
+        expect(last?.error).toContain('formats changed')
+        expect(chunks).toEqual([])
+      } else {
+        expect(last?.error).toBeUndefined()
+        expect(chunks).toEqual([0, 1, 2])
+        expect(resumed?.streamerContext?.clientInfo?.clientVersion).toBe('new')
+        expect(resumed?.streamerContext?.playbackCookie?.length ?? 0).toBe(0)
+        expect(resumed?.videoPlaybackUstreamerConfig).toEqual(Uint8Array.of(98))
+        expect(resumed?.streamerContext?.poToken).toEqual(Uint8Array.of(100))
+        if (progress) expect(resumed?.bufferedRanges).toMatchObject([{ startSegmentIndex: 1, endSegmentIndex: 1 }])
+      }
+      await expect(pollDownloadSession(downloadId)).rejects.toThrow('unknown download session')
+    },
+  )
+
+  it('ignores a background update that completes after the player was replaced', async () => {
+    const late = Promise.withResolvers<string>()
+    const markers: number[] = []
+    const oldRefresh = vi.fn(() => late.promise)
+    const base = { ustreamerConfig: 'YQ==', clientInfo: {} }
+    await runSabrDownload({
+      ...base, streamingUrl: 'https://example.invalid/original', poToken: 'YQ==', refreshPoToken: oldRefresh,
+      reloadPlayer: async () => ({
+        ...base, streamingUrl: 'https://example.invalid/current', poToken: 'Yg==', refreshPoToken: async () => undefined,
+      }),
+      audioFormat: audioFormat as never, fallbackVideoFormat: audioFormat as never,
+      mode: 'audio', effectiveDurationMs: 6_000, signal: new AbortController().signal, onChunk: () => {},
+      fetch: async (_, init) => {
+        const request = VideoPlaybackAbrRequest.decode(init.body)
+        markers.push(...(request.streamerContext?.poToken ?? []))
+        if (markers.length > 3) throw new Error('Too many requests')
+        return writeUmpResponse(writer => {
+          if (markers.length === 1) {
+            writer.write(UMPPartId.STREAM_PROTECTION_STATUS, StreamProtectionStatus.encode({ status: 2 }).finish())
+            writer.write(UMPPartId.RELOAD_PLAYER_RESPONSE, ReloadPlaybackContext.encode({}).finish())
+          } else if (markers.length === 2) {
+            late.resolve('Yw==')
+            audioPart(writer, 0)
+            audioPart(writer, 1)
+          } else audioPart(writer, 2)
+        })
+      },
+    })
+    expect(oldRefresh).toHaveBeenCalledExactlyOnceWith(true)
+    expect(markers).toEqual([97, 98, 98])
+  })
+
   it.each(['resume', 'repeat', 'changed'])('handles one requested player reload without splicing streams (%s)', async outcome => {
     const { getSabrSource } = await import('../../../src/frame/innertube')
     const { egressFetch } = await import('../../../src/frame/egress')
     const { startDownloadSession, pollDownloadSession } = await import('../../../src/frame/download')
     const player = (path: string, format = audioFormat) => ({
       streamingUrl: `https://example.googlevideo.com/${path}`, formats: [format], durationMs: 6_000,
-      clientInfo: {}, ustreamerConfig: 'YQ==', mint: async () => 'YQ==', isLive: false,
+      clientInfo: {}, ustreamerConfig: 'YQ==', mint: async () => path === 'first' ? 'YQ==' : 'Yg==', isLive: false,
     })
-    vi.mocked(getSabrSource).mockResolvedValueOnce(player('first') as never)
+    vi.mocked(getSabrSource).mockReset().mockResolvedValueOnce(player('first') as never)
       .mockResolvedValueOnce(player('next', outcome === 'changed' ? { ...audioFormat, itag: 141 } : audioFormat) as never)
     const paths: string[] = []
-    vi.mocked(egressFetch).mockImplementation(async url => {
+    const playerMarkers: number[] = []
+    vi.mocked(egressFetch).mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname
       paths.push(path)
+      const request = VideoPlaybackAbrRequest.decode(new Uint8Array(init.body as ArrayBuffer))
+      playerMarkers.push(...(request.streamerContext?.poToken ?? []))
       if (paths.length > 2) throw new Error('Too many reloads')
       return writeUmpResponse(writer => {
         audioPart(writer, 0)
@@ -627,6 +765,7 @@ describe('runSabrDownload unified VOD loop', () => {
     }
     expect(done).toBe(true)
     expect(paths).toEqual(outcome === 'changed' ? ['/first'] : ['/first', '/next'])
+    expect(playerMarkers).toEqual(outcome === 'changed' ? [97] : [97, 98])
     expect(chunks).toEqual(outcome === 'resume' ? [0, 1, 2] : [0, 1])
   })
 
@@ -886,7 +1025,7 @@ describe('runSabrDownload unified VOD loop', () => {
       fallbackVideoFormat: videoFormat as never,
       mode: 'audio',
       effectiveDurationMs: 10_000,
-      initialPoToken: Buffer.from('tok-old').toString('base64'),
+      poToken: Buffer.from('tok-old').toString('base64'),
       signal: new AbortController().signal,
       refreshPoToken: async () => {
         refreshCount += 1

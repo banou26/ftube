@@ -269,6 +269,32 @@ describe('download store history and flow', () => {
     expect(notify).toHaveBeenCalledExactlyOnceWith(message)
   })
 
+  it.each(['mp3', 'wav', 'webm', 'm4a'] as const)('never converts or saves a refused %s even after progress', async container => {
+    const { startVideoDownload, saveCompletedAgain } = await loadStore()
+    const message = 'YouTube declined this download. Try again later.'
+    const mux = vi.fn(async () => new Blob(['partial']))
+    const saveFile = vi.fn()
+    const cancelDownload = vi.fn(async () => {})
+    const pollDownload = vi.fn()
+      .mockResolvedValueOnce({ videoChunks: [], audioChunks: [Uint8Array.of(1).buffer], loadedBytes: 1, done: false })
+      .mockResolvedValueOnce({ videoChunks: [], audioChunks: [Uint8Array.of(2).buffer], loadedBytes: 2, done: true, error: message })
+    const file = await startVideoDownload({
+      target: { videoId: 'file', title: 'Example' }, mode: 'audio', audioKey: 'audio', qualityLabel: 'Audio', container,
+    }, {
+      engine: async () => ({
+        startDownload: async () => ({ downloadId: 'file', container: 'webm', mimeType: 'audio/webm' }),
+        pollDownload, cancelDownload,
+      }),
+      notify: () => {}, mux, saveFile,
+    })
+    expect(file).toMatchObject({ status: 'failed', loadedBytes: 2, error: message })
+    expect(file.blobUrl).toBeUndefined()
+    expect(saveCompletedAgain(file.id)).toBe(false)
+    expect(cancelDownload).toHaveBeenCalledExactlyOnceWith('file')
+    expect(mux).not.toHaveBeenCalled()
+    expect(saveFile).not.toHaveBeenCalled()
+  })
+
   it('does not save when cancelled during muxing', async () => {
     const { cancelDownload, getDownloads, startVideoDownload } = await loadStore()
     const saved: string[] = []

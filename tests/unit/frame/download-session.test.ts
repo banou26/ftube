@@ -109,8 +109,8 @@ describe('startDownloadSession', () => {
 
   it('asks for the next try without the player whose video YouTube refused', async () => {
     const audioFormat = { itag: 140, lastModified: '1', mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, contentLength: 960_000, approxDurationMs: 60_000 }
-    vi.mocked(egressFetch).mockImplementation(async () => new Response(null, { status: 403 }))
-    getSabrSource.mockResolvedValueOnce({
+    vi.mocked(egressFetch).mockReset().mockImplementation(async () => new Response(null, { status: 403 }))
+    const player = {
       isLive: false,
       durationMs: 60_000,
       streamingUrl: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=1',
@@ -119,12 +119,16 @@ describe('startDownloadSession', () => {
       formats: [audioFormat],
       mint: async () => 'po-token',
       recoverMint: async () => {},
-    })
+    }
+    getSabrSource.mockReset().mockResolvedValueOnce(player)
+      .mockResolvedValueOnce({ ...player, streamingUrl: 'https://example.googlevideo.com/refresh' })
     const refusals = lastPlayerClearRevision()
     const started = await startDownloadSession({ videoId: 'vid-refused', mode: 'audio', audioKey: FormatKeyUtils.fromFormat(audioFormat as never)! })
     await vi.waitFor(() => expect(lastPlayerClearRevision()).toBe(refusals + 1))
     expect(await pollDownloadSession(started.downloadId)).toMatchObject({
       done: true, audioChunks: [], error: 'YouTube declined this download. Try again later.',
     })
+    expect(egressFetch).toHaveBeenCalledTimes(2)
+    expect(getSabrSource).toHaveBeenCalledTimes(2)
   })
 })

@@ -27,6 +27,7 @@ const MAX_EMPTY_ROUNDS = 6
 const DOWNLOAD_IDLE_MS = 30_000
 const LINE_GONE_WAIT_MS = 1_000
 const CUT_OFF = new Error(DOWNLOAD_INTERRUPTED)
+const DECLINED = new Error('YouTube declined this download. Try again later.')
 
 type ProtoFormatId = {
   itag?: number
@@ -143,47 +144,50 @@ export type DownloadRequest = {
   signal: AbortSignal
 }
 
-/** Arguments for executing a single unified SABR VOD download loop (full or cropped). */
-export type RunSabrDownloadOptions = {
+export type DownloadPlayer = {
   streamingUrl: string
   ustreamerConfig: string
   clientInfo: unknown
-  reloadPlayer?: () => Promise<Pick<RunSabrDownloadOptions, 'streamingUrl' | 'ustreamerConfig' | 'clientInfo'>>
+  poToken?: string
+  refreshPoToken: (status2Only: boolean) => Promise<string | undefined>
+}
+
+/** Arguments for executing a single unified SABR VOD download loop (full or cropped). */
+export type RunSabrDownloadOptions = DownloadPlayer & {
+  reloadPlayer?: (refusal?: Error) => Promise<DownloadPlayer>
   audioFormat: SabrFormat
   videoFormat?: SabrFormat
   fallbackVideoFormat: SabrFormat
   mode: 'video' | 'audio'
   effectiveDurationMs: number
   trim?: TrimRange
-  initialPoToken?: string
   signal: AbortSignal
   maxBytes?: number
   fetch: (url: URL, init: DownloadRequest) => Promise<Response>
-  refreshPoToken: (status2Only: boolean) => Promise<string | undefined>
   onChunk: (kind: 'video' | 'audio', data: Uint8Array) => void
-  getPoToken?: () => string | undefined
 }
 
-// An empty poll of the download tray answers every two seconds even when the source has stopped.
-// Time the response itself, including the wait for headers. Each retry needs its own cancellation signal.
+// The tray can still poll every two seconds while the media or a new player response has stopped.
+const afterSilence = (expire: () => void) => {
+  const started = Date.now()
+  let timer = setTimeout(() => {
+    // A late timer can be the first callback after sleep. Allow one interval for queued data to arrive.
+    if (Date.now() - started > DOWNLOAD_IDLE_MS + 15_000) timer = setTimeout(expire, DOWNLOAD_IDLE_MS)
+    else expire()
+  }, DOWNLOAD_IDLE_MS)
+  return () => clearTimeout(timer)
+}
+
 async function* downloadBytes({ fetch, signal }: RunSabrDownloadOptions, url: URL, body: Uint8Array<ArrayBuffer>) {
   const idle = new AbortController()
   const reading = AbortSignal.any([signal, idle.signal])
   const expire = () => idle.abort()
-  const arm = () => {
-    const started = Date.now()
-    return setTimeout(() => {
-      // A late timer can be the first callback after sleep. Allow one interval for queued data to arrive.
-      if (Date.now() - started > DOWNLOAD_IDLE_MS + 15_000) timer = setTimeout(expire, DOWNLOAD_IDLE_MS)
-      else expire()
-    }, DOWNLOAD_IDLE_MS)
-  }
   // A connection that broke leaves the same gap as one that fell silent, and another request can fill either.
   const arrives = <Part>(part: Promise<Part>) => raceAbort(part, reading).catch(() => {
     signal.throwIfAborted()
     throw CUT_OFF
   })
-  let timer = arm()
+  let disarm = afterSilence(expire)
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
     const response = await arrives(fetch(url, {
@@ -196,21 +200,24 @@ async function* downloadBytes({ fetch, signal }: RunSabrDownloadOptions, url: UR
       body,
       signal: reading,
     }))
-    if (response.status === 403) throw new Error('YouTube declined this download. Try again later.')
-    if (!response.ok) throw new Error(`Server returned ${response.status} ${response.statusText}`)
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {})
+      if (response.status === 403) throw DECLINED
+      throw new Error(`Server returned ${response.status} ${response.statusText}`)
+    }
     if (!response.body) throw new Error('youtube: SABR response had no body')
     reader = response.body.getReader()
-    clearTimeout(timer)
+    disarm()
     for (;;) {
-      timer = arm()
+      disarm = afterSilence(expire)
       let part = await arrives(reader.read())
       while (!part.done && !part.value.byteLength) part = await arrives(reader.read())
-      clearTimeout(timer)
+      disarm()
       if (part.done) return
       yield part.value
     }
   } finally {
-    clearTimeout(timer)
+    disarm()
     if (reader) {
       void reader.cancel().catch(() => {})
       reader.releaseLock()
@@ -232,7 +239,6 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
     trim,
     signal,
     maxBytes = MAX_DOWNLOAD_BYTES,
-    refreshPoToken,
     onChunk,
   } = options
 
@@ -270,8 +276,8 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
     : undefined
   const discardedVideoKey = discardedVideoFormatId ? FormatKeyUtils.fromFormat(fallbackVideoFormat) : undefined
 
-  let { streamingUrl, ustreamerConfig, clientInfo, reloadPlayer } = options
-  let currentPoToken = options.initialPoToken
+  let { reloadPlayer } = options
+  let current: DownloadPlayer = { ...options }
   let requestNumber = 0
   let nextRequestPolicy: ReturnType<typeof NextRequestPolicy.decode> | undefined
   const sabrContexts = new Map<number, ReturnType<typeof SabrContextUpdate.decode>>()
@@ -352,7 +358,9 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
         else if (ctx.type !== undefined) unsentList.push(ctx.type)
       }
 
-      const poToken = options.getPoToken?.() ?? currentPoToken
+      // A background refresh from this response must never change the replacement player.
+      const player = current
+      const { streamingUrl, ustreamerConfig, clientInfo, poToken, refreshPoToken } = player
       const abrRequest = {
         clientAbrState: {
           playerTimeMs: String(playerTimeMs),
@@ -395,6 +403,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
       let updatedProtocol = false
       let shouldRetryStatus3 = false
       let requestedReload = false
+      let refusal: Error | undefined
 
       try {
         for await (const value of downloadBytes(options, reqUrl, requestBody)) {
@@ -416,7 +425,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
             } else if (frame.type === UMPPartId.SABR_REDIRECT) {
               const redir = SabrRedirect.decode(frame.payload)
               if (redir.url) {
-                streamingUrl = redir.url
+                player.streamingUrl = redir.url
                 updatedProtocol = true
               }
             } else if (frame.type === UMPPartId.SABR_CONTEXT_UPDATE) {
@@ -439,7 +448,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
               if (prot.status === 3) {
                 const refreshed = await refreshPoToken(false).catch(() => undefined)
                 if (!retriedStatus3 && refreshed) {
-                  currentPoToken = refreshed
+                  player.poToken = refreshed
                   retriedStatus3 = true
                   shouldRetryStatus3 = true
                 } else {
@@ -447,7 +456,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
                 }
               } else if (prot.status === 2) {
                 void refreshPoToken(true).then((refreshed) => {
-                  if (refreshed) currentPoToken = refreshed
+                  if (refreshed) player.poToken = refreshed
                 }).catch(() => {})
               }
             } else if (frame.type === UMPPartId.SABR_ERROR) {
@@ -509,8 +518,10 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
           }
         }
       } catch (error) {
-        if (signal.aborted || error !== CUT_OFF) throw error
-        cutOff = true
+        signal.throwIfAborted()
+        if (error === CUT_OFF) cutOff = true
+        else if (error === DECLINED && reloadPlayer) refusal = DECLINED
+        else throw error
       } finally {
         collector.clear()
       }
@@ -531,15 +542,19 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
         }
         if (!requestedReload) continue
       }
-      if (requestedReload && !signal.aborted) {
+      if ((requestedReload || refusal) && !signal.aborted) {
         if (!reloadPlayer) throw new Error(DOWNLOAD_INTERRUPTED)
-        // Keep segment numbers and buffered ranges so the new player continues the
-        // same file, including when the first response repeats the header.
-        const next = await reloadPlayer()
+        // A stale address and a server-requested reload share one refresh. Keep only complete
+        // segments of the same file. The replacement starts with its own request state.
+        const idle = new AbortController()
+        const disarm = afterSilence(() => idle.abort(refusal ?? CUT_OFF))
+        try {
+          current = await raceAbort(reloadPlayer(refusal), AbortSignal.any([signal, idle.signal]))
+        } finally {
+          disarm()
+        }
+        if (refusal && current.streamingUrl === streamingUrl) throw refusal
         reloadPlayer = undefined
-        streamingUrl = next.streamingUrl
-        ustreamerConfig = next.ustreamerConfig
-        clientInfo = next.clientInfo
         nextRequestPolicy = undefined
         sabrContexts.clear()
         activeSabrContexts.clear()
