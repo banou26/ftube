@@ -25,7 +25,8 @@ const itemsOf = (panel: HTMLElement | null) => [...(panel?.querySelectorAll<HTML
 const searchInputOf = (panel: HTMLElement | null) =>
   panel?.querySelector<HTMLInputElement>('input[type="search"]') ?? null
 
-const focusAt = (panel: HTMLElement | null, index: number) => {
+/** Focus a row by position. Negative positions count from the end of the menu. */
+export const focusMenuItem = (panel: HTMLElement | null, index: number) => {
   const list = itemsOf(panel)
   if (list.length === 0) return
   list[((index % list.length) + list.length) % list.length]?.focus()
@@ -34,7 +35,7 @@ const focusAt = (panel: HTMLElement | null, index: number) => {
 const step = (panel: HTMLElement | null, delta: number) => {
   const list = itemsOf(panel)
   const from = list.indexOf(document.activeElement as HTMLElement)
-  focusAt(panel, from === -1 ? (delta > 0 ? 0 : -1) : from + delta)
+  focusMenuItem(panel, from === -1 ? (delta > 0 ? 0 : -1) : from + delta)
 }
 
 // the keys an open panel answers: the arrows, Home and End, Tab, and typeahead on the rows' labels
@@ -54,7 +55,7 @@ const navigate = (panel: HTMLElement | null, event: KeyboardEvent, typeahead: { 
   }
   if (event.key === 'Home' || event.key === 'End') {
     event.preventDefault()
-    focusAt(panel, event.key === 'Home' ? 0 : -1)
+    focusMenuItem(panel, event.key === 'Home' ? 0 : -1)
     return
   }
   if (event.key === 'Tab') {
@@ -104,6 +105,22 @@ const MenuContext = createContext<MenuControls | undefined>(undefined)
 
 /** The menu around the caller, for a panel that closes by something other than a press on a row. */
 export const useMenu = () => useContext(MenuContext)
+
+/** A menu inside a panel that already owns its popup and its Escape action. */
+export const InlineMenu = ({ label, close, children }: { label: string, close: () => void, children: ComponentChildren }) => {
+  const typeahead = useRef({ buffer: '', at: 0 })
+  const onKeyDown = (event: KeyboardEvent) => {
+    const panel = event.currentTarget as HTMLElement
+    // Shift+Tab from the first row goes back to the control above the menu.
+    if (event.key === 'Tab' && event.shiftKey && itemsOf(panel)[0] === document.activeElement) return
+    navigate(panel, event, typeahead.current)
+  }
+  return (
+    <MenuContext.Provider value={{ close }}>
+      <div role='menu' aria-label={label} onKeyDown={onKeyDown}>{children}</div>
+    </MenuContext.Provider>
+  )
+}
 
 /**
  * Everything the trigger must carry. It is injected into the caller's own
@@ -200,10 +217,10 @@ export const Menu = (
     } else if (!byKey.current || suspendDismiss || panel.ownerDocument.activeElement !== panel.ownerDocument.body) {
       return
     }
-    if (entry.current === 'last') return focusAt(panel, -1)
+    if (entry.current === 'last') return focusMenuItem(panel, -1)
     const preferred = searchInputOf(panel) ?? panel.querySelector<HTMLElement>('[data-menu-initial-focus="true"]')
     if (preferred) preferred.focus()
-    else focusAt(panel, 0)
+    else focusMenuItem(panel, 0)
   })
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -271,7 +288,7 @@ export const ContextMenu = (
   const panelRef = useRef<HTMLDivElement>(null)
   const typeahead = useRef({ buffer: '', at: 0 })
   useDismiss({ open: true, onClose, rootRef: panelRef, targetDocument })
-  useLayoutEffect(() => focusAt(panelRef.current, 0), [])
+  useLayoutEffect(() => focusMenuItem(panelRef.current, 0), [])
   const controls = useMemo(() => ({ close: onClose }), [onClose])
   const onKeyDown = (event: KeyboardEvent) => navigate(panelRef.current, event, typeahead.current)
 

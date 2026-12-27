@@ -13,7 +13,6 @@ import { BrandMark } from './brand-mark'
 import { AccountMenu } from './account-menu'
 import { DownloadsMenu } from './downloads-menu'
 import { ExtensionNotice, useExtensionExposed } from './extension-notice'
-import { FriendsMenu } from './friends-menu'
 import { HeaderMenu } from './header-menu'
 import { MOBILE_SEARCH_MAX_WIDTH, registerHeaderSearchFocus, setMobileSearchOpen, useMobileSearchOpen } from './mobile-search'
 import { NotificationsMenu } from './notifications-menu'
@@ -1082,8 +1081,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
         <PartyPanelProvider store={partyStore}>
           <ExtensionNotice />
           <DownloadsMenu />
-          <PartyWidget />
-          {!compact && <FriendsMenu />}
+          <PartyWidget compact={compact} />
           <HeaderMenu compact={compact} />
         </PartyPanelProvider>
         <HeaderAccount compact={compact} />

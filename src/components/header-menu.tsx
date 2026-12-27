@@ -4,8 +4,7 @@ import { css } from '@emotion/react'
 import { Keyboard, LogOut, MonitorPlay, Moon } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { FriendsList, listStyle } from './friends-menu'
-import { Account, Check, ChevronLeft, ChevronRight, Group, More, Settings, Unlock } from './symbols'
+import { Account, Check, ChevronLeft, ChevronRight, Groups, More, Settings, Unlock } from './symbols'
 import { readSignedIn } from '../engine/signed-in'
 import { checkGroups, fknLib, readFkn, signOutOfFkn } from '../groups/sync-live'
 import { chordForRoute, GLOBAL_SHORTCUTS, hasOpenOverlay, isTypingElement } from '../navigation/spatial'
@@ -79,7 +78,7 @@ const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
 }
 
 const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcuts: () => void }) => {
-  const [view, setView] = useState<'root' | 'appearance' | 'friends'>('root')
+  const [view, setView] = useState<'root' | 'appearance'>('root')
   useBackCloses(view !== 'root', () => setView('root'))
   const theme = useSetting('theme')
   const kbNav = useSetting('keyboardNavigation')
@@ -122,16 +121,6 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
     )
   }
 
-  if (view === 'friends') {
-    return (
-      <div css={[panelStyle, listStyle]} role='presentation' ref={panelRef}>
-        <MenuItem icon={ChevronLeft} label='Friends on FTube' closeOnSelect={false} onSelect={() => setView('root')} />
-        <MenuSeparator />
-        <FriendsList />
-      </div>
-    )
-  }
-
   return (
     <div css={panelStyle} role='presentation' ref={panelRef}>
       <MenuItem
@@ -162,11 +151,10 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
       {compact && (
         <>
           <MenuItem
-            icon={Group}
+            icon={Groups}
             label='Friends on FTube'
             trailingIcon={ChevronRight}
-            closeOnSelect={false}
-            onSelect={() => setView('friends')}
+            onSelect={() => room.show('friends')}
           />
           <MenuSeparator />
           <MenuItem

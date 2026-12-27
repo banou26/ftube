@@ -1,7 +1,8 @@
+import type { ComponentChildren, RefObject } from 'preact'
 import type { FriendActivity } from '../social'
 
 import { css } from '@emotion/react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { party } from '../party'
 import { inviteOfLink, joinParty } from '../party/join'
@@ -10,20 +11,18 @@ import { placesOf } from '../social/places'
 import { useSocial } from '../social/use-social'
 import { PartyAvatar } from './party-avatar'
 import { FRIENDS } from './party-friends'
-import { Group } from './symbols'
-import { Menu, MenuItem, MenuSeparator, useMenu } from './ui/menu'
+import { ChevronLeft, Groups } from './symbols'
+import { tabStyle } from './ui/choice-styles'
+import { focusMenuItem, InlineMenu, MenuItem, MenuSeparator, useMenu } from './ui/menu'
 
 // clear of the start of a page's first video, since Social brings a frame of its own
 const WATCH_AFTER_MS = 5_000
 
-export const listStyle = css`
+const listStyle = css`
   width: min(40rem, calc(100vw - 2.4rem));
 
-  .title {
-    padding: 0.4rem 1.6rem 0.8rem;
-    color: var(--text-primary);
-    font-size: 1.5rem;
-    font-weight: 500;
+  @media (pointer: coarse) {
+    [role='menuitem'] { min-height: 4.4rem; }
   }
 
   .friend {
@@ -151,7 +150,7 @@ const FriendRow = (
 }
 
 /** The rows of the menu: the friends who play something in FTube now, or the press that lets Social say who they are. */
-export const FriendsList = () => {
+const FriendsList = () => {
   const { social, access, retry } = useSocial()
   const { playing, asked } = useFriends()
   const menu = useMenu()
@@ -215,10 +214,13 @@ export const FriendsList = () => {
   )
 }
 
-/** The header's button for the friends who play something in FTube now, with their number where Social may tell it here. */
-export const FriendsMenu = () => {
+/** The count stays live while the panel is closed, but only after access was granted. */
+export const FriendsButton = ({ buttonRef, open, onToggle }: {
+  buttonRef: RefObject<HTMLButtonElement | null>
+  open: boolean
+  onToggle: (row?: number) => void
+}) => {
   const { playing } = useFriends()
-  const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!friendsAllowedHere()) return
     // a tab in the background draws no frame, so it loads nothing of Social until it shows
@@ -228,28 +230,118 @@ export const FriendsMenu = () => {
   const count = playing.length
 
   return (
-    <Menu
-      label='Friends on FTube'
-      onOpenChange={setOpen}
-      trigger={
-        <button
-          type='button'
-          css={triggerStyle}
-          className='icon-button friends-button'
-          title='Friends on FTube'
-          aria-label={count ? `Friends on FTube: ${count}` : 'Friends on FTube'}
-        >
-          <Group size={24} filled={open} />
-          {count ? <span className='count'>{count}</span> : undefined}
-        </button>
-      }
+    <button
+      ref={buttonRef}
+      type='button'
+      css={triggerStyle}
+      className='icon-button friends-button'
+      title='Friends on FTube'
+      aria-label={count ? `Friends on FTube: ${count}` : 'Friends on FTube'}
+      aria-haspopup='dialog'
+      aria-expanded={open}
+      onClick={() => onToggle()}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (open || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
+        event.preventDefault()
+        onToggle(event.key === 'ArrowUp' ? -1 : 0)
+      }}
     >
-      <div css={listStyle} role='presentation'>
-        <div className='title'>Friends on FTube</div>
-        <FriendsList />
-      </div>
-    </Menu>
+      <Groups size={24} filled={open} />
+      {count ? <span className='count'>{count}</span> : undefined}
+    </button>
   )
 }
 
-export default FriendsMenu
+const tabsStyle = css`
+  display: flex;
+  box-shadow: inset 0 -1px var(--border-subtle);
+  margin: -0.8rem 0 0.6rem;
+
+  [role='tablist'] {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+
+  button {
+    ${tabStyle}
+    flex: 1;
+    min-width: 0;
+    height: auto;
+    min-height: 4.4rem;
+    padding: 0.6rem;
+    font-size: 1.4rem;
+  }
+
+  .back {
+    flex: none;
+    width: 4.4rem;
+  }
+
+  button:hover { background: var(--bg-hover); }
+`
+
+const tabs = ['Friends', 'Watch together'] as const
+
+export const FriendsTabs = ({ close, back, children }: {
+  close: () => void
+  back?: () => void
+  children: ComponentChildren
+}) => {
+  const id = useId()
+  const [selected, select] = useState(0)
+  const strip = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    strip.current?.querySelector('button')?.focus({ preventScroll: true })
+  }, [])
+
+  const key = (event: KeyboardEvent) => {
+    if (selected === 0 && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || (event.key === 'Tab' && !event.shiftKey))) {
+      event.preventDefault()
+      focusMenuItem(panel.current, event.key === 'ArrowUp' ? -1 : 0)
+      return
+    }
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1
+      : event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? 1 - selected : undefined
+    if (next === undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    strip.current?.querySelectorAll('button')[next]?.focus()
+    select(next)
+  }
+
+  return (
+    <div css={listStyle}>
+      <div css={tabsStyle}>
+        {back && (
+          <button className='back' type='button' aria-label='Back to More' onClick={back}>
+            <ChevronLeft size={20} />
+          </button>
+        )}
+        <div ref={strip} role='tablist' aria-label='Friends and Watch together' onKeyDown={key}>
+          {tabs.map((label, index) => (
+            <button
+              key={label}
+              type='button'
+              id={`${id}-${index}`}
+              role='tab'
+              aria-selected={selected === index}
+              aria-controls={id}
+              tabIndex={selected === index ? 0 : -1}
+              onClick={() => select(index)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div ref={panel} role='tabpanel' id={id} aria-labelledby={`${id}-${selected}`}>
+        {selected === 0
+          ? <InlineMenu label='Friends on FTube' close={close}><FriendsList /></InlineMenu>
+          : children}
+      </div>
+    </div>
+  )
+}

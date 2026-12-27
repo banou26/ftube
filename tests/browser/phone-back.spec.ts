@@ -3,6 +3,7 @@ import type { Locator, Page } from '@playwright/test'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
+import { installMockSocial } from './mock-social'
 import { createRelayRoom } from './relay-room'
 import { expect, hideFknNotice, test } from './test'
 
@@ -79,6 +80,27 @@ const openGear = async (page: Page) => {
 
 test.describe('on a touch screen', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('Back from either Friends tab returns to More, then to the page', async ({ page }) => {
+    await hideFknNotice(page)
+    await installMockSocial(page)
+    await page.goto('/privacy')
+    await button(page, 'More').tap()
+    const more = menu(page, 'More')
+    await settled(page, 1)
+    for (const name of ['Friends', 'Watch together']) {
+      await more.getByRole('menuitem', { name: 'Friends on FTube' }).tap()
+      await page.getByRole('tab', { name, exact: true }).tap()
+      await settled(page, 2)
+      await swipeBack(page)
+      await expect(more).toBeVisible()
+      await settled(page, 1)
+    }
+    await swipeBack(page)
+    await expect(more).toHaveCount(0)
+    await settled(page, 0)
+    await expect(page).toHaveURL(/\/privacy$/)
+  })
 
   test('Back closes the comments alone, and the video plays on where it is', async ({ page }) => {
     await openVideo(page)

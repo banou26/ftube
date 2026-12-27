@@ -1,4 +1,4 @@
-import type { ComponentChildren, TargetedEvent } from 'preact'
+import type { ComponentChildren, RefObject, TargetedEvent } from 'preact'
 import type { PartyEndReason, PartyMember, PartyStore } from '../party'
 
 import { css } from '@emotion/react'
@@ -13,11 +13,14 @@ import { inviteLink } from '../party/path'
 import { useFollowing, useParty, usePartyPresence, useSuggestions } from '../party/use-party'
 import { usePlayerSession } from '../player/session'
 import { formatCount } from './format'
+import { FriendsButton, FriendsTabs } from './friends-menu'
 import { PartyAvatar } from './party-avatar'
 import { PartyFriends } from './party-friends'
 import { PartyHostButton } from './party-host-button'
 import { PartySuggestions } from './party-suggestions'
 import { suggestVideo } from './queue-actions'
+import { useBackCloses } from './ui/back-closes'
+import { focusMenuItem } from './ui/menu'
 import { Popup, useDismiss } from './ui/popup'
 import { partyOrigin } from '../origins'
 
@@ -84,10 +87,15 @@ const triggerStyle = css`
 `
 
 const panelStyle = css`
-  width: 30rem;
+  width: min(30rem, calc(100vw - 1.6rem));
   padding: 1.4rem;
   color: var(--text-primary);
   font-size: 1.3rem;
+
+  [role='tabpanel'] > & {
+    width: auto;
+    padding: 0.8rem 1.6rem;
+  }
 
   .head {
     display: flex;
@@ -266,7 +274,7 @@ export const failMessage = (code: string): string => {
 /** The people in the room, whoever leads first. */
 export const hostFirst = (roster: readonly PartyMember[]) => [...roster].sort((a, b) => Number(b.leader) - Number(a.leader))
 
-type Opener = 'tip' | 'more' | 'room'
+type Opener = 'tip' | 'more' | 'room' | 'friends'
 
 const usePanel = (store: PartyStore) => {
   const room = useParty(store)
@@ -281,12 +289,27 @@ const usePanel = (store: PartyStore) => {
 const PartyPanel = createContext<ReturnType<typeof usePanel> | undefined>(undefined)
 export const usePartyPanel = () => useContext(PartyPanel)!
 
-/** More and the rotating tip open the same panel. The room takes over its anchor when it starts. */
+/** The room takes over the tip and More as an anchor. The Friends button keeps both tabs in place. */
 export const PartyPanelProvider = ({ store = party, children }: { store?: PartyStore, children: ComponentChildren }) => (
   <PartyPanel.Provider value={usePanel(store)}>{children}</PartyPanel.Provider>
 )
 
-export const PartyWidget = () => {
+const RoomPopup = ({ anchor, panelRef, close, back, children }: {
+  anchor: RefObject<HTMLButtonElement | null>
+  panelRef: RefObject<HTMLDivElement | null>
+  close: () => void
+  back?: () => void
+  children: ComponentChildren
+}) => {
+  const tabbed = usePartyPanel().from === 'friends'
+  return (
+    <Popup label={tabbed ? 'Friends and Watch together' : 'Watch together'} role='dialog' align='end' anchor={anchor} panelRef={panelRef}>
+      {tabbed ? <FriendsTabs close={close} back={back}>{children}</FriendsTabs> : children}
+    </Popup>
+  )
+}
+
+export const PartyWidget = ({ compact = false }: { compact?: boolean }) => {
   const { state, store, from, show, more, tip } = usePartyPanel()
   usePartyPresence(store)
   const following = useFollowing(store)
@@ -297,7 +320,11 @@ export const PartyWidget = () => {
   const [copied, setCopied] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const status = useRef<HTMLButtonElement>(null)
-  const triggerRef = idle ? from === 'tip' ? tip : more : status
+  const friends = useRef<HTMLButtonElement>(null)
+  const friendRow = useRef<number | undefined>(undefined)
+  const tabbed = from === 'friends'
+  const roomAnchor = idle ? (from === 'tip' ? tip : more) : status
+  const triggerRef = tabbed ? (compact ? more : friends) : roomAnchor
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const wasIdle = useRef(idle)
 
@@ -308,16 +335,28 @@ export const PartyWidget = () => {
     if (active === document.body || panelRef.current?.contains(active)) triggerRef.current?.focus()
   }, [show, triggerRef])
   useDismiss({ open, onClose: close, rootRef: triggerRef === more ? panelRef : triggerRef, panelRef, triggerRef })
+  const back = () => {
+    close()
+    more.current?.click()
+  }
+  // Register the submenu above the popup so a phone's Back returns to More first.
+  useBackCloses(tabbed && compact, back)
+
+  const toggleFriends = (row?: number) => {
+    friendRow.current = row
+    show(tabbed ? undefined : 'friends')
+  }
+  useLayoutEffect(() => {
+    if (tabbed && friendRow.current !== undefined) focusMenuItem(panelRef.current, friendRow.current)
+    friendRow.current = undefined
+  }, [tabbed])
 
   useEffect(() => () => clearTimeout(copyTimer.current), [])
 
   useLayoutEffect(() => {
-    if (!wasIdle.current && idle && open) {
-      show(undefined)
-      if (document.activeElement === document.body || panelRef.current?.contains(document.activeElement)) more.current?.focus()
-    }
+    if (!wasIdle.current && idle && open) close()
     wasIdle.current = idle
-  }, [idle, more, open, show])
+  }, [idle, open, close])
 
   const invite = state.status === 'active' ? state.invite : undefined
   const lastInvite = useRef(invite)
@@ -355,8 +394,8 @@ export const PartyWidget = () => {
             css={triggerStyle}
             className={active ? 'live' : ended ? 'ended' : undefined}
             aria-haspopup='dialog'
-            aria-expanded={open}
-            onClick={() => show(open ? undefined : 'room')}
+            aria-expanded={open && !tabbed}
+            onClick={() => show(open && !tabbed ? undefined : 'room')}
           >
             {active ? <Radio size={18} strokeWidth={1.75} /> : <MonitorPlay size={18} strokeWidth={1.75} />}
             <span className='label'>{label}</span>
@@ -365,14 +404,15 @@ export const PartyWidget = () => {
           </button>
         </div>
       )}
+      {!compact && <FriendsButton buttonRef={friends} open={tabbed} onToggle={toggleFriends} />}
       {open
         ? (
-          <Popup label='Watch together' role='dialog' align='end' anchor={triggerRef} panelRef={panelRef}>
+          <RoomPopup anchor={triggerRef} panelRef={panelRef} close={close} back={compact ? back : undefined}>
             <div css={panelStyle}>
               {state.status === 'idle'
                 ? (
                   <>
-                    <div className='title'>Watch together</div>
+                    {!tabbed && <div className='title'>Watch together</div>}
                     <div className='message'>
                       Watch videos in sync with friends. The host controls playback and video switching; guests stay in sync.
                     </div>
@@ -486,7 +526,7 @@ export const PartyWidget = () => {
                     : ended
                       ? (
                         <>
-                          <div className='title'>Watch together</div>
+                          {!tabbed && <div className='title'>Watch together</div>}
                           <div className='message'>
                             {state.status === 'ended' ? endMessage(state.reason) : failMessage(state.code)}
                           </div>
@@ -510,7 +550,7 @@ export const PartyWidget = () => {
                       )
                       : undefined}
             </div>
-          </Popup>
+          </RoomPopup>
         )
         : undefined}
     </>
