@@ -12,6 +12,7 @@ import { stepEnabled } from './step-flag'
 type EngineConnection = {
   api: FrameApi
   close(error: Error): void
+  downloading(): boolean
 }
 
 let engine: Promise<FrameApi> | undefined
@@ -94,12 +95,14 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
       }
       const error = new Error(`yt-client: ${request.method} timed out after ${timeoutMs / 1_000}s of inactivity`)
       document.documentElement.dataset.playbackRecovery = error.message
-      // Shaka restarts this player on a terminal segment error. Resetting the whole engine would cancel every save.
-      if (request.segment && downloading()) {
+      // Restart just this player. Resetting the whole engine would cancel every save.
+      if ((request.segment || request.method === 'openPlayback') && downloading()) {
         pending.delete(id)
         request.reject(error)
-        const { sessionId, requestId } = request.segment
-        void rawApi.cancelSegment(sessionId, requestId, true).catch(() => {})
+        if (request.segment) {
+          const { sessionId, requestId } = request.segment
+          void rawApi.cancelSegment(sessionId, requestId, true).catch(() => {})
+        }
         return
       }
       fail(error)
@@ -135,7 +138,11 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
     const needsLine = method === 'openPlayback' || method === 'requestSegment'
     ;(needsLine ? Promise.race([run, canStart().then(() => run)]) : run).then(
       (result) => {
-        if (closed || !pending.delete(id)) return
+        if (closed) return
+        if (!pending.delete(id)) {
+          if (method === 'openPlayback') void rawApi.closePlayback((result as PlaybackSession).id).catch(() => {})
+          return
+        }
         clearTimeout(request.timeout)
         if (method === 'startDownload') downloads.add((result as StartDownloadResult).downloadId)
         if (method === 'cancelDownload' || (method === 'pollDownload' && (result as DownloadPollResult).done)) {
@@ -163,6 +170,7 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
       FRAME_METHODS.map((method) => [method, (...args: unknown[]) => call(method, args)]),
     ) as FrameApi,
     close,
+    downloading,
   }
 }
 
@@ -275,4 +283,8 @@ export const startEngine = (options?: { deferAgent?: boolean, warmAgent?: boolea
 /** Why YouTube does not play a video, or undefined when it does, asked the way the video itself comes. */
 export const askRefusal = async (videoId: string) => (await startEngine()).askRefusal(videoId)
 
-export const resetEngine = () => invalidateEngine(engineGeneration, new Error('yt-client: engine reset'))
+export const resetEngine = (reason?: 'playback') => {
+  // An account change always closes the old engine. A player can reopen its own session beside a running save.
+  if (reason === 'playback' && engineConnection?.downloading()) return
+  invalidateEngine(engineGeneration, new Error('yt-client: engine reset'))
+}

@@ -1277,7 +1277,7 @@ const VideoPlayer = (
       const engineFailure = !lineGone && resetsEngine(error)
       retryTimer = setTimeout(() => {
         if (!abort.signal.aborted) {
-          if (engineFailure) resetEngine()
+          if (engineFailure) resetEngine('playback')
           setAttempt((value) => value + 1)
         }
       }, restarts.used === 1 && !engineFailure && !lineGone ? 100 : 1_000)

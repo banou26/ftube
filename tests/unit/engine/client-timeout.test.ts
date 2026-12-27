@@ -148,6 +148,26 @@ describe('wrapDirectFrameApi timeouts across background suspension', () => {
     expect(onFatal).toHaveBeenCalledTimes(1)
   })
 
+  it('closes a late player without closing the engine that is still saving a file', async () => {
+    const onFatal = vi.fn()
+    const opened = Promise.withResolvers<{ id: string }>()
+    const closePlayback = vi.fn(async () => {})
+    const { api } = wrapDirectFrameApi({
+      openPlayback: () => opened.promise, closePlayback,
+      startDownload: async () => ({ downloadId: 'file' }),
+      pollDownload: async () => ({ done: true, loadedBytes: 42 }),
+    } as unknown as FrameApi, onFatal)
+    await api.startDownload({ videoId: 'a', mode: 'audio', audioKey: 'opus' })
+    const failed = expect(api.openPlayback('b')).rejects.toThrow('openPlayback timed out')
+    await vi.advanceTimersByTimeAsync(90_000)
+    await failed
+    expect(onFatal).not.toHaveBeenCalled()
+    opened.resolve({ id: 'late' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(closePlayback).toHaveBeenCalledExactlyOnceWith('late')
+    await expect(api.pollDownload('file')).resolves.toMatchObject({ done: true, loadedBytes: 42 })
+  })
+
   it.each(['formats', 'starting', 'polling', 'writing'] as const)('a stalled player leaves a download alone while %s', async phase => {
     const onFatal = vi.fn()
     const resume = Promise.withResolvers<void>()

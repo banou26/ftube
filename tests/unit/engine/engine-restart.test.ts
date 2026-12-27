@@ -138,6 +138,30 @@ describe('in-process engine restarts, retries, and resets', () => {
     expect(firstClose).toHaveBeenCalledTimes(1)
   })
 
+  it('defers a playback reset while a download is in progress but always honors an account reset', async () => {
+    installEnv()
+    const close = vi.fn()
+    const api = makeApi({
+      startDownload: async () => ({ downloadId: 'save', container: 'webm', mimeType: 'audio/webm' }),
+      cancelDownload: async () => {},
+    })
+    localState.startLocalEngine.mockResolvedValue({ api, signedIn: false, close })
+    const { startEngine, resetEngine } = await import('../../../src/engine/client')
+    const first = await startEngine()
+    const save = { videoId: 'movie', mode: 'audio', audioKey: 'opus' } as const
+    await first.startDownload(save)
+    resetEngine('playback')
+    expect(await startEngine()).toBe(first)
+    expect(close).not.toHaveBeenCalled()
+    await first.cancelDownload('save')
+    resetEngine('playback')
+    expect(close).toHaveBeenCalledTimes(1)
+    const second = await startEngine()
+    await second.startDownload(save)
+    resetEngine()
+    expect(close).toHaveBeenCalledTimes(2)
+  })
+
   it('invalidates the engine and records playbackRecovery when requestSegment misses its 20s inactivity deadline', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const env = installEnv()
