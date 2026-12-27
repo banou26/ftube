@@ -246,6 +246,29 @@ describe('download store history and flow', () => {
     expect(getDownloads()).toHaveLength(0)
   })
 
+  it('discards already received bytes on a final interruption instead of saving a partial file', async () => {
+    const { startVideoDownload } = await loadStore()
+    const saveFile = vi.fn()
+    const notify = vi.fn()
+    const message = 'Download interrupted. Try again.'
+    const result = await startVideoDownload({
+      target: { videoId: 'file', title: 'Example' }, mode: 'audio', audioKey: 'audio', qualityLabel: 'Audio', container: 'webm',
+    }, {
+      engine: async () => ({
+        startDownload: async () => ({ downloadId: 'file', container: 'webm', mimeType: 'audio/webm' }),
+        pollDownload: async () => ({
+          videoChunks: [], audioChunks: [Uint8Array.of(1, 2).buffer], loadedBytes: 2, done: true, error: message,
+        }),
+        cancelDownload: async () => {},
+      }),
+      notify, saveFile,
+    })
+    expect(result).toMatchObject({ status: 'failed', loadedBytes: 2, error: message })
+    expect(result.blobUrl).toBeUndefined()
+    expect(saveFile).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledExactlyOnceWith(message)
+  })
+
   it('does not save when cancelled during muxing', async () => {
     const { cancelDownload, getDownloads, startVideoDownload } = await loadStore()
     const saved: string[] = []

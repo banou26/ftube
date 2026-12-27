@@ -5,11 +5,12 @@ import {
   ReloadPlaybackContext,
   StreamProtectionStatus,
   UMPPartId,
+  VideoPlaybackAbrRequest,
 } from 'googlevideo/protos'
 import { SabrStream } from 'googlevideo/sabr-stream'
 import { CompositeBuffer, UmpWriter } from 'googlevideo/ump'
 import { concatenateChunks, EnabledTrackTypes, FormatKeyUtils } from 'googlevideo/utils'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { pickAudioFormat } from '../../../src/frame/formats'
 
@@ -276,6 +277,174 @@ describe('runSabrDownload unified VOD loop', () => {
   const audioFormat = { ...audioId, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000 }
   const videoFormat = { ...videoId, mimeType: 'video/mp4; codecs="avc1.640028"', bitrate: 800_000, width: 640, height: 360 }
 
+  const audioPart = (writer: UmpWriter, n: number) => {
+    writer.write(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+      headerId: n, itag: 140, formatId: audioId, isInitSeg: !n, sequenceNumber: n,
+      startMs: n === 2 ? '3000' : '0', durationMs: n ? '3000' : '0', contentLength: '1',
+    }).finish())
+    writer.write(UMPPartId.MEDIA, prependHeaderId(n, Uint8Array.of(n)))
+    writer.write(UMPPartId.MEDIA_END, Uint8Array.of(n))
+  }
+
+  describe('a silent download', () => {
+    const parts = (...numbers: number[]) => writeUmpResponse(writer => {
+      for (const n of numbers) audioPart(writer, n)
+    })
+    const run = (fetch: Parameters<typeof runSabrDownload>[0]['fetch'], controller = new AbortController()) => {
+      const chunks: number[] = []
+      const settled = vi.fn()
+      void runSabrDownload({
+        streamingUrl: 'https://example.invalid/file', ustreamerConfig: 'YQ==', clientInfo: {},
+        audioFormat: audioFormat as never, fallbackVideoFormat: audioFormat as never,
+        mode: 'audio', effectiveDurationMs: 6_000, signal: controller.signal, fetch,
+        refreshPoToken: async () => undefined, onChunk: (_, data) => chunks.push(...data),
+      }).then(() => settled('done'), error => settled(error))
+      return { chunks, settled }
+    }
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('retries once if no headers arrive and fails if the second request also stalls', async () => {
+      const calls: RequestInit[] = []
+      const { settled, chunks } = run(async (_, init) => {
+        calls.push(init)
+        if (calls.length > 2) throw new Error('Too many requests')
+        return new Promise<Response>(() => {})
+      })
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(calls).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls).toHaveLength(2)
+      expect(calls[0]!.signal?.aborted).toBe(true)
+      expect(calls[1]!.signal?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(calls).toHaveLength(2)
+      expect(calls[1]!.signal?.aborted).toBe(true)
+      expect(settled).toHaveBeenCalledExactlyOnceWith(new Error('Download interrupted. Try again.'))
+      expect(chunks).toEqual([])
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('resumes after the complete segments, discards a partial frame and writes repeated bytes only once', async () => {
+      const first = new Uint8Array(await parts(0, 1, 2).arrayBuffer())
+      const cancel = vi.fn()
+      const calls: RequestInit[] = []
+      const { settled, chunks } = run(async (_, init) => {
+        calls.push(init)
+        if (calls.length > 2) throw new Error('Too many requests')
+        if (calls.length === 2) return parts(0, 1, 2)
+        return new Response(new ReadableStream({
+          start(stream) { stream.enqueue(first.slice(0, -2)) },
+          cancel,
+        }))
+      })
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(calls).toHaveLength(2)
+      expect(cancel).toHaveBeenCalledOnce()
+      const request = VideoPlaybackAbrRequest.decode(calls[1]!.body as Uint8Array)
+      expect(request.bufferedRanges).toMatchObject([{ startSegmentIndex: 1, endSegmentIndex: 1 }])
+      expect(chunks).toEqual([0, 1, 2])
+      expect(settled).toHaveBeenCalledExactlyOnceWith('done')
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('ends the download with an error after two stalled bodies even while the tray polls', async () => {
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      const { egressFetch } = await import('../../../src/frame/egress')
+      const { startDownloadSession, pollDownloadSession } = await import('../../../src/frame/download')
+      vi.mocked(getSabrSource).mockResolvedValueOnce({
+        streamingUrl: 'https://example.invalid/file', formats: [audioFormat], durationMs: 6_000,
+        clientInfo: {}, ustreamerConfig: 'YQ==', mint: async () => '', isLive: false,
+      } as never)
+      const data = new Uint8Array(await parts(0, 1).arrayBuffer())
+      const calls: AbortSignal[] = []
+      const cancel = vi.fn()
+      vi.mocked(egressFetch).mockImplementation(async (_, __, signal) => {
+        calls.push(signal!)
+        if (calls.length > 2) throw new Error('Too many attempts')
+        return new Response(new ReadableStream({
+          start(stream) { stream.enqueue(data) },
+          cancel,
+        }))
+      })
+      const { downloadId } = await startDownloadSession({
+        mode: 'audio', audioKey: FormatKeyUtils.fromFormat(audioFormat as never)!, videoId: 'file',
+      })
+      const chunks: number[] = []
+      const finished = vi.fn()
+      const drain = async () => {
+        for (let n = 0; n < 40; n++) {
+          const poll = await pollDownloadSession(downloadId)
+          for (const bytes of poll.audioChunks) chunks.push(...new Uint8Array(bytes))
+          if (poll.done) return poll
+        }
+        throw new Error('Too many polls')
+      }
+      void drain().then(finished, finished)
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(finished).not.toHaveBeenCalled()
+      expect(calls).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(finished).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        done: true, loadedBytes: 2, error: 'Download interrupted. Try again.',
+      }))
+      expect(chunks).toEqual([0, 1])
+      expect(cancel).toHaveBeenCalledTimes(2)
+      expect(calls.map(call => call.aborted)).toEqual([true, true])
+      await expect(pollDownloadSession(downloadId)).rejects.toThrow('unknown download session')
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('renews the deadline on bytes and completes a long slow response', async () => {
+      const data = new Uint8Array(await parts(0, 1, 2).arrayBuffer())
+      const fetch = vi.fn(async () => new Response(new ReadableStream({
+        start(stream) {
+          setTimeout(() => stream.enqueue(data.slice(0, 4)), 22_000)
+          setTimeout(() => stream.enqueue(data.slice(4)), 44_000)
+          setTimeout(() => stream.close(), 66_000)
+        },
+      })))
+      const { settled, chunks } = run(fetch)
+      await vi.advanceTimersByTimeAsync(67_000)
+      expect(chunks).toEqual([0, 1, 2])
+      expect(settled).toHaveBeenCalledExactlyOnceWith('done')
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('does not count an empty chunk as progress and does not retry a refusal', async () => {
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(new Response(new ReadableStream({
+          start(stream) { setTimeout(() => stream.enqueue(new Uint8Array()), 20_000) },
+        })))
+        .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      const { settled } = run(fetch)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(settled).toHaveBeenCalledExactlyOnceWith(new Error('YouTube declined this download. Try again later.'))
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it.each(['headers', 'body'])('cancels a pending %s read at once and never reopens it', async phase => {
+      const controller = new AbortController()
+      const cancel = vi.fn()
+      const fetch = vi.fn(async (_url: URL, init: RequestInit) => {
+        if (phase === 'body') return new Response(new ReadableStream({ cancel }))
+        init.signal?.addEventListener('abort', cancel, { once: true })
+        return new Promise<Response>(() => {})
+      })
+      const { settled } = run(fetch, controller)
+      await vi.advanceTimersByTimeAsync(1_000)
+      controller.abort()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(cancel).toHaveBeenCalledOnce()
+      expect(settled).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(fetch).toHaveBeenCalledOnce()
+    })
+  })
+
   it.each(['resume', 'repeat', 'changed'])('handles one requested player reload without splicing streams (%s)', async outcome => {
     const { getSabrSource } = await import('../../../src/frame/innertube')
     const { egressFetch } = await import('../../../src/frame/egress')
@@ -292,17 +461,9 @@ describe('runSabrDownload unified VOD loop', () => {
       paths.push(path)
       if (paths.length > 2) throw new Error('Too many reloads')
       return writeUmpResponse(writer => {
-        const segment = (n: number) => {
-          writer.write(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
-            headerId: n, itag: 140, formatId: audioId, isInitSeg: !n, sequenceNumber: n,
-            startMs: n === 2 ? '3000' : '0', durationMs: n ? '3000' : '0', contentLength: '1',
-          }).finish())
-          writer.write(UMPPartId.MEDIA, prependHeaderId(n, Uint8Array.of(n)))
-          writer.write(UMPPartId.MEDIA_END, Uint8Array.of(n))
-        }
-        segment(0)
-        segment(1)
-        if (path === '/next' && outcome === 'resume') segment(2)
+        audioPart(writer, 0)
+        audioPart(writer, 1)
+        if (path === '/next' && outcome === 'resume') audioPart(writer, 2)
         else writer.write(UMPPartId.RELOAD_PLAYER_RESPONSE, ReloadPlaybackContext.encode({}).finish())
       })
     })

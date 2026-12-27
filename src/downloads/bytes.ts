@@ -5,6 +5,7 @@ export const LARGE_DOWNLOAD_WARNING_BYTES = 512 * 1024 * 1024
 export const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
 
 export const MAX_DOWNLOAD_ERROR = 'Download exceeds the 1 GB browser memory limit. Pick a lower quality or trim a shorter clip.'
+export const DOWNLOAD_INTERRUPTED = 'Download interrupted. Try again.'
 
 /** Concatenates an array of byte views into a single contiguous `Uint8Array`. */
 export const concatChunks = (chunks: readonly Uint8Array[]): Uint8Array => {

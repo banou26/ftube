@@ -7,7 +7,7 @@ import type { TrimRange } from './trim'
 import { startEngine } from '../engine/client'
 import { playbackRefusal } from '../frame/protocol'
 import { showToast } from '../components/ui/toast'
-import { MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_ERROR } from './bytes'
+import { DOWNLOAD_INTERRUPTED, MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_ERROR } from './bytes'
 import { muxInWorker } from './mux-client'
 import { formatClipFilenameSuffix, formatClipLabel, normalizeTrimRange } from './trim'
 
@@ -58,7 +58,6 @@ export type StartVideoDownloadInput = {
 }
 
 export const DOWNLOADS_STORAGE_KEY = 'yt-client:downloads'
-export const DOWNLOAD_INTERRUPTED = 'Download interrupted. Try again.'
 
 export const downloadError = (error: unknown): string => {
   const message = playbackRefusal(error)?.title ?? (error instanceof Error ? error.message : String(error))

@@ -17,12 +17,14 @@ import {
 } from 'googlevideo/protos'
 import { base64ToU8, EnabledTrackTypes, FormatKeyUtils, MAX_INT32_VALUE } from 'googlevideo/utils'
 
-import { MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_ERROR } from '../downloads/bytes'
-import { applyClientAbrDefaults, createUmpFramer, createUmpSegmentCollector, wait } from './sabr'
+import { DOWNLOAD_INTERRUPTED, MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_ERROR } from '../downloads/bytes'
+import { applyClientAbrDefaults, createUmpFramer, createUmpSegmentCollector, raceAbort, wait } from './sabr'
 
 const RANGE_PREROLL_MS = 5_000
 const RANGE_TAIL_PAD_MS = 500
 const MAX_EMPTY_ROUNDS = 6
+const DOWNLOAD_IDLE_MS = 30_000
+const STALLED = new Error(DOWNLOAD_INTERRUPTED)
 
 type ProtoFormatId = {
   itag?: number
@@ -132,6 +134,13 @@ const isTrackComplete = (
   return track.coveredEndMs >= target
 }
 
+export type DownloadRequest = {
+  method: 'POST'
+  headers: Record<string, string>
+  body: Uint8Array<ArrayBuffer>
+  signal: AbortSignal
+}
+
 /** Arguments for executing a single unified SABR VOD download loop (full or cropped). */
 export type RunSabrDownloadOptions = {
   streamingUrl: string
@@ -147,10 +156,51 @@ export type RunSabrDownloadOptions = {
   initialPoToken?: string
   signal: AbortSignal
   maxBytes?: number
-  fetch: (url: URL, init: RequestInit) => Promise<Response>
+  fetch: (url: URL, init: DownloadRequest) => Promise<Response>
   refreshPoToken: (status2Only: boolean) => Promise<string | undefined>
   onChunk: (kind: 'video' | 'audio', data: Uint8Array) => void
   getPoToken?: () => string | undefined
+}
+
+// An empty poll of the download tray answers every two seconds even when the source has stopped.
+// Time the response itself, including the wait for headers. Each retry needs its own cancellation signal.
+async function* downloadBytes({ fetch, signal }: RunSabrDownloadOptions, url: URL, body: Uint8Array<ArrayBuffer>) {
+  const idle = new AbortController()
+  const reading = AbortSignal.any([signal, idle.signal])
+  const expire = () => idle.abort(STALLED)
+  let timer = setTimeout(expire, DOWNLOAD_IDLE_MS)
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  try {
+    const response = await raceAbort(fetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-protobuf',
+        'accept-encoding': 'identity',
+        accept: 'application/vnd.yt-ump',
+      },
+      body,
+      signal: reading,
+    }), reading)
+    if (response.status === 403) throw new Error('YouTube declined this download. Try again later.')
+    if (!response.ok) throw new Error(`Server returned ${response.status} ${response.statusText}`)
+    if (!response.body) throw new Error('youtube: SABR response had no body')
+    reader = response.body.getReader()
+    clearTimeout(timer)
+    for (;;) {
+      timer = setTimeout(expire, DOWNLOAD_IDLE_MS)
+      let part = await raceAbort(reader.read(), reading)
+      while (!part.done && !part.value.byteLength) part = await raceAbort(reader.read(), reading)
+      clearTimeout(timer)
+      if (part.done) return
+      yield part.value
+    }
+  } finally {
+    clearTimeout(timer)
+    if (reader) {
+      void reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
+  }
 }
 
 /**
@@ -167,7 +217,6 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
     trim,
     signal,
     maxBytes = MAX_DOWNLOAD_BYTES,
-    fetch,
     refreshPoToken,
     onChunk,
   } = options
@@ -215,7 +264,9 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
   let emptyRounds = 0
   let totalBufferedBytes = 0
   let retriedStatus3 = false
+  let retriedStall = false
 
+  const complete = () => activeTracks.every(track => isTrackComplete(track, fetchTargetEndMs, Boolean(trim)))
   const checkMemoryLimit = (incomingBytes: number) => {
     totalBufferedBytes += incomingBytes
     if (totalBufferedBytes > maxBytes) {
@@ -245,10 +296,6 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
 
   try {
     while (!signal.aborted) {
-      if (activeTracks.every((track) => isTrackComplete(track, fetchTargetEndMs, Boolean(trim)))) {
-        break
-      }
-
       if (nextRequestPolicy?.backoffTimeMs && nextRequestPolicy.backoffTimeMs > 0) {
         await wait(Math.min(5_000, nextRequestPolicy.backoffTimeMs), signal)
       }
@@ -325,33 +372,17 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
 
       const reqUrl = new URL(streamingUrl)
       reqUrl.searchParams.set('rn', String(requestNumber++))
-      const response = await fetch(reqUrl, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/x-protobuf',
-          'accept-encoding': 'identity',
-          accept: 'application/vnd.yt-ump',
-        },
-        body: requestBody,
-      })
-      if (response.status === 403) throw new Error('YouTube declined this download. Try again later.')
-      if (!response.ok) throw new Error(`Server returned ${response.status} ${response.statusText}`)
-      if (!response.body) throw new Error('youtube: SABR response had no body')
-
       const framer = createUmpFramer()
       const collector = createUmpSegmentCollector()
-      const reader = response.body.getReader()
+      let stalled = false
       let receivedMedia = false
       let updatedProtocol = false
       let shouldRetryStatus3 = false
       let requestedReload = false
 
       try {
-        for (;;) {
-          if (signal.aborted) break
-          const { done, value } = await reader.read()
-          if (done) break
-          if (!value?.byteLength) continue
+        for await (const value of downloadBytes(options, reqUrl, requestBody)) {
+          signal.throwIfAborted()
           for (const frame of framer.push(value)) {
             if (frame.type === UMPPartId.FORMAT_INITIALIZATION_METADATA) {
               const meta = FormatInitializationMetadata.decode(frame.payload)
@@ -461,16 +492,23 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
             }
           }
         }
-        // Flush once per response so out-of-order segments within one UMP reply sort before emission.
-        for (const track of activeTracks) flushContiguous(track)
+      } catch (error) {
+        if (signal.aborted || error !== STALLED) throw error
+        stalled = true
       } finally {
-        reader.releaseLock()
         collector.clear()
       }
 
+      // Retain only complete segments. The next request lists their ranges and ignores repeats.
+      for (const track of activeTracks) flushContiguous(track)
+      if (complete()) break
+      if (stalled) {
+        if (retriedStall) throw STALLED
+        retriedStall = true
+        if (!requestedReload) continue
+      }
       if (requestedReload && !signal.aborted) {
-        if (activeTracks.every(track => isTrackComplete(track, fetchTargetEndMs, Boolean(trim)))) break
-        if (!reloadPlayer) throw new Error('Download interrupted. Try again.')
+        if (!reloadPlayer) throw new Error(DOWNLOAD_INTERRUPTED)
         // Keep segment numbers and buffered ranges so the new player continues the
         // same file, including when the first response repeats the header.
         const next = await reloadPlayer()

@@ -127,7 +127,7 @@ const refreshError = (message: string, status?: number): SabrSessionRefreshError
 export const isSabrSessionRefreshError = (error: unknown): error is SabrSessionRefreshError =>
   error instanceof Error && error.name === REFRESH_ERROR
 
-const raceAbort = <T>(value: Promise<T> | T, signal?: AbortSignal): Promise<T> => {
+export const raceAbort = <T>(value: Promise<T> | T, signal?: AbortSignal): Promise<T> => {
   const promise = Promise.resolve(value)
   if (!signal) return promise
   if (signal.aborted) {

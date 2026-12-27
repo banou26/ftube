@@ -18,7 +18,7 @@ import { egressFetch } from './egress'
 import { codecLabel } from './formats'
 import { getSabrSource } from './innertube'
 import { applyClientAbrDefaults } from './sabr'
-import { runSabrDownload } from './sabr-download'
+import { type DownloadRequest, runSabrDownload } from './sabr-download'
 
 type DownloadSession = {
   id: string
@@ -191,31 +191,6 @@ export const getDownloadFormats = async (videoId: string): Promise<DownloadForma
   }
 }
 
-const headerRecord = (input: HeadersInit | undefined): Record<string, string> => {
-  const out: Record<string, string> = {}
-  if (!input) return out
-  if (input instanceof Headers) {
-    input.forEach((value, key) => { out[key] = value })
-    return out
-  }
-  if (Array.isArray(input)) {
-    for (const [key, value] of input) out[key] = value
-    return out
-  }
-  return { ...input }
-}
-
-const requestUrlString = (input: RequestInfo | URL): string =>
-  typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
-
-const requestBytes = async (body: BodyInit | null | undefined): Promise<Uint8Array | undefined> => {
-  if (!body) return undefined
-  if (body instanceof Uint8Array) return body
-  if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
-  if (body instanceof ArrayBuffer) return new Uint8Array(body)
-  return new Uint8Array(await new Response(body).arrayBuffer())
-}
-
 const patchAbrBody = (
   raw: Uint8Array,
   audioFormat: SabrFormat,
@@ -229,68 +204,39 @@ const patchAbrBody = (
   return VideoPlaybackAbrRequest.encode(decoded).finish()
 }
 
-const linkSignals = (first: AbortSignal | null | undefined, second: AbortSignal) => {
-  if (!first) return { signal: second, cleanup: () => {} }
-  const controller = new AbortController()
-  const onFirst = () => controller.abort(first.reason)
-  const onSecond = () => controller.abort(second.reason)
-  if (first.aborted) controller.abort(first.reason)
-  else if (second.aborted) controller.abort(second.reason)
-  else {
-    first.addEventListener('abort', onFirst, { once: true })
-    second.addEventListener('abort', onSecond, { once: true })
-  }
-  return {
-    signal: controller.signal,
-    cleanup: () => {
-      first.removeEventListener('abort', onFirst)
-      second.removeEventListener('abort', onSecond)
-    },
-  }
-}
-
 const createDownloadFetch = (
   audioFormat: SabrFormat,
-  sessionController: AbortController,
   recoverPoToken: () => Promise<string | undefined>,
 ) => {
   const perform = async (
-    input: RequestInfo | URL,
-    init: RequestInit | undefined,
+    input: URL,
+    init: DownloadRequest,
     attempt: number,
     poTokenOverride?: Uint8Array,
   ): Promise<Response> => {
-    const url = requestUrlString(input)
-    const headers = headerRecord(init?.headers)
-    const rawBody = await requestBytes(init?.body)
-    const bodyBytes = rawBody && url.includes('googlevideo.com')
-      ? patchAbrBody(rawBody, audioFormat, poTokenOverride)
-      : rawBody
-    const { signal, cleanup } = linkSignals(init?.signal, sessionController.signal)
-    try {
-      const response = await egressFetch(url, {
-        method: init?.method ?? 'POST',
-        headers: {
-          ...headers,
-          origin: 'https://www.youtube.com',
-          referer: 'https://www.youtube.com/',
-          'content-type': headers['content-type'] ?? 'application/x-protobuf',
-        },
-        body: bodyBytes ? Uint8Array.from(bodyBytes).buffer : undefined,
-        redirect: 'manual',
-      }, signal)
-      if (response.status === 403 && attempt === 0) {
-        clearLastPlayer()
-        await response.body?.cancel().catch(() => {})
-        const refreshed = await recoverPoToken()
-        return perform(input, init, attempt + 1, refreshed ? base64ToU8(refreshed) : undefined)
-      }
-      return response
-    } finally {
-      cleanup()
+    const { method, headers, body, signal } = init
+    signal.throwIfAborted()
+    const url = input.href
+    const bodyBytes = url.includes('googlevideo.com') ? patchAbrBody(body, audioFormat, poTokenOverride) : body
+    const response = await egressFetch(url, {
+      method,
+      headers: {
+        ...headers,
+        origin: 'https://www.youtube.com',
+        referer: 'https://www.youtube.com/',
+      },
+      body: Uint8Array.from(bodyBytes).buffer,
+      redirect: 'manual',
+    }, signal)
+    if (response.status === 403 && attempt === 0) {
+      clearLastPlayer()
+      await response.body?.cancel().catch(() => {})
+      const refreshed = await recoverPoToken()
+      return perform(input, init, attempt + 1, refreshed ? base64ToU8(refreshed) : undefined)
     }
+    return response
   }
-  return (input: RequestInfo | URL, init?: RequestInit) => perform(input, init, 0)
+  return (input: URL, init: DownloadRequest) => perform(input, init, 0)
 }
 
 /** Starts a unified SABR VOD download session in the engine frame for `options`. */
@@ -366,7 +312,7 @@ export const startDownloadSession = async (options: StartDownloadOptions): Promi
     }
     return pendingRefresh
   }
-  const fetch = createDownloadFetch(audioFormat, controller, () => refreshPoToken(false))
+  const fetch = createDownloadFetch(audioFormat, () => refreshPoToken(false))
 
   const id = `dl:${++nextSessionSeq}`
   const session: DownloadSession = {

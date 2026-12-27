@@ -6,7 +6,7 @@ import { Check, Download, HardDriveDownload, Pause, Play, RefreshCw, Scissors } 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
-import { LARGE_DOWNLOAD_WARNING_BYTES, MAX_DOWNLOAD_BYTES } from '../downloads/bytes'
+import { DOWNLOAD_INTERRUPTED, LARGE_DOWNLOAD_WARNING_BYTES, MAX_DOWNLOAD_BYTES } from '../downloads/bytes'
 import {
   audioOptions,
   isCompatibleVideoFormat,
@@ -16,7 +16,7 @@ import {
   readDownloadFormatPreference,
   writeDownloadFormatPreference,
 } from '../downloads/format-selection'
-import { closeDownloadDialog, DOWNLOAD_INTERRUPTED, downloadError, formatBytes, pickDefaultAudioForVideo, startVideoDownload, useDownloadDialogTarget } from '../downloads/store'
+import { closeDownloadDialog, downloadError, formatBytes, pickDefaultAudioForVideo, startVideoDownload, useDownloadDialogTarget } from '../downloads/store'
 import { estimateTrimmedBytes, formatClipLabel, formatTimestamp, isFullRange } from '../downloads/trim'
 import { startEngine } from '../engine/client'
 import { audioTracksOf, pickAudioFormat } from '../frame/formats'
