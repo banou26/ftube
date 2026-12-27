@@ -257,8 +257,14 @@ test.describe('watching together', () => {
     await press.video()
     await expect.poll(told).toBe(1)
     await paused(false)
+    // The host can resume playback before the first read after K, even before the pause event is delivered.
+    const keyboardPause = await guest.video.evaluateHandle(video => {
+      const event = { seen: false }
+      video.addEventListener('pause', () => { event.seen = true }, { once: true })
+      return event
+    })
     await press.keyboard()
-    await expect.poll(async () => (await guest.now()).paused, { intervals: [20] }).toBe(true)
+    await expect.poll(() => keyboardPause.jsonValue()).toEqual({ seen: true })
     await paused(false)
     expect(await told()).toBe(1)
     for (const own of [press.button, press.keyboard, () => press.media('pause')]) {
