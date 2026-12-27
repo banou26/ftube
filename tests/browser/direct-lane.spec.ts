@@ -4,7 +4,7 @@ import { chromium, firefox } from '@playwright/test'
 
 import { extensionBuild } from './extension-build'
 import { extensionChromiumOptions } from './extension-launch'
-import { dismissFknNotice, expect, resumeDirectRequests, startCaptionsOff, test } from './test'
+import { dismissFknNotice, expect, plainTest, startCaptionsOff, test } from './test'
 
 const turnOff = (page: Page) => page.addInitScript(() => localStorage.setItem('yt-client:step:direct', '0'))
 
@@ -59,18 +59,27 @@ test('signed out, home and a search send InnerTube from the engine frame by defa
   for (const request of direct) expectSimple(request)
 })
 
-test('with the direct lane, a watch page plays, draws captions read from the engine frame, and seeks', async ({ page }) => {
-  test.setTimeout(240_000)
+plainTest('a watch page fetches captions directly, displays them, and plays after a long seek', async ({ page }) => {
+  plainTest.setTimeout(240_000)
   await startCaptionsOff(page)
   const innertube = watchYoutube(page)
   const captions = watchYoutube(page, '/api/timedtext')
-  await page.goto('/watch?v=dQw4w9WgXcQ')
+  await page.goto('/watch?v=UF8uR6Z6KLc')
   const currentTime = () => page.locator('video').evaluate(element => (element as HTMLVideoElement).currentTime)
   await expect.poll(currentTime, { timeout: 120_000 }).toBeGreaterThan(1)
   await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')
   expect((await innertube.direct()).length).toBeGreaterThan(0)
 
-  await resumeDirectRequests(page)
+  // A slow track lookup can pause direct requests between the CC press and the cue GET.
+  // Keep this browser on the direct path for both. The fallback test below uses normal storage.
+  await page.evaluate(() => {
+    Storage.prototype.getItem = new Proxy(Reflect.get(Storage.prototype, 'getItem'), {
+      apply(read, storage, args) {
+        if (storage === localStorage && args[0] === 'yt-client:direct-skip-until') return null
+        return Reflect.apply(read, storage, args)
+      },
+    })
+  })
   await page.getByRole('button', { name: 'Turn on captions', exact: true }).click()
   await expect.poll(() => page.locator('video').evaluate((element) =>
     [...(element as HTMLVideoElement).textTracks].find((track) => track.mode === 'showing')?.cues?.length ?? 0), { timeout: 60_000 })
