@@ -335,7 +335,8 @@ export const PrivacyPage = () => {
         <p>
           With the FKN browser extension installed, the other requests to YouTube go from your browser too, through the
           extension when it can make them, so YouTube sees your IP address. The extension keeps your YouTube link choices
-          in this browser. FTube checks those choices before offering to open links here. You can change them in{' '}
+          in this browser. After you make a choice, FTube remembers only to hide the link setup tip in this browser.
+          You can change which links open here in{' '}
           <Link className='link' href='/settings?section=extension&setting=open-youtube-links'>Browser extension</Link>.
           To import your watch history, the extension reads it directly from YouTube using this browser's own sign-in.
         </p>

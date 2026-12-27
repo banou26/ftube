@@ -173,6 +173,13 @@ const installUrlHandlerBridge = async (
   })
 }
 
+const changeSites = (page: Page, hosts: Partial<Record<typeof HOSTS[number], HostState>>) =>
+  page.evaluate(next => {
+    const bridge = (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge
+    bridge.setHosts(next)
+    bridge.emitChanged()
+  }, hosts)
+
 const blockExternal = async (page: Page) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
@@ -245,12 +252,7 @@ test('manages partial, granted, dismissed, changed, per-host, external revocatio
     })
   }
 
-  // External revocation via onUrlHandlersChange updates UI without auto-restoring
-  await page.evaluate(() => {
-    const bridge = (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge
-    bridge.setHosts({ 'm.youtube.com': 'revoked' })
-    bridge.emitChanged()
-  })
+  await changeSites(page, { 'm.youtube.com': 'revoked' })
   await expect(page.locator('[data-youtube-link-host="m.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'revoked')
   await expect(row.locator('[data-youtube-links-status]')).toContainText('1 of 2 sites')
 
@@ -387,24 +389,61 @@ test('the header offers YouTube links on an installed extension and waits for a 
   expect(await requests(page)).toEqual([{ action: 'request', input: { hosts: [...HOSTS], destination: DESTINATION, reason: REASON }, userActivation: true }])
 })
 
-test('the header follows link choices made elsewhere without suggesting a change to an existing choice', async ({ page }) => {
+test('a temporary extension error hides the offer only until the next successful read', async ({ page }) => {
   await blockExternal(page)
   await installUrlHandlerBridge(page)
   await page.goto('/privacy')
   const offer = headerOffer(page)
   await expect(offer).toBeVisible({ timeout: 20_000 })
-  const change = (state: HostState) => page.evaluate((next) => {
-    const bridge = (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge
-    bridge.setHosts({ 'www.youtube.com': next })
-    bridge.emitChanged()
-  }, state)
-  for (const state of ['enabled', 'denied', 'revoked', 'unavailable'] as const) {
-    await change(state)
-    await expect(offer).toHaveCount(0)
-    await change('off')
-    await expect(offer).toBeVisible()
-  }
+  await changeSites(page, { 'www.youtube.com': 'unavailable' })
+  await expect(offer).toHaveCount(0)
+  await changeSites(page, { 'www.youtube.com': 'off' })
+  await expect(offer).toBeVisible()
+  await changeSites(page, { 'www.youtube.com': 'denied' })
+  await expect(offer).toHaveCount(0)
   expect(await requests(page)).toEqual([])
+})
+
+test('pausing the last site keeps the link tip hidden across tabs and reloads', async ({ page, context }) => {
+  await blockExternal(page)
+  await installUrlHandlerBridge(page, { abi: 10 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/settings?section=extension')
+  const status = page.locator('[data-youtube-links-status]')
+  const playerTip = page.getByRole('banner').getByRole('button', { name: 'Customize your player' })
+  await expect(headerOffer(page)).toBeVisible({ timeout: 20_000 })
+
+  // This tab never saw the approval itself. The other tab saw both sites before the pause.
+  const other = await context.newPage()
+  await blockExternal(other)
+  await installUrlHandlerBridge(other, { abi: 10, hosts: { 'www.youtube.com': 'enabled', 'm.youtube.com': 'enabled' } })
+  await other.goto('/settings?section=extension')
+  const otherStatus = other.locator('[data-youtube-links-status]')
+  await expect(otherStatus).toHaveAttribute('data-youtube-links-status', 'enabled', { timeout: 20_000 })
+  await expect(playerTip).toBeVisible()
+  await changeSites(other, { 'www.youtube.com': 'off' })
+  await expect(otherStatus).toHaveAttribute('data-youtube-links-status', 'partial')
+  await expect(other.locator('[data-youtube-link-host="www.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'off')
+  await expect(other.locator('[data-youtube-link-host="m.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'enabled')
+  await changeSites(other, { 'm.youtube.com': 'off' })
+  await expect(otherStatus).toHaveAttribute('data-youtube-links-status', 'off')
+  await expect(headerOffer(other)).toHaveCount(0)
+  expect(await requests(other)).toEqual([])
+  await other.close()
+
+  await page.reload()
+  await expect(status).toHaveAttribute('data-youtube-links-status', 'off')
+  await expect(playerTip).toBeVisible()
+  await expect(headerOffer(page)).toHaveCount(0)
+  await changeSites(page, { 'm.youtube.com': 'enabled' })
+  await expect(status).toHaveAttribute('data-youtube-links-status', 'partial')
+  await changeSites(page, { 'm.youtube.com': 'revoked' })
+  await expect(status).toHaveAttribute('data-youtube-links-status', 'off')
+  await expect(headerOffer(page)).toHaveCount(0)
+  expect(await requests(page)).toEqual([])
+  await page.getByRole('button', { name: 'Enable', exact: true }).click()
+  await expect(status).toHaveAttribute('data-youtube-links-status', 'enabled')
+  expect(await requests(page)).toHaveLength(1)
 })
 
 test.describe('the link shortcut on a touch screen', () => {

@@ -206,10 +206,10 @@ const HeaderTips = ({ offer, busy }: { offer?: Offer, busy: boolean }) => {
 }
 
 const WithExtension = () => {
-  const { supported, loading, summary, busy, runAction } = useYoutubeLinks()
+  const { loading, offerLinks, busy, runAction } = useYoutubeLinks()
   const [dismissed, setDismissed] = useState(false)
   if (loading) return null
-  const offer = supported && !dismissed && summary.status === 'ok' && summary.rows.every(row => row.state === 'off')
+  const offer = offerLinks && !dismissed
   const enableLinks = async () => {
     const feedback = await runAction('enable', YOUTUBE_LINK_HOSTS)
     if (feedback?.status === 'dismissed') setDismissed(true)

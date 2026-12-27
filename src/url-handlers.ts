@@ -17,6 +17,7 @@ import {
 } from '@fkn/lib/extension'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
+import { browserStorage, createKept, useKept } from './account/kept'
 import { FTUBE_ORIGIN, isSandboxHostname } from './origins'
 
 /** Exact YouTube hostnames offered for opt-in link handling. youtube.com and youtu.be only forward to these. */
@@ -297,9 +298,25 @@ export const useCanRegisterUrlHandler = (): boolean => {
   return supported
 }
 
+// The extension reports paused websites as off. Retire the setup tip after a
+// choice, keeping only this flag in the browser. The extension owns the choices.
+const linkTip = createKept({
+  keys: ['yt-client:link-tip-hidden'],
+  read: ([hidden]) => ({ hidden: hidden === true }),
+  write: ({ hidden }) => [hidden],
+}, browserStorage(), globalThis.window)
+
+const noteLinkChoice = (result: UrlHandlerResult) => {
+  if (linkTip.get().hidden) return
+  const chosen = result.status === 'granted' || result.status === 'partial' || result.status === 'denied'
+    || (result.status === 'ok' && result.hosts.some(({ state }) => state === 'enabled' || state === 'denied' || state === 'revoked'))
+  if (chosen) linkTip.save({ hidden: true })
+}
+
 /** Read choices from the extension and keep the header and Settings current when another tab changes them. */
 export const useYoutubeLinks = () => {
   const supported = useCanRegisterUrlHandler()
+  const { hidden } = useKept(linkTip, linkTip.get)
   const [summary, setSummary] = useState<YoutubeLinkSummary>(EMPTY_YOUTUBE_LINK_SUMMARY)
   const [loading, setLoading] = useState(() => supported)
   const [busy, setBusy] = useState(false)
@@ -311,6 +328,7 @@ export const useYoutubeLinks = () => {
     try {
       const result = await readYoutubeLinkHandlers()
       if (pending !== revisionRef.current) return
+      noteLinkChoice(result)
       setSummary(summarizeYoutubeLinkState(result))
     } catch {
       if (pending !== revisionRef.current) return
@@ -352,6 +370,7 @@ export const useYoutubeLinks = () => {
     try {
       // The extension needs the user activation from the original press.
       const result = await (action === 'enable' ? requestYoutubeLinkHandlers(hosts) : removeYoutubeLinkHandlers(hosts))
+      noteLinkChoice(result)
       const next = describeYoutubeLinkActionOutcome(action, result, support, targetHost)
       setFeedback(next.message ? next : undefined)
       if (result.status !== 'dismissed' && supported) await refresh()
@@ -365,5 +384,6 @@ export const useYoutubeLinks = () => {
     }
   }
 
-  return { supported, summary, loading, busy, feedback, runAction }
+  const offerLinks = supported && !hidden && summary.status === 'ok' && summary.rows.every(row => row.state === 'off')
+  return { supported, summary, loading, busy, feedback, runAction, offerLinks }
 }
