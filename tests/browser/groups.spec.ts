@@ -72,6 +72,8 @@ test('says that the browser has no room for a new group, which stays until the p
 
 test('group edit selects all filtered channels, previews a channel on hover and navigates on click', async ({ page }) => {
   test.setTimeout(120_000)
+  // Keep the centred row under the pointer. Changing height from 900 to 720 moved it up by 90 px.
+  await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/privacy')
   await expect(async () => {
     const host = page.locator('[data-group-picker-harness]')
@@ -115,7 +117,8 @@ test('group edit selects all filtered channels, previews a channel on hover and 
   await expect(preview).toContainText('5:25')
   // where it would lie over the window's own buttons, there is none
   await page.setViewportSize({ width: 1024, height: 720 })
-  await expect(preview).toBeHidden()
+  await expect(preview).toHaveCSS('visibility', 'hidden')
+  expect(await alphaRow.evaluate(row => row.matches(':hover'))).toBe(true)
   await page.setViewportSize({ width: 1280, height: 720 })
   await expect(preview).toBeVisible()
   const list = dialog.locator('.channels', { has: page.locator('.channel-option') })
