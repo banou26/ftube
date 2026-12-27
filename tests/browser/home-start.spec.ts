@@ -121,7 +121,7 @@ test('Home asks for Explore\'s rows once YouTube has nothing for it, leads to th
   expect(await asked(page)).toEqual([])
 })
 
-test('the first row shows its videos once, in the places they keep, and does not wait long for a topic that never answers', async ({ page }) => {
+test('Trending settles once per visit and rotates on reload even if one topic never answers', async ({ page }) => {
   await open(page)
   await installEngineHook(page, ({ Gaming, Sports }: Record<string, string>) => {
     const released = (name: string) => new Promise(resolve => { document.addEventListener(`release-${name}`, resolve, { once: true }) })
@@ -142,21 +142,22 @@ test('the first row shows its videos once, in the places they keep, and does not
     }).observe(document, { childList: true, subtree: true, characterData: true })
   })
   const shown = () => page.evaluate(() => (window as unknown as { shown: string[] }).shown)
-  const all = ['Music 1, Gaming 1, Music 2, Gaming 2, Music Short, Gaming Short']
+  const first = ['Music 1, Gaming 1, Music 2, Gaming 2, Music Short, Gaming Short']
+  const reloaded = ['Gaming 2, Music Short, Gaming Short, Music 1, Gaming 1, Music 2']
 
   await page.goto('/')
   await expect(row(page, 'Music').getByText('Music 1')).toBeVisible({ timeout: 30_000 })
   await releaseAnswer(page, 'Gaming')
   await expect(row(page, 'Gaming').getByText('Gaming 1')).toBeVisible()
   await releaseAnswer(page, 'Sports')
-  await expect.poll(shown).toEqual(all)
+  await expect.poll(shown).toEqual(first)
 
   await page.reload()
   await expect(row(page, 'Music').getByText('Music 1')).toBeVisible({ timeout: 30_000 })
   await releaseAnswer(page, 'Gaming')
   await expect(row(page, 'Gaming').getByText('Gaming 1')).toBeVisible()
   expect(await shown()).toEqual([])
-  await expect.poll(shown, { timeout: 6_000 }).toEqual(all)
+  await expect.poll(shown, { timeout: 6_000 }).toEqual(reloaded)
 })
 
 test('channels brought over from YouTube have their videos on Home at once, and Explore\'s rows are back without them', async ({ page }) => {
