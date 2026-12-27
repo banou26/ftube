@@ -193,7 +193,7 @@ test('lists everyone in the room by name, with who hosts and who you are', async
 test('lists what the others would like to watch, for the host to decide', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.goto('/privacy')
-  await mount(page)
+  const host = await mount(page)
   const show = (self: string, most = 2) => page.evaluate(([self, invite, most]) => {
     const harness = window.__partyWidgetHarness!
     const ids = ['peer-host', 'peer-guest', 'peer-third']
@@ -255,6 +255,19 @@ test('lists what the others would like to watch, for the host to decide', async 
   await page.keyboard.press('Escape')
   await expect(card).toHaveCount(0)
   await expect(header).toBeFocused()
+
+  const tabs = page.getByRole('dialog', { name: 'Friends and Watch together' })
+  for (const key of ['Enter', 'ArrowUp']) {
+    await show('peer-host', 1)
+    await host.getByRole('button', { name: 'Friends on FTube' }).press(key)
+    await tabs.getByRole('tab', { name: 'Friends', exact: true }).press('ArrowRight')
+    const decline = tabs.getByRole('button', { name: 'Decline: Me at the zoo' })
+    await decline.press('Enter')
+    await show('peer-host', 0)
+    await expect(decline).toHaveCount(0)
+    await expect.poll(() => tabs.evaluate(node => node.contains(document.activeElement))).toBe(true)
+    await page.keyboard.press('Escape')
+  }
 })
 
 // Mutation: build the invite on https://ftube.fkn.app always, and a guest opens it on another of FTube's websites, where

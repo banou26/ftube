@@ -96,9 +96,12 @@ test.describe('on a touch screen', () => {
       await expect(more).toBeVisible()
       await settled(page, 1)
     }
-    await swipeBack(page)
-    await expect(more).toHaveCount(0)
+    await more.getByRole('menuitem', { name: 'Friends on FTube' }).tap()
+    await settled(page, 2)
+    await page.evaluate(() => history.go(-2))
     await settled(page, 0)
+    await expect(dialog(page, 'Friends and Watch together')).toHaveCount(0)
+    await expect(more).toHaveCount(0)
     await expect(page).toHaveURL(/\/privacy$/)
   })
 

@@ -294,17 +294,30 @@ export const PartyPanelProvider = ({ store = party, children }: { store?: PartyS
   <PartyPanel.Provider value={usePanel(store)}>{children}</PartyPanel.Provider>
 )
 
-const RoomPopup = ({ anchor, panelRef, close, back, children }: {
+const RoomPopup = ({ anchor, panelRef, close, back, entry, children }: {
   anchor: RefObject<HTMLButtonElement | null>
   panelRef: RefObject<HTMLDivElement | null>
   close: () => void
   back?: () => void
+  entry?: number
   children: ComponentChildren
 }) => {
   const tabbed = usePartyPanel().from === 'friends'
+  // Popup records the keyboard opener before focus moves into its tab or rows.
+  useLayoutEffect(() => {
+    if (!tabbed) return
+    if (entry === undefined) panelRef.current?.querySelector<HTMLElement>('[role="tab"]')?.focus({ preventScroll: true })
+    else focusMenuItem(panelRef.current, entry)
+  }, [tabbed])
   return (
-    <Popup label={tabbed ? 'Friends and Watch together' : 'Watch together'} role='dialog' align='end' anchor={anchor} panelRef={panelRef}>
-      {tabbed ? <FriendsTabs close={close} back={back}>{children}</FriendsTabs> : children}
+    <Popup
+      key={tabbed ? 'friends' : 'room'}
+      label={tabbed ? 'Friends and Watch together' : 'Watch together'}
+      role='dialog'
+      anchor={anchor}
+      panelRef={panelRef}
+    >
+      {tabbed ? <FriendsTabs close={close} back={back} fromEnd={entry === -1}>{children}</FriendsTabs> : children}
     </Popup>
   )
 }
@@ -327,8 +340,10 @@ export const PartyWidget = ({ compact = false }: { compact?: boolean }) => {
   const triggerRef = tabbed ? (compact ? more : friends) : roomAnchor
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const wasIdle = useRef(idle)
+  const returnToMore = useRef(false)
 
   const close = useCallback(() => {
+    returnToMore.current = false
     show(undefined)
     // A button such as Decline can remove its own row before the panel closes.
     const active = document.activeElement
@@ -337,19 +352,23 @@ export const PartyWidget = ({ compact = false }: { compact?: boolean }) => {
   useDismiss({ open, onClose: close, rootRef: triggerRef === more ? panelRef : triggerRef, panelRef, triggerRef })
   const back = () => {
     close()
-    more.current?.click()
+    returnToMore.current = true
   }
   // Register the submenu above the popup so a phone's Back returns to More first.
   useBackCloses(tabbed && compact, back)
+  // A jump over both history entries also closes the parent before this render.
+  useLayoutEffect(() => {
+    if (!open && returnToMore.current) {
+      returnToMore.current = false
+      more.current?.click()
+    }
+  }, [open, more])
 
   const toggleFriends = (row?: number) => {
     friendRow.current = row
     show(tabbed ? undefined : 'friends')
   }
-  useLayoutEffect(() => {
-    if (tabbed && friendRow.current !== undefined) focusMenuItem(panelRef.current, friendRow.current)
-    friendRow.current = undefined
-  }, [tabbed])
+  useLayoutEffect(() => { friendRow.current = undefined }, [tabbed])
 
   useEffect(() => () => clearTimeout(copyTimer.current), [])
 
@@ -407,7 +426,7 @@ export const PartyWidget = ({ compact = false }: { compact?: boolean }) => {
       {!compact && <FriendsButton buttonRef={friends} open={tabbed} onToggle={toggleFriends} />}
       {open
         ? (
-          <RoomPopup anchor={triggerRef} panelRef={panelRef} close={close} back={compact ? back : undefined}>
+          <RoomPopup anchor={triggerRef} panelRef={panelRef} close={close} back={compact ? back : undefined} entry={friendRow.current}>
             <div css={panelStyle}>
               {state.status === 'idle'
                 ? (

@@ -150,12 +150,16 @@ const FriendRow = (
 }
 
 /** The rows of the menu: the friends who play something in FTube now, or the press that lets Social say who they are. */
-const FriendsList = () => {
+const FriendsList = ({ fromEnd }: { fromEnd: boolean }) => {
   const { social, access, retry } = useSocial()
   const { playing, asked } = useFriends()
   const menu = useMenu()
   const now = useSeconds()
   const listRef = useRef<HTMLDivElement>(null)
+  const pendingLast = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    if (fromEnd) pendingLast.current = listRef.current?.lastElementChild ?? null
+  }, [])
   // once more when Social loads after all
   useEffect(watchFriends, [social])
   // the answer of a friend leads into their party, also in a menu opened since the ask, and also while it opens
@@ -175,7 +179,11 @@ const FriendsList = () => {
   // a row that goes takes the focus with it, and the arrow keys and Escape work from a row
   const rows = [access?.ready, allowed, away, ...friends.map(({ name }) => name)].join()
   useLayoutEffect(() => {
-    if (document.activeElement === document.body) listRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    // Social can append the sharing action after ArrowUp focused the last cached friend.
+    const last = access && pendingLast.current
+    if (access) pendingLast.current = null
+    if (last && (last === document.activeElement || document.activeElement === document.body)) focusMenuItem(listRef.current, -1)
+    else if (document.activeElement === document.body) focusMenuItem(listRef.current, 0)
   }, [rows])
 
   return (
@@ -283,19 +291,16 @@ const tabsStyle = css`
 
 const tabs = ['Friends', 'Watch together'] as const
 
-export const FriendsTabs = ({ close, back, children }: {
+export const FriendsTabs = ({ close, back, fromEnd, children }: {
   close: () => void
   back?: () => void
+  fromEnd: boolean
   children: ComponentChildren
 }) => {
   const id = useId()
   const [selected, select] = useState(0)
   const strip = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-
-  useLayoutEffect(() => {
-    strip.current?.querySelector('button')?.focus({ preventScroll: true })
-  }, [])
 
   const key = (event: KeyboardEvent) => {
     if (selected === 0 && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || (event.key === 'Tab' && !event.shiftKey))) {
@@ -339,7 +344,7 @@ export const FriendsTabs = ({ close, back, children }: {
       </div>
       <div ref={panel} role='tabpanel' id={id} aria-labelledby={`${id}-${selected}`}>
         {selected === 0
-          ? <InlineMenu label='Friends on FTube' close={close}><FriendsList /></InlineMenu>
+          ? <InlineMenu label='Friends on FTube' close={close}><FriendsList fromEnd={fromEnd} /></InlineMenu>
           : children}
       </div>
     </div>
