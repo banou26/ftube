@@ -103,4 +103,6 @@ test('the frame opens with the app, but not in the sandbox of FKN, which lets no
     await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 60_000 })
     await expect(page.locator('iframe[srcdoc]'), site).toHaveCount(frames)
   }
+  // The engine can be ready while serveAs is still reading a local asset.
+  await page.unrouteAll({ behavior: 'wait' })
 })
