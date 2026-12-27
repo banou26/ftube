@@ -11,7 +11,7 @@ vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn() }))
 vi.mock('../../../src/frame/sabr-download', { spy: true })
 
 const { egressFetch } = await import('../../../src/frame/egress')
-const { cancelDownloadSession, startDownloadSession } = await import('../../../src/frame/download')
+const { cancelDownloadSession, pollDownloadSession, startDownloadSession } = await import('../../../src/frame/download')
 const { runSabrDownload } = await import('../../../src/frame/sabr-download')
 
 describe('startDownloadSession', () => {
@@ -123,6 +123,8 @@ describe('startDownloadSession', () => {
     const refusals = lastPlayerClearRevision()
     const started = await startDownloadSession({ videoId: 'vid-refused', mode: 'audio', audioKey: FormatKeyUtils.fromFormat(audioFormat as never)! })
     await vi.waitFor(() => expect(lastPlayerClearRevision()).toBe(refusals + 1))
-    cancelDownloadSession(started.downloadId)
+    expect(await pollDownloadSession(started.downloadId)).toMatchObject({
+      done: true, audioChunks: [], error: 'YouTube declined this download. Try again later.',
+    })
   })
 })

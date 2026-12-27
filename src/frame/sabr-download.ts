@@ -334,6 +334,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
         },
         body: requestBody,
       })
+      if (response.status === 403) throw new Error('YouTube declined this download. Try again later.')
       if (!response.ok) throw new Error(`Server returned ${response.status} ${response.statusText}`)
       if (!response.body) throw new Error('youtube: SABR response had no body')
 
