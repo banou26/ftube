@@ -96,23 +96,59 @@ test('a voice picked in a Short is heard in the next one too, which has opened a
   expect(await kept(page)).toBe('de-DE')
 })
 
-test('the download window opens on the voice picked before', async ({ page }) => {
+test('Video and Audio share the chosen language and group qualities by format', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await hideFknNotice(page)
   await withSettings(page, { audioLanguage: 'de' })
   await installMockPlayback(page, { audioTracks: VOICES })
-  await installEngineHook(page, audioFormats => ({
+  const audioFormats = VOICES.flatMap(track =>
+    (track.autoDubbed ? [140] : [251, 140, 249]).map((itag): DownloadFormatOption => ({
+      key: `${itag}:${track.id}`, itag, kind: 'audio', container: itag === 140 ? 'm4a' : 'webm',
+      mimeType: itag === 140 ? 'audio/mp4; codecs="mp4a.40.2"' : 'audio/webm; codecs="opus"', codec: itag === 140 ? 'AAC' : 'Opus',
+      qualityLabel: itag === 249 ? '48 kbps' : '128 kbps', bitrate: itag === 249 ? 48_000 : 128_000,
+      audioTrackId: track.id, audioTrackName: track.label, language: track.language, isOriginal: track.original, isAutoDubbed: track.autoDubbed,
+    })))
+  const videoFormats = [720, 480].flatMap(height =>
+    ['H.264', 'AV1'].map((codec): DownloadFormatOption => ({
+      key: `${codec}:${height}`, itag: height, kind: 'video', container: 'mp4', mimeType: 'video/mp4',
+      codec, qualityLabel: `${height}p`, height, bitrate: 1_000_000,
+    })))
+  await installEngineHook(page, formats => ({
     call: ({ method, args, next }) => method === 'downloadFormats'
-      ? {
-          videoId: args[0], durationMs: 180_000, isLive: false, audioFormats,
-          videoFormats: [{ key: '136', itag: 136, kind: 'video', container: 'mp4', mimeType: 'video/mp4; codecs="avc1.4d401f"', codec: 'H.264', qualityLabel: '720p', height: 720, bitrate: 1_000_000 }],
-        }
+      ? { videoId: args[0], durationMs: 180_000, isLive: false, ...formats }
       : next(...args),
-  }), VOICES.map((track): DownloadFormatOption => ({
-    key: `140:${track.id}`, itag: 140, kind: 'audio', container: 'm4a', mimeType: 'audio/mp4; codecs="mp4a.40.2"', codec: 'AAC', qualityLabel: '128 kbps', bitrate: 128_000,
-    audioTrackId: track.id, audioTrackName: track.label, language: track.language, isOriginal: track.original, isAutoDubbed: track.autoDubbed,
-  })))
+  }), { audioFormats, videoFormats })
   await page.goto('/watch?v=dockvid0001')
   await page.getByRole('button', { name: 'Download', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Download' }).getByLabel('Audio language').locator('option:checked')).toHaveText('German (DE)')
+  const dialog = page.getByRole('dialog', { name: 'Download' })
+  const language = dialog.getByLabel('Audio language')
+  const video = dialog.getByLabel('Video quality')
+  const audio = dialog.getByLabel('Audio format')
+  await expect(language.locator('option:checked')).toHaveText('German (DE)')
+  await expect(video.locator('optgroup')).toHaveCount(2)
+  await expect(video.locator('optgroup[label="H.264"] option')).toHaveText([/^720p.*Most compatible/, /^480p/])
+  const spaceAboveActions = () => dialog.evaluate(panel =>
+    panel.querySelector('.dl-actions')!.getBoundingClientRect().top - panel.querySelector('.dl-options')!.getBoundingClientRect().bottom)
+  expect(await spaceAboveActions()).toBeGreaterThanOrEqual(0)
+  await video.selectOption('AV1:480')
+  await language.selectOption('en-US.2')
+  await dialog.getByRole('tab', { name: 'Audio' }).click()
+  await expect(language).toHaveValue('en-US.2')
+  await expect(audio).toHaveValue('140:en-US.2')
+  expect(await spaceAboveActions()).toBeGreaterThanOrEqual(0)
+  await expect(audio.locator('optgroup[label="WEBM"] option')).toHaveText([/128 kbps/, /48 kbps/])
+  await expect(audio.locator('optgroup[label="M4A"] option')).toHaveCount(1)
+  await expect(audio).not.toContainText(/German|English|Spanish/)
+  await audio.selectOption('249:en-US.2')
+  await language.selectOption('de-DE.3')
+  await expect(audio).toHaveValue('249:de-DE.3')
+  await language.selectOption('es-US.10')
+  await expect(audio).toHaveValue('140:es-US.10')
+  await expect(audio.locator('optgroup[label="WEBM"]')).toHaveCount(0)
+  await dialog.getByRole('tab', { name: /Video/ }).click()
+  await expect(language).toHaveValue('es-US.10')
+  await expect(video).toHaveValue('AV1:480')
+  expect(await kept(page)).toBe('de')
 })
 
 for (const [what, address] of [['video', '/watch?v=dockvid0001'], ['Short', '/shorts/shortvid001']] as const) {

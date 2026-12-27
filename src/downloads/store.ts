@@ -457,11 +457,8 @@ export const clearCompletedDownloads = () => {
 
 /** Picks the default MP4 audio format (preferring AAC over multichannel codecs) for muxed video downloads. */
 export const pickDefaultAudioForVideo = (
-  audioFormats: readonly DownloadFormatOption[],
-  trackId: string | undefined,
+  scope: readonly DownloadFormatOption[],
 ): DownloadFormatOption | undefined => {
-  const trackPool = trackId ? audioFormats.filter((item) => item.audioTrackId === trackId) : []
-  const scope = trackPool.length > 0 ? trackPool : audioFormats
   const aac = scope.filter((item) => item.container === 'm4a' && item.codec === 'AAC')
   const mp4 = aac.length > 0 ? aac : scope.filter((item) => item.container === 'm4a')
   const pool = mp4.length > 0 ? mp4 : scope

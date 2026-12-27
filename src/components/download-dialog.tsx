@@ -1,5 +1,6 @@
 import type { TargetedEvent } from 'preact'
-import type { AudioTrack, DownloadFormatOption, DownloadFormatsResult, Storyboard } from '../frame/protocol'
+import type { AudioChoice, DownloadOption } from '../downloads/format-selection'
+import type { DownloadFormatOption, DownloadFormatsResult, Storyboard } from '../frame/protocol'
 
 import { css } from '@emotion/react'
 import { Check, Download, HardDriveDownload, Pause, Play, RefreshCw, Scissors } from 'lucide-react'
@@ -9,6 +10,7 @@ import { Link } from 'wouter'
 import { DOWNLOAD_INTERRUPTED, LARGE_DOWNLOAD_WARNING_BYTES, MAX_DOWNLOAD_BYTES } from '../downloads/bytes'
 import {
   audioOptions,
+  downloadFormatGroups,
   isCompatibleVideoFormat,
   pickCompatibleVideoFormatKey,
   pickDefaultAudioFormat,
@@ -106,6 +108,11 @@ const style = css`
 
   ${clipEditorStyle}
 
+  /* Leave both selectors above the sticky actions on a short laptop screen. */
+  .crop-preview-stage {
+    max-height: max(8rem, 100vh - 64rem - var(--fkn-inset-top, 0px));
+  }
+
   .dl-options {
     display: flex;
     flex-direction: column;
@@ -113,9 +120,9 @@ const style = css`
   }
 
   .dl-select-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: 10.5rem minmax(0, 1fr);
     align-items: center;
-    justify-content: space-between;
     gap: 1rem;
     font-size: 1.35rem;
     font-weight: 500;
@@ -123,8 +130,6 @@ const style = css`
   }
 
   .dl-select {
-    width: auto;
-    max-width: 74%;
     min-width: 0;
     height: 3.4rem;
     padding: 0 1rem;
@@ -136,6 +141,13 @@ const style = css`
     font-size: 1.3rem;
     font-weight: 500;
     text-overflow: ellipsis;
+  }
+
+  @media (max-width: 480px) {
+    .dl-select-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.4rem;
+    }
   }
 
   .dl-select:focus-visible {
@@ -300,7 +312,7 @@ export const DownloadDialog = (
   const [audioFormats, setAudioFormats] = useState<DownloadFormatOption[]>([])
   const [storyboards, setStoryboards] = useState<Storyboard[]>([])
   const [selectedVideoKey, setSelectedVideoKey] = useState<string | undefined>(undefined)
-  const [selectedAudioKey, setSelectedAudioKey] = useState<string | undefined>(undefined)
+  const [audioChoice, setAudioChoice] = useState<AudioChoice>({})
   const [selectedTrackId, setSelectedTrackId] = useState<string | undefined>(undefined)
   const [reloadNonce, setReloadNonce] = useState(0)
   const tabsRef = useRef<HTMLDivElement>(null)
@@ -340,19 +352,12 @@ export const DownloadDialog = (
         setAudioFormats(result.audioFormats)
         setStoryboards(result.storyboards ?? [])
         const defaultTrackId = pickAudioFormat(result.audioFormats, { language: getSettings().audioLanguage })?.audioTrackId
-        setSelectedTrackId(defaultTrackId)
+        setSelectedTrackId(defaultTrackId || undefined)
         const preference = readDownloadFormatPreference()
         const livePlayer = getPlayerSession()
         const playingHeight = livePlayer.videoId === videoId ? livePlayer.playingHeight : undefined
         setSelectedVideoKey(pickDefaultVideoFormat(result.videoFormats, { playingHeight, preference })?.key)
-        const trackAudio = defaultTrackId
-          ? result.audioFormats.filter((item) => item.audioTrackId === defaultTrackId)
-          : result.audioFormats
-        const choices = audioOptions(trackAudio.length > 0 ? trackAudio : result.audioFormats, result.durationMs)
-        const firstAudio = pickDefaultAudioFormat(choices, preference)
-          ?? pickDefaultAudioForVideo(result.audioFormats, defaultTrackId)
-          ?? result.audioFormats[0]
-        setSelectedAudioKey(firstAudio?.key)
+        setAudioChoice({ container: preference.audioContainer })
         if (result.videoFormats.length === 0 && result.audioFormats.length > 0) setMode('audio')
       } catch (err) {
         if (!active) return
@@ -367,11 +372,15 @@ export const DownloadDialog = (
     }
   }, [videoId, reloadNonce])
 
-  const tracks: AudioTrack[] = audioTracksOf(audioFormats)
-  const mp4AudioForTrack = pickDefaultAudioForVideo(audioFormats, selectedTrackId)
+  const tracks = useMemo(() => audioTracksOf(audioFormats), [audioFormats])
+  const hasUnnamedTrack = tracks.length > 0 && audioFormats.some(item => !item.audioTrackId)
+  const trackAudio = useMemo(() => audioFormats.filter(item => (item.audioTrackId || undefined) === selectedTrackId), [audioFormats, selectedTrackId])
+  const mp4AudioForTrack = pickDefaultAudioForVideo(trackAudio)
   const activeVideo = videoFormats.find((item) => item.key === selectedVideoKey) ?? videoFormats[0]
-  const files = useMemo(() => audioOptions(audioFormats, durationMs), [audioFormats, durationMs])
-  const activeAudio = files.find(item => item.key === selectedAudioKey) ?? files[0]
+  const files = useMemo(() => audioOptions(trackAudio, durationMs), [trackAudio, durationMs])
+  const activeAudio = pickDefaultAudioFormat(files, audioChoice)
+  const formats = mode === 'video' ? videoFormats : files
+  const groups = downloadFormatGroups(formats)
   const compatibleVideoKey = pickCompatibleVideoFormatKey(videoFormats, hasWatchPlayer ? player.playingHeight : undefined)
   const effectiveStoryboards = storyboards.length > 0 ? storyboards : (hasWatchPlayer ? player.storyboards : undefined)
 
@@ -380,12 +389,21 @@ export const DownloadDialog = (
     : undefined
   const selectedSpanMs = currentRange ? Math.max(0, currentRange.endMs - currentRange.startMs) : durationMs
 
-  const rawSelectedBytes = mode === 'video'
-    ? (activeVideo?.estimatedBytes !== undefined && mp4AudioForTrack?.estimatedBytes !== undefined
-        ? activeVideo.estimatedBytes + mp4AudioForTrack.estimatedBytes
-        : activeVideo?.estimatedBytes)
-    : activeAudio?.estimatedBytes
-  const selectedEstimatedBytes = estimateTrimmedBytes(rawSelectedBytes, durationMs, currentRange)
+  const sizeOf = (format: DownloadOption) => {
+    const bytes = format.kind === 'video' && format.estimatedBytes !== undefined && mp4AudioForTrack?.estimatedBytes !== undefined
+      ? format.estimatedBytes + mp4AudioForTrack.estimatedBytes
+      : format.estimatedBytes
+    return estimateTrimmedBytes(bytes, durationMs, currentRange)
+  }
+  const selected = mode === 'video' ? activeVideo : activeAudio
+  const selectedEstimatedBytes = selected && sizeOf(selected)
+  const formatOption = (format: DownloadOption) => {
+    const bytes = sizeOf(format)
+    const parts = [format.kind === 'video' ? format.qualityLabel : `${format.container.toUpperCase()} ${format.qualityLabel}`, format.codec]
+    if (format.kind === 'video' && format.key === compatibleVideoKey) parts.push('Most compatible')
+    if (bytes) parts.push(`~${formatBytes(bytes)}`)
+    return <option key={format.key} value={format.key}>{parts.join(' · ')}</option>
+  }
   const exceedsMaxBytes = Boolean(selectedEstimatedBytes && selectedEstimatedBytes > MAX_DOWNLOAD_BYTES)
 
   const hasFormats = mode === 'video' ? Boolean(activeVideo && mp4AudioForTrack) : Boolean(activeAudio)
@@ -554,81 +572,43 @@ export const DownloadDialog = (
                 role='tabpanel'
                 aria-labelledby={mode === 'video' ? 'dl-tab-video' : 'dl-tab-audio'}
               >
-                {mode === 'video'
-                  ? (
-                    <>
-                      {tracks.length > 1
-                        ? (
-                          <label className='dl-select-row'>
-                            <span>Audio language</span>
-                            <select
-                              className='dl-select'
-                              aria-label='Audio language'
-                              value={selectedTrackId ?? ''}
-                              onChange={(event: TargetedEvent<HTMLSelectElement>) => setSelectedTrackId(event.currentTarget.value)}
-                            >
-                              {tracks.map((track) => (
-                                <option key={track.id} value={track.id}>{track.label}</option>
-                              ))}
-                            </select>
-                          </label>
-                        )
-                        : undefined}
-                      {videoFormats.length > 0
-                        ? (
-                          <label className='dl-select-row'>
-                            <span>Quality</span>
-                            <select
-                              className='dl-select'
-                              aria-label='Video quality'
-                              value={activeVideo?.key ?? ''}
-                              onChange={(event: TargetedEvent<HTMLSelectElement>) => setSelectedVideoKey(event.currentTarget.value)}
-                            >
-                              {videoFormats.map((format) => {
-                                const fullBytes = format.estimatedBytes !== undefined && mp4AudioForTrack?.estimatedBytes !== undefined
-                                  ? format.estimatedBytes + mp4AudioForTrack.estimatedBytes
-                                  : format.estimatedBytes
-                                const totalBytes = estimateTrimmedBytes(fullBytes, durationMs, currentRange)
-                                const parts = [format.qualityLabel, format.codec]
-                                if (format.key === compatibleVideoKey) parts.push('Most compatible')
-                                if (totalBytes) parts.push(`~${formatBytes(totalBytes)}`)
-                                return (
-                                  <option key={format.key} value={format.key}>
-                                    {parts.join(' · ')}
-                                  </option>
-                                )
-                              })}
-                            </select>
-                          </label>
-                        )
-                        : <div className='state'>No MP4 video formats available.</div>}
-                    </>
-                  )
-                  : audioFormats.length > 0
+                {tracks.length > 1 || hasUnnamedTrack
                   ? (
                     <label className='dl-select-row'>
-                      <span>Quality</span>
+                      <span>Audio language</span>
                       <select
                         className='dl-select'
-                        aria-label='Audio format'
-                        value={activeAudio?.key ?? ''}
-                        onChange={(event: TargetedEvent<HTMLSelectElement>) => setSelectedAudioKey(event.currentTarget.value)}
+                        aria-label='Audio language'
+                        value={selectedTrackId ?? ''}
+                        onChange={(event: TargetedEvent<HTMLSelectElement>) => setSelectedTrackId(event.currentTarget.value || undefined)}
                       >
-                        {files.map((format) => {
-                          const totalBytes = estimateTrimmedBytes(format.estimatedBytes, durationMs, currentRange)
-                          const parts = [`${format.container.toUpperCase()} ${format.qualityLabel}`, format.codec]
-                          if (format.audioTrackName && tracks.length > 1) parts.push(format.audioTrackName)
-                          if (totalBytes) parts.push(`~${formatBytes(totalBytes)}`)
-                          return (
-                            <option key={format.key} value={format.key}>
-                              {parts.join(' · ')}
-                            </option>
-                          )
-                        })}
+                        {hasUnnamedTrack ? <option value=''>Default</option> : undefined}
+                        {tracks.map(track => <option key={track.id} value={track.id}>{track.label}</option>)}
                       </select>
                     </label>
                   )
-                  : <div className='state'>No audio formats available.</div>}
+                  : undefined}
+                {formats.length > 0
+                  ? (
+                    <label className='dl-select-row'>
+                      <span>Format &amp; quality</span>
+                      <select
+                        className='dl-select'
+                        aria-label={mode === 'video' ? 'Video quality' : 'Audio format'}
+                        value={selected?.key ?? ''}
+                        onChange={(event: TargetedEvent<HTMLSelectElement>) => {
+                          const key = event.currentTarget.value
+                          if (mode === 'video') setSelectedVideoKey(key)
+                          else setAudioChoice(files.find(file => file.key === key) ?? {})
+                        }}
+                      >
+                        {groups.length === 1 ? formats.map(formatOption) : groups.map(([label, entries]) => (
+                          <optgroup key={label} label={label}>{entries.map(formatOption)}</optgroup>
+                        ))}
+                      </select>
+                    </label>
+                  )
+                  : <div className='state'>{mode === 'video' ? 'No MP4 video formats available.' : 'No audio formats available.'}</div>}
               </div>
 
               {exceedsMaxBytes && selectedEstimatedBytes

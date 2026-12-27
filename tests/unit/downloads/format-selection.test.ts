@@ -133,7 +133,19 @@ describe('download format selection', () => {
 
   it('picks M4A (AAC) audio by default and honors remembered audio container', () => {
     expect(pickDefaultAudioFormat(AUDIO_FORMATS)?.key).toBe('aac-140')
-    expect(pickDefaultAudioFormat(AUDIO_FORMATS, { audioContainer: 'webm' })?.key).toBe('opus-251')
+    expect(pickDefaultAudioFormat(AUDIO_FORMATS, { container: 'webm' })?.key).toBe('opus-251')
+  })
+
+  it('keeps a selected quality across voices, falling back within the new voice only', () => {
+    const low = { ...AUDIO_FORMATS[0]!, key: '249:en', itag: 249, bitrate: 48_000 }
+    const spanish = { ...low, key: '249:es', audioTrackId: 'es', bitrate: 46_000 }
+    const high = { ...AUDIO_FORMATS[0]!, key: '251:es', audioTrackId: 'es' }
+    const aac = { ...AUDIO_FORMATS[1]!, key: '140:es', audioTrackId: 'es' }
+    expect(pickDefaultAudioFormat([high, aac, spanish], low)).toBe(spanish)
+    expect(pickDefaultAudioFormat([high, aac], low)).toBe(high)
+    expect(pickDefaultAudioFormat([aac], low)).toBe(aac)
+    const mp3 = audioOptions([low], 60_000, true).find(item => item.container === 'mp3')!
+    expect(pickDefaultAudioFormat(audioOptions([aac], 60_000, true), mp3)).toMatchObject({ container: 'mp3', sourceKey: aac.key })
   })
 
   it('offers two conversions per voice without treating a converted file as a source', () => {
@@ -144,10 +156,10 @@ describe('download format selection', () => {
     expect(options).toHaveLength(inputs.length + 4)
     expect(options.slice(0, inputs.length)).toEqual(inputs)
     expect(options.filter(item => item.container === 'mp3').map(item => item.sourceKey)).toEqual(['opus-251', 'es-aac'])
-    expect(pickDefaultAudioFormat(options, { audioContainer: 'mp3' })).toMatchObject({
+    expect(pickDefaultAudioFormat(options, { container: 'mp3' })).toMatchObject({
       audioTrackId: 'en', mimeType: 'audio/mpeg', bitrate: 192_000, estimatedBytes: 1_440_000,
     })
-    expect(pickDefaultAudioFormat(options, { audioContainer: 'wav' })).toMatchObject({
+    expect(pickDefaultAudioFormat(options, { container: 'wav' })).toMatchObject({
       audioTrackId: 'en', mimeType: 'audio/wav', estimatedBytes: 11_520_000,
     })
     expect(pickDefaultAudioFormat(options)?.key).toBe('aac-140')
@@ -157,8 +169,8 @@ describe('download format selection', () => {
   it('does not default a WebM-only voice to a much larger WAV file', () => {
     const options = audioOptions([AUDIO_FORMATS[0]!], 9_000_000, true)
     expect(pickDefaultAudioFormat(options)?.container).toBe('webm')
-    expect(pickDefaultAudioFormat(options, { audioContainer: 'wav' })?.estimatedBytes).toBeGreaterThan(1024 ** 3)
-    expect(pickDefaultAudioFormat(audioOptions(AUDIO_FORMATS, 0, false), { audioContainer: 'mp3' })?.container).toBe('m4a')
+    expect(pickDefaultAudioFormat(options, { container: 'wav' })?.estimatedBytes).toBeGreaterThan(1024 ** 3)
+    expect(pickDefaultAudioFormat(audioOptions(AUDIO_FORMATS, 0, false), { container: 'mp3' })?.container).toBe('m4a')
   })
 
   it('persists preferences safely in localStorage and ignores corrupt JSON', () => {

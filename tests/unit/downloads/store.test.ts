@@ -82,7 +82,7 @@ describe('download formatting and filename helpers', () => {
         audioTrackId: 'en.4',
         isOriginal: true,
       },
-    ], 'en.4')
+    ])
     expect(picked?.key).toBe('140:')
   })
 })

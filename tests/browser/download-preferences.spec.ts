@@ -111,6 +111,7 @@ test('DownloadDialog defaults to compatible H.264 matching playback height, reme
   // 3. Audio tab defaults to M4A, and choosing WebM persists across reopen without replacing default Video tab.
   await dialog.getByRole('tab', { name: 'Audio', exact: true }).click()
   const audioSelect = dialog.getByLabel('Audio format')
+  await expect(dialog.getByLabel('Audio language')).toHaveCount(0)
   await expect(audioSelect.locator('option:checked')).toContainText('M4A')
   await audioSelect.selectOption('opus-251')
   await expect(audioSelect).toHaveValue('opus-251')

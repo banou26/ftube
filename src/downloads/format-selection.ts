@@ -5,9 +5,23 @@ import { audioOutput, type AudioExport } from './audio-export'
 
 export const DOWNLOAD_PREFS_STORAGE_KEY = 'yt-client:download-prefs'
 
-export type AudioOption = Omit<DownloadFormatOption, 'container'> & {
+export type DownloadOption = Omit<DownloadFormatOption, 'container'> & {
   container: DownloadFormatOption['container'] | AudioExport
   sourceKey?: string
+}
+
+export type AudioChoice = Partial<Pick<DownloadOption, 'key' | 'container' | 'itag'>>
+
+/** The source already orders qualities from highest to lowest within each format. */
+export const downloadFormatGroups = (formats: readonly DownloadOption[]) => {
+  const groups = new Map<string, DownloadOption[]>()
+  for (const format of formats) {
+    const name = format.kind === 'video' ? format.codec : format.container.toUpperCase()
+    const group = groups.get(name)
+    if (group) group.push(format)
+    else groups.set(name, [format])
+  }
+  return [...groups]
 }
 
 export type DownloadFormatPreference = {
@@ -152,8 +166,8 @@ export const pickDefaultVideoFormat = (
 export const audioOptions = (
   formats: readonly DownloadFormatOption[], durationMs: number,
   canConvert = typeof AudioDecoder !== 'undefined' && typeof Worker !== 'undefined',
-): AudioOption[] => {
-  const options: AudioOption[] = [...formats]
+): DownloadOption[] => {
+  const options: DownloadOption[] = [...formats]
   if (!canConvert) return options
   const sources = new Map<string | undefined, DownloadFormatOption>()
   for (const format of formats) {
@@ -176,14 +190,17 @@ export const audioOptions = (
   return options
 }
 
-/** Picks the default audio download format: remembered container first, otherwise M4A (AAC), else first format. */
-export const pickDefaultAudioFormat = <T extends AudioOption>(
+/** A new voice can have the same quality under a different key. Match the output type too, since MP3 and WAV share the source's itag. */
+export const pickDefaultAudioFormat = <T extends DownloadOption>(
   formats: readonly T[],
-  preference: DownloadFormatPreference = {},
+  choice: AudioChoice = {},
 ): T | undefined => {
   if (formats.length === 0) return undefined
-  const target = preference.audioContainer ?? 'm4a'
-  const matches = formats.filter(item => item.container === target)
+  const exact = formats.find(item => item.key === choice.key)
+  if (exact) return exact
+  const matches = formats.filter(item => item.container === (choice.container ?? 'm4a'))
+  const sameQuality = matches.find(item => item.itag === choice.itag)
+  if (sameQuality) return sameQuality
   const pool = matches.length > 0 ? matches : formats.filter(item => item.container === 'm4a')
   const candidates = pool.length > 0 ? pool : formats.filter(item => !item.sourceKey)
   return [...candidates].sort((a, b) => {

@@ -12,14 +12,15 @@ test('Audio downloads convert the selected clip to decodable MP3 and WAV and rem
     call: ({ method, args, next }) => {
       if (method === 'downloadFormats') return {
         videoId: args[0], isLive: false, durationMs: 16_000, videoFormats: [],
-        audioFormats: [{
-          key: 'opus-249', itag: 249, kind: 'audio', codec: 'Opus', qualityLabel: '18 kbps',
+        audioFormats: ['en', 'es'].map(id => ({
+          key: `249:${id}`, itag: 249, kind: 'audio', codec: 'Opus', qualityLabel: '18 kbps',
           container: 'webm', mimeType: 'audio/webm; codecs="opus"', bitrate: 18_000,
-        }],
+          audioTrackId: id, language: id, isOriginal: id === 'en',
+        })),
       }
       if (method === 'startDownload') {
         const request = args[0] as { audioKey: string, startMs: number, endMs: number }
-        if (request.audioKey !== 'opus-249' || request.startMs !== 3_500 || request.endMs !== 12_000) throw new Error('Wrong stream or trim')
+        if (request.audioKey !== '249:es' || request.startMs !== 3_500 || request.endMs !== 12_000) throw new Error('Wrong stream or trim')
         return { downloadId: 'audio-test', container: 'webm', mimeType: 'audio/webm' }
       }
       if (method === 'pollDownload') {
@@ -30,7 +31,7 @@ test('Audio downloads convert the selected clip to decodable MP3 and WAV and rem
     },
   }), FILES.audio)
 
-  await page.goto('/results?search_query=test')
+  await page.goto('/results?search_query=test', { waitUntil: 'domcontentloaded' })
   const dialog = page.getByRole('dialog', { name: 'Download', exact: true })
   const select = dialog.getByLabel('Audio format')
   const open = async () => {
@@ -44,6 +45,9 @@ test('Audio downloads convert the selected clip to decodable MP3 and WAV and rem
     const choice = select.locator('option').filter({ hasText: new RegExp('^' + format) })
     await expect(choice).toHaveCount(1)
     await select.selectOption({ label: await choice.innerText() })
+    await expect(dialog.getByLabel('Audio language')).toHaveValue('en')
+    await dialog.getByLabel('Audio language').selectOption('es')
+    await expect(select).toHaveValue(`${format.toLowerCase()}:249:es`)
     await dialog.getByLabel('Start timestamp').fill('3.5')
     await dialog.getByLabel('Start timestamp').blur()
     await dialog.getByLabel('End timestamp').fill('12')
@@ -76,7 +80,7 @@ test('Audio downloads convert the selected clip to decodable MP3 and WAV and rem
     }, bytes.toString('base64'))
     expect(Math.abs(result.duration - 8.5)).toBeLessThan(0.06)
     expect(Math.abs(result.rising - 330)).toBeLessThan(4)
-    await page.reload()
+    await page.reload({ waitUntil: 'domcontentloaded' })
   }
   await open()
   await expect(select.locator('option:checked')).toContainText('WAV')
