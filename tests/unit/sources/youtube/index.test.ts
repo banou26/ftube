@@ -2405,13 +2405,19 @@ describe('youtube source', () => {
     expect(opened.cursor).toBeTruthy()
   })
 
-  it('seeds a shorts feed with no id from the home shelf', async () => {
-    const source = createYoutubeSource({
-      fetch: globalThis.fetch,
-      createClient: async () => createFakeClient(),
-    })
-    const page = await source.shorts()
-    expect(page.items[0]?.id).toBe('short-first')
+  it('asks for a fresh first Short when signed in and honors a named Short', async () => {
+    const client = createFakeClient()
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    expect((await source.shorts()).items[0]?.id).toBe('seedless-short')
+    expect((await source.shorts('chosen')).items[0]?.id).toBe('chosen')
+    expect(client.payloads.filter(({ endpoint }) => endpoint === '/reel/reel_item_watch')).toHaveLength(1)
+  })
+
+  it('uses the Home shelf as a fallback when a signed-in Shorts start returns no choice', async () => {
+    const client = createFakeClient()
+    client.actions.execute = async () => ({ data: {} }) as never
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    expect((await source.shorts()).items[0]?.id).toBe('short-first')
   })
 
   it('seeds a signed-out shorts feed where youtube.com\'s own guide entry does', async () => {

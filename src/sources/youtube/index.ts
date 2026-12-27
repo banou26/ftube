@@ -1414,6 +1414,12 @@ export const createYoutubeSource = (
     }
   }
 
+  const rememberHomePage = (page: SourceHomePage) => {
+    if (!homeSeen) return
+    const ids = new Set([...page.items, ...page.shorts].map(item => item.id))
+    homeSeen.write([...homeSeen.read().filter(id => !ids.has(id)), ...ids])
+  }
+
   const homePage = (kind: string, feed: Feed): SourceHomePage => {
     const result = extractHomePage(feed)
     if (feed.has_continuation) {
@@ -1943,14 +1949,16 @@ export const createYoutubeSource = (
     return result
   }
 
-  // An anonymous home carries no shorts, so a signed-out pager starts where youtube.com's own guide entry does: a reel watch with no video, which upstream answers with one.
+  // Play Shorts asks for a new starting point. The first tile on Home can stay the same across many visits.
   const seedShort = async (active: YoutubeClient) => {
-    if (active.session.logged_in) {
-      const seed = shortsItems(await active.getHomeFeed())[0]?.id
-      if (seed) return seed
+    try {
+      const reel = await active.actions.execute('/reel/reel_item_watch', SEEDLESS_REEL)
+      const seed = reel.data?.replacementEndpoint?.reelWatchEndpoint?.videoId
+      if (seed || !active.session.logged_in) return seed
+    } catch (error) {
+      if (!active.session.logged_in) throw error
     }
-    const reel = await active.actions.execute('/reel/reel_item_watch', SEEDLESS_REEL)
-    return reel.data?.replacementEndpoint?.reelWatchEndpoint?.videoId
+    return shortsItems(await active.getHomeFeed())[0]?.id
   }
 
   const registerRelated = (videoId: string, endpoint: EndpointNode): string => {
@@ -2455,6 +2463,7 @@ export const createYoutubeSource = (
       const kind = chip ? `home:${chip}` : 'home'
       if (cursor) {
         const next = await homeContinuations.resolve(kind, cursor)
+        if (!chip) rememberHomePage(next)
         return { ...next, chips: [] }
       }
       const currentSignedIn = signedIn?.()
@@ -2499,10 +2508,7 @@ export const createYoutubeSource = (
           extractPage: extractHomePage,
         })
         lastHomeBatchIds = selected.lastBatchIds
-        const returnedIds = [...selected.page.items.map(item => item.id), ...selected.page.shorts.map(short => short.id)]
-        const returnedSet = new Set(returnedIds)
-        const combinedSeen = [...seenIds.filter(id => !returnedSet.has(id)), ...returnedIds]
-        homeSeen.write(combinedSeen)
+        rememberHomePage(selected.page)
         const nextCursor = selected.finalFeed.has_continuation
           ? homeContinuations.register(kind, async () => homePage(kind, await selected.finalFeed.getContinuation()))
           : undefined

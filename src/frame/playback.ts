@@ -43,6 +43,7 @@ export type PlaybackEntry = {
   recoveredMintOn403?: boolean
   recovering403?: Promise<void>
 
+  startShort?: (surface: 'shortspage') => void
   lastLiveManifest?: string
   liveAnchorMs?: number
   liveWindowStartMs?: number

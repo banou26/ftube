@@ -150,6 +150,28 @@ describe('selectFreshHomeFeed', () => {
     expect(result.finalFeed).toBe(initialFeed)
   })
 
+  it('puts unseen Shorts first even when the videos or the Shorts are the only fresh items', async () => {
+    for (const ids of [[], ['fresh'], ['seen1', 'fresh', 'seen2']]) {
+      const initialPage = { ...makePage(ids), shorts: videos(['seen3', 'new-short', 'seen4']) }
+      const { page } = await selectFreshHomeFeed({
+        initialFeed: makeFeedChain([initialPage]), initialPage, seenIds: ['seen1', 'seen2', 'seen3', 'seen4'],
+        extractPage: feed => feed.page,
+      })
+      expect(page.shorts.map(short => short.id)).toEqual(['new-short', 'seen3', 'seen4'])
+      if (ids.length) expect(page.items[0]?.id).toBe('fresh')
+    }
+  })
+
+  it('rotates a repeated shelf when YouTube has no new Shorts, without dropping the only choices', async () => {
+    const initialPage = { ...makePage(['video']), shorts: videos(['a', 'b', 'c', 'd']) }
+    const { page } = await selectFreshHomeFeed({
+      initialFeed: makeFeedChain([initialPage]), initialPage, seenIds: ['a', 'b', 'c', 'd'],
+      extractPage: feed => feed.page,
+    })
+    expect(page.shorts[0]?.id).not.toBe('a')
+    expect(page.shorts.map(short => short.id).sort()).toEqual(['a', 'b', 'c', 'd'])
+  })
+
   it('falls back cleanly to page 1 when getContinuation throws', async () => {
     const p1 = makePage(['v1', 'v2', 'v3', 'v4'])
     const p2 = makePage(['v5', 'v6', 'v7', 'v8'])
@@ -224,5 +246,6 @@ describe('createYoutubeSource homeSeen integration', () => {
 
     const pageAfterSecond = await source.home(undefined, second.cursor)
     expect(pageAfterSecond.items.map(v => v.id)).toEqual(['v9', 'v10', 'v11', 'v12'])
+    expect(homeSeen.read().slice(-4)).toEqual(['v9', 'v10', 'v11', 'v12'])
   })
 })

@@ -18,7 +18,7 @@ export type FeedFilter = {
 }
 
 // a resume bar this far along reads as watched, so a video left part way through stays in the feed
-const WATCHED_PERCENT = 90
+export const WATCHED_PERCENT = 90
 
 /** Whether YouTube says a video was watched, or FTube's own history does where YouTube says nothing of it. */
 export const isWatchedVideo = ({ id, progressPercent }: Pick<FeedItem, 'id' | 'progressPercent'>): boolean =>

@@ -15,6 +15,7 @@ import { clearOfCamera } from '../components/ui/clear-of-camera'
 import { startEngine } from '../engine/client'
 import { fknIsSilent, lineIsToBlame } from '../engine/line'
 import { startedSlowly } from '../engine/slow-start'
+import { playedShort } from '../feeds/recommendations'
 import { captionControlCopy, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { cannotStart, FKN_SILENT, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE, YOUTUBE_REFUSES } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
@@ -654,13 +655,16 @@ const ShortsPlayer = (
       const maxHeight = cover ? Math.max(360, cover.height) : 1_080
       const startTime = preserveInitialTimeRef.current && initialTimeRef.current ? initialTimeRef.current : 0
       const startTimeMs = Number.isFinite(startTime) && startTime > 0 ? Math.round(startTime * 1_000) : undefined
-      const openOptions = cover
-        ? (startTimeMs !== undefined ? { cover, startTimeMs } : { cover })
-        : (startTimeMs !== undefined ? { startTimeMs } : undefined)
-      const sessionPromise = openOptions
-        ? api.openPlayback(videoId, maxHeight, undefined, settings.stableVolume, openOptions)
-        : api.openPlayback(videoId, maxHeight, undefined, settings.stableVolume)
+      const openOptions = { short: true, cover, startTimeMs }
+      const sessionPromise = api.openPlayback(videoId, maxHeight, undefined, settings.stableVolume, openOptions)
       void sessionPromise.catch(() => {})
+      const started = () => {
+        if (!activeRef.current || video.paused) return
+        video.removeEventListener('playing', started)
+        playedShort(videoId)
+        void sessionPromise.then(session => api.shortStarted(session.id)).catch(() => {})
+      }
+      video.addEventListener('playing', started, { signal: abort.signal })
       ownedSession = { api, promise: sessionPromise }
       const { startShakaPlayback } = await shakaModule
       if (abort.signal.aborted) return

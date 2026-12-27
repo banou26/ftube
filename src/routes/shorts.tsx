@@ -25,6 +25,7 @@ import useInfiniteFeed from '../components/use-infinite-feed'
 import { useQuickShare } from '../components/use-quick-share'
 import { VerifiedBadge } from '../components/verified-badge'
 import { useDislikes } from '../dislikes'
+import { recommendationOrder } from '../feeds/recommendations'
 import { gql } from '../generated'
 import { useRecordWatched } from '../history/record'
 import { FTUBE_ORIGIN } from '../origins'
@@ -1110,7 +1111,7 @@ const ShortsPager = ({ named, shown }: { named: string | undefined, shown: { cur
   const [restoredSession] = useState<{ resumeTime?: number, feed?: DockedShortsFeed }>(() => {
     const current = getPlayerSession()
     if (current.kind !== 'short' || !current.videoId) return {}
-    if (seed && current.videoId !== seed) return {}
+    if (current.videoId !== seed) return {}
     const playhead = playheadAt(current.videoId)
     const dockedVideo = playerHost().querySelector('video')
     const resumeTime = playhead !== undefined && playhead > 0
@@ -1179,10 +1180,18 @@ const ShortsPager = ({ named, shown }: { named: string | undefined, shown: { cur
 
   const [{ data, error, fetching }, reexecute] = useQuery({
     query: SHORTS_FEED_QUERY,
+    requestPolicy: !feedSeed ? 'network-only' : 'cache-first',
     variables: { seed: feedSeed, sequence: feedSequence, cursor: loaded[loaded.length - 1]?.cursor },
     pause: !needsFetch,
   })
-  const page = data?.shorts
+  const [order] = useState(() => recommendationOrder())
+  const page = useMemo(() => {
+    const result = data?.shorts
+    if (!result || restoredSession.feed) return result
+    const items = order(result.items.filter(item => item.id !== seed), item => item)
+    const named = result.items.find(item => item.id === seed)
+    return { ...result, items: named ? [named, ...items] : items }
+  }, [data?.shorts, restoredSession.feed, order, seed])
   const { items: feed } = useInfiniteFeed({
     pages: page ? [...loaded, page] : loaded,
     key: short => short.id,

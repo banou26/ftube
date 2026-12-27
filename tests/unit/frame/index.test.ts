@@ -573,6 +573,34 @@ describe('speculative pointerdown prewarm', () => {
     await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(closesBeforeTtl + 3))
   })
 
+  it('reports a Short only once it plays and skips an abandoned preload or a paused history', async () => {
+    const registerPlayback = vi.fn()
+    vi.mocked(getSabrSource).mockResolvedValue({
+      isLive: false, captions: [], storyboards: [], translations: [], endScreen: [], registerPlayback,
+    } as unknown as SabrSource)
+    vi.mocked(createSabrSession).mockImplementation(() => ({ ...sessionOf(untilCancelled), prewarmStart: vi.fn() }))
+    const load = async (id: string) =>
+      ((await call('openPlayback', id, 720, undefined, false, { short: true })).result as PlaybackSession).id
+    const visible = await load('first')
+    const next = await load('ahead')
+    expect(registerPlayback).not.toHaveBeenCalled()
+    await call('shortStarted', visible)
+    await call('shortStarted', visible)
+    expect(registerPlayback).toHaveBeenCalledExactlyOnceWith('shortspage')
+    await call('closePlayback', next)
+    await call('shortStarted', next)
+    const paused = await load('last')
+    updateSettings({ historyPaused: true })
+    try {
+      await call('shortStarted', paused)
+      updateSettings({ historyPaused: false })
+      await call('shortStarted', paused)
+      expect(registerPlayback).toHaveBeenCalledOnce()
+    } finally {
+      updateSettings({ historyPaused: false })
+    }
+  })
+
   it('tells YouTube of a video that is played, not of one that is kept, saved or played with the history paused', async () => {
     const registerPlayback = vi.fn()
     vi.mocked(getSabrSource).mockResolvedValue({

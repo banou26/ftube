@@ -24,6 +24,10 @@ const KEPT: { title: string, what: string }[] = [
     what: 'Your active Search filter choices (type, upload date, duration, sort order, features, and unwatched status), stored in this browser and synced in encrypted form when signed in to FKN so subsequent searches keep your filters until you clear them.',
   },
   {
+    title: 'Fresh recommendations',
+    what: 'This tab keeps up to 96 video and Short IDs from Home to vary what appears next. Until you reload the page or switch accounts, FTube also remembers up to 96 Shorts you played in memory. Two numbers in this browser rotate the public Shorts grid and Explore rows on Home. Your existing watch history helps put recent videos later in these lists.',
+  },
+  {
     title: 'Hidden recommendations',
     what: 'Up to 500 videos you marked "Not interested" and up to 500 channels you marked "Don\'t recommend channel", stored in this browser and synced in encrypted form when signed in to FKN so they stay hidden across visits and devices. Kept until you undo them or reset them in Settings.',
   },
@@ -346,8 +350,9 @@ export const PrivacyPage = () => {
         </p>
         <p id='preview-reporting'>
           When a video or a preview starts, FTube tells YouTube it started playing, with the report youtube.com sends at
-          that point and your YouTube visitor ID. YouTube suggests videos on Home from these reports. While you are signed
-          out and your watch history is paused, FTube sends none.
+          that point and your YouTube visitor ID. For Shorts, the report waits until the Short plays on screen.
+          Loading the next Short in advance sends no start report. YouTube uses these reports for Home recommendations.
+          While you are signed out and your watch history is paused, FTube sends none.
         </p>
         <p>
           Skip sponsors: Using <a className='link' href={SPONSORBLOCK_URL} target='_blank' rel='noreferrer'>SponsorBlock</a>

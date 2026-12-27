@@ -1083,7 +1083,7 @@ export function prefetchInitialPlayerResponse(
 
 type BeaconFormat = Pick<YoutubeFormat, 'itag' | 'has_audio' | 'has_video'>
 
-const registerPlayback = async (raw: Record<string, unknown>, nonce: string, formats: BeaconFormat[], visitorData: string) => {
+const registerPlayback = async (raw: Record<string, unknown>, nonce: string, formats: BeaconFormat[], visitorData: string, surface?: 'shortspage') => {
   const base = (raw as {
     playbackTracking?: { videostatsPlaybackUrl?: { baseUrl?: string } }
   }).playbackTracking?.videostatsPlaybackUrl?.baseUrl
@@ -1091,6 +1091,7 @@ const registerPlayback = async (raw: Record<string, unknown>, nonce: string, for
   const url = new URL(base)
   url.searchParams.set('ver', '2')
   url.searchParams.set('cpn', nonce)
+  if (surface) url.searchParams.set('el', surface)
   const audio = formats.find((format) => format.has_audio && !format.has_video)
   const video = formats.find((format) => format.has_video)
   if (audio) url.searchParams.set('afmt', String(audio.itag))
@@ -1207,7 +1208,7 @@ export type SabrSource = {
   recoverMint(): Promise<void>
   clearStoredToken?(): void
   /** Tells YouTube that it starts to play, which whoever plays it does once: what is saved or kept is not watched. */
-  registerPlayback?(): void
+  registerPlayback?: (surface?: 'shortspage') => void
 }
 
 const plays = (raw: Record<string, unknown>) => (raw.playabilityStatus as { status?: string } | undefined)?.status === 'OK'
@@ -1474,7 +1475,7 @@ export const getSabrSource = async (
       allowedKeys = new Set([selectedVideo.key, selectedAudio.key])
     }
   }
-  const triggerRegistration = () => {
+  const triggerRegistration = (surface?: 'shortspage') => {
     void (async () => {
       const visitorData = await catalogVisitor()
       // read by the name of whom it counts for already
@@ -1486,7 +1487,7 @@ export const getSabrSource = async (
         catalogClient ?? await catalogReady,
         () => playerPromise.then((player) => player.signature_timestamp),
       )
-      await registerPlayback(answer, nonce, beaconFormats(raw), visitorData)
+      await registerPlayback(answer, nonce, beaconFormats(raw), visitorData, surface)
     })().catch(() => {})
   }
   const sequenceManifest = () => {

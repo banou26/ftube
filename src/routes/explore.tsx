@@ -1,8 +1,9 @@
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact'
-import type { ExploreCard, ExploreTab } from './explore-shelves'
+import type { ExploreCard, ExploreTab, Shelf } from './explore-shelves'
 
 import { css } from '@emotion/react'
-import { useEffect, useId, useState } from 'preact/hooks'
+import { createContext } from 'preact'
+import { useContext, useEffect, useId, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link } from 'wouter'
 
@@ -17,11 +18,12 @@ import { FeedSentinel } from '../components/use-infinite-feed'
 import { VideoCard, VideoCardSkeleton } from '../components/video-card'
 import { lineIsBusy } from '../engine/slow-start'
 import { matchesBlockedChannels, matchesBlockedKeywords, matchesGlobalFeedRules } from '../feeds/filter'
+import { recommendationOrder, type RecommendationOrder } from '../feeds/recommendations'
 import { useFeedViewSettings } from '../feeds/settings'
 import { ChannelViewDocument, HashtagPageDocument } from '../generated/graphql'
 import { useSetting } from '../settings'
 import { visibleChannelShelves } from './channel-rows'
-import { categoryCards, EXPLORE_CHANNELS, musicTabs, trendingTabs } from './explore-shelves'
+import { categoryCards, EXPLORE_CHANNELS, musicTabs, orderCards, trendingTabs } from './explore-shelves'
 
 const icons = { Trending, Music, Gaming, Live, Sports, News, Learning, 'Fashion & Beauty': Fashion, Technology }
 type TopicName = keyof typeof EXPLORE_CHANNELS
@@ -176,9 +178,12 @@ const renderCard = (item: ExploreCard) => {
   return <VideoCard key={item.video.id} video={item.video} variant='carousel' />
 }
 
-const Preview = ({ name, href, items = [], tabs = [], loading, failure, empty }: {
+const HomeOrder = createContext<RecommendationOrder | undefined>(undefined)
+
+const Preview = ({ name, href, items = [], shelves, tabs = [], loading, failure, empty }: {
   name: SectionName
   href?: string
+  shelves?: Shelf[]
   items?: ExploreCard[]
   tabs?: ExploreTab[]
   loading?: boolean
@@ -188,7 +193,8 @@ const Preview = ({ name, href, items = [], tabs = [], loading, failure, empty }:
   const [selected, setSelected] = useState<string>()
   const [expanded, setExpanded] = useState(false)
   const active = tabs.find(tab => tab.label === selected) ?? tabs[0]
-  const cards = active?.items ?? items
+  const order = useContext(HomeOrder)
+  const cards = !active && shelves ? categoryCards(shelves, order) : orderCards(active?.items ?? items, order)
   const tabId = useId()
   const twoRows = name === 'Trending'
   const rows = twoRows ? 2 : 1
@@ -325,7 +331,7 @@ const Topic = ({ name, hideShorts }: { name: TopicName, hideShorts: boolean }) =
   return (
     <>
       {sentinel}
-      <Preview {...topic} items={categoryCards(topic.shelves)} />
+      <Preview {...topic} />
     </>
   )
 }
@@ -357,7 +363,8 @@ const TechTopic = ({ hideShorts }: { hideShorts: boolean }) => {
 const PATIENCE_MS = 3_000
 
 /** Browse each topic independently so a region-limited channel cannot block the other rows. */
-export const ExploreRows = ({ hideShorts }: { hideShorts: boolean }) => {
+export const ExploreRows = ({ hideShorts, homeRefresh }: { hideShorts: boolean, homeRefresh?: boolean }) => {
+  const [order] = useState(() => homeRefresh === undefined ? undefined : recommendationOrder('explore', homeRefresh))
   const music = useTopic('Music', hideShorts)
   const gaming = useTopic('Gaming', hideShorts)
   const sports = useTopic('Sports', hideShorts)
@@ -373,17 +380,19 @@ export const ExploreRows = ({ hideShorts }: { hideShorts: boolean }) => {
   const tabs = loading && isPatient ? [] : trendingTabs({ Music: music.shelves, Gaming: gaming.shelves, Sports: sports.shelves })
 
   return (
-    <div css={style}>
-      <Preview name='Trending' tabs={tabs} loading={loading} />
-      <Preview {...music} tabs={musicTabs(music.shelves)} items={categoryCards(music.shelves)} />
-      <Preview {...gaming} items={categoryCards(gaming.shelves)} />
-      <Topic name='Live' hideShorts={hideShorts} />
-      <Topic name='News' hideShorts={hideShorts} />
-      <Preview {...sports} items={categoryCards(sports.shelves)} />
-      <Topic name='Learning' hideShorts={hideShorts} />
-      <Topic name='Fashion & Beauty' hideShorts={hideShorts} />
-      <TechTopic hideShorts={hideShorts} />
-    </div>
+    <HomeOrder.Provider value={order}>
+      <div css={style}>
+        <Preview name='Trending' tabs={tabs} loading={loading} />
+        <Preview {...music} tabs={musicTabs(music.shelves)} />
+        <Preview {...gaming} />
+        <Topic name='Live' hideShorts={hideShorts} />
+        <Topic name='News' hideShorts={hideShorts} />
+        <Preview {...sports} />
+        <Topic name='Learning' hideShorts={hideShorts} />
+        <Topic name='Fashion & Beauty' hideShorts={hideShorts} />
+        <TechTopic hideShorts={hideShorts} />
+      </div>
+    </HomeOrder.Provider>
   )
 }
 

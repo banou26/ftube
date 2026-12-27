@@ -36,6 +36,7 @@ import { startEngine } from '../engine/client'
 import { startPlatform } from '../engine/platform'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
+import { forgetRecommendations } from '../feeds/recommendations'
 import { forgetPlaces } from '../player/places'
 import { channelKey, useSession } from '../session'
 import { updateSettings, useSetting } from '../settings'
@@ -942,6 +943,7 @@ const AccountHistory = () => {
         return
       }
       forgetPlaces()
+      forgetRecommendations()
       setClearOpen(false)
       forget()
       setLoaded([])
@@ -1134,6 +1136,7 @@ const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
 
   const onClearAll = () => {
     watchedStore.clear()
+    forgetRecommendations()
     removals.forget()
     setClearOpen(false)
     // Home suggests from what this browser's visitor watched, so YouTube gets a new one, and the page asks for everything anew

@@ -1,5 +1,6 @@
 import type { DismissedState } from '../components/dismissed-videos'
 import type { VideoCardData } from '../components/video-card'
+import type { RecommendationOrder } from '../feeds/recommendations'
 import type { FeedViewSettings } from '../feeds/settings'
 import type { HomeFeedQuery } from '../generated/graphql'
 
@@ -9,8 +10,13 @@ import { matchesBlockedKeywords, matchesFeedViewFilter } from '../feeds/filter'
 export type HomeFeedPage = HomeFeedQuery['home']
 
 // page is undefined after a failed continuation as well, and the pages already loaded stay, shorts included
-export const homeFeedPages = (pages: HomeFeedPage[], page: HomeFeedPage | undefined) => {
-  const videos = page ? [...pages, page] : pages
+export const homeFeedPages = (pages: HomeFeedPage[], page: HomeFeedPage | undefined, order?: RecommendationOrder) => {
+  const all = page ? [...pages, page] : pages
+  const videos = order ? all.map(part => ({
+    ...part,
+    items: order(part.items, video => video),
+    shorts: order(part.shorts, short => short),
+  })) : all
   return { videos, shorts: videos.map(entry => ({ items: entry.shorts, cursor: entry.cursor })) }
 }
 

@@ -17,6 +17,7 @@ import { Filter, Play } from '../components/symbols'
 import { chipStyle } from '../components/ui/choice-styles'
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { EMPTY_PAGES_LIMIT, matchesFeedViewFilter, trailingEmptyPages } from '../feeds/filter'
+import { recommendationOrder } from '../feeds/recommendations'
 import { useFeedViewSettings } from '../feeds/settings'
 import { HashtagPageDocument, HomeFeedDocument } from '../generated/graphql'
 import { channelKey, useSession } from '../session'
@@ -107,6 +108,7 @@ const Collection = ({ active, topic, home }: { active: boolean, topic: Topic, ho
     query: HomeFeedDocument, variables: { chip: topic.chip, cursor }, pause: !active || !useHome || fromFirstPage,
   })
   const tag = topic.tag ?? 'shorts'
+  const [order] = useState(() => recommendationOrder(!useHome && topic === all ? 'shorts' : undefined, !cameBack()))
   const [hashtag, retryTag] = useQuery({
     query: HashtagPageDocument, variables: { tag, tab: 'SHORTS', cursor }, pause: !active || useHome,
   })
@@ -118,7 +120,10 @@ const Collection = ({ active, topic, home }: { active: boolean, topic: Topic, ho
     ? answer && { items: homeShorts(answer), cursor: answer.cursor }
     : current && hashtag.operation?.variables.tag === tag ? hashtag.data?.hashtag : undefined
   const loaded = page ? [...pages, page] : pages
-  const { items } = useInfiniteFeed({ pages: loaded, key: short => short.id })
+  const ranked = loaded.map((part, index) => !index && topic === all
+    ? { ...part, items: order(part.items, short => short) }
+    : part)
+  const { items } = useInfiniteFeed({ pages: ranked, key: short => short.id })
   const settings = useFeedViewSettings()
   const dismissed = useDismissed()
   const keep = (short: VideoCardData) =>

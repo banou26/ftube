@@ -104,14 +104,13 @@ const mergeNewsShelves = (
   return [...byTitle.values()].map(({ title, videos }) => ({ title, videos }))
 }
 
-const promoteUnseenFirst = <T extends { id: string }>(items: readonly T[], seenSet: Set<string>): T[] => {
-  const unseen: T[] = []
-  const seen: T[] = []
-  for (const item of items) {
-    if (seenSet.has(item.id)) seen.push(item)
-    else unseen.push(item)
-  }
-  return [...unseen, ...seen]
+// If a source repeats the entire shelf, start further along its last order. No candidate disappears.
+const freshFirst = <T extends { id: string }>(items: T[], seen: ReadonlyMap<string, number>): T[] => {
+  const fresh = items.filter(item => !seen.has(item.id))
+  if (fresh.length) return [...fresh, ...items.filter(item => seen.has(item.id))]
+  const ordered = [...items].sort((a, b) => seen.get(a.id)! - seen.get(b.id)!)
+  const step = Math.min(8, Math.floor(ordered.length / 2))
+  return [...ordered.slice(step), ...ordered.slice(0, step)]
 }
 
 /**
@@ -134,32 +133,17 @@ export const selectFreshHomeFeed = async <Feed extends ContinuableHomeFeed>({
   maxContinuations?: number
   extractPage: (feed: Feed) => SourceHomePage
 }): Promise<FreshHomeSelection<Feed>> => {
-  if (seenIds.length === 0 || initialPage.items.length === 0) {
-    return {
-      page: initialPage,
-      finalFeed: initialFeed,
-      lastBatchIds: initialPage.items.map(item => item.id),
-    }
+  const seen = new Map(seenIds.map((id, index) => [id, index]))
+  const first = () => {
+    const page = seen.size ? {
+      ...initialPage,
+      items: freshFirst(initialPage.items, seen),
+      shorts: freshFirst(initialPage.shorts, seen),
+    } : initialPage
+    return { page, finalFeed: initialFeed, lastBatchIds: page.items.map(item => item.id) }
   }
-
-  const seenSet = new Set(seenIds)
-  const initialSeenCount = initialPage.items.filter(item => seenSet.has(item.id)).length
-  if (initialSeenCount * 2 <= initialPage.items.length) {
-    const promoted = promoteUnseenFirst(initialPage.items, seenSet)
-    return {
-      page: { ...initialPage, items: promoted },
-      finalFeed: initialFeed,
-      lastBatchIds: promoted.map(item => item.id),
-    }
-  }
-
-  if (!initialFeed.has_continuation || maxContinuations <= 0) {
-    return {
-      page: initialPage,
-      finalFeed: initialFeed,
-      lastBatchIds: initialPage.items.map(item => item.id),
-    }
-  }
+  const initialSeenCount = initialPage.items.filter(item => seen.has(item.id)).length
+  if (initialSeenCount * 2 <= initialPage.items.length || !initialFeed.has_continuation || maxContinuations <= 0) return first()
 
   const collectedPages: SourceHomePage[] = [initialPage]
   const shelves = () => ({
@@ -169,64 +153,29 @@ export const selectFreshHomeFeed = async <Feed extends ContinuableHomeFeed>({
     chips: initialPage.chips,
     cursor: initialPage.cursor,
   })
-  const collectedItems = [...initialPage.items]
   let currentFeed = initialFeed
+  let items: SourceHomePage['items'] = []
   try {
     for (let step = 0; step < maxContinuations && currentFeed.has_continuation; step++) {
       currentFeed = await currentFeed.getContinuation() as Feed
-      const nextPage = extractPage(currentFeed)
-      collectedPages.push(nextPage)
-      collectedItems.push(...nextPage.items)
-      const unseenItems = dedupeById(collectedItems.filter(item => !seenSet.has(item.id)))
-      if (unseenItems.length >= Math.min(initialPage.items.length, 24)) {
-        const mergedPage: SourceHomeFeed = {
-          items: unseenItems,
-          shorts: dedupeById(collectedPages.flatMap(entry => entry.shorts).filter(short => !seenSet.has(short.id))),
-          ...shelves(),
-        }
-        if (mergedPage.shorts.length === 0) mergedPage.shorts = initialPage.shorts
-        return {
-          page: mergedPage,
-          finalFeed: currentFeed,
-          lastBatchIds: mergedPage.items.map(item => item.id),
-        }
-      }
+      collectedPages.push(extractPage(currentFeed))
+      items = dedupeById(collectedPages.flatMap(page => page.items).filter(item => !seen.has(item.id)))
+      if (items.length >= Math.min(initialPage.items.length, 24)) break
     }
   } catch {
-    return {
-      page: initialPage,
-      finalFeed: initialFeed,
-      lastBatchIds: initialPage.items.map(item => item.id),
-    }
+    return { page: initialPage, finalFeed: initialFeed, lastBatchIds: initialPage.items.map(item => item.id) }
   }
 
-  const allUnseen = dedupeById(collectedItems.filter(item => !seenSet.has(item.id)))
-  if (allUnseen.length > 0) {
-    const mergedPage: SourceHomeFeed = {
-      items: allUnseen,
-      shorts: dedupeById(collectedPages.flatMap(entry => entry.shorts)),
-      ...shelves(),
-    }
-    return {
-      page: mergedPage,
-      finalFeed: currentFeed,
-      lastBatchIds: mergedPage.items.map(item => item.id),
-    }
+  if (!items.length) {
+    const previous = new Set(lastBatchIds?.length ? lastBatchIds : seenIds.slice(-initialPage.items.length))
+    const all = dedupeById(collectedPages.flatMap(page => page.items))
+    const other = all.filter(item => !previous.has(item.id))
+    items = (other.length ? other : freshFirst(all, seen)).slice(0, initialPage.items.length)
   }
-
-  // Every fetched continuation was already seen; exclude only the immediately previous batch and keep one page size so a subsequent reload also rotates.
-  const previousBatch = new Set(lastBatchIds && lastBatchIds.length > 0 ? lastBatchIds : seenIds.slice(-initialPage.items.length))
-  const uniqueAll = dedupeById(collectedItems)
-  const rotated = uniqueAll.filter(item => !previousBatch.has(item.id))
-  const finalItems = rotated.length > 0 ? rotated.slice(0, initialPage.items.length) : uniqueAll
-  const mergedPage: SourceHomeFeed = {
-    items: finalItems,
-    shorts: dedupeById(collectedPages.flatMap(entry => entry.shorts)),
-    ...shelves(),
-  }
+  const shorts = freshFirst(dedupeById(collectedPages.flatMap(page => page.shorts)), seen)
   return {
-    page: mergedPage,
+    page: { items, shorts, ...shelves() },
     finalFeed: currentFeed,
-    lastBatchIds: mergedPage.items.map(item => item.id),
+    lastBatchIds: items.map(item => item.id),
   }
 }

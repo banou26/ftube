@@ -18,6 +18,7 @@ const FRESH_PATHS = new Set([
   '/sw.js_data',
   '/youtubei/v1/config',
   '/youtubei/v1/player',
+  '/youtubei/v1/reel/reel_watch_sequence',
   '/watch',
   '/youtubei/v1/get_panel',
   '/youtubei/v1/live_chat/get_live_chat',
@@ -38,11 +39,13 @@ const decodeBodyText = (body: unknown): string | undefined => {
 }
 
 const isChangingRead = (pathname: string, body: unknown) => {
-  if (pathname !== '/youtubei/v1/browse' || body == null) return false
+  const reel = pathname === '/youtubei/v1/reel/reel_item_watch'
+  if ((!reel && pathname !== '/youtubei/v1/browse') || body == null) return false
   const text = decodeBodyText(body)
   if (!text) return false
   try {
-    return /^(?:FEwhat_to_watch$|VLTLGG)/.test(String((JSON.parse(text) as { browseId?: unknown }).browseId))
+    const request = JSON.parse(text) as { browseId?: unknown, inputType?: string }
+    return reel ? request.inputType === 'REEL_WATCH_INPUT_TYPE_SEEDLESS' : /^(?:FEwhat_to_watch$|VLTLGG)/.test(String(request.browseId))
   } catch {
     return false
   }

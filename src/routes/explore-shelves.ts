@@ -1,5 +1,6 @@
 import type { PostCardData } from '../components/post-card'
 import type { VideoCardData } from '../components/video-card'
+import type { RecommendationOrder } from '../feeds/recommendations'
 import type { ChannelViewQuery } from '../generated/graphql'
 
 /** Verified topic channel IDs. Technology uses the public hashtag because /tech belongs to one creator. */
@@ -13,7 +14,7 @@ export const EXPLORE_CHANNELS = {
   'Fashion & Beauty': 'UCrpQ4p1Ql_hG8rKXIKM1MOQ',
 } as const
 
-type Shelf = NonNullable<ChannelViewQuery['channel']['home']>['shelves'][number]
+export type Shelf = NonNullable<ChannelViewQuery['channel']['home']>['shelves'][number]
 type Playlist = Shelf['playlists'][number]
 
 /** A preview retains the real card type, including playlist charts and post-only News rows. */
@@ -42,12 +43,15 @@ const videos = (shelf: Shelf): ExploreCard[] => [
 
 const playlists = (shelf: Shelf): ExploreCard[] => shelf.playlists.map(playlist => ({ playlist }))
 
-/** Preview in source order without letting repeated videos fill up a row. */
-export const categoryCards = (shelves: Shelf[]) => unique(shelves.flatMap(shelf => [
+export const orderCards = (items: ExploreCard[], order?: RecommendationOrder) =>
+  order ? order(items, card => 'video' in card ? card.video : undefined) : items
+
+/** Pick from the entire category before capping the preview, so subsequent visits can reach later videos. */
+export const categoryCards = (shelves: Shelf[], order?: RecommendationOrder) => orderCards(unique(shelves.flatMap(shelf => [
   ...videos(shelf),
   ...playlists(shelf),
   ...shelf.posts.map(post => ({ post })),
-])).slice(0, 16)
+])), order).slice(0, 16)
 
 /** Only expose New and Top Charts when YouTube returns those sections. */
 export const musicTabs = (shelves: Shelf[]): ExploreTab[] => {

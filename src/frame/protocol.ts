@@ -198,6 +198,8 @@ export type OpenPlaybackOptions = {
   pinnedHeight?: number
   /** Says nothing of it to YouTube, since what is opened is kept and not watched. */
   unwatched?: boolean
+  /** Wait for the active Shorts slide to play before counting its start. */
+  short?: boolean
   /** Asks YouTube for the sound alone. The session still lists its video formats. */
   soundOnly?: boolean
   /** The sound track to open on, such as a dub, where the video has it. */
@@ -296,6 +298,7 @@ export type FrameApi = SourceApi & {
     stableVolume?: boolean,
     options?: boolean | OpenPlaybackOptions,
   ): Promise<PlaybackSession>
+  shortStarted(sessionId: string): Promise<void>
   /** Why YouTube does not play the video, asked without opening it. Undefined when it plays. */
   askRefusal(videoId: string): Promise<PlaybackRefusal | undefined>
   /** The end screen of the video's plain watch page, which the answer to a card's params leaves out. */
@@ -321,6 +324,7 @@ export const FRAME_METHODS = [
   'prefetchPlayback',
   'warmPlayback',
   'openPlayback',
+  'shortStarted',
   'askRefusal',
   'endScreen',
   'requestSegment',

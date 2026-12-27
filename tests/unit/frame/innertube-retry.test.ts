@@ -280,6 +280,13 @@ describe('the frame Innertube sessions', () => {
       return found
     })
 
+    it('identifies a Short as a Short in the start report', async () => {
+      await signIn()
+      const { getSabrSource } = await loadFrame()
+      ;(await getSabrSource(VIDEO)).registerPlayback?.('shortspage')
+      expect(new URL((await registration()).url).searchParams.get('el')).toBe('shortspage')
+    })
+
     it('registers a brand channel\'s playback from a player answer read as that channel, sent as it through the FKN page', async () => {
       await signIn(PAGE_ID)
       const { getSabrSource } = await loadFrame()

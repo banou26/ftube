@@ -37,6 +37,7 @@ import { ShortsShelf } from '../components/shorts-shelf'
 import { FeedGrid, VideoGrid } from '../components/video-grid'
 import { usesAccount } from '../engine/signed-in'
 import { EMPTY_PAGES_LIMIT, matchesBlockedChannels, matchesBlockedKeywords } from '../feeds/filter'
+import { recommendationOrder } from '../feeds/recommendations'
 import { addTags, homeMatcher, labelForTag, suggestedHomeRow, tagKey } from '../feeds/home-tags'
 import { groupChannelsWithDescendants, useGroups, useKeptFollows } from '../groups/store'
 import { channelKey, useSession } from '../session'
@@ -433,7 +434,8 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
 
   // urql holds the previous result while the next request is in flight, so a page is only usable once it is known to come from the selected chip
   const page = !showSubscriptions && operation?.variables.chip === chip ? data?.home : undefined
-  const feed = homeFeedPages(pages, page)
+  const [order] = useState(() => recommendationOrder('home', fresh))
+  const feed = homeFeedPages(pages, page, chip ? undefined : order)
   const shorts = useInfiniteFeed({ pages: feed.shorts, key: short => short.id }).items
   const { items, cursor } = useInfiniteFeed({ pages: feed.videos, key: video => video.id })
   const hideShorts = useSetting('hideShorts')
@@ -763,7 +765,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
                     </div>
                   </div>
                   <Suspense fallback={<PageLoading />}>
-                    <ExploreRows hideShorts={hideShorts || feedSettings.hide.homeShorts} />
+                    <ExploreRows hideShorts={hideShorts || feedSettings.hide.homeShorts} homeRefresh={fresh} />
                   </Suspense>
                 </section>
               )

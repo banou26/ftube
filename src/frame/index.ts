@@ -158,6 +158,9 @@ const liveManifestFor = (entry: PlaybackEntry) => {
   })
 }
 
+// The history pause of a signed-in account is handled by YouTube itself.
+const historyEnabled = () => hasSessionCookie() || !getSettings().historyPaused
+
 const buildApi = (): FrameApi => {
   const { id: _sourceId, ...sourceApi } = createYoutubeSource({
     fetch: youtubeFetch,
@@ -281,8 +284,7 @@ const buildApi = (): FrameApi => {
       const { source, entry } = opened ?? (options !== undefined
         ? await openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume, options)
         : await openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume))
-      // Home suggests from the starts that YouTube is told of. An account has a pause of its own, which YouTube minds itself.
-      if (!normalized.unwatched && (hasSessionCookie() || !getSettings().historyPaused)) source.registerPlayback?.()
+      if (!normalized.unwatched && !normalized.short && historyEnabled()) source.registerPlayback?.()
       let manifest: string
       try {
         if (engineEpoch !== openEpoch) throw new Error('youtube: engine sessions closed')
@@ -295,6 +297,8 @@ const buildApi = (): FrameApi => {
         throw error
       }
       const player = entry.player
+      // The player opens the next slide in advance. Dropping that session must also drop the unsent start.
+      if (normalized.short && !normalized.unwatched) entry.startShort = source.registerPlayback
       sessions.set(id, entry)
       return {
         id,
@@ -312,6 +316,13 @@ const buildApi = (): FrameApi => {
         playerParams: source.playerParams,
         isLive: source.isLive,
       }
+    },
+    shortStarted: async (id) => {
+      const entry = sessions.get(id)
+      if (!entry?.startShort) return
+      const register = entry.startShort
+      entry.startShort = undefined
+      if (historyEnabled()) register('shortspage')
     },
     askRefusal,
     // the page an intent prefetch read for the click, which a card's playback neither uses nor drops
