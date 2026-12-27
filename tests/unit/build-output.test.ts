@@ -274,7 +274,11 @@ describe('repeat visits take the build\'s hashed files from the browser cache', 
 
   it('index.html, the app\'s routes and every other public file keep Pages\' revalidation', () => {
     const pages = [...files.keys()].filter(name => !name.startsWith('assets/')).map(name => `/${name}`)
-    expect(pages.sort()).toEqual(['/embed-idle.html', '/index.html'])
+    expect(pages.sort()).toEqual(['/audio-licenses.txt', '/embed-idle.html', '/index.html'])
+    const notices = files.get('audio-licenses.txt')
+    expect(notices).toContain('Mozilla Public License')
+    expect(notices).toContain('LAME 3.100')
+    expect(notices).toContain('GNU LIBRARY GENERAL PUBLIC LICENSE')
     expect(files.has('importmap.json')).toBe(false)
     expect(publicFiles).toContain('/__yt_scramjet__/host.html')
     const others = publicFiles.filter(path => path !== '/_headers' && !path.startsWith('/assets/'))
