@@ -83,8 +83,24 @@ const expectAllAhead = async (page: Page, asked: Set<string>) => {
 test('a video shows its title before any of the media code is there, and nothing is fetched ahead until it plays', async ({ page }) => {
   test.setTimeout(240_000)
   const { asked, arrive } = await watchSite(page, `${origin}/assets/{egress.worker-*.js,libcurl-*.wasm}`)
-  await page.goto(`${origin}/watch?v=aqz-KE-bpKQ`)
-  await expect(page.locator('main h1')).toContainText('Big Buck Bunny', { timeout: 90_000 })
+  // The fallback for a failed title request needs the worker we just held back.
+  // Answer only the direct metadata request so the parser and playback still run.
+  const videoId = 'aqz-KE-bpKQ'
+  const title = 'The early title'
+  await page.route('https://www.youtube.com/youtubei/v1/next?*', (route) => {
+    const request = route.request()
+    if (request.method() !== 'POST' || request.postDataJSON()?.videoId !== videoId) return route.fallback()
+    const primary = { videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] } } }
+    return route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: {
+        contents: { twoColumnWatchNextResults: { results: { results: { contents: [primary] } } } },
+        currentVideoEndpoint: { watchEndpoint: { videoId } },
+      },
+    })
+  })
+  await page.goto(`${origin}/watch?v=${videoId}`)
+  await expect(page.locator('main h1')).toHaveText(title, { timeout: 30_000 })
   await expectNothingAhead(page, asked)
   expect([...asked].filter(path => /\/egress\.worker-.*\.js$/.test(path))).toHaveLength(1)
   const video = page.locator('[data-player-root] video')
@@ -106,10 +122,11 @@ test('a video plays by itself once the line is back, where it went before the co
     return route.abort('internetdisconnected')
   })
   await page.goto(`${origin}/watch?v=aqz-KE-bpKQ`)
-  await expect(page.locator('main h1')).toContainText('Big Buck Bunny', { timeout: 90_000 })
   await expect.poll(() => lost.size, { timeout: 30_000, message: 'its own address was not asked, or the code of the tunnel' }).toBe(2)
   await page.waitForTimeout(5_000)
   gone = false
+  // A failed direct request can get the real title through the worker once the line is back.
+  await expect(page.locator('main h1')).toContainText('Big Buck Bunny', { timeout: 90_000 })
   await expect.poll(() => page.locator('[data-player-root] video').evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(1)
 })
 
