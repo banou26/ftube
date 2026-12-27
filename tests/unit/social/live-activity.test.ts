@@ -1,5 +1,5 @@
-import type { Access, LiveActivity } from '@banou/social'
 import type { PartyState } from '../../../src/party'
+import type { Access, LiveActivity } from '../../../src/social'
 import type { LiveActivityBroadcastState, LiveActivityPlaybackTarget, WatchLiveActivitySettings } from '../../../src/social/live-activity'
 import type { LiveActivitySettings } from '../../../src/social/live-activity-settings'
 
@@ -27,8 +27,8 @@ const flushMicrotasks = async (turns = 6) => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve()
 }
 
-const ALLOWED: Access = { ready: true, posts: [], activity: true, asked: [] }
-const NOT_ALLOWED: Access = { ready: true, posts: [], activity: false, asked: [] }
+const ALLOWED: Access = { ready: true, friendLinks: [], friends: false, posts: [], activity: true, asked: [] }
+const NOT_ALLOWED: Access = { ready: true, friendLinks: [], friends: false, posts: [], activity: false, asked: [] }
 const AWAY: Access[] = (['signed-out', 'locked', 'setup', 'unavailable'] as const).map(reason => ({ ready: false, reason }))
 const SAMPLE_INVITE = `${'A'.repeat(43)}.room01`
 const SAMPLE_PARTY_URL = `https://ftube.fkn.app/party#${SAMPLE_INVITE}`
@@ -221,6 +221,7 @@ describe('buildWatchLiveActivity', () => {
       link: 'https://ftube.fkn.app/watch?v=dQw4w9WgXcQ',
       buttons: [{ label: 'Watch on FTube', url: 'https://ftube.fkn.app/watch?v=dQw4w9WgXcQ' }],
       playback: { position: 30, duration: 212, rate: 1.5 },
+      asks: true,
       discord: { applicationId: FTUBE_DISCORD_APPLICATION_ID, name: 'FTube', show: 'title' },
     })
   })
@@ -301,6 +302,7 @@ describe('buildWatchLiveActivity', () => {
     }))).toEqual({
       kind: 'watching',
       title: 'First Video',
+      asks: true,
       discord: { applicationId: FTUBE_DISCORD_APPLICATION_ID, name: 'FTube', show: 'title' },
     })
 

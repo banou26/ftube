@@ -72,6 +72,10 @@ const KEPT: { title: string, what: string }[] = [
     what: 'A yes or no, and whether your sign-in comes from this browser through the FKN extension or from FTube\'s cookie jar at FKN, so the next visit opens your YouTube session. Removed when you sign out, or once the session has ended. Then also that you signed out here, or when FTube last looked for a sign-in you saved to your FKN account.',
   },
   {
+    title: 'Whether it may show your friends',
+    what: 'A yes, once you allowed it on Social, so the header shows how many of your friends are on FTube. Removed when you sign out of FKN, or when Social no longer allows it.',
+  },
+  {
     title: 'Seen subscription indicators',
     what: 'Channel IDs visited while signed in, stored locally for up to 24 hours so opened blue new-content dots in the left guide stay hidden until YouTube clears them or you sign out.',
   },
@@ -367,8 +371,13 @@ export const PrivacyPage = () => {
           they also see each video and Short you open, where you are in a video, and your queue, and the invite link holds
           the ID of the video you are on. You host the party you start, and can come to host another one when its host hands
           it to you or leaves. When you are signed in to Social, they see your Social name, display name and picture too, and
-          you see theirs. Social tells FTube which of them are your friends only after you press Show friends from Social and
-          allow it there.
+          you see theirs.
+        </p>
+        <p>
+          When you choose Show friends from Social and allow access, FTube can show which people in your
+          party are your friends and which friends are sharing activity in FTube. This includes their name,
+          display name, picture, title and any playback progress they share. FTube keeps the list in memory.
+          If you ask to join, your friend sees your name and can send you a party invitation.
         </p>
         <p>
           Finished videos (off by default): Once you allow it on Social, from Settings or in Social itself, FTube posts
@@ -380,9 +389,10 @@ export const PrivacyPage = () => {
           only the selected content types (videos, Shorts, livestreams) and enabled fields (video title, optional channel
           name and avatar, thumbnail, playback progress, watch links/button, and status text choice) to Social, never from
           embeds, and clears it when playback pauses (or keeps a paused notice briefly if enabled) or ends. Social shows
-          it to your friends on Social and on Discord, each if you turned that on there. While a video plays, FTube asks
-          Social in this browser whether you allowed it, and tells it nothing about the video if you did not. Enabling
-          "Auto-start Watch together" starts a Watch together room while you share live activity and puts
+          it to your friends, on Social and in FTube, and on Discord, each if you turned that on there. While a video
+          plays, FTube asks Social in this browser whether you allowed it, and tells it nothing about the video if you did
+          not. A friend who sees the activity can ask to join you. Pressing Join gives them a link to your party.
+          Enabling "Auto-start Watch together" starts a Watch together room while you share live activity and puts
           the room's join link in it instead of the video link, as in a room you joined. Anyone with that link can join.
           What Social keeps is in the{' '}
           <a className='link' href={SOCIAL_PRIVACY_URL} target='_blank' rel='noreferrer'>Social privacy policy</a>.

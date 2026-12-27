@@ -102,6 +102,9 @@ type MenuControls = {
 
 const MenuContext = createContext<MenuControls | undefined>(undefined)
 
+/** The menu around the caller, for a panel that closes by something other than a press on a row. */
+export const useMenu = () => useContext(MenuContext)
+
 /**
  * Everything the trigger must carry. It is injected into the caller's own
  * markup rather than wrapped in a button of our own: the five triggers this has

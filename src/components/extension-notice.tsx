@@ -1,5 +1,5 @@
 import { css } from '@emotion/react'
-import { Gauge, Link2, Palette, SlidersHorizontal, Users, Zap } from 'lucide-react'
+import { Gauge, Link2, MonitorPlay, Palette, SlidersHorizontal, Zap } from 'lucide-react'
 import { useEffect, useState } from 'preact/hooks'
 import { useLocation } from 'wouter'
 
@@ -146,8 +146,8 @@ const style = css`
     }
   }
 
-  /* The narrow header keeps its middle free for FKN's folded bar at 620 px and less (header.tsx). */
-  @media (max-width: 620px) {
+  /* In a narrower header it would push the search button under FKN's folded bar, at the middle of the top edge. */
+  @media (max-width: 760px) {
     display: none;
   }
 `
@@ -164,7 +164,7 @@ const HeaderTips = ({ offer, busy }: { offer?: Offer, busy: boolean }) => {
   const [, navigate] = useLocation()
   const { state, from, show, tip: button } = usePartyPanel()
   const [index, setIndex] = useState(0)
-  const together = { label: 'Watch together', icon: Users, run: () => show(from === 'tip' ? undefined : 'tip') }
+  const together = { label: 'Watch together', icon: MonitorPlay, run: () => show(from === 'tip' ? undefined : 'tip') }
   const choices = offer ? [offer, ...features] : features
   const tips = state.status === 'idle' ? [...choices, together] : choices
   const tip = tips[index % tips.length]!

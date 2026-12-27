@@ -36,7 +36,9 @@ const avatarStyle = css`
  * drawn. Renders nothing for nobody proved, keeping signed-out UI unchanged. `person` is read at each draw, since its
  * picture is an address a later change revokes.
  */
-export const PartyAvatar = ({ person, size = 24 }: { person?: Person, size?: number }) => {
+export const PartyAvatar = (
+  { person, size = 24 }: { person?: Pick<Person, 'name' | 'displayName' | 'picture'> & { friend?: boolean }, size?: number },
+) => {
   const src = safeAvatarSrc(person?.picture)
   // the picture that would not draw, as one revoked under it
   const [failed, setFailed] = useState<string>()

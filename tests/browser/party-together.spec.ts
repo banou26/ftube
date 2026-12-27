@@ -5,7 +5,10 @@ import type { MockAccess } from './mock-social'
 import { defaultName } from '@banou/social/names'
 
 import { installEngineHook } from './mock-engine'
-import { installMockSocial, NOTHING, readSocialCalls, setMockAccess, tellMockAccess } from './mock-social'
+import {
+  ALLOWED, answerMockAsk, FRIENDS_ALLOWED, installMockSocial, NOTHING, readSocialCalls, setMockAccess, tellMockAccess,
+  tellMockFriends, tellMockJoinAsks,
+} from './mock-social'
 import { createRelayRoom, RELAY_INVITE } from './relay-room'
 import { answerLookups, expect, hideFknNotice, openWatchTogether, test } from './test'
 import { installTwoMinutes } from './two-minutes'
@@ -639,10 +642,56 @@ test.describe('watching together', () => {
     await friends.click()
     expect(await asks()).toHaveLength(2)
     await expect(friends).toBeVisible()
-    await setMockAccess(host.page, { ready: true, posts: [], activity: false, asked: [], friends: true })
+    await setMockAccess(host.page, FRIENDS_ALLOWED)
     await tellMockAccess(host.page)
     await expect(friends).toHaveCount(0)
+    await tellMockFriends(host.page, [{ name: 'noor', displayName: 'Noor', picture: '', kind: 'watching', title: 'How bridges fail' }])
+    await expect(host.page.getByRole('button', { name: 'Friends on FTube: 1' })).toBeVisible()
     await host.context.close()
+  })
+
+  const PLACES: [where: string, go: (page: Page) => Promise<void>, plays: string][] = [
+    ['in the miniplayer', async (page) => {
+      await page.getByRole('link', { name: 'FTube home', exact: true }).first().click()
+      await expect(page).toHaveURL(/\/$/)
+    }, 'dockvid0001'],
+    // the page of the host stays behind its full screen player
+    ['in full screen, after the one of the page', async (page) => {
+      await page.locator('[data-player-root]').hover()
+      await page.keyboard.press('f')
+      await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true)
+      await nextVideo(page)
+      await expect(page.locator('[data-player-root]')).toContainText('Second Preview Video')
+    }, 'prevvid0002'],
+  ]
+  for (const [where, go, plays] of PLACES) test(`a friend who asks to join is let in, onto the video that plays ${where}`, async ({ browser }) => {
+    const room = createRelayRoom()
+    const host = await openViewer(browser, room, 'host', { social: ALLOWED })
+    const guest = await openViewer(browser, room, 'guest', { social: FRIENDS_ALLOWED })
+    await host.page.goto('/watch?v=dockvid0001')
+    await expect.poll(async () => (await host.now()).time, { timeout: 60_000 }).toBeGreaterThan(0.5)
+    await go(host.page)
+
+    await guest.page.goto('/privacy')
+    await guest.page.getByRole('button', { name: 'Friends on FTube', exact: true }).click()
+    await tellMockFriends(guest.page, [{ name: 'host', displayName: 'Mika', picture: '', kind: 'watching', title: 'First Search Video', asks: true }])
+    await guest.page.getByRole('menuitem', { name: 'Mika, First Search Video, Ask to join' }).click()
+
+    // the test carries the ask and its answer, as Social does between two people
+    await tellMockJoinAsks(host.page, [{ name: 'guest', displayName: 'Noor' }])
+    await host.page.getByRole('button', { name: 'Join', exact: true }).click()
+    // A party follows the player. Letting someone in leaves the host on the current page.
+    await expect(host.page).toHaveURL(where === 'in the miniplayer' ? /\/$/ : /\/watch\?v=dockvid0001$/)
+    const answered = async () => (await readSocialCalls(host.page)).find(({ method }) => method === 'answerJoin')
+    await expect.poll(answered).toBeDefined()
+    const { link } = (await answered())!.payload as { link: string }
+    await answerMockAsk(guest.page, { ok: true, link })
+
+    await expect(guest.page).toHaveURL(new RegExp(`/watch\\?v=${plays}$`))
+    await expect.poll(async () => (await guest.now()).time, { timeout: 60_000 }).toBeGreaterThan(0.5)
+    await expect.poll(async () => Math.abs((await host.now()).time - (await guest.now()).time)).toBeLessThan(1)
+    await expect(host.page.getByRole('button', { name: /Hosting.*2/ })).toBeVisible()
+    await Promise.all([host.context.close(), guest.context.close()])
   })
 
   test('friends stay with the video while the host looks for the next one, and whoever comes then lands there too (APP-2418)', async ({ browser }) => {

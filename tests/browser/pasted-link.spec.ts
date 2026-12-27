@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { installMockPartyRooms } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
@@ -47,4 +48,15 @@ test('on a phone the search closes over the page that a link opens (APP-2014)', 
   await paste(page, 'https://www.youtube.com/playlist?list=WL')
   await expect(page).toHaveURL(/\/playlist\?list=WL$/)
   await expect(search(page)).toBeHidden()
+})
+
+test('the link of a party joins it from whatever page the person is on', async ({ page }) => {
+  await installMockPartyRooms(page)
+  await page.goto('/privacy')
+  await search(page).click()
+  await paste(page, `https://fkn.app/app/npm:@banou/ftube/party#${'k'.repeat(43)}.npm:@banou/ftube/room-1`)
+  await expect(page.getByRole('button', { name: /Hosting/ })).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { __mockPartyRoomJoins?: number }).__mockPartyRoomJoins)).toBe(1)
+  await expect(page).toHaveURL(/\/privacy$/)
+  await expect(search(page)).toHaveValue('')
 })

@@ -1,7 +1,7 @@
 import type { TargetedEvent, TargetedSubmitEvent } from 'preact'
 
 import { css } from '@emotion/react'
-import { Ban, Check, Copy, LogOut, Play, UserX, Users } from 'lucide-react'
+import { Ban, Check, Copy, LogOut, MonitorPlay, Play, UserX } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useSearch } from 'wouter'
@@ -368,7 +368,7 @@ const PartyPage = () => {
         ? (
           <div className='actions'>
             <button type='button' className='action primary' onClick={() => void party.create()}>
-              <Users size={16} strokeWidth={1.75} />
+              <MonitorPlay size={16} strokeWidth={1.75} />
               Start watch together
             </button>
             {state.status === 'failed' || state.status === 'ended'

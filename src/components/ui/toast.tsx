@@ -5,10 +5,12 @@ import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { getFullscreenElement, subscribeFullscreen } from '../../player/fullscreen'
 import { playerHost, syncDocumentPipStyles, usePlayerSession } from '../../player/session'
 
+export type ToastAction = { label: string, onAction: () => void }
+
 export type Toast = {
   id: number
   message: string
-  action?: { label: string, onAction: () => void }
+  actions: readonly ToastAction[]
 }
 
 export type ShowToastOptions = {
@@ -44,9 +46,9 @@ export const dismissToast = (id: number) => {
   publish()
 }
 
-export const showToast = (message: string, action?: Toast['action'], options?: ShowToastOptions) => {
+export const showToast = (message: string, action: ToastAction | readonly ToastAction[] = [], options?: ShowToastOptions) => {
   const id = ++nextId
-  toasts = [...toasts, { id, message, action }]
+  toasts = [...toasts, { id, message, actions: [action].flat() }]
   publish()
   const durationMs = options?.durationMs ?? TOAST_DISMISS_MS
   if (Number.isFinite(durationMs)) {
@@ -72,6 +74,12 @@ const style = css`
   flex-direction: column;
   gap: 0.8rem;
   pointer-events: none;
+
+  /* clear of the player's controls, since one with buttons may stay for minutes */
+  html:has(.theater-fullscreen) &,
+  body > & {
+    bottom: 8rem;
+  }
 
   .toast {
     display: flex;
@@ -108,6 +116,7 @@ const style = css`
   .message {
     flex: 1;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   /* reaches the toast's edges, so that a thumb finds it */
@@ -124,9 +133,13 @@ const style = css`
     cursor: pointer;
   }
 
-  /* over the player's bar, 7.2rem high. Lead with * so Emotion keeps :fullscreen on the ancestor. */
+  /* Leave room for both the playback bar and the phone's video actions. */
   *:fullscreen & {
-    bottom: calc(8.4rem + env(safe-area-inset-bottom, 0px));
+    bottom: calc(12.8rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  *:-webkit-full-screen & {
+    bottom: calc(12.8rem + env(safe-area-inset-bottom, 0px));
   }
 
   @media (max-width: 792px) {
@@ -145,21 +158,25 @@ export const Toasts = () => {
   const [items, setItems] = useState(toasts)
   // drawn on the full screen element while there is one, since nothing outside it shows
   const [fullscreen, setFullscreen] = useState(() => getFullscreenElement())
+  const [hidden, setHidden] = useState(() => document.hidden)
   const { inDocumentPip } = usePlayerSession()
   useEffect(() => {
     listeners.add(setItems)
     setItems(toasts)
     const onFullscreen = () => setFullscreen(getFullscreenElement())
     const unsubscribe = subscribeFullscreen(onFullscreen)
+    const onVisibility = () => setHidden(document.hidden)
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       listeners.delete(setItems)
       unsubscribe()
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [])
 
-  // a toast on the page behind the Document PiP window goes unseen while that window has the focus
+  // a toast on the page behind the Document PiP window goes unseen while that window has the focus, or the page is hidden
   const pipDocument = inDocumentPip ? playerHost().ownerDocument : undefined
-  const inPip = items.length > 0 && !fullscreen && pipDocument !== undefined && pipDocument !== document && pipDocument.hasFocus()
+  const inPip = items.length > 0 && !fullscreen && pipDocument !== undefined && pipDocument !== document && (hidden || pipDocument.hasFocus())
   // after the portal drew it, before the window paints it unstyled
   useLayoutEffect(() => {
     if (inPip) syncDocumentPipStyles()
@@ -168,24 +185,24 @@ export const Toasts = () => {
   if (items.length === 0) return null
 
   const list = (
-    <div css={style} role='status' aria-live='polite'>
-      {items.map(toast => (
-        <div key={toast.id} className='toast'>
-          <span className='message'>{toast.message}</span>
-          {toast.action
-            ? (
-              <button
-                type='button'
-                className='action'
-                onClick={() => {
-                  dismissToast(toast.id)
-                  toast.action?.onAction()
-                }}
-              >
-                {toast.action.label}
-              </button>
-            )
-            : undefined}
+    // in full screen it lies in the player, which plays or pauses at a click
+    <div css={style} role='status' aria-live='polite' onClick={(event: MouseEvent) => event.stopPropagation()}>
+      {items.map(({ id, message, actions }) => (
+        <div key={id} className='toast'>
+          <span className='message'>{message}</span>
+          {actions.map(({ label, onAction }) => (
+            <button
+              key={label}
+              type='button'
+              className='action'
+              onClick={() => {
+                dismissToast(id)
+                onAction()
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       ))}
     </div>

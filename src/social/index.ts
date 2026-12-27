@@ -1,5 +1,8 @@
 export type {
   Access,
+  FriendActivity,
+  JoinAnswer,
+  JoinAsk,
   LiveActivity,
   Participant,
   Person,
@@ -7,7 +10,6 @@ export type {
   PostAnswer,
   Presence,
   PresenceWire,
-  SetupView,
   Unready,
   Want,
 } from '@banou/social'

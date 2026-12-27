@@ -66,7 +66,7 @@ export const decideSurfaceClick = (
   return 'toggle-play'
 }
 
-const SPACE_TARGET_SELECTOR = 'select, summary, [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="checkbox"], [role="radio"], [role="option"], [role="combobox"], [role="dialog"] button, [data-song-note]'
+const SPACE_TARGET_SELECTOR = 'select, summary, [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="checkbox"], [role="radio"], [role="option"], [role="combobox"], [role="dialog"] button, [role="status"] button, [data-song-note]'
 
 /** Whether Space should activate the focused control instead of toggling player playback. */
 export const isSpaceTarget = (target: EventTarget | null) => {

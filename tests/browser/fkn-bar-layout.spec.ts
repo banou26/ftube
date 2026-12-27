@@ -206,7 +206,7 @@ test('keeps non-search header controls and Guide drawer clear of FKN\'s folded h
 
   for (const session of ['signed-out', 'signed-in'] as const) {
     const header = await mountHarness(page, session)
-    for (const width of [320, 341, 360, 375, 390, 400, 412, 480, 540, 620, 900, 1440]) {
+    for (const width of [320, 341, 360, 375, 390, 400, 412, 480, 540, 620, 657, 665, 670, 700, 740, 761, 900, 1440]) {
       await resize(page, width, 'out')
       // Bar slid out covers the top strip/band across the header
       const guide = (await controlsOf(page, header)).find(control => control.name === 'button Guide')!

@@ -1,6 +1,6 @@
 import type { PreferenceProps } from '../../components/settings-fields'
 import type { SessionState } from '../../session'
-import type { Access, SetupView } from '../../social'
+import type { Access } from '../../social'
 import type { LiveActivitySocial } from '../../social/live-activity-bridge'
 import type { LiveActivitySettings } from '../../social/live-activity-settings'
 
@@ -140,12 +140,12 @@ export const NotificationSettings = ({ session }: SessionProps) => (
   </>
 )
 
-/** How Social stands with Discord, the press that goes with it and the part of Social's popup that opens. */
+/** The status and action Social offers for the Discord connection. */
 const DISCORD = {
-  connected: ['Connected', 'Discord settings', 'integrations'],
-  paused: ['Paused', 'Discord settings', 'integrations'],
-  disconnected: ['Not connected', 'Connect', 'integrations/discord'],
-  expired: ['Discord sign-in expired', 'Reconnect', 'integrations/discord'],
+  connected: ['Connected', 'Discord settings'],
+  paused: ['Paused', 'Discord settings'],
+  disconnected: ['Not connected', 'Connect'],
+  expired: ['Discord sign-in expired', 'Reconnect'],
 } as const
 
 /** Why Social cannot say what it allows, and the press that goes with it. */
@@ -211,7 +211,7 @@ const Activity = ({ settings, onUpdate }: PreferenceProps) => {
   const options = settings.liveActivity
   const patch = (values: Partial<LiveActivitySettings>) => onUpdate({ liveActivity: { ...getSettings().liveActivity, ...values } })
   const { friends, discord } = placesOf(access)
-  const discordRow = discord && Object.hasOwn(DISCORD, discord) ? DISCORD[discord as keyof typeof DISCORD] : undefined
+  const discordRow = discord && DISCORD[discord]
   // a name that is still missing is asked for by the press on a switch
   const away = access && !access.ready && access.reason !== 'setup' ? access.reason : undefined
   return (
@@ -230,7 +230,10 @@ const Activity = ({ settings, onUpdate }: PreferenceProps) => {
             <Place name='Friends on Social' status={friends ? 'On' : 'Off'} action={friends ? 'Change' : 'Turn on'} onOpen={() => void social?.setup('apps')} />
           )}
           {discordRow && (
-            <Place name='Discord' status={discordRow[0]} action={discordRow[1]} onOpen={() => void social?.setup(discordRow[2] as SetupView)} />
+            <Place name='Discord' status={discordRow[0]} action={discordRow[1]} onOpen={() => {
+              if (discord === 'disconnected' || discord === 'expired') void social?.reconnect('discord')
+              else void social?.setup('integrations')
+            }} />
           )}
           <Disclosure title='What to share' id='activity-options' open>
             {activityChoices.map(([key, label, target]) => (

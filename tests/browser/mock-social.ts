@@ -1,15 +1,16 @@
-import type { ShareAnswer } from '@banou/social'
+import type { Access, ShareAnswer } from '@banou/social'
 import type { Page } from '@playwright/test'
+import type { FriendActivity, JoinAnswer, JoinAsk } from '../../src/social'
 
-/** What Social answers an app, as `@banou/social`'s `Access`. */
-export type MockAccess =
-  | { ready: true, posts: string[], activity: boolean, asked: string[], friends?: boolean, shownToFriends?: boolean, integrations?: { discord: string } }
-  | { ready: false, reason: 'signed-out' | 'locked' | 'setup' | 'unavailable' }
+export type MockAccess = Access
 
 /** Social with nothing allowed or asked, as it answers an app it was never installed for. */
-export const NOTHING: MockAccess = { ready: true, posts: [], activity: false, asked: [] }
+export const NOTHING = { ready: true, posts: [], activity: false, asked: [], friends: false, friendLinks: [] } satisfies MockAccess
 /** Social allowing both what FTube posts and its live activity, with Discord connected. */
-export const ALLOWED: MockAccess = { ready: true, posts: ['watched'], activity: true, asked: [], integrations: { discord: 'connected' } }
+export const ALLOWED: MockAccess = { ...NOTHING, posts: ['watched'], activity: true, integrations: { discord: 'connected' } }
+
+/** Social telling FTube who the viewer's friends are. */
+export const FRIENDS_ALLOWED: MockAccess = { ...NOTHING, friends: true }
 
 /** One call to the fake `@banou/social`, with whether the page had a user activation then (a popup opens only with one). */
 export type MockSocialCall = {
@@ -25,7 +26,7 @@ export type MockSocialCall = {
 // when it differs from the one before, as there.
 const MOCK_SOCIAL_BRIDGE_JS = `
 const KEY = '__mockSocialAccess'
-const NOTHING = { ready: true, posts: [], activity: false, asked: [] }
+const NOTHING = ${JSON.stringify(NOTHING)}
 const record = (method, payload) => {
   const active = navigator.userActivation ? navigator.userActivation.isActive : undefined
   window.__mockSocialCalls = window.__mockSocialCalls || []
@@ -42,6 +43,27 @@ const write = (access) => {
   sessionStorage.setItem(KEY, JSON.stringify(access))
   return access
 }
+// what Social tells of the friends who play and of those who ask, each to every listener at once and at each change
+const told = () => {
+  const listeners = new Set()
+  let last = []
+  return {
+    tell: (next) => {
+      last = next
+      for (const listener of listeners) listener(next)
+    },
+    last: () => last,
+    hear: (listener) => {
+      listeners.add(listener)
+      queueMicrotask(() => { if (listeners.has(listener)) listener(last) })
+      return () => { listeners.delete(listener) }
+    },
+  }
+}
+const friends = told()
+const asks = told()
+window.__mockFriends = friends.tell
+window.__mockJoinAsks = asks.tell
 const listeners = new Map()
 const tell = (access) => {
   const said = JSON.stringify(access)
@@ -80,6 +102,10 @@ const social = {
     record('setup', view === undefined ? null : view)
     return Promise.resolve(tell(read()))
   },
+  reconnect: (platform) => {
+    record('reconnect', platform)
+    return Promise.resolve(tell(read()))
+  },
   stop: async (...what) => {
     record('stop', what)
     const now = read()
@@ -100,6 +126,24 @@ const social = {
   share: (shared) => {
     record('share', shared)
     return Promise.resolve(JSON.parse(sessionStorage.getItem('__mockSocialShare') || '{"ok":true,"sent":true}'))
+  },
+  onFriendActivity: (listener) => {
+    record('onFriendActivity')
+    return friends.hear(listener)
+  },
+  askToJoin: (name) => {
+    record('askToJoin', name)
+    return new Promise((resolve) => { window.__mockAskAnswer = resolve })
+  },
+  onJoinAsks: (listener) => {
+    record('onJoinAsks')
+    return asks.hear(listener)
+  },
+  answerJoin: async (name, link) => {
+    record('answerJoin', { name, link })
+    const waits = asks.last().some(ask => ask.name === name)
+    asks.tell(asks.last().filter(ask => ask.name !== name))
+    return waits
   },
   activity: () => {
     record('activity')
@@ -126,6 +170,7 @@ window.__mockSocialAnswer = () => {
 let loaded
 export const loadLiveActivitySocial = async () => {
   window.__mockSocialLoaded = (window.__mockSocialLoaded || 0) + 1
+  if (sessionStorage.getItem('__mockSocialAway')) throw new Error('Social did not load')
   loaded = social
   return social
 }
@@ -147,6 +192,13 @@ export const holdSocialAnswer = async (page: Page) => {
   return () => tellMockAccess(page)
 }
 
+/** Whether Social fails to load from now on. */
+export const setMockSocialAway = (page: Page, away: boolean) =>
+  page.evaluate((away) => {
+    if (away) sessionStorage.setItem('__mockSocialAway', '1')
+    else sessionStorage.removeItem('__mockSocialAway')
+  }, away)
+
 /** Has Social tell the page what it answers now. */
 export const tellMockAccess = (page: Page) =>
   page.evaluate(() => (window as unknown as { __mockSocialAnswer: () => void }).__mockSocialAnswer())
@@ -159,6 +211,18 @@ export const holdSocialPopup = async (page: Page) => {
   })
   return () => page.evaluate(() => (window as unknown as { __mockSocialClose: () => void }).__mockSocialClose())
 }
+
+/** Has Social tell the page which friends play something in FTube now. */
+export const tellMockFriends = (page: Page, friends: FriendActivity[]) =>
+  page.evaluate(next => (window as unknown as { __mockFriends: (friends: unknown) => void }).__mockFriends(next), friends)
+
+/** Answers the page's last ask to join a friend. */
+export const answerMockAsk = (page: Page, answer: JoinAnswer) =>
+  page.evaluate(next => (window as unknown as { __mockAskAnswer: (answer: unknown) => void }).__mockAskAnswer(next), answer)
+
+/** Has Social tell the page who asks to join what plays there. */
+export const tellMockJoinAsks = (page: Page, asks: JoinAsk[]) =>
+  page.evaluate(next => (window as unknown as { __mockJoinAsks: (asks: unknown) => void }).__mockJoinAsks(next), asks)
 
 /** Writes what Social answers from now on, as the person allowing or stopping it in Social's popup. */
 export const setMockAccess = (page: Page, access: MockAccess) =>

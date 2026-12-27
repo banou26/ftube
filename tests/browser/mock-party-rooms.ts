@@ -8,7 +8,7 @@ const INVITE = ${JSON.stringify(MOCK_PARTY_INVITE)}
 const ROOM_ID = 'autoroom01'
 const SELF_ID = 'host-1'
 
-const makeRoom = () => {
+const makeRoom = (invite) => {
   const listeners = new Set()
   let resolveClosed
   const closed = new Promise((resolve) => { resolveClosed = resolve })
@@ -16,7 +16,7 @@ const makeRoom = () => {
   return {
     id: ROOM_ID,
     owner: SELF_ID,
-    invite: INVITE,
+    invite,
     self: { id: SELF_ID, maxMessageBytes: 262144, permissions: { remove: true, block: true } },
     closed,
     members: async () => [{ id: SELF_ID, maxMessageBytes: 262144, permissions: { remove: true, block: true } }],
@@ -40,11 +40,11 @@ const makeRoom = () => {
 export const loadPartyRooms = async () => ({
   create: async () => {
     window.__mockPartyRoomCreates = (window.__mockPartyRoomCreates || 0) + 1
-    return makeRoom()
+    return makeRoom(INVITE)
   },
-  join: async () => {
+  join: async (invite) => {
     window.__mockPartyRoomJoins = (window.__mockPartyRoomJoins || 0) + 1
-    return makeRoom()
+    return makeRoom(invite)
   },
 })
 `

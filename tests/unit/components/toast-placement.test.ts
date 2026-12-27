@@ -31,7 +31,7 @@ vi.mock('../../../src/player/session', () => ({
 
 const { dismissToast, showToast, Toasts } = await import('../../../src/components/ui/toast')
 
-const fakeDocument = (focused: boolean) => ({ body: { name: 'body' }, hasFocus: () => focused })
+const fakeDocument = (focused: boolean, hidden = false) => ({ body: { name: 'body' }, hidden, hasFocus: () => focused })
 
 describe('where the toasts are drawn', () => {
   const page = fakeDocument(false)
@@ -65,6 +65,15 @@ describe('where the toasts are drawn', () => {
     expect(Toasts()).toEqual({ children: 'list', target: pip.body })
     state.hostDocument = fakeDocument(false)
     expect(Toasts()).toBe('list')
+  })
+
+  // Mutation: look at the focus alone, and a notice goes unseen while the window plays beside another tab or app
+  it('in the Document PiP window while the page is hidden, whatever has the focus', () => {
+    vi.stubGlobal('document', fakeDocument(false, true))
+    const pip = fakeDocument(false)
+    state.inDocumentPip = true
+    state.hostDocument = pip
+    expect(Toasts()).toEqual({ children: 'list', target: pip.body })
   })
 
   it('brings the page\'s styles into the Document PiP window as it draws there, and only there', () => {

@@ -2,7 +2,7 @@ import type { ComponentChildren, TargetedEvent } from 'preact'
 import type { PartyEndReason, PartyMember, PartyStore } from '../party'
 
 import { css } from '@emotion/react'
-import { Check, Copy, ListPlus, LogOut, Play, Radio, UserRound, Users } from 'lucide-react'
+import { Check, Copy, ListPlus, LogOut, MonitorPlay, Play, Radio, UserRound } from 'lucide-react'
 import { createContext } from 'preact'
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
@@ -358,7 +358,7 @@ export const PartyWidget = () => {
             aria-expanded={open}
             onClick={() => show(open ? undefined : 'room')}
           >
-            {active ? <Radio size={18} strokeWidth={1.75} /> : <Users size={18} strokeWidth={1.75} />}
+            {active ? <Radio size={18} strokeWidth={1.75} /> : <MonitorPlay size={18} strokeWidth={1.75} />}
             <span className='label'>{label}</span>
             {active ? <span className='count'>{viewers}</span> : undefined}
             {leads && suggested ? <span className='suggested' role='img' aria-label={formatCount(suggested, 'suggested video')} /> : undefined}
@@ -378,7 +378,7 @@ export const PartyWidget = () => {
                     </div>
                     <div className='actions'>
                       <button type='button' className='primary' onClick={() => void store.create()}>
-                        <Users size={16} strokeWidth={1.75} />
+                        <MonitorPlay size={16} strokeWidth={1.75} />
                         Start a room
                       </button>
                     </div>

@@ -26,3 +26,10 @@ export const partyOrigin = (location: Pick<Location, 'origin' | 'hostname'>): st
   const host = location.hostname.trim().toLowerCase()
   return host === 'sdbx.app' || host.endsWith('.sdbx.app') ? FTUBE_PACKAGE_APP : location.origin
 }
+
+/** `partyOrigin` of this page for a link that goes through Social, which takes only https: any other page names the share site. */
+export const partyShareOrigin = (): string => {
+  if (typeof window === 'undefined') return FTUBE_ORIGIN
+  const origin = partyOrigin(window.location)
+  return origin.startsWith('https://') ? origin : FTUBE_ORIGIN
+}

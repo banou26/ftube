@@ -13,6 +13,7 @@ import { BrandMark } from './brand-mark'
 import { AccountMenu } from './account-menu'
 import { DownloadsMenu } from './downloads-menu'
 import { ExtensionNotice, useExtensionExposed } from './extension-notice'
+import { FriendsMenu } from './friends-menu'
 import { HeaderMenu } from './header-menu'
 import { MOBILE_SEARCH_MAX_WIDTH, registerHeaderSearchFocus, setMobileSearchOpen, useMobileSearchOpen } from './mobile-search'
 import { NotificationsMenu } from './notifications-menu'
@@ -25,6 +26,7 @@ import { clearOfCamera } from './ui/clear-of-camera'
 import Keycaps from '../navigation/keycaps'
 import { chordForRoute, GLOBAL_SHORTCUTS, spokenShortcut } from '../navigation/spatial'
 import { isPlainHomeClick, requestHomeRefresh } from '../home-refresh'
+import { inviteOfLink, joinParty } from '../party/join'
 import { pathOfLink } from '../player/links'
 import { closeInPageMiniplayer } from '../player/session'
 import {
@@ -559,13 +561,20 @@ const style = css`
     margin: 0 0.4rem;
   }
 
-  @media (min-width: 657px) and (max-width: 1359px) {
+  @media (min-width: 657px) and (max-width: 1409px) {
+    /* leaves room for all the buttons at the end, 29.6rem, so the search box stays centred down to 1280 px */
+    grid-template-columns: 1fr minmax(0, 64rem) 1fr;
+
     .end {
       gap: 0.4rem;
     }
 
     .sign-in {
       padding: 0 1.2rem;
+    }
+
+    .sign-in svg {
+      display: none;
     }
   }
 
@@ -580,7 +589,6 @@ const style = css`
       margin: 0 0.8rem;
     }
 
-    .sign-in svg,
     .search-box:focus-within .search-icon {
       display: none;
     }
@@ -621,7 +629,7 @@ const style = css`
 
   /* At 620 px wide or less FKN's bar folds to a handle at the middle of the top edge, so closed phone headers
      keep their center clear horizontally: the end's buttons close up, Sign in drops its icon, the extension offer
-     hides (extension-notice.tsx), and the steps below shrink the remaining icons. */
+     is long hidden (extension-notice.tsx), and the steps below shrink the remaining icons. */
   @media (max-width: 620px) {
     .end {
       gap: 0;
@@ -847,7 +855,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
   useEffect(() => {
     const narrow = window.matchMedia(COMPACT_HEADER)
     const onChange = () => {
-      if (narrow.matches && headerRef.current?.querySelector('.settings-link:focus')) {
+      if (narrow.matches && headerRef.current?.querySelector('.settings-link:focus, .friends-button:focus')) {
         headerRef.current.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.focus()
       }
       setCompact(narrow.matches)
@@ -882,17 +890,19 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
     setTyped(undefined)
   }
 
-  /** Opens what a link to YouTube or FTube names. False for any other text. */
+  /** Opens what a link to YouTube or FTube names, or joins the party of one. False for any other text. */
   const openLink = (text: string) => {
+    const invite = inviteOfLink(text)
     const path = pathOfLink(text)
     const input = inputRef.current
-    if (!path || !input || isEasterEggHeaderActive()) return false
+    if (!(invite || path) || !input || isEasterEggHeaderActive()) return false
     closeSuggestions()
     setMobileSearchOpen(false)
     input.value = ''
     // the keys are the player's now
     input.blur()
-    navigate(path)
+    if (invite) void joinParty(invite)
+    else navigate(path!)
     return true
   }
 
@@ -1073,6 +1083,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
           <ExtensionNotice />
           <DownloadsMenu />
           <PartyWidget />
+          {!compact && <FriendsMenu />}
           <HeaderMenu compact={compact} />
         </PartyPanelProvider>
         <HeaderAccount compact={compact} />

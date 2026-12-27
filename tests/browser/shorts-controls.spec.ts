@@ -795,4 +795,26 @@ test('makes Shorts action button backgrounds transparent in ambient mode, keeps 
   }
 })
 
-
+test('a press on a notice in full screen leaves the Short behind it alone', async ({ page }) => {
+  const root = await openShortsControlsHarness(page, { width: 1280, height: 800 })
+  const player = root.locator('[data-short-id="short-1"] [data-shorts-player-root]')
+  await page.keyboard.press('f')
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true)
+  const presses = await player.locator('video').evaluateHandle((video: HTMLVideoElement) => {
+    const presses: string[] = []
+    video.play = async () => { presses.push('play') }
+    video.pause = () => { presses.push('pause') }
+    return presses
+  })
+  await page.evaluate(async () => {
+    const path = '/src/components/ui/toast.tsx'
+    const { showToast } = await import(path) as typeof import('../../src/components/ui/toast')
+    showToast('Mika asks to join you', [{ label: 'Join', onAction: () => {} }, { label: 'Not now', onAction: () => {} }], { durationMs: Infinity })
+  })
+  await player.getByRole('button', { name: 'Not now', exact: true }).click()
+  await expect(page.locator('.toast')).toHaveCount(0)
+  expect(await presses.jsonValue()).toEqual([])
+  // a press beside it plays or pauses
+  await player.click({ position: { x: 640, y: 400 } })
+  await expect.poll(() => presses.jsonValue()).toHaveLength(1)
+})

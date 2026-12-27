@@ -1011,6 +1011,16 @@ test('the small window opens when the tab is left and closes on the way back, on
   const inSmall = small.contentFrame().locator('video')
   const at = await currentTimeOf(inSmall)
   await expect.poll(() => currentTimeOf(inSmall)).toBeGreaterThan(at)
+  // nobody pressed in the small window, so only the tab that was left tells where a notice is seen
+  await page.evaluate(async () => {
+    const path = '/src/components/ui/toast.tsx'
+    const { showToast } = await import(path) as typeof import('../../src/components/ui/toast')
+    showToast('Mika asks to join you', [], { durationMs: Number.POSITIVE_INFINITY })
+  })
+  const notice = small.contentFrame().locator('.toast')
+  await expect(notice).toBeVisible()
+  // clear of the controls
+  expect(await notice.evaluate(toast => innerHeight - toast.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(64)
   await see(false)
   await expect(small).toHaveCount(0)
   await expect(inPage).toBeVisible()

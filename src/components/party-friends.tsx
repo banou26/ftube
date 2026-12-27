@@ -1,11 +1,10 @@
-import type { Want } from '../social'
-
 import { css } from '@emotion/react'
+import { useEffect } from 'preact/hooks'
 
+import { watchFriends } from '../social/friends'
 import { useSocial } from '../social/use-social'
 
-// Social answers about friends, but its 0.1.4 client has no types for it yet
-const FRIENDS = { friends: true } as Want
+export const FRIENDS = { friends: true } as const
 
 // the attribute outweighs the card's own style for its buttons
 const style = css`
@@ -30,6 +29,7 @@ const style = css`
 /** Asks Social which people in the party are the viewer's friends. Its popup signs in and picks a name first where that is missing. */
 export const PartyFriends = () => {
   const { social, access } = useSocial()
-  if (!access || (access.ready ? 'friends' in access && access.friends : access.reason === 'unavailable')) return null
+  useEffect(() => { if (access?.ready && access.friends) watchFriends() }, [access])
+  if (!access || (access.ready ? access.friends : access.reason === 'unavailable')) return null
   return <button type='button' data-party-friends css={style} onClick={() => void social?.ask(FRIENDS)}>Show friends from Social</button>
 }

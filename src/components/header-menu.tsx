@@ -1,10 +1,11 @@
 import type { ThemePreference } from '../settings'
 
 import { css } from '@emotion/react'
-import { Keyboard, LogOut, Moon } from 'lucide-react'
+import { Keyboard, LogOut, MonitorPlay, Moon } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { Account, Check, ChevronLeft, ChevronRight, Groups, More, Settings, Unlock } from './symbols'
+import { FriendsList, listStyle } from './friends-menu'
+import { Account, Check, ChevronLeft, ChevronRight, Group, More, Settings, Unlock } from './symbols'
 import { readSignedIn } from '../engine/signed-in'
 import { checkGroups, fknLib, readFkn, signOutOfFkn } from '../groups/sync-live'
 import { chordForRoute, GLOBAL_SHORTCUTS, hasOpenOverlay, isTypingElement } from '../navigation/spatial'
@@ -78,8 +79,8 @@ const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
 }
 
 const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcuts: () => void }) => {
-  const [view, setView] = useState<'root' | 'appearance'>('root')
-  useBackCloses(view === 'appearance', () => setView('root'))
+  const [view, setView] = useState<'root' | 'appearance' | 'friends'>('root')
+  useBackCloses(view !== 'root', () => setView('root'))
   const theme = useSetting('theme')
   const kbNav = useSetting('keyboardNavigation')
   const settingsChord = chordForRoute('/settings')
@@ -121,6 +122,16 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
     )
   }
 
+  if (view === 'friends') {
+    return (
+      <div css={[panelStyle, listStyle]} role='presentation' ref={panelRef}>
+        <MenuItem icon={ChevronLeft} label='Friends on FTube' closeOnSelect={false} onSelect={() => setView('root')} />
+        <MenuSeparator />
+        <FriendsList />
+      </div>
+    )
+  }
+
   return (
     <div css={panelStyle} role='presentation' ref={panelRef}>
       <MenuItem
@@ -139,7 +150,7 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
         onSelect={onShortcuts}
       />
       <MenuItem
-        icon={Groups}
+        icon={MonitorPlay}
         label='Watch together'
         href='/party'
         onSelect={(event: MouseEvent) => {
@@ -150,6 +161,13 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
       />
       {compact && (
         <>
+          <MenuItem
+            icon={Group}
+            label='Friends on FTube'
+            trailingIcon={ChevronRight}
+            closeOnSelect={false}
+            onSelect={() => setView('friends')}
+          />
           <MenuSeparator />
           <MenuItem
             icon={Settings}
@@ -167,7 +185,7 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
   )
 }
 
-/** The compact header keeps Settings in More when the search box collapses. */
+/** The compact header keeps Settings and the friends in More when the search box collapses. */
 export const HeaderMenu = ({ compact }: { compact: boolean }) => {
   const room = usePartyPanel()
   const [shortcuts, setShortcuts] = useState(false)

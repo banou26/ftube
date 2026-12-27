@@ -148,12 +148,12 @@ test('where Social cannot answer, the settings say why, with the one press that 
 
 test('says where live activity goes, with the press that goes with it (APP-1927, APP-2288)', async ({ page }) => {
   await openPrivacy(page, ALLOWED)
-  const shares = { ready: true as const, posts: [], activity: true, asked: [] }
+  const shares = { ...NOTHING, activity: true }
   for (const [name, more, line, press, view] of [
     ['Discord', { integrations: { discord: 'connected' } }, 'Connected', 'Discord settings', 'integrations'],
     ['Discord', { integrations: { discord: 'paused' } }, 'Paused', 'Discord settings', 'integrations'],
-    ['Discord', { integrations: { discord: 'disconnected' } }, 'Not connected', 'Connect', 'integrations/discord'],
-    ['Discord', { integrations: { discord: 'expired' } }, 'Discord sign-in expired', 'Reconnect', 'integrations/discord'],
+    ['Discord', { integrations: { discord: 'disconnected' } }, 'Not connected', 'Connect', 'discord'],
+    ['Discord', { integrations: { discord: 'expired' } }, 'Discord sign-in expired', 'Reconnect', 'discord'],
     ['Friends on Social', { shownToFriends: true }, 'On', 'Change', 'apps'],
     ['Friends on Social', { shownToFriends: false }, 'Off', 'Turn on', 'apps'],
   ] as const) {
@@ -161,9 +161,10 @@ test('says where live activity goes, with the press that goes with it (APP-1927,
     await tellMockAccess(page)
     const row = placeOf(page, name)
     await expect(row.getByRole('status'), line).toHaveText(line)
-    const before = (await callsOf(page, 'setup')).length
+    const method = view === 'discord' ? 'reconnect' : 'setup'
+    const before = (await callsOf(page, method)).length
     await row.getByRole('button', { name: press, exact: true }).click()
-    await expect.poll(async () => (await callsOf(page, 'setup')).slice(before), line).toEqual([{ method: 'setup', payload: view, active: true }])
+    await expect.poll(async () => (await callsOf(page, method)).slice(before), line).toEqual([{ method, payload: view, active: true }])
     // what Social does not tell is not shown
     await expect(page.locator('[data-activity-place]')).toHaveCount(1)
   }

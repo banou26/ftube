@@ -1,9 +1,9 @@
-import type { Access, LiveActivity } from '@banou/social'
 import type { PartyState, PartyStore } from '../party'
+import type { Access, LiveActivity } from './index'
 import type { LiveActivitySocial } from './live-activity-bridge'
 import type { LiveActivitySettings } from './live-activity-settings'
 
-import { FTUBE_ORIGIN, partyOrigin } from '../origins'
+import { FTUBE_ORIGIN, partyShareOrigin } from '../origins'
 import { party as defaultParty, partyLink } from '../party'
 import { getSettings, subscribeSettings } from '../settings'
 import { loadLiveActivitySocial } from './live-activity-bridge'
@@ -90,12 +90,6 @@ const httpsOf = (raw: string | undefined): string | undefined => {
   return full.startsWith('https://') ? full : undefined
 }
 
-const resolvePartyShareOrigin = (): string => {
-  if (typeof window === 'undefined') return FTUBE_ORIGIN
-  const origin = partyOrigin(window.location)
-  return origin.startsWith('https://') ? origin : FTUBE_ORIGIN
-}
-
 const mediaPathOf = (meta: Pick<WatchLiveActivityMetadata, 'videoId' | 'isShort'>): string =>
   meta.isShort
     ? `/shorts/${encodeURIComponent(meta.videoId.trim())}`
@@ -167,6 +161,7 @@ export const buildWatchLiveActivity = (
     ...(icon ? { icon, iconText: detail, ...(channelUrl ? { iconLink: channelUrl } : {}) } : {}),
     ...(sharePrimaryLink ? { link: primaryUrl, buttons: [{ label: buttonLabel, url: primaryUrl }] } : {}),
     ...(playback ? { playback } : {}),
+    asks: true,
     discord: { applicationId: FTUBE_DISCORD_APPLICATION_ID, name: 'FTube', show },
   }
 }
@@ -220,11 +215,16 @@ const sameBroadcastState = (a: LiveActivityBroadcastState, b: LiveActivityBroadc
  * once, and shows until the next play or for PAUSED_FOR_MS.
  */
 export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = {}) => {
-  const loadSocial = deps.loadSocial ?? loadLiveActivitySocial
+  const loadSocial = deps.loadSocial ?? (async () => {
+    // each activity says that friends may ask to join it, so none is set before those who ask can be shown
+    const [social, { showJoinAsks }] = await Promise.all([loadLiveActivitySocial(), import('./join-asks')])
+    showJoinAsks(social)
+    return social
+  })
   const readSettings = deps.getSettings ?? getSettings
   const onSettingsChange = deps.subscribeSettings ?? subscribeSettings
   const partyStore = deps.party ?? defaultParty
-  const partyBaseUrl = deps.partyBaseUrl ?? resolvePartyShareOrigin
+  const partyBaseUrl = deps.partyBaseUrl ?? partyShareOrigin
   const now = deps.now ?? (() => Date.now())
 
   const bind = (
