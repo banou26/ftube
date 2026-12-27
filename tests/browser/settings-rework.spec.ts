@@ -104,6 +104,29 @@ test('legacy appearance links open directly on phones and Back returns to the na
   }
 })
 
+test('picks a second language in subtitle settings, keeps it on reload, and clears a duplicate', async ({ page }) => {
+  const main = await openSettings(page, '/settings?section=subtitles&setting=captions-second-language')
+  const second = main.getByLabel('Second language', { exact: true })
+  await expect(second).toBeFocused()
+  await second.selectOption('en')
+  await expect(main.getByRole('checkbox', { name: 'Always show captions' })).toBeChecked()
+  const first = main.getByLabel('Preferred subtitle language', { exact: true })
+  await first.selectOption('ja')
+  await page.reload()
+  await expect(first).toHaveValue('ja')
+  await expect(second).toHaveValue('en')
+  await expect(second.locator('option[value="ja"]')).toHaveCount(0)
+  await first.selectOption('en')
+  await expect(second).toHaveValue('')
+  await second.selectOption('__custom__')
+  await main.getByLabel('Custom second language code').fill('pt_br')
+  await main.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect(second).toHaveValue('pt-BR')
+  await second.selectOption('')
+  await expect(first).toHaveValue('en')
+  await expect(main.getByRole('checkbox', { name: 'Always show captions' })).toBeChecked()
+})
+
 test('configures preferred subtitle language and video-language skip list with aligned controls and persistence', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const main = await openSettings(page, '/settings?section=subtitles')

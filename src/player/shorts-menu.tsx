@@ -31,8 +31,9 @@ import { hashtagHrefFor, RichText } from '../components/rich-text'
 import { useBackCloses } from '../components/ui/back-closes'
 import { MenuDivider, MenuItem, Popup, useDismiss } from '../components/ui/popup'
 import { VerifiedBadge } from '../components/verified-badge'
-import { CaptionLanguages, type TranslationPanel, translationTitle } from './caption-languages'
+import { CaptionLanguages, captionMenu, type TranslationPanel, translationTitle } from './caption-languages'
 import { captionLabel } from '../frame/captions'
+import { getSettings } from '../settings'
 import { rateDetail } from './rates'
 import { SpeedPicker } from './speed-picker'
 
@@ -222,12 +223,13 @@ export const ShortsOptionsMenu = ({
   const captionTracks = media?.captionTracks ?? []
   const translationLanguages = media?.translationLanguages ?? []
   const caption = media?.caption
-  const activeTrack = caption && captionTracks.find(track => track.id === caption.trackId)
   const activeCaptionLabel = captionLabel(captionTracks, translationLanguages, caption)
-  const canTranslate = Boolean(activeTrack?.translatable && translationLanguages.length > 0)
   const audioTracks = media?.audioTracks ?? []
   const audioTrackId = media?.audioTrackId
   const activeAudioTrack = audioTracks.find(track => track.id === audioTrackId) ?? audioTracks[0]
+  const { track, pairs = [], canTranslate } = panel === 'captions' || translating
+    ? captionMenu(captionTracks, translationLanguages, caption, getSettings().captionsLanguage, activeAudioTrack?.language)
+    : {}
   const playbackRate = media?.playbackRate ?? 1
   const ambientMode = media?.ambientMode ?? true
   const fullscreen = media?.fullscreen ?? false
@@ -399,6 +401,9 @@ export const ShortsOptionsMenu = ({
                     >
                       Off
                     </MenuItem>
+                    {pairs.length > 0 && (
+                      <MenuItem submenu detail={caption ? undefined : track?.label} onSelect={() => setPanel('caption-second')}>Second language</MenuItem>
+                    )}
                     {captionTracks.map(track => (
                       <MenuItem
                         key={track.id}
@@ -412,20 +417,15 @@ export const ShortsOptionsMenu = ({
                         {track.label}
                       </MenuItem>
                     ))}
-                    {canTranslate && (
-                      <>
-                        <MenuItem submenu onSelect={() => setPanel('caption-second')}>Second language</MenuItem>
-                        <MenuItem submenu onSelect={() => setPanel('caption-translate')}>Auto-translate</MenuItem>
-                      </>
-                    )}
+                    {canTranslate && <MenuItem submenu onSelect={() => setPanel('caption-translate')}>Auto-translate</MenuItem>}
                   </>
                 )
-                : translating && caption && activeTrack
+                : translating && track
                   ? (
                     <>
                       <MenuItem icon={ChevronLeft} onSelect={() => setPanel('captions')}>{translationTitle(panel)}</MenuItem>
-                      <CaptionLanguages panel={panel} track={activeTrack} caption={caption} languages={translationLanguages}
-                        choose={(next: CaptionPick) => { media?.onCaption(next); close() }} />
+                      <CaptionLanguages panel={panel} track={track} caption={caption} languages={panel === 'caption-second' ? pairs : translationLanguages}
+                        choose={(next?: CaptionPick) => { media?.onCaption(next); close() }} />
                     </>
                   )
                   : panel === 'audio'

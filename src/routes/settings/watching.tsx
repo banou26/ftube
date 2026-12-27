@@ -11,7 +11,7 @@ import { AmbientPreview } from '../../components/ambient-preview'
 import { SegmentSettings } from '../../components/segment-settings'
 import { CheckboxRow, Disclosure, SelectRow, SettingsGroup } from '../../components/settings-fields'
 import { showToast } from '../../components/ui/toast'
-import { COMMON_CAPTION_LANGUAGES, normalizeLanguageCode, ORIGINAL_VOICE } from '../../frame/captions'
+import { COMMON_CAPTION_LANGUAGES, languageMatches, normalizeLanguageCode, ORIGINAL_VOICE } from '../../frame/captions'
 import {
   AMBIENT_AREA_OPTIONS, AMBIENT_FILL_MODE_OPTIONS, AMBIENT_SPREAD_MAX, AMBIENT_SPREAD_MIN, AMBIENT_SPREAD_PRESETS,
 } from '../../player/ambient-options'
@@ -209,13 +209,16 @@ const languages = COMMON_CAPTION_LANGUAGES.map(item => ({ value: item.code, labe
 const custom = { value: '__custom__', label: 'Custom code…' }
 const voices = [{ value: ORIGINAL_VOICE, label: 'Original' }, ...languages]
 
-const Language = ({ skip, settings, onUpdate }: PreferenceProps & { skip?: boolean }) => {
-  const preferred = settings.captionsLanguage
+const Language = ({ kind, settings, onUpdate }: PreferenceProps & { kind?: 'skip' | 'second' }) => {
+  const skip = kind === 'skip'
+  const second = kind === 'second'
+  const preferred = second ? settings.captionsSecondLanguage : settings.captionsLanguage
   const skipped = settings.captionsSkipLanguages
   const [draft, setDraft] = useState<string>()
   const input = useRef<HTMLInputElement>(null)
   const select = useRef<HTMLSelectElement>(null)
-  const options = skip ? languages.filter(item => !skipped.includes(item.value)) : [...languages]
+  const options = languages.filter(({ value }) =>
+    skip ? !skipped.includes(value) : !second || !languageMatches(value, settings.captionsLanguage))
   if (!skip && preferred && !options.some(item => item.value === preferred)) {
     options.push({ label: preferred, value: preferred })
   }
@@ -230,15 +233,23 @@ const Language = ({ skip, settings, onUpdate }: PreferenceProps & { skip?: boole
     }
     if (skip) {
       if (value && !skipped.includes(value)) onUpdate({ captionsSkipLanguages: [...skipped, value] })
-    } else onUpdate({ captionsLanguage: value || undefined, captionsSecondLanguage: undefined })
+    } else if (second) {
+      if (value && languageMatches(value, settings.captionsLanguage)) return showToast('Choose a different second language.')
+      onUpdate(value ? { captionsSecondLanguage: value, captionsEnabled: true } : { captionsSecondLanguage: undefined })
+    } else {
+      onUpdate({
+        captionsLanguage: value || undefined,
+        ...(languageMatches(value, settings.captionsSecondLanguage) ? { captionsSecondLanguage: undefined } : {}),
+      })
+    }
     if (draft !== undefined) closeEditor()
   }
   useEffect(() => { if (draft !== undefined) input.current?.focus() }, [draft !== undefined])
   return (
     <>
-      <SelectRow selectRef={select} id={skip ? 'captions-skip-languages' : 'captions-language'}
-        label={skip ? 'Skip automatic captions for' : 'Preferred subtitle language'}
-        options={[{ value: '', label: skip ? 'Add language…' : 'Auto (browser language)' }, ...options, custom]}
+      <SelectRow selectRef={select} id={skip ? 'captions-skip-languages' : second ? 'captions-second-language' : 'captions-language'}
+        label={skip ? 'Skip automatic captions for' : second ? 'Second language' : 'Preferred subtitle language'}
+        options={[{ value: '', label: skip ? 'Add language…' : second ? 'Off' : 'Auto (browser language)' }, ...options, custom]}
         hint={skip ? 'You can still turn captions on manually.' : undefined}
         value={draft !== undefined ? custom.value : skip ? '' : preferred ?? ''} onChange={save} />
       {draft !== undefined && (
@@ -248,7 +259,7 @@ const Language = ({ skip, settings, onUpdate }: PreferenceProps & { skip?: boole
           if (code) save(code)
           else showToast('Enter a language code like en or pt-BR.')
         }}>
-          <input ref={input} type='text' aria-describedby={skip ? 'captions-skip-languages-hint' : undefined} aria-label={skip ? 'Custom skipped language code' : 'Custom preferred subtitle language code'}
+          <input ref={input} type='text' aria-describedby={skip ? 'captions-skip-languages-hint' : undefined} aria-label={skip ? 'Custom skipped language code' : second ? 'Custom second language code' : 'Custom preferred subtitle language code'}
             value={draft} placeholder='pt-BR' onInput={(event: TargetedEvent<HTMLInputElement>) => setDraft(event.currentTarget.value)}
             onKeyDown={(event: KeyboardEvent) => { if (event.key === 'Escape') closeEditor() }} />
           <button type='submit' className='choice'>{skip ? 'Add' : 'Apply'}</button>
@@ -286,7 +297,8 @@ export const SubtitleSettings = (props: PreferenceProps) => {
         <CheckboxRow label='Always show captions' targetId='captions-enabled' checked={settings.captionsEnabled}
           onChange={() => onUpdate({ captionsEnabled: !settings.captionsEnabled })} />
         <Language {...props} />
-        <Language {...props} skip />
+        <Language {...props} kind='second' />
+        <Language {...props} kind='skip' />
         <SelectRow id='audio-language' label='Preferred audio language' options={voiceOptions} value={voice}
           onChange={(audioLanguage: string) => onUpdate({ audioLanguage })} />
       </SettingsGroup>

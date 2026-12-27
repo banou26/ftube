@@ -56,6 +56,55 @@ describe('selecting subtitles in Watch and Shorts', () => {
     expect(showToast).not.toHaveBeenCalled()
   })
 
+  it('keeps the pair for the next CC press when restoring it only loaded the source', async () => {
+    const source = player()
+    const captions = createCaptionSelection(vi.fn())
+    source.selectCaption.mockRejectedValueOnce(new Error('Unavailable'))
+    captions.start(source, both)
+    await Promise.resolve()
+    captions.toggle()
+    captions.toggle()
+    expect(source.selectCaption).toHaveBeenLastCalledWith('original', 'fr', true)
+  })
+
+  it('can turn CC off while the saved second language is loading', async () => {
+    const source = player()
+    const render = vi.fn()
+    const captions = createCaptionSelection(render)
+    captions.start(source, undefined)
+    captions.toggle()
+    captions.toggle()
+    await Promise.resolve()
+    expect(source.selectCaption).toHaveBeenLastCalledWith(undefined, undefined, undefined)
+    expect(render).toHaveBeenLastCalledWith(undefined)
+    expect(updateSettings).toHaveBeenLastCalledWith({ captionsEnabled: false })
+  })
+
+  it.each(['stay', 'off', 'swipe'])('tries a delayed second line once, only for a current pick (%s)', async action => {
+    vi.useFakeTimers()
+    try {
+      const source = player()
+      const render = vi.fn()
+      const captions = createCaptionSelection(render)
+      captions.start(source, english)
+      source.selectCaption.mockRejectedValueOnce(Object.assign(new Error('Busy'), { retryAfterMs: 40_000 }))
+      captions.choose(both)
+      await vi.advanceTimersByTimeAsync(39_999)
+      expect(render).toHaveBeenLastCalledWith(english)
+      expect(updateSettings).not.toHaveBeenCalled()
+      expect(source.selectCaption).toHaveBeenCalledTimes(2)
+      if (action === 'off') captions.toggle()
+      if (action === 'swipe') captions.clear()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(render).toHaveBeenLastCalledWith(action === 'stay' ? both : undefined)
+      expect(source.selectCaption.mock.calls.filter(([, language]) => language === 'fr')).toHaveLength(action === 'stay' ? 2 : 1)
+      if (action === 'stay') expect(updateSettings).toHaveBeenLastCalledWith({ captionsEnabled: true, captionsLanguage: 'en', captionsSecondLanguage: 'fr' })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   for (const action of ['off', 'swipe']) {
     it(`ignores a late translation after ${action}`, async () => {
       const pending = Promise.withResolvers<void>()

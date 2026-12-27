@@ -757,7 +757,7 @@ const ShortsPlayer = (
     controller.player.configure({ streaming: { bufferingGoal: ACTIVE_BUFFER_GOAL } })
     const videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks, settings.audioLanguage)
     const wanted = startingCaption(controller.captionTracks, controller.translationLanguages, settings, navigator.language, videoLanguage)
-    captions.start(controller, wanted)
+    captions.start(controller, wanted, false, videoLanguage)
     if (!wanted) void controller.selectCaption(undefined).catch(() => {})
     const resumeAt = preserveInitialTimeRef.current ? initialTimeRef.current : undefined
     preserveInitialTimeRef.current = false

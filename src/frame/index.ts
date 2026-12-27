@@ -9,7 +9,7 @@ import { createYoutubeSource } from '../sources/youtube'
 import { createSessionHomeSeenStore } from '../sources/youtube/home-refresh'
 import { readAuthUser, readChannel } from '../engine/signed-in'
 import { getSettings } from '../settings'
-import { combineCues, parseJson3, signedTextUrl, timedTextUrl, toWebVtt } from './captions'
+import { combineCues, pairedTrack, parseJson3, signedTextUrl, timedTextUrl, toWebVtt, translationSource } from './captions'
 import { cancelAllDownloadSessions, cancelDownloadSession, getDownloadFormats, pollDownloadSession, startDownloadSession } from './download'
 import { parseEndScreen } from './end-screen'
 import { logFrameFailure } from './failure-log'
@@ -90,6 +90,14 @@ const cueSourceFor = async (entry: PlaybackEntry, track: CaptionSource) => {
   return match
 }
 
+const cueFailure = (subject: string, response: Response) => {
+  const error = new Error(`youtube: ${subject} answered ${response.status}`)
+  if (response.status !== 429) return error
+  const after = response.headers.get('Retry-After')
+  const wait = after && !Number.isFinite(Number(after)) ? Date.parse(after) - Date.now() : Number(after) * 1_000
+  return Object.assign(error, { retryAfterMs: Math.max(1_000, wait || 30_000) })
+}
+
 const readCues = async (entry: PlaybackEntry, track: CaptionSource, translateTo?: string) => {
   const subject = translateTo ? 'Auto-translate' : `caption track ${track.id}`
   let primaryFailure: unknown
@@ -100,27 +108,31 @@ const readCues = async (entry: PlaybackEntry, track: CaptionSource, translateTo?
       const cues = parseJson3(await response.text())
       if (cues.length) return cues
     } else {
-      primaryFailure = new Error(`youtube: ${subject} answered ${response.status}`)
+      primaryFailure = cueFailure(subject, response)
+      if (response.status === 429 && response.headers.has('Retry-After')) return Promise.reject(primaryFailure)
     }
   } catch (error) {
     primaryFailure = error
   }
   const fallback = await youtubeFetch(signedTextUrl(track.url, await entry.mint(), translateTo))
-  if (!fallback.ok) throw new Error(`youtube: ${subject} answered ${fallback.status}`)
+  if (!fallback.ok) throw cueFailure(subject, fallback)
   const cues = parseJson3(await fallback.text())
   if (cues.length) return cues
   if (primaryFailure instanceof Error) throw primaryFailure
   throw new Error(`youtube: ${subject} was answered with no cues`)
 }
 
-// A second language is usually picked after the original is on screen. Keep that
-// track only for the life of its source. A failed read is free to try again.
+// Reuse either half of a pair across menu changes. Keep at most one translation
+// per source alongside the original, and never keep a failed read.
 const originals = new WeakMap<CaptionSource, Cue[]>()
-const originalCues = async (entry: PlaybackEntry, track: CaptionSource) => {
-  const saved = originals.get(track)
+const translated = new WeakMap<CaptionSource, { language: string, cues: Cue[] }>()
+const cachedCues = async (entry: PlaybackEntry, track: CaptionSource, language?: string) => {
+  const last = translated.get(track)
+  const saved = language ? last?.language === language && last.cues : originals.get(track)
   if (saved) return saved
-  const cues = await readCues(entry, track)
-  originals.set(track, cues)
+  const cues = await readCues(entry, track, language)
+  if (language) translated.set(track, { language, cues })
+  else originals.set(track, cues)
   return cues
 }
 
@@ -334,13 +346,19 @@ const buildApi = (): FrameApi => {
       if (!entry) throw new Error(`youtube: unknown playback session ${id}`)
       const track = entry.captions.find((candidate) => candidate.id === trackId)
       if (!track) throw new Error(`youtube: unknown caption track ${trackId}`)
-      if (translateTo && (!track.translatable || !entry.translations.some((language) => language.languageCode === translateTo))) {
-        throw new Error(`youtube: no Auto-translate into ${translateTo}`)
+      if (!translateTo) return toWebVtt(await cachedCues(entry, track))
+      const native = withOriginal && pairedTrack(entry.captions, track, translateTo)
+      const translate = (failure?: unknown) => {
+        const source = withOriginal ? translationSource(entry.captions, track) : track
+        if (!source?.translatable || !entry.translations.some(item => item.languageCode === translateTo)) {
+          throw failure ?? new Error(`youtube: no Auto-translate into ${translateTo}`)
+        }
+        if (failure instanceof Error && 'retryAfterMs' in failure) throw failure
+        return cachedCues(entry, source, translateTo)
       }
-      if (!translateTo) return toWebVtt(await originalCues(entry, track))
-      const translated = readCues(entry, track, translateTo)
-      if (!withOriginal) return toWebVtt(await translated)
-      const [original, second] = await Promise.all([originalCues(entry, track), translated])
+      const other = native ? cachedCues(entry, native).catch(translate) : translate()
+      if (!withOriginal) return toWebVtt(await other)
+      const [original, second] = await Promise.all([cachedCues(entry, track), other])
       return toWebVtt(combineCues(original, second))
     },
     cancelSegment: async (id, requestId, withStream) => {

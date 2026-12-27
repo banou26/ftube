@@ -147,10 +147,7 @@ test('Shorts More options supports Captions auto-translate, Audio Track switchin
   // Captions + Auto-translate
   await menu.getByRole('menuitem', { name: /Captions/ }).click()
   const captionsMenu = page.getByRole('menu', { name: 'Captions', exact: true })
-  await captionsMenu.getByRole('menuitem', { name: 'English', exact: true }).click()
-  await root.getByRole('button', { name: 'Track controls harness', exact: true }).click()
-  await menu.getByRole('menuitem', { name: /Captions/ }).click()
-  await captionsMenu.getByRole('menuitem', { name: 'Second language', exact: true }).click()
+  await captionsMenu.getByRole('menuitem', { name: /^Second language/ }).click()
   await page.getByRole('menu', { name: 'Second language', exact: true }).getByRole('menuitem', { name: 'French', exact: true }).click()
   await root.getByRole('button', { name: 'Track controls harness', exact: true }).click()
   await expect(menu.getByRole('menuitem', { name: /Captions/ })).toContainText('English + French')
@@ -183,7 +180,6 @@ test('Shorts More options supports Captions auto-translate, Audio Track switchin
     return { captions: api.pickedCaptions(), audio: api.pickedAudio() }
   })
   expect(calls.captions).toEqual([
-    { trackId: 'en' },
     { trackId: 'en', translateTo: 'fr', withOriginal: true },
     { trackId: 'en', translateTo: 'es' },
     undefined,

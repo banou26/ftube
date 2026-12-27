@@ -10,6 +10,8 @@ export type CaptionTrack = {
   translatable: boolean
   // the track YouTube's answer recommends showing to this viewer: set only when the default audio track's caption state starts with `ON_`
   recommended?: true
+  // A kept video has standalone WebVTT files, with no service to combine them.
+  standalone?: true
 }
 
 export type CaptionSource = CaptionTrack & { url: string }
@@ -204,17 +206,42 @@ export const preferredCaption = (
   return target && source ? { trackId: source.id, translateTo: target.languageCode } : undefined
 }
 
+/** A published second track works even if YouTube cannot translate the source. */
+export const pairedTrack = <T extends CaptionTrack>(tracks: T[], track: T, language: string) => {
+  if (track.standalone || languageMatches(track.languageCode, language)) return undefined
+  return preferredTrack(tracks.filter(other => languageMatches(other.languageCode, language)), language)
+}
+
+// Some videos let YouTube translate only the automatic version of a creator's track.
+export const translationSource = <T extends CaptionTrack>(tracks: T[], track: T) =>
+  track.translatable ? track : tracks.find(item => item.translatable && languageMatches(item.languageCode, track.languageCode))
+
+export const secondLanguages = (tracks: CaptionTrack[], translations: TranslationLanguage[], track: CaptionTrack) => {
+  if (track.standalone) return []
+  const choices = translationSource(tracks, track) ? translations.filter(item => !languageMatches(track.languageCode, item.languageCode)) : []
+  for (const { languageCode, label } of tracks) {
+    if (!languageMatches(track.languageCode, languageCode) && !choices.some(item => languageMatches(item.languageCode, languageCode))) {
+      choices.push({ languageCode, label })
+    }
+  }
+  return choices
+}
+
+export const pairSource = (tracks: CaptionTrack[], language?: string, videoLanguage?: string) =>
+  (language ? preferredTrack(tracks, language) : undefined)
+  ?? (videoLanguage ? preferredTrack(tracks, videoLanguage) : undefined)
+  ?? defaultTrack(tracks, undefined)
+
 const rememberedCaption = (
-  tracks: CaptionTrack[], translations: TranslationLanguage[], language?: string, second?: string,
+  tracks: CaptionTrack[], translations: TranslationLanguage[], language?: string, second?: string, videoLanguage?: string,
 ): CaptionPick | undefined => {
   if (second) {
-    const track = preferredTrack(tracks, language) ?? preferredTrack(tracks, undefined)
-    const target = translations.find(item => item.languageCode.toLowerCase() === second.toLowerCase())
-      ?? translations.find(item => languageMatches(item.languageCode, second))
-    if (track?.translatable && target && !languageMatches(track.languageCode, target.languageCode)) {
-      return { trackId: track.id, translateTo: target.languageCode, withOriginal: true }
-    }
-    if (track) return { trackId: track.id }
+    const track = pairSource(tracks, language, videoLanguage)
+    if (!track) return undefined
+    const choices = secondLanguages(tracks, translations, track)
+    const target = choices.find(item => item.languageCode.toLowerCase() === second.toLowerCase())
+      ?? choices.find(item => languageMatches(item.languageCode, second))
+    return target ? { trackId: track.id, translateTo: target.languageCode, withOriginal: true } : { trackId: track.id }
   }
   return language ? preferredCaption(tracks, translations, language) : undefined
 }
@@ -236,7 +263,9 @@ export const startingCaption = (
     return recommended ? { trackId: recommended.id } : undefined
   }
   if (!choice.captionsEnabled) return undefined
-  if (choice.captionsLanguage) return rememberedCaption(tracks, translations, choice.captionsLanguage, choice.captionsSecondLanguage)
+  if (choice.captionsLanguage || choice.captionsSecondLanguage) {
+    return rememberedCaption(tracks, translations, choice.captionsLanguage, choice.captionsSecondLanguage, videoLanguage)
+  }
   const fallback = defaultTrack(tracks, browserLanguage)
   return fallback ? { trackId: fallback.id } : undefined
 }
@@ -252,13 +281,13 @@ export const captionToTurnOn = (
   pickedLanguage: string | undefined,
   browserLanguage: string | undefined,
   secondLanguage?: string,
+  videoLanguage?: string,
 ): CaptionPick | undefined => {
-  if (
-    previous
-    && tracks.some((track) => track.id === previous.trackId)
-    && (!previous.translateTo || translations.some((language) => language.languageCode === previous.translateTo))
-  ) return previous
-  const picked = rememberedCaption(tracks, translations, pickedLanguage, secondLanguage)
+  const prior = previous && tracks.find(track => track.id === previous.trackId)
+  if (prior && previous && (!previous.translateTo
+    || (previous.withOriginal ? secondLanguages(tracks, translations, prior) : translations)
+      .some(item => item.languageCode === previous.translateTo))) return previous
+  const picked = rememberedCaption(tracks, translations, pickedLanguage, secondLanguage, videoLanguage)
   const track = defaultTrack(tracks, browserLanguage)
   return picked ?? (track && { trackId: track.id })
 }
@@ -271,6 +300,7 @@ export const captionLabel = (
 ) => {
   const track = tracks.find((candidate) => candidate.id === pick?.trackId)
   const target = translations.find((candidate) => candidate.languageCode === pick?.translateTo)
+    ?? (pick?.withOriginal && pick.translateTo && track ? pairedTrack(tracks, track, pick.translateTo) : undefined)
   if (!track || !target) return track?.label
   return `${track.label} ${pick?.withOriginal ? '+' : '>>'} ${target.label}`
 }

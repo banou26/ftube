@@ -38,7 +38,7 @@ export const openKept = async (id: string): Promise<{ api: PlaybackApi, thumbnai
     selectedVideoKey: about.video?.key ?? '',
     selectedAudioKey: about.audio.key,
     storyboards: [],
-    captionTracks: captions,
+    captionTracks: captions.map(track => ({ ...track, standalone: true })),
     translationLanguages: [],
     endScreen: [],
     isLive: false,

@@ -33,6 +33,7 @@ describe('settings search', () => {
       'captions-language',
       'captions-skip-languages',
     ]))
+    expect(searchSettings('bilingual')[0]?.id).toBe('captions-second-language')
     expect(searchSettings('skip automatic captions')[0]?.id).toBe('captions-skip-languages')
     expect(settingsSearchHref(captions[0]!)).toBe('/settings?section=subtitles&setting=captions-enabled')
 

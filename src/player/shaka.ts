@@ -1302,18 +1302,15 @@ export const startShakaPlayback = async ({
     const captionIds = new Map<string, number>()
     let captionChain: Promise<unknown> = Promise.resolve()
 
-    const applyCaption = async (trackId: string | undefined, translateTo?: string, withOriginal?: boolean) => {
-      if (destroyed) return
-      if (!trackId) {
-        activePlayer.setTextTrackVisibility(false)
-        return
-      }
+    let captionRevision = 0
+    const applyCaption = async (revision: number, trackId: string, translateTo?: string, withOriginal?: boolean) => {
+      if (destroyed || revision !== captionRevision) return
       const track = session.captionTracks.find((candidate) => candidate.id === trackId)
       if (!track) return
       const key = JSON.stringify([trackId, translateTo, !!withOriginal])
       if (!captionIds.has(key)) {
         const vtt = await api.captionCues(session.id, trackId, translateTo, withOriginal)
-        if (destroyed) return
+        if (destroyed || revision !== captionRevision) return
         const url = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }))
         captionUrls.push(url)
         const label = captionLabel(session.captionTracks, session.translationLanguages, { trackId, translateTo, withOriginal }) ?? track.label
@@ -1321,15 +1318,21 @@ export const startShakaPlayback = async ({
         if (destroyed) return
         captionIds.set(key, added.id)
       }
+      if (revision !== captionRevision) return
       const target = activePlayer.getTextTracks().find((candidate) => candidate.id === captionIds.get(key))
       if (!target) return
       activePlayer.selectTextTrack(target)
       activePlayer.setTextTrackVisibility(true)
     }
 
-    // serialized so two quick picks cannot race to decide which track ends up visible
-    const selectCaption = (trackId: string | undefined, translateTo?: string, withOriginal?: boolean) => {
-      const run = captionChain.then(() => applyCaption(trackId, translateTo, withOriginal))
+    // Shaka adds tracks in order, but hiding captions must never wait for the network.
+    const selectCaption = async (trackId: string | undefined, translateTo?: string, withOriginal?: boolean) => {
+      const revision = ++captionRevision
+      if (!trackId) {
+        if (!destroyed) activePlayer.setTextTrackVisibility(false)
+        return
+      }
+      const run = captionChain.then(() => applyCaption(revision, trackId, translateTo, withOriginal))
       captionChain = run.catch(() => {})
       return run
     }

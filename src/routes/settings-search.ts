@@ -181,6 +181,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ...group('subtitles', 'Languages', [
     ['captions-enabled', 'Always show captions', 'captions|subtitles|cc|closed captions|always show|auto captions|transcript'],
     ['captions-language', 'Preferred subtitle language', 'captions|subtitles|cc|closed captions|language|translate|auto translate|preferred language'],
+    ['captions-second-language', 'Second language', 'captions|subtitles|bilingual|dual subtitles|two languages|translation'],
     ['captions-skip-languages', 'Skip automatic captions for these languages', 'captions|subtitles|cc|automatic captions|skip language|exclude|spoken language|never show'],
     ['audio-language', 'Preferred audio language', 'audio track|language|voice|sound|dub|dubbed|dubbing|original'],
   ]),

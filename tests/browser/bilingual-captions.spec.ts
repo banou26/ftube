@@ -46,15 +46,28 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/watch?v=dockvid0001')
   await pause(page)
   await open(page)
-  await expect(page.getByRole('menuitem', { name: 'Second language' })).toHaveCount(0)
+})
+
+test('a pair can be selected from Off without closing and reopening Subtitles', async ({ page }) => {
+  await page.getByRole('menuitem', { name: /^Second language/ }).click()
+  await pick(page, 'Off')
+  await expect(lines(page)).toHaveCount(0)
+  await open(page)
+  await page.getByRole('menuitem', { name: /^Second language/ }).click()
+  await pick(page, 'French')
+  await expect(lines(page)).toHaveText(['Next stop', 'Prochain arrêt'])
+})
+
+const fromEnglish = async (page: Page) => {
   await pick(page, 'English')
   await expect(lines(page)).toHaveText(['Next stop'])
   await open(page)
   await pick(page, 'Second language')
   await expect(page.getByRole('menuitem', { name: 'English', exact: true })).toHaveCount(0)
-})
+}
 
 test('a bilingual track survives CC and reload, and can be removed without losing the source', async ({ page }) => {
+  await fromEnglish(page)
   await pick(page, 'French')
   const pair = ['Next stop', 'Prochain arrêt']
   await expect(lines(page)).toHaveText(pair)
@@ -80,8 +93,9 @@ test('a bilingual track survives CC and reload, and can be removed without losin
 })
 
 test('the original stays readable after a failed translation and a pair fits a narrow player', async ({ page }) => {
+  await fromEnglish(page)
   await pick(page, 'German')
-  await expect(page.getByText('Auto-translate is not available right now')).toBeVisible()
+  await expect(page.getByText('Second language unavailable. Try again later.')).toBeVisible()
   await expect(lines(page)).toHaveText(['Next stop'])
   await open(page)
   await pick(page, 'Second language')

@@ -320,6 +320,7 @@ describe('an Auto-translate of a caption track', () => {
       storyboards: [],
       captions: [
         { id: '.en', languageCode: 'en', label: 'English', auto: false, translatable: true, url: 'https://www.youtube.com/api/timedtext?v=video-1&lang=en&exp=xpe&signature=web' },
+        { id: '.es', languageCode: 'es', label: 'Spanish', auto: false, translatable: false, url: 'https://www.youtube.com/api/timedtext?v=video-1&lang=es' },
         { id: '.raw', languageCode: 'en', label: 'Raw', auto: false, translatable: false, url: 'https://www.youtube.com/api/timedtext?v=video-1&lang=en&signature=raw' },
       ],
       translations: [{ languageCode: 'fr', label: 'French' }],
@@ -344,6 +345,40 @@ describe('an Auto-translate of a caption track', () => {
     events: [{ tStartMs: 0, dDurationMs: 2_000, segs: [{ utf8 }] }],
   }))
 
+  it('pairs two published tracks without a translation request, even when neither can be translated', async () => {
+    const id = await open(untilCancelled)
+    vi.mocked(youtubeFetch).mockImplementation(async url => {
+      const params = new URL(urlOf(url)).searchParams
+      if (params.has('tlang')) return new Response('', { status: 429 })
+      return cue(params.get('lang') === 'es' ? 'Hola' : 'Hello')
+    })
+    expect((await call('captionCues', id, '.raw', 'es', true)).result).toContain('Hello\nHola')
+    expect((await call('captionCues', id, '.es')).result).toContain('Hola')
+    expect(youtubeFetch).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(youtubeFetch).mock.calls.every(([url]) => !new URL(urlOf(url)).searchParams.has('tlang'))).toBe(true)
+    expect(await call('captionCues', id, '.en', 'es')).toHaveProperty('error')
+  })
+
+  it('keeps the selected original when only another track in its language offers a translation', async () => {
+    const id = await open(untilCancelled)
+    vi.mocked(youtubeFetch)
+      .mockResolvedValueOnce(cue('A phrase'))
+      .mockResolvedValueOnce(cue('Une phrase'))
+    await call('captionCues', id, '.raw')
+    expect((await call('captionCues', id, '.raw', 'fr', true)).result).toContain('A phrase\nUne phrase')
+  })
+
+  it('reuses the translation already on screen when adding the source', async () => {
+    const id = await open(untilCancelled)
+    vi.mocked(youtubeFetch)
+      .mockResolvedValueOnce(cue('Bienvenue'))
+      .mockResolvedValueOnce(cue('Welcome'))
+      .mockImplementation(async () => new Response('', { status: 429 }))
+    expect((await call('captionCues', id, '.en', 'fr')).result).toContain('Bienvenue')
+    expect((await call('captionCues', id, '.en', 'fr', true)).result).toContain('Welcome\nBienvenue')
+    expect(youtubeFetch).toHaveBeenCalledTimes(2)
+  })
+
   it('uses the original already on screen and fetches only the translation for a pair', async () => {
     vi.mocked(youtubeFetch).mockResolvedValueOnce(cue('Welcome')).mockResolvedValueOnce(cue('Bienvenue'))
     const id = await open(untilCancelled)
@@ -362,6 +397,14 @@ describe('an Auto-translate of a caption track', () => {
     await call('captionCues', id, '.en')
     expect((await call('captionCues', id, '.en', 'fr', true)).result).toContain('Welcome\nBienvenue')
     expect(youtubeFetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps the wait requested by a busy caption service for the player', async () => {
+    const id = await open(untilCancelled)
+    vi.mocked(youtubeFetch).mockImplementation(async () => new Response('', { status: 429, headers: { 'Retry-After': '45' } }))
+    const { createDirectFrameApi } = await import('../../../src/frame/index')
+    await expect(createDirectFrameApi().captionCues(id, '.en', 'fr')).rejects.toMatchObject({ retryAfterMs: 45_000 })
+    expect(youtubeFetch).toHaveBeenCalledTimes(1)
   })
 
   it('never replaces a readable track with an empty translation', async () => {

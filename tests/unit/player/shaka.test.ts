@@ -229,6 +229,28 @@ describe('a Shaka player whose stream the frame refused', () => {
     vi.unstubAllGlobals()
   })
 
+  it('hides the current line immediately when turned off during a translation', async () => {
+    const { api, player, controller } = await start({
+      captionTracks: [{ id: '.en', label: 'English', languageCode: 'en', translatable: true, auto: false }],
+    })
+    const cues = Promise.withResolvers<string>()
+    const captionCues = vi.fn(() => cues.promise)
+    const visibility = vi.fn()
+    Object.assign(api, { captionCues })
+    Object.assign(player, {
+      setTextTrackVisibility: visibility, addTextTrackAsync: async () => ({ id: 1 }),
+      getTextTracks: () => [{ id: 1 }], selectTextTrack: vi.fn(),
+    })
+    const pending = controller.selectCaption('.en', 'fr', true)
+    await vi.waitFor(() => expect(captionCues).toHaveBeenCalledOnce())
+    const off = controller.selectCaption(undefined)
+    expect(visibility).toHaveBeenCalledWith(false)
+    cues.resolve('WEBVTT\n')
+    await Promise.all([pending, off])
+    expect(visibility).not.toHaveBeenCalledWith(true)
+    await controller.destroy()
+  })
+
   // Shaka takes the refusal for one variant's failure and moves to the next, which the frame refuses at once too
   it('ends on the first recoverable refusal and reports it once, for the shorts player and the hover preview as well', async () => {
     const { api, onError, player } = await start()

@@ -20,6 +20,8 @@ export const createCaptionSelection = (render: (next?: CaptionPick) => void) => 
   let current: CaptionPick | undefined
   let last: CaptionPick | undefined
   let revision = 0
+  let language: string | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
   let manual = false
   let writing = false
 
@@ -45,31 +47,43 @@ export const createCaptionSelection = (render: (next?: CaptionPick) => void) => 
     }
   }
 
-  const apply = (next: CaptionPick | undefined, origin: 'menu' | 'toggle' | 'automatic'): void => {
+  const apply = (next: CaptionPick | undefined, origin: 'menu' | 'toggle' | 'automatic', retried = false): void => {
     if (!source) return
+    clearTimeout(retry)
     const { selectCaption } = source
     const turn = ++revision
     const automatic = origin === 'automatic'
     if (!automatic) manual = true
     // A manual translation leaves the current track and preference intact until it succeeds.
-    if (automatic || !next?.translateTo) show(next)
+    if (automatic || !current || !next?.translateTo) show(next)
     if (!automatic && !next?.translateTo) save(next, origin === 'menu')
     void selectCaption(next?.trackId, next?.translateTo, next?.withOriginal).then(() => {
       if (revision !== turn || automatic || !next?.translateTo) return
       show(next)
       save(next, origin === 'menu')
-    }, () => {
+    }, (error: unknown) => {
       if (revision !== turn || !next) return
-      if (!automatic) showToast(next.translateTo ? 'Auto-translate is not available right now' : 'Subtitles are not available for this video right now')
-      if (!next.translateTo) return show()
-      if (origin === 'menu') return
-      // Opening a saved translation should still show the original when the translation is unavailable.
-      apply({ trackId: next.trackId }, 'automatic')
-      if (origin === 'toggle') save(next, false)
+      if (!next.translateTo) {
+        if (!automatic) showToast('Subtitles are not available for this video right now')
+        return show()
+      }
+      if (current === next) {
+        apply({ trackId: next.trackId }, 'automatic')
+        last = next
+        if (origin === 'toggle') save(next, false)
+      }
+      const delay = (error as { retryAfterMs?: number } | null)?.retryAfterMs
+      if (next.withOriginal && !retried && delay && delay <= 300_000) {
+        if (!automatic) showToast('Second language delayed. Trying again soon.')
+        retry = setTimeout(() => apply(next, origin, true), delay)
+      } else if (!automatic) {
+        showToast(next.withOriginal ? 'Second language unavailable. Try again later.' : 'Auto-translate is not available right now')
+      }
     })
   }
 
   const clear = () => {
+    clearTimeout(retry)
     revision++
     source = undefined
     manual = false
@@ -78,8 +92,9 @@ export const createCaptionSelection = (render: (next?: CaptionPick) => void) => 
   }
   return {
     clear,
-    start (player: Source, wanted: CaptionPick | undefined, isolateSettings = false) {
+    start (player: Source, wanted: CaptionPick | undefined, isolateSettings = false, videoLanguage?: string) {
       clear()
+      language = videoLanguage
       source = player
       isolated = isolateSettings
       if (wanted) apply(wanted, 'automatic')
@@ -97,7 +112,7 @@ export const createCaptionSelection = (render: (next?: CaptionPick) => void) => 
       if (current) return apply(undefined, 'toggle')
       const settings = isolated ? undefined : getSettings()
       const next = captionToTurnOn(source.captionTracks, source.translationLanguages, last,
-        settings?.captionsLanguage, navigator.language, settings?.captionsSecondLanguage)
+        settings?.captionsLanguage, navigator.language, settings?.captionsSecondLanguage, language)
       if (next) apply(next, 'toggle')
     },
   }

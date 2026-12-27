@@ -1460,6 +1460,7 @@ const VideoPlayer = (
       setCaptionTracks(controller.captionTracks)
       setTranslationLanguages(controller.translationLanguages)
       let wanted: CaptionPick | undefined
+      let videoLanguage: string | undefined
       if (latestEmbed?.ccLoadPolicy === 0) {
         wanted = undefined
       } else if (latestEmbed?.ccLoadPolicy === 1) {
@@ -1470,10 +1471,10 @@ const VideoPlayer = (
         wanted = undefined
       } else {
         const current = getSettings()
-        const videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks, current.audioLanguage)
+        videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks, current.audioLanguage)
         wanted = startingCaption(controller.captionTracks, controller.translationLanguages, current, navigator.language, videoLanguage)
       }
-      captions.start(controller, wanted, latestEmbed?.isolateSettings)
+      captions.start(controller, wanted, latestEmbed?.isolateSettings, videoLanguage)
       latestEmbed?.onControllerReady?.({
         player: controller.player,
         heights: controller.heights,

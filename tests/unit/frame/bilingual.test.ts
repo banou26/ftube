@@ -63,8 +63,31 @@ describe('a second subtitle language', () => {
     expect(startingCaption(tracks, translations, { ...choice, captionsEnabled: false }, 'fr')).toBeUndefined()
   })
 
+  it('uses the spoken language when the previous original is missing, even with an authored second track', () => {
+    const korean = { ...tracks[0]!, id: 'a.ko', languageCode: 'ko', auto: true }
+    const available = [tracks[1]!, korean]
+    const pick = { trackId: 'a.ko', translateTo: 'en', withOriginal: true }
+    expect(startingCaption(available, translations, choice, 'en', 'ko')).toEqual(pick)
+    expect(startingCaption(available, translations, { ...choice, captionsLanguage: undefined }, 'en', 'ko')).toEqual(pick)
+    expect(captionToTurnOn(available, translations, undefined, 'ja', 'en', 'en', 'ko')).toEqual(pick)
+  })
+
+  it('uses a translatable version of the same original when needed', () => {
+    const plain = { ...tracks[0]!, translatable: false }
+    const auto = { ...tracks[0]!, id: 'a.ja', auto: true }
+    expect(startingCaption([plain, auto], translations, choice, 'en')).toEqual({ trackId: '.ja', translateTo: 'en', withOriginal: true })
+  })
+
+  it('restores and names a pair of published tracks without Auto-translate', () => {
+    const published = tracks.map(track => ({ ...track, translatable: false }))
+    const pair = { trackId: '.ja', translateTo: 'en', withOriginal: true }
+    expect(startingCaption(published, [], choice, 'en')).toEqual(pair)
+    expect(captionToTurnOn(published, [], pair, undefined, 'en')).toEqual(pair)
+    expect(captionLabel(published, [], pair)).toBe('Japanese + English')
+  })
+
   it('falls back to the source when translation is unavailable or would duplicate it', () => {
-    expect(startingCaption(tracks, [], choice, 'en')).toEqual({ trackId: '.ja' })
+    expect(startingCaption([tracks[0]!], [], choice, 'en')).toEqual({ trackId: '.ja' })
     expect(startingCaption([tracks[1]!], translations, choice, 'en')).toEqual({ trackId: '.en' })
     expect(startingCaption([{ ...tracks[0]!, translatable: false }], translations, choice, 'ja')).toEqual({ trackId: '.ja' })
   })

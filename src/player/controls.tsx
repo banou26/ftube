@@ -23,7 +23,7 @@ import type { TheaterMode } from './theater'
 import type { PlayerState } from './use-player-state'
 
 import { formatClockSeconds } from '../downloads/trim'
-import { CaptionLanguages, type TranslationPanel, translationTitle } from './caption-languages'
+import { CaptionLanguages, captionMenu, type TranslationPanel, translationTitle } from './caption-languages'
 import { captionControlCopy, captionLabel } from '../frame/captions'
 import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
 
@@ -2290,9 +2290,7 @@ export const PlayerControls = (
   const activeAudioTrack = audioTracks.find((track) => track.id === audioTrackId)
   const activeLayout = audioLayouts.find(layout => layout.channels === audioChannelCount)
   const hasAudioLayouts = Boolean(activeLayout && onAudioChannelCount && audioLayouts.some(layout => layout.channels !== audioChannelCount))
-  const activeTrack = caption && captionTracks.find((track) => track.id === caption.trackId)
   const activeCaptionLabel = captionLabel(captionTracks, translationLanguages, caption)
-  const canTranslate = Boolean(activeTrack?.translatable && translationLanguages.length > 0)
   const playingHeight = state.videoHeight && state.videoHeight > 0 ? state.videoHeight : video.videoHeight
   const playingWidth = state.videoWidth && state.videoWidth > 0 ? state.videoWidth : video.videoWidth
   const optionByHeight = qualityOptions ? new Map(qualityOptions.map(option => [option.height, option])) : undefined
@@ -2734,6 +2732,9 @@ export const PlayerControls = (
         body: <SpeedPicker rate={rate} maxRate={maxRate} onRate={onRate} />,
       }
     }
+    const { track, pairs = [], canTranslate } = menu === 'captions' || menu === 'caption-second' || menu === 'caption-translate'
+      ? captionMenu(captionTracks, translationLanguages, caption, persist ? settings.captionsLanguage : undefined, activeAudioTrack?.language)
+      : {}
     if (menu === 'captions') {
       return {
         label: 'Subtitles',
@@ -2749,6 +2750,9 @@ export const PlayerControls = (
             >
               Off
             </MenuItem>
+            {pairs.length > 0 && (
+              <MenuItem detail={caption ? undefined : track?.label} onSelect={() => setMenu('caption-second')}>Second language</MenuItem>
+            )}
             {captionTracks.map(track => (
               <MenuItem
                 key={track.id}
@@ -2762,12 +2766,7 @@ export const PlayerControls = (
                 {track.label}
               </MenuItem>
             ))}
-            {canTranslate && (
-              <>
-                <MenuItem onSelect={() => setMenu('caption-second')}>Second language</MenuItem>
-                <MenuItem onSelect={() => setMenu('caption-translate')}>Auto-translate</MenuItem>
-              </>
-            )}
+            {canTranslate && <MenuItem onSelect={() => setMenu('caption-translate')}>Auto-translate</MenuItem>}
             {caption?.translateTo && activeCaptionLabel
               ? <MenuItem icon={Check} onSelect={finishSelection}>{activeCaptionLabel}</MenuItem>
               : undefined}
@@ -2776,14 +2775,14 @@ export const PlayerControls = (
         ),
       }
     }
-    if ((menu === 'caption-translate' || menu === 'caption-second') && caption && activeTrack) {
+    if ((menu === 'caption-translate' || menu === 'caption-second') && track) {
       return {
         label: translationTitle(menu),
         onBack: () => setMenu('captions'),
         desktopBackRow: true,
         body: (
-          <CaptionLanguages panel={menu} track={activeTrack} caption={caption} languages={translationLanguages}
-            choose={(next: CaptionPick) => { onCaption(next); finishSelection() }} />
+          <CaptionLanguages panel={menu} track={track} caption={caption} languages={menu === 'caption-second' ? pairs : translationLanguages}
+            choose={(next?: CaptionPick) => { onCaption(next); finishSelection() }} />
         ),
       }
     }
