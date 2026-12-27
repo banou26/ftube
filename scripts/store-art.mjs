@@ -9,7 +9,7 @@ import { extname, join, resolve } from 'node:path'
 import { chromium } from 'playwright'
 
 import { buildAppIconSvg } from '../src/theme/app-icon.ts'
-import { BRAND_BLACK } from '../src/theme/palette.ts'
+import { BRAND_BLACK, BRAND_YELLOW } from '../src/theme/palette.ts'
 import { hideFrames } from '../tests/browser/hide-frames.ts'
 
 const ROOT = resolve(import.meta.dirname, '..')
@@ -102,8 +102,7 @@ const buildIco = (entries) => {
   return Buffer.concat([header, dir, ...entries.map((entry) => entry.data)])
 }
 
-// both pictures: the icon on the brand's black, with the name under it where `name` is set
-const brandArtHtml = ({ iconAt, name = '' }) => `<!doctype html>
+const brandArtHtml = ({ iconAt, cover = false }) => `<!doctype html>
 <meta charset="utf-8">
 <style>
   @font-face {
@@ -126,9 +125,17 @@ const brandArtHtml = ({ iconAt, name = '' }) => `<!doctype html>
     width: 220px;
     margin-top: calc(${iconAt} - 110px);
   }
+  div { text-align: center; }
+  small {
+    display: block;
+    margin-top: 22px;
+    color: color-mix(in srgb, ${BRAND_YELLOW} 48%, white);
+    font: 500 40px/1.2 'Roboto';
+    letter-spacing: normal;
+  }
 </style>
 ${buildAppIconSvg('default', undefined, 'dark')}
-${name}`
+${cover ? '<div>FTube<small>YouTube, your way</small></div>' : ''}`
 
 const generateIcons = async (browser) => {
   mkdirSync(ICONS_DIR, { recursive: true })
@@ -161,7 +168,7 @@ const generateBrandArt = async (browser, work) => {
   mkdirSync(STORE_DIR, { recursive: true })
   for (const [name, width, height, html] of [
     ['background', 2560, 826, brandArtHtml({ iconAt: '38vh' })],
-    ['cover', 600, 900, brandArtHtml({ iconAt: '42vh', name: 'FTube' })],
+    ['cover', 600, 900, brandArtHtml({ iconAt: '39vh', cover: true })],
   ]) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
     await page.setContent(html, { waitUntil: 'load' })
