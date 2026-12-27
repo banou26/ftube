@@ -16,11 +16,10 @@ import {
   readDownloadFormatPreference,
   writeDownloadFormatPreference,
 } from '../downloads/format-selection'
-import { closeDownloadDialog, formatBytes, pickDefaultAudioForVideo, startVideoDownload, useDownloadDialogTarget } from '../downloads/store'
+import { closeDownloadDialog, DOWNLOAD_INTERRUPTED, downloadError, formatBytes, pickDefaultAudioForVideo, startVideoDownload, useDownloadDialogTarget } from '../downloads/store'
 import { estimateTrimmedBytes, formatClipLabel, formatTimestamp, isFullRange } from '../downloads/trim'
 import { startEngine } from '../engine/client'
 import { audioTracksOf, pickAudioFormat } from '../frame/formats'
-import { playbackRefusal } from '../frame/protocol'
 import { qualityTierHeight } from '../frame/quality-tier'
 import { canKeep } from '../offline/files'
 import { keepVideo } from '../offline/keep'
@@ -357,8 +356,8 @@ export const DownloadDialog = (
         if (result.videoFormats.length === 0 && result.audioFormats.length > 0) setMode('audio')
       } catch (err) {
         if (!active) return
-        const message = playbackRefusal(err)?.title ?? (err instanceof Error ? err.message.replace(/^youtube:\s*/i, '') : String(err))
-        setError(message)
+        const message = downloadError(err)
+        setError(message === DOWNLOAD_INTERRUPTED ? 'Could not load formats.' : `Could not load formats: ${message}`)
       } finally {
         if (active) setLoading(false)
       }
@@ -480,7 +479,7 @@ export const DownloadDialog = (
           : error
           ? (
             <div className='state'>
-              <div>Could not load formats: {error}</div>
+              <div>{error}</div>
               <button type='button' className='retry' onClick={() => setReloadNonce((n) => n + 1)}>
                 <RefreshCw size={14} strokeWidth={1.75} />
                 Retry

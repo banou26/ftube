@@ -148,6 +148,74 @@ describe('wrapDirectFrameApi timeouts across background suspension', () => {
     expect(onFatal).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['formats', 'starting', 'polling', 'writing'] as const)('a stalled player leaves a download alone while %s', async phase => {
+    const onFatal = vi.fn()
+    const resume = Promise.withResolvers<void>()
+    const cancelSegment = vi.fn(async () => {})
+    const raw = {
+      requestSegment: () => new Promise(() => {}),
+      cancelSegment,
+      downloadFormats: async () => { await resume.promise; return { videoId: 'file' } },
+      startDownload: async () => {
+        if (phase === 'starting') await resume.promise
+        return { downloadId: 'file' }
+      },
+      pollDownload: async () => { await resume.promise; return { done: true, loadedBytes: 42 } },
+    } as unknown as FrameApi
+    const { api } = wrapDirectFrameApi(raw, onFatal)
+    const segment = { sessionId: 'playing', requestId: 'piece' } as Parameters<FrameApi['requestSegment']>[0]
+    const failed = expect(api.requestSegment(segment)).rejects.toThrow(/requestSegment timed out/)
+    await vi.advanceTimersByTimeAsync(19_000)
+    const save = async () => {
+      if (phase === 'formats') await api.downloadFormats('file')
+      const { downloadId } = await api.startDownload({ videoId: 'file', mode: 'audio', audioKey: 'audio' })
+      if (phase === 'writing') await resume.promise
+      return api.pollDownload(downloadId)
+    }
+    const saved = save().catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await failed
+    resume.resolve()
+    expect(await saved).toMatchObject({ done: true, loadedBytes: 42 })
+    expect(onFatal).not.toHaveBeenCalled()
+    expect(cancelSegment).toHaveBeenCalledWith('playing', 'piece', true)
+
+    // Once the last transfer ends a stalled player can replace the engine again.
+    const alone = expect(api.requestSegment(segment)).rejects.toThrow(/requestSegment timed out/)
+    await vi.advanceTimersByTimeAsync(20_000)
+    await alone
+    expect(onFatal).toHaveBeenCalledOnce()
+  })
+
+  it.each(['cancel', 'failure'])('tracks concurrent downloads through a final poll and a separate %s', async outcome => {
+    const onFatal = vi.fn()
+    const raw = {
+      requestSegment: () => new Promise(() => {}),
+      cancelSegment: async () => {},
+      startDownload: async ({ videoId }: { videoId: string }) => ({ downloadId: videoId }),
+      pollDownload: async (id: string) => {
+        if (id === 'b' && outcome === 'failure') throw new Error('Download failed')
+        return { done: id === 'a' }
+      },
+      cancelDownload: async () => {},
+    } as unknown as FrameApi
+    const { api } = wrapDirectFrameApi(raw, onFatal)
+    for (const videoId of ['a', 'b']) await api.startDownload({ videoId, mode: 'audio', audioKey: 'audio' })
+    await api.pollDownload('a')
+    if (outcome === 'cancel') await api.pollDownload('b')
+    const stall = async () => {
+      const error = expect(api.requestSegment({} as never)).rejects.toThrow(/requestSegment timed out/)
+      await vi.advanceTimersByTimeAsync(20_000)
+      await error
+    }
+    await stall()
+    expect(onFatal).not.toHaveBeenCalled()
+    if (outcome === 'cancel') await api.cancelDownload('b')
+    else await expect(api.pollDownload('b')).rejects.toThrow('Download failed')
+    await stall()
+    expect(onFatal).toHaveBeenCalledOnce()
+  })
+
   it('leaves the engine as it is over a line that is gone: a piece goes back to the player, and the rest waits on', async () => {
     const onFatal = vi.fn()
     const rawApi = { requestSegment: () => new Promise(() => {}), watch: () => new Promise(() => {}) } as unknown as FrameApi

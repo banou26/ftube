@@ -1,4 +1,4 @@
-import type { FrameApi, FrameMethod, PlaybackSession, SegmentRequest } from '../frame/protocol'
+import type { DownloadPollResult, FrameApi, FrameMethod, PlaybackSession, SegmentRequest, StartDownloadResult } from '../frame/protocol'
 
 import { FRAME_METHODS } from '../frame/protocol'
 import { onlyReloadHelps } from '../warm-code'
@@ -29,6 +29,7 @@ const isTransientLoadError = (message: string) =>
 
 type PendingCall = {
   method: FrameMethod
+  segment?: SegmentRequest
   startedAt: number
   timeout?: ReturnType<typeof setTimeout>
   reject(reason?: unknown): void
@@ -42,6 +43,10 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
   let requestId = 0
   let closed = false
   const pending = new Map<number, PendingCall>()
+  // A transfer still needs this engine between polls, for example while the last bytes are written to disk.
+  const downloads = new Set<string>()
+  const downloading = () => downloads.size > 0 || [...pending.values()].some(({ method }) =>
+    method === 'downloadFormats' || method === 'startDownload' || method === 'pollDownload')
   const close = (error: Error) => {
     if (closed) return
     closed = true
@@ -50,6 +55,7 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
       request.reject(error)
     }
     pending.clear()
+    downloads.clear()
   }
   const fail = (error: Error) => {
     close(error)
@@ -88,6 +94,14 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
       }
       const error = new Error(`yt-client: ${request.method} timed out after ${timeoutMs / 1_000}s of inactivity`)
       document.documentElement.dataset.playbackRecovery = error.message
+      // Shaka restarts this player on a terminal segment error. Resetting the whole engine would cancel every save.
+      if (request.segment && downloading()) {
+        pending.delete(id)
+        request.reject(error)
+        const { sessionId, requestId } = request.segment
+        void rawApi.cancelSegment(sessionId, requestId, true).catch(() => {})
+        return
+      }
       fail(error)
     }, timeoutMs)
     request.timeout = timer
@@ -103,18 +117,19 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
     document.documentElement.dataset.frameRequest = method
     document.documentElement.dataset.frameRequestId = String(id)
     document.documentElement.dataset.frameRequestStartedAt = String(Math.round(startedAt))
-    const request: PendingCall = { method, startedAt, reject }
+    const segment = method === 'requestSegment' ? args[0] as SegmentRequest : undefined
+    const request: PendingCall = { method, segment, startedAt, reject }
     pending.set(id, request)
     armTimeout(id, request)
     const onProgress = (phase: string) => {
       if (closed || !pending.has(id)) return
       document.documentElement.dataset.frameProgress = phase
       if (phase === 'headers') noteFkn()
-      if (phase === 'body') noteFkn((args[0] as SegmentRequest).sessionId)
+      if (phase === 'body') noteFkn(segment?.sessionId)
       armTimeout(id, request)
     }
-    const run = method === 'requestSegment'
-      ? rawApi.requestSegment(args[0] as SegmentRequest, onProgress)
+    const run = segment
+      ? rawApi.requestSegment(segment, onProgress)
       : (rawApi[method] as (...params: unknown[]) => Promise<unknown>)(...args)
     // YouTube can well answer where not one piece of the video would come, so its answer alone tells nothing
     const needsLine = method === 'openPlayback' || method === 'requestSegment'
@@ -122,6 +137,10 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
       (result) => {
         if (closed || !pending.delete(id)) return
         clearTimeout(request.timeout)
+        if (method === 'startDownload') downloads.add((result as StartDownloadResult).downloadId)
+        if (method === 'cancelDownload' || (method === 'pollDownload' && (result as DownloadPollResult).done)) {
+          downloads.delete(args[0] as string)
+        }
         document.documentElement.dataset.frameResponse = 'done'
         document.documentElement.dataset.frameResponseMs = String(Math.round(performance.now() - startedAt))
         resolve(result)
@@ -129,6 +148,7 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
       (error: unknown) => {
         if (closed || !pending.delete(id)) return
         clearTimeout(request.timeout)
+        if (method === 'pollDownload' || method === 'cancelDownload') downloads.delete(args[0] as string)
         document.documentElement.dataset.frameResponse = 'error'
         document.documentElement.dataset.frameResponseMs = String(Math.round(performance.now() - startedAt))
         reject(error instanceof Error ? error : new Error(String(error)))

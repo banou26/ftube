@@ -88,6 +88,34 @@ describe('download formatting and filename helpers', () => {
 })
 
 describe('download store history and flow', () => {
+  it.each([
+    'yt-client: requestSegment timed out after 20s of inactivity',
+    'yt-client: startDownload timed out after 90s of inactivity',
+    'yt-client: frame API is closed',
+    'yt-client: engine reset',
+  ])('keeps an interrupted save actionable in the tray and history: %s', async error => {
+    const { startVideoDownload, getDownloads, readDownloadHistory } = await loadStore()
+    let saved = ''
+    vi.stubGlobal('localStorage', { getItem: () => saved || null, setItem: (_key: string, value: string) => { saved = value } })
+    const notify = vi.fn()
+    const saveFile = vi.fn()
+    const result = await startVideoDownload({
+      target: { videoId: 'file', title: 'Example' },
+      mode: 'audio', audioKey: 'audio', qualityLabel: 'Audio', container: 'webm',
+    }, {
+      engine: async () => { throw new Error(error) }, notify, saveFile,
+    })
+    const failure = { status: 'failed', error: 'Download interrupted. Try again.' }
+    expect(result).toMatchObject(failure)
+    expect(getDownloads()[0]).toMatchObject(failure)
+    expect(readDownloadHistory()[0]).toMatchObject(failure)
+    // Older versions already stored the engine message.
+    saved = saved.replace(failure.error, error)
+    expect(readDownloadHistory()[0]).toMatchObject(failure)
+    expect(notify).toHaveBeenCalledWith(failure.error)
+    expect(saveFile).not.toHaveBeenCalled()
+  })
+
   it('round-trips completed items in storage while stripping blob URLs', async () => {
     const { DOWNLOADS_STORAGE_KEY, readDownloadHistory, writeDownloadHistory } = await loadStore()
     const map = new Map<string, string>()

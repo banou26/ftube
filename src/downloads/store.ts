@@ -58,6 +58,13 @@ export type StartVideoDownloadInput = {
 }
 
 export const DOWNLOADS_STORAGE_KEY = 'yt-client:downloads'
+export const DOWNLOAD_INTERRUPTED = 'Download interrupted. Try again.'
+
+export const downloadError = (error: unknown): string => {
+  const message = playbackRefusal(error)?.title ?? (error instanceof Error ? error.message : String(error))
+  if (/^(yt-client:|youtube: unknown download session )/.test(message)) return DOWNLOAD_INTERRUPTED
+  return message.replace(/^youtube:\s*/i, '')
+}
 
 const MAX_HISTORY = 100
 const FINAL_STATUSES = new Set<DownloadItem['status']>(['completed', 'failed', 'cancelled'])
@@ -131,7 +138,10 @@ const readHistory = (storage: StorageLike | undefined = defaultStorage()): Downl
           && FINAL_STATUSES.has(candidate.status as DownloadItem['status'])
       })
       .slice(0, MAX_HISTORY)
-      .map((entry) => ({ ...entry, blobUrl: undefined, saveState: undefined }))
+      .map((entry) => ({
+        ...entry, blobUrl: undefined, saveState: undefined,
+        ...(entry.error && { error: downloadError(entry.error) }),
+      }))
   } catch {
     return undefined
   }
@@ -541,9 +551,9 @@ export const trackDownload = async (
   } catch (error) {
     // stored as cancelled when it was, and another tab may have removed it since
     if (signal.aborted) return items.find((entry) => entry.id === id) ?? { ...initial, status: 'cancelled' }
-    const message = playbackRefusal(error)?.title ?? (error instanceof Error ? error.message.replace(/^youtube:\s*/i, '') : String(error))
+    const message = downloadError(error)
     updateItem(id, { status: 'failed', error: message }, true)
-    notify(`${initial.kept === 'FKN' ? 'Upload' : 'Download'} failed: ${message}`)
+    notify(message === DOWNLOAD_INTERRUPTED ? message : `${initial.kept === 'FKN' ? 'Upload' : 'Download'} failed: ${message}`)
     return items.find((entry) => entry.id === id) ?? { ...initial, status: 'failed', error: message }
   } finally {
     cancels.delete(id)

@@ -200,6 +200,42 @@ madeUp('says in words why a video that YouTube refuses has nothing to download',
   await expect(page.getByRole('dialog', { name: 'Download' }).locator('.state')).toHaveText('Could not load formats: Private videoRetry')
 })
 
+madeUp('an interrupted save offers another try without showing an engine error', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installEngineHook(page, formats => {
+    let first = true
+    return {
+      call: ({ method, args, next }) => {
+        if (method === 'downloadFormats') {
+          if (!first) return { ...formats, videoId: args[0] }
+          first = false
+          throw new Error('yt-client: downloadFormats timed out after 90s of inactivity')
+        }
+        if (method === 'startDownload') return { downloadId: 'test', container: 'mp4', mimeType: 'video/mp4' }
+        if (method === 'pollDownload') throw new Error('yt-client: requestSegment timed out after 20s of inactivity')
+        if (method === 'cancelDownload') return
+        return next(...args)
+      },
+    }
+  }, FORMATS)
+  await page.goto('/watch?v=dockvid0001')
+  await page.getByRole('button', { name: 'Download', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Download', exact: true })
+  await expect(dialog.locator('.state > div')).toHaveText('Could not load formats.')
+  await dialog.getByRole('button', { name: 'Retry' }).click()
+  await dialog.getByRole('button', { name: 'Download', exact: true }).click()
+  const tray = page.getByRole('dialog', { name: 'Downloads', exact: true })
+  const message = 'Download interrupted. Try again.'
+  await expect(tray.locator('.error-text')).toHaveText(message)
+  await expect(page.locator('.toast')).toContainText(message)
+  await tray.getByRole('button', { name: 'Download again' }).click()
+  await expect(dialog.getByLabel('Video quality')).toBeVisible()
+  await page.goto('/downloads')
+  await expect(page.locator('main .error-text')).toHaveText(message)
+  await expect(page.locator('main')).not.toContainText('yt-client:')
+})
+
 madeUp('crops video and audio downloads at the selected timestamps', async ({ page }) => {
   // Give the worker the complete six-second tracks. Only the app can trim them to the requested ranges.
   const sample = (name: string) => readFileSync(`tests/unit/fixtures/sample-av-fmp4-${name}`).toString('base64')
