@@ -280,7 +280,7 @@ describe('runSabrDownload unified VOD loop', () => {
   const audioPart = (writer: UmpWriter, n: number) => {
     writer.write(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
       headerId: n, itag: 140, formatId: audioId, isInitSeg: !n, sequenceNumber: n,
-      startMs: n === 2 ? '3000' : '0', durationMs: n ? '3000' : '0', contentLength: '1',
+      startMs: String(Math.max(0, n - 1) * 3_000), durationMs: n ? '3000' : '0', contentLength: '1',
     }).finish())
     writer.write(UMPPartId.MEDIA, prependHeaderId(n, Uint8Array.of(n)))
     writer.write(UMPPartId.MEDIA_END, Uint8Array.of(n))
@@ -290,19 +290,30 @@ describe('runSabrDownload unified VOD loop', () => {
     const parts = (...numbers: number[]) => writeUmpResponse(writer => {
       for (const n of numbers) audioPart(writer, n)
     })
-    const run = (fetch: Parameters<typeof runSabrDownload>[0]['fetch'], controller = new AbortController()) => {
+    const run = (fetch: Parameters<typeof runSabrDownload>[0]['fetch'], controller = new AbortController(), effectiveDurationMs = 6_000) => {
       const chunks: number[] = []
       const settled = vi.fn()
       void runSabrDownload({
         streamingUrl: 'https://example.invalid/file', ustreamerConfig: 'YQ==', clientInfo: {},
         audioFormat: audioFormat as never, fallbackVideoFormat: audioFormat as never,
-        mode: 'audio', effectiveDurationMs: 6_000, signal: controller.signal, fetch,
+        mode: 'audio', effectiveDurationMs, signal: controller.signal, fetch,
         refreshPoToken: async () => undefined, onChunk: (_, data) => chunks.push(...data),
       }).then(() => settled('done'), error => settled(error))
       return { chunks, settled }
     }
-    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
-    afterEach(() => { vi.useRealTimers() })
+    // what FTube asks its own address to learn whether there is a line at all
+    const askLine = vi.fn(async () => new Response(null))
+    // The page remembers when something last came over the line, so each test begins an hour after the one before.
+    let now = Date.now()
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: now += 3_600_000 })
+      askLine.mockReset().mockImplementation(async () => new Response(null))
+      vi.stubGlobal('fetch', askLine)
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
 
     it('retries once if no headers arrive and fails if the second request also stalls', async () => {
       const calls: RequestInit[] = []
@@ -422,6 +433,141 @@ describe('runSabrDownload unified VOD loop', () => {
       await vi.advanceTimersByTimeAsync(30_000)
       expect(fetch).toHaveBeenCalledTimes(2)
       expect(settled).toHaveBeenCalledExactlyOnceWith(new Error('YouTube declined this download. Try again later.'))
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it.each(['falls silent', 'breaks'])('waits out a line that is gone for five minutes when the connection %s, and then goes on with the file', async how => {
+      let gone = false
+      askLine.mockImplementation(async () => {
+        if (gone) throw new TypeError('Failed to fetch')
+        return new Response(null)
+      })
+      const calls: Uint8Array[] = []
+      const { settled, chunks } = run(async (_, init) => {
+        calls.push(init.body)
+        if (calls.length > 1) return parts(2)
+        const data = new Uint8Array(await parts(0, 1).arrayBuffer())
+        return new Response(new ReadableStream({
+          start(stream) {
+            stream.enqueue(data)
+            setTimeout(() => {
+              gone = true
+              if (how === 'breaks') stream.error(new Error('Request failed with error code 56'))
+            }, 1_000)
+          },
+        }))
+      })
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(settled).not.toHaveBeenCalled()
+      // nothing is asked of YouTube over a line that is gone
+      expect(calls).toHaveLength(1)
+      gone = false
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(settled).toHaveBeenCalledExactlyOnceWith('done')
+      expect(chunks).toEqual([0, 1, 2])
+      expect(VideoPlaybackAbrRequest.decode(calls[1]!).bufferedRanges).toMatchObject([{ startSegmentIndex: 1, endSegmentIndex: 1 }])
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('ends at once when it is cancelled while the line is gone', async () => {
+      const controller = new AbortController()
+      askLine.mockImplementation(async () => { throw new TypeError('Failed to fetch') })
+      const fetch = vi.fn(async () => { throw new Error('Request failed with error code 56') })
+      const { settled } = run(fetch, controller)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(settled).not.toHaveBeenCalled()
+      controller.abort()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(settled).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(fetch).toHaveBeenCalledOnce()
+    })
+
+    it('gives a response one more interval when the device slept through its deadline', async () => {
+      const fetch = vi.fn(async () => {
+        const data = new Uint8Array(await parts(0, 1, 2).arrayBuffer())
+        let timer: ReturnType<typeof setTimeout>
+        return new Response(new ReadableStream({
+          start(stream) {
+            timer = setTimeout(() => {
+              stream.enqueue(data)
+              stream.close()
+            }, 35_000)
+          },
+          cancel() { clearTimeout(timer) },
+        }))
+      })
+      const { settled, chunks } = run(fetch)
+      await vi.advanceTimersByTimeAsync(1)
+      vi.setSystemTime(Date.now() + 120_000)
+      await vi.advanceTimersByTimeAsync(36_000)
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(settled).toHaveBeenCalledExactlyOnceWith('done')
+      expect(chunks).toEqual([0, 1, 2])
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('cancels without waiting for a pending connection check', async () => {
+      const controller = new AbortController()
+      askLine.mockImplementation(async () => new Promise<Response>(() => {}))
+      const fetch = vi.fn(async () => { throw new TypeError('Connection lost') })
+      const { settled } = run(fetch, controller)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(askLine).toHaveBeenCalledOnce()
+      controller.abort()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(settled).toHaveBeenCalledOnce()
+      expect(fetch).toHaveBeenCalledOnce()
+    })
+
+    it('bounds failed requests after the connection is back', async () => {
+      askLine.mockRejectedValueOnce(new TypeError('Offline'))
+      const fetch = vi.fn(async () => { throw new TypeError('Connection lost') })
+      const { settled } = run(fetch)
+      await vi.advanceTimersByTimeAsync(6_000)
+      expect(fetch).toHaveBeenCalledTimes(3)
+      expect(settled).toHaveBeenCalledExactlyOnceWith(new Error('Download interrupted. Try again.'))
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('goes on after a connection that broke, and says so in plain words when nothing new comes twice', async () => {
+      const broken = (...numbers: number[]) => async () => {
+        const data = new Uint8Array(await parts(...numbers).arrayBuffer())
+        let sent = false
+        return new Response(new ReadableStream({
+          pull(stream) {
+            if (sent) return stream.error(new Error('Request failed with error code 56'))
+            sent = true
+            stream.enqueue(data)
+          },
+        }))
+      }
+      const fetch = vi.fn<Parameters<typeof runSabrDownload>[0]['fetch']>()
+        .mockImplementationOnce(broken(0, 1))
+        .mockImplementationOnce(async () => parts(2))
+      const { settled, chunks } = run(fetch)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(settled).toHaveBeenCalledExactlyOnceWith('done')
+      expect(chunks).toEqual([0, 1, 2])
+
+      const again = run(broken(0, 1))
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(again.settled).toHaveBeenCalledExactlyOnceWith(new Error('Download interrupted. Try again.'))
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('tries again each time the file got further, so stalls far apart do not end a long one', async () => {
+      const fetch = vi.fn(async () => {
+        const n = fetch.mock.calls.length
+        const data = new Uint8Array(await (n === 1 ? parts(0, 1) : parts(n)).arrayBuffer())
+        return new Response(new ReadableStream({ start(stream) { stream.enqueue(data) } }))
+      })
+      const { settled, chunks } = run(fetch, undefined, 12_000)
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(settled).toHaveBeenCalledExactlyOnceWith('done')
+      expect(chunks).toEqual([0, 1, 2, 3, 4])
+      expect(fetch).toHaveBeenCalledTimes(4)
       expect(vi.getTimerCount()).toBe(0)
     })
 

@@ -18,13 +18,15 @@ import {
 import { base64ToU8, EnabledTrackTypes, FormatKeyUtils, MAX_INT32_VALUE } from 'googlevideo/utils'
 
 import { DOWNLOAD_INTERRUPTED, MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_ERROR } from '../downloads/bytes'
+import { lineAnswers } from '../engine/line'
 import { applyClientAbrDefaults, createUmpFramer, createUmpSegmentCollector, raceAbort, wait } from './sabr'
 
 const RANGE_PREROLL_MS = 5_000
 const RANGE_TAIL_PAD_MS = 500
 const MAX_EMPTY_ROUNDS = 6
 const DOWNLOAD_IDLE_MS = 30_000
-const STALLED = new Error(DOWNLOAD_INTERRUPTED)
+const LINE_GONE_WAIT_MS = 1_000
+const CUT_OFF = new Error(DOWNLOAD_INTERRUPTED)
 
 type ProtoFormatId = {
   itag?: number
@@ -167,11 +169,24 @@ export type RunSabrDownloadOptions = {
 async function* downloadBytes({ fetch, signal }: RunSabrDownloadOptions, url: URL, body: Uint8Array<ArrayBuffer>) {
   const idle = new AbortController()
   const reading = AbortSignal.any([signal, idle.signal])
-  const expire = () => idle.abort(STALLED)
-  let timer = setTimeout(expire, DOWNLOAD_IDLE_MS)
+  const expire = () => idle.abort()
+  const arm = () => {
+    const started = Date.now()
+    return setTimeout(() => {
+      // A late timer can be the first callback after sleep. Allow one interval for queued data to arrive.
+      if (Date.now() - started > DOWNLOAD_IDLE_MS + 15_000) timer = setTimeout(expire, DOWNLOAD_IDLE_MS)
+      else expire()
+    }, DOWNLOAD_IDLE_MS)
+  }
+  // A connection that broke leaves the same gap as one that fell silent, and another request can fill either.
+  const arrives = <Part>(part: Promise<Part>) => raceAbort(part, reading).catch(() => {
+    signal.throwIfAborted()
+    throw CUT_OFF
+  })
+  let timer = arm()
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
-    const response = await raceAbort(fetch(url, {
+    const response = await arrives(fetch(url, {
       method: 'POST',
       headers: {
         'content-type': 'application/x-protobuf',
@@ -180,16 +195,16 @@ async function* downloadBytes({ fetch, signal }: RunSabrDownloadOptions, url: UR
       },
       body,
       signal: reading,
-    }), reading)
+    }))
     if (response.status === 403) throw new Error('YouTube declined this download. Try again later.')
     if (!response.ok) throw new Error(`Server returned ${response.status} ${response.statusText}`)
     if (!response.body) throw new Error('youtube: SABR response had no body')
     reader = response.body.getReader()
     clearTimeout(timer)
     for (;;) {
-      timer = setTimeout(expire, DOWNLOAD_IDLE_MS)
-      let part = await raceAbort(reader.read(), reading)
-      while (!part.done && !part.value.byteLength) part = await raceAbort(reader.read(), reading)
+      timer = arm()
+      let part = await arrives(reader.read())
+      while (!part.done && !part.value.byteLength) part = await arrives(reader.read())
       clearTimeout(timer)
       if (part.done) return
       yield part.value
@@ -264,7 +279,8 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
   let emptyRounds = 0
   let totalBufferedBytes = 0
   let retriedStatus3 = false
-  let retriedStall = false
+  let retriedWithoutProgress = false
+  const online = () => raceAbort(lineAnswers(), signal)
 
   const complete = () => activeTracks.every(track => isTrackComplete(track, fetchTargetEndMs, Boolean(trim)))
   const checkMemoryLimit = (incomingBytes: number) => {
@@ -374,7 +390,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
       reqUrl.searchParams.set('rn', String(requestNumber++))
       const framer = createUmpFramer()
       const collector = createUmpSegmentCollector()
-      let stalled = false
+      let cutOff = false
       let receivedMedia = false
       let updatedProtocol = false
       let shouldRetryStatus3 = false
@@ -493,8 +509,8 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
           }
         }
       } catch (error) {
-        if (signal.aborted || error !== STALLED) throw error
-        stalled = true
+        if (signal.aborted || error !== CUT_OFF) throw error
+        cutOff = true
       } finally {
         collector.clear()
       }
@@ -502,9 +518,17 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
       // Retain only complete segments. The next request lists their ranges and ignores repeats.
       for (const track of activeTracks) flushContiguous(track)
       if (complete()) break
-      if (stalled) {
-        if (retriedStall) throw STALLED
-        retriedStall = true
+      if (receivedMedia) retriedWithoutProgress = false
+      if (cutOff) {
+        // Being offline costs no retry. Once the line answers, only new segments earn another try.
+        if (await online()) {
+          if (retriedWithoutProgress) throw CUT_OFF
+          retriedWithoutProgress = true
+        } else {
+          do {
+            await wait(LINE_GONE_WAIT_MS, signal)
+          } while (!await online())
+        }
         if (!requestedReload) continue
       }
       if (requestedReload && !signal.aborted) {
