@@ -2,6 +2,7 @@ import {
   FormatInitializationMetadata,
   MediaHeader,
   NextRequestPolicy,
+  ReloadPlaybackContext,
   StreamProtectionStatus,
   UMPPartId,
 } from 'googlevideo/protos'
@@ -274,6 +275,53 @@ describe('runSabrDownload unified VOD loop', () => {
   const videoId = { itag: 137, lastModified: '1', xtags: '' }
   const audioFormat = { ...audioId, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000 }
   const videoFormat = { ...videoId, mimeType: 'video/mp4; codecs="avc1.640028"', bitrate: 800_000, width: 640, height: 360 }
+
+  it.each(['resume', 'repeat', 'changed'])('handles one requested player reload without splicing streams (%s)', async outcome => {
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    const { egressFetch } = await import('../../../src/frame/egress')
+    const { startDownloadSession, pollDownloadSession } = await import('../../../src/frame/download')
+    const player = (path: string, format = audioFormat) => ({
+      streamingUrl: `https://example.googlevideo.com/${path}`, formats: [format], durationMs: 6_000,
+      clientInfo: {}, ustreamerConfig: 'YQ==', mint: async () => 'YQ==', isLive: false,
+    })
+    vi.mocked(getSabrSource).mockResolvedValueOnce(player('first') as never)
+      .mockResolvedValueOnce(player('next', outcome === 'changed' ? { ...audioFormat, itag: 141 } : audioFormat) as never)
+    const paths: string[] = []
+    vi.mocked(egressFetch).mockImplementation(async url => {
+      const path = new URL(String(url)).pathname
+      paths.push(path)
+      if (paths.length > 2) throw new Error('Too many reloads')
+      return writeUmpResponse(writer => {
+        const segment = (n: number) => {
+          writer.write(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+            headerId: n, itag: 140, formatId: audioId, isInitSeg: !n, sequenceNumber: n,
+            startMs: n === 2 ? '3000' : '0', durationMs: n ? '3000' : '0', contentLength: '1',
+          }).finish())
+          writer.write(UMPPartId.MEDIA, prependHeaderId(n, Uint8Array.of(n)))
+          writer.write(UMPPartId.MEDIA_END, Uint8Array.of(n))
+        }
+        segment(0)
+        segment(1)
+        if (path === '/next' && outcome === 'resume') segment(2)
+        else writer.write(UMPPartId.RELOAD_PLAYER_RESPONSE, ReloadPlaybackContext.encode({}).finish())
+      })
+    })
+    const { downloadId } = await startDownloadSession({
+      videoId: 'video', mode: 'audio', audioKey: FormatKeyUtils.fromFormat(audioFormat as never)!, startMs: 1_000, endMs: 5_500,
+    })
+    const chunks: number[] = []
+    let done = false
+    for (let i = 0; i < 6 && !done; i++) {
+      const poll = await pollDownloadSession(downloadId)
+      for (const buffer of poll.audioChunks) chunks.push(...new Uint8Array(buffer))
+      done = poll.done
+      if (done && outcome === 'resume') expect(poll.error).toBeUndefined()
+      if (done && outcome !== 'resume') expect(poll.error).toContain('again')
+    }
+    expect(done).toBe(true)
+    expect(paths).toEqual(outcome === 'changed' ? ['/first'] : ['/first', '/next'])
+    expect(chunks).toEqual(outcome === 'resume' ? [0, 1, 2] : [0, 1])
+  })
 
   it('streams cropped segments incrementally before completion and verifies non-zero start + gaps', async () => {
     const emitted: { kind: 'video' | 'audio', bytes: number[], round: number }[] = []

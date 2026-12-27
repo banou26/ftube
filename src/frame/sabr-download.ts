@@ -137,6 +137,7 @@ export type RunSabrDownloadOptions = {
   streamingUrl: string
   ustreamerConfig: string
   clientInfo: unknown
+  reloadPlayer?: () => Promise<Pick<RunSabrDownloadOptions, 'streamingUrl' | 'ustreamerConfig' | 'clientInfo'>>
   audioFormat: SabrFormat
   videoFormat?: SabrFormat
   fallbackVideoFormat: SabrFormat
@@ -205,7 +206,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
     : undefined
   const discardedVideoKey = discardedVideoFormatId ? FormatKeyUtils.fromFormat(fallbackVideoFormat) : undefined
 
-  let streamingUrl = options.streamingUrl
+  let { streamingUrl, ustreamerConfig, clientInfo, reloadPlayer } = options
   let currentPoToken = options.initialPoToken
   let requestNumber = 0
   let nextRequestPolicy: ReturnType<typeof NextRequestPolicy.decode> | undefined
@@ -306,7 +307,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
         preferredVideoFormatIds: [videoTrack?.formatId ?? toFormatId(fallbackVideoFormat)],
         preferredSubtitleFormatIds: [],
         selectedFormatIds,
-        videoPlaybackUstreamerConfig: base64ToU8(options.ustreamerConfig),
+        videoPlaybackUstreamerConfig: base64ToU8(ustreamerConfig),
         streamerContext: {
           sabrContexts: ctxList,
           unsentSabrContexts: unsentList,
@@ -314,7 +315,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
           playbackCookie: nextRequestPolicy?.playbackCookie
             ? PlaybackCookie.encode(nextRequestPolicy.playbackCookie).finish()
             : undefined,
-          clientInfo: options.clientInfo as never,
+          clientInfo: clientInfo as never,
         },
         bufferedRanges,
         field1000: [],
@@ -342,6 +343,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
       let receivedMedia = false
       let updatedProtocol = false
       let shouldRetryStatus3 = false
+      let requestedReload = false
 
       try {
         for (;;) {
@@ -405,7 +407,7 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
               throw new Error(`SABR Error: ${err.type} - ${err.code}`)
             } else if (frame.type === UMPPartId.RELOAD_PLAYER_RESPONSE) {
               ReloadPlaybackContext.decode(frame.payload)
-              throw new Error('Player response reload requested by server')
+              requestedReload = true
             } else {
               const collected = collector.push(frame)
               if (!collected) continue
@@ -465,9 +467,24 @@ export const runSabrDownload = async (options: RunSabrDownloadOptions): Promise<
         collector.clear()
       }
 
-      if (shouldRetryStatus3) {
+      if (requestedReload && !signal.aborted) {
+        if (activeTracks.every(track => isTrackComplete(track, fetchTargetEndMs, Boolean(trim)))) break
+        if (!reloadPlayer) throw new Error('Download interrupted. Try again.')
+        // Keep segment numbers and buffered ranges so the new player continues the
+        // same file, including when the first response repeats the header.
+        const next = await reloadPlayer()
+        reloadPlayer = undefined
+        streamingUrl = next.streamingUrl
+        ustreamerConfig = next.ustreamerConfig
+        clientInfo = next.clientInfo
+        nextRequestPolicy = undefined
+        sabrContexts.clear()
+        activeSabrContexts.clear()
+        requestNumber = 0
+        emptyRounds = 0
         continue
       }
+      if (shouldRetryStatus3) continue
 
       if (receivedMedia) {
         emptyRounds = 0

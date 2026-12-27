@@ -387,6 +387,20 @@ export const startDownloadSession = async (options: StartDownloadOptions): Promi
     streamingUrl: source.streamingUrl,
     ustreamerConfig: source.ustreamerConfig,
     clientInfo: source.clientInfo,
+    reloadPlayer: async () => {
+      clearLastPlayer()
+      const next = await getSabrSource(options.videoId)
+      controller.signal.throwIfAborted()
+      for (const selected of [audioFormat, videoFormat]) {
+        if (!selected) continue
+        const key = FormatKeyUtils.fromFormat(selected)
+        if (!next.formats.some(format => FormatKeyUtils.fromFormat(format) === key
+          && format.lastModified === selected.lastModified && format.mimeType === selected.mimeType)) {
+          throw new Error('The available formats changed. Choose a format again.')
+        }
+      }
+      return next
+    },
     audioFormat,
     videoFormat,
     fallbackVideoFormat,
