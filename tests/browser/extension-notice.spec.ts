@@ -28,19 +28,15 @@ test('hands installing over to the platform prompt directly', async ({ page }) =
 
   await expect(page.locator('html')).toHaveAttribute('data-extension-prompt', 'open')
   await expect(page.getByRole('dialog', { name: 'Faster with the FKN extension' })).toHaveCount(0)
-  const notNow = page.frameLocator('iframe[title="FKN"]').getByRole('button', { name: 'Not now' })
+  const frame = page.frameLocator('iframe[title="FKN"]')
+  const notNow = frame.getByRole('button', { name: 'Not now' })
   await expect(notNow).toBeVisible({ timeout: 30_000 })
   expect(page.context().pages()).toHaveLength(1)
 
-  await expect.poll(
-    () => page.locator('iframe[title="FKN"]').evaluate(el => getComputedStyle(el).clipPath),
-    { timeout: 10_000 },
-  ).toBe('none')
-
-  await expect(async () => {
-    if (await notNow.isVisible()) await notNow.click()
-    await expect(page.locator('html')).not.toHaveAttribute('data-extension-prompt', 'open', { timeout: 2_000 })
-  }).toPass({ timeout: 15_000 })
+  // FKN clips its frame to the card. Both controls must receive a click there.
+  await frame.getByRole('link', { name: /Chrome Web Store|Firefox Add-ons/ }).click({ trial: true })
+  await notNow.click()
+  await expect(page.locator('html')).not.toHaveAttribute('data-extension-prompt', 'open')
   await expect(notNow).toBeHidden()
 })
 
@@ -159,7 +155,7 @@ test('matches native YouTube header button sizing, monochrome icon contrast, and
 const playerTip = (page: Page) => page.getByRole('banner').getByRole('button', { name: 'Customize your player' })
 const speedTip = (page: Page) => page.getByRole('banner').getByRole('button', { name: 'Set speed by channel' })
 
-test('header tips rotate in one space, stay put under the pointer or keyboard, and open their settings', async ({ page }) => {
+test('header tips rotate in one space, stay put under the pointer or keyboard, and open their settings', async ({ page, browserName }) => {
   await visitedBefore(page)
   await hideFknNotice(page)
   await page.clock.install()
@@ -218,7 +214,7 @@ test('header tips rotate in one space, stay put under the pointer or keyboard, a
   await page.keyboard.press('Enter')
   const room = page.getByRole('dialog', { name: 'Watch together' })
   await expect(room).toBeFocused()
-  await page.keyboard.press('Tab')
+  await page.keyboard.press(process.platform === 'darwin' && browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
   await expect(room.getByRole('button', { name: 'Start a room' })).toBeFocused()
   await advance()
   await expect(together).toHaveAttribute('aria-expanded', 'true')
