@@ -1,13 +1,19 @@
 import type { DownloadFormatOption } from '../frame/protocol'
 
 import { preferenceEdited } from '../preference-edits'
+import { audioOutput, type AudioExport } from './audio-export'
 
 export const DOWNLOAD_PREFS_STORAGE_KEY = 'yt-client:download-prefs'
+
+export type AudioOption = Omit<DownloadFormatOption, 'container'> & {
+  container: DownloadFormatOption['container'] | AudioExport
+  sourceKey?: string
+}
 
 export type DownloadFormatPreference = {
   maxHeight?: number
   preferCompatibleVideo?: boolean
-  audioContainer?: 'm4a' | 'webm'
+  audioContainer?: 'm4a' | 'webm' | AudioExport
 }
 
 const SENSIBLE_DEFAULT_MAX_HEIGHT = 1080
@@ -55,7 +61,7 @@ const coerceDownloadFormatPreference = (parsed: unknown): DownloadFormatPreferen
   if (typeof obj.preferCompatibleVideo === 'boolean') {
     out.preferCompatibleVideo = obj.preferCompatibleVideo
   }
-  if (obj.audioContainer === 'm4a' || obj.audioContainer === 'webm') {
+  if (obj.audioContainer === 'm4a' || obj.audioContainer === 'webm' || obj.audioContainer === 'mp3' || obj.audioContainer === 'wav') {
     out.audioContainer = obj.audioContainer
   }
   return out
@@ -142,16 +148,44 @@ export const pickDefaultVideoFormat = (
   return bestAtOrBelowHeight(pool, cap) ?? formats[0]
 }
 
+/** One export of each type per voice, using its best Opus stream or AAC when that's all it has. */
+export const audioOptions = (
+  formats: readonly DownloadFormatOption[], durationMs: number,
+  canConvert = typeof AudioDecoder !== 'undefined' && typeof Worker !== 'undefined',
+): AudioOption[] => {
+  const options: AudioOption[] = [...formats]
+  if (!canConvert) return options
+  const sources = new Map<string | undefined, DownloadFormatOption>()
+  for (const format of formats) {
+    if (format.codec !== 'Opus' && format.codec !== 'AAC') continue
+    const current = sources.get(format.audioTrackId)
+    if (!current || (current.codec === format.codec ? format.bitrate > current.bitrate : format.codec === 'Opus')) {
+      sources.set(format.audioTrackId, format)
+    }
+  }
+  for (const source of sources.values()) {
+    for (const container of ['mp3', 'wav'] as const) {
+      const output = audioOutput[container]
+      options.push({
+        ...source, ...output, container, codec: '48 kHz',
+        key: `${container}:${source.key}`, sourceKey: source.key,
+        estimatedBytes: durationMs > 0 ? Math.ceil(output.bitrate * durationMs / 8_000) : undefined,
+      })
+    }
+  }
+  return options
+}
+
 /** Picks the default audio download format: remembered container first, otherwise M4A (AAC), else first format. */
-export const pickDefaultAudioFormat = (
-  formats: readonly DownloadFormatOption[],
+export const pickDefaultAudioFormat = <T extends AudioOption>(
+  formats: readonly T[],
   preference: DownloadFormatPreference = {},
-): DownloadFormatOption | undefined => {
+): T | undefined => {
   if (formats.length === 0) return undefined
   const target = preference.audioContainer ?? 'm4a'
   const matches = formats.filter(item => item.container === target)
   const pool = matches.length > 0 ? matches : formats.filter(item => item.container === 'm4a')
-  const candidates = pool.length > 0 ? pool : formats
+  const candidates = pool.length > 0 ? pool : formats.filter(item => !item.sourceKey)
   return [...candidates].sort((a, b) => {
     const origDiff = Number(Boolean(b.isOriginal)) - Number(Boolean(a.isOriginal))
     if (origDiff !== 0) return origDiff

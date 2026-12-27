@@ -11,6 +11,7 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import { lazyCode } from './src/lazy-code'
 import { waitsForPress } from './src/player/embed-params'
 import { rehashMutatedChunks, type MutableBundle } from './src/rehash-mutated-chunks'
+import { audioLicenses } from './scripts/audio-licenses'
 import { normalizeCommitHash } from './src/version'
 
 const resolveBuildCommitHash = (): string => {
@@ -88,7 +89,7 @@ export default defineConfig({
   // Worker imports escape the HTML scan. Discover them and the injected polyfills before the first
   // page loads, so opening the player does not force a dev-server reload in the middle of an action.
   optimizeDeps: {
-    entries: ['index.html', 'src/worker/index.ts', 'src/engine/egress.worker.ts', 'src/frame/player.worker.ts', 'tests/browser/fixtures/*.ts*'],
+    entries: ['index.html', 'src/worker/index.ts', 'src/engine/egress.worker.ts', 'src/frame/player.worker.ts', 'src/downloads/audio-export-worker.ts', 'tests/browser/fixtures/*.ts*'],
     include: ['vite-plugin-node-polyfills/shims/buffer', 'vite-plugin-node-polyfills/shims/global', 'vite-plugin-node-polyfills/shims/process'],
   },
   fmt: { semi: false, singleQuote: true },
@@ -138,6 +139,7 @@ export default defineConfig({
     let shouldWrite = true
     let swBuildId = ''
     return [
+      audioLicenses,
       { name: 'yt-build', transformIndexHtml: () => [buildTag] },
       {
         name: 'yt-idle-embed',
@@ -328,8 +330,10 @@ export default defineConfig({
           if (!shouldWrite || !swBuildId) return
           const swPath = resolve(outDir, 'sw.js')
           if (!existsSync(swPath)) return
-          // what any page may need without a connection, so not the easter egg's 2.5 MB of data
-          const files = readdirSync(resolve(outDir, 'assets')).filter(name => /\.(?:js|css|woff2)$/.test(name)).map(name => `/assets/${name}`)
+          // Converting a fresh download requires a connection. Leave the codecs for that request.
+          const files = readdirSync(resolve(outDir, 'assets'))
+            .filter(name => /\.(?:js|css|woff2)$/.test(name) && !/^(?:audio-export-worker|audio-codecs|mediabunny-mp3-encoder)-/.test(name))
+            .map(name => `/assets/${name}`)
           const current = readFileSync(swPath, 'utf8')
           writeFileSync(swPath, current.replace('__FTUBE_BUILD_ID__', swBuildId).replace("'__FTUBE_FILES__'", JSON.stringify(files)), 'utf8')
         },
@@ -347,6 +351,15 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+    // The dynamically loaded MP3 encoder and its caller must use one registry.
+    // Importing the worker entry back from the encoder can initialize it twice.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'audio-codecs', test: /node_modules[\\/]mediabunny[\\/]/ }],
+        },
+      },
+    },
     plugins: () => [
       nodePolyfills({
         globals: { Buffer: true, global: true, process: true },

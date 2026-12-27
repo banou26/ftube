@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 import { BUILD, disconnect, nextBuild, startBuildServer } from './built-server'
 import { installEngineHook } from './mock-engine'
@@ -19,6 +19,22 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(() => closeServer?.())
+
+test('a first visit leaves audio conversion code for an export', () => {
+  const assets = readdirSync(`${BUILD}assets`)
+  const entry = readFileSync(`${BUILD}index.html`, 'utf8')
+  const worker = readFileSync(`${BUILD}sw.js`, 'utf8')
+  expect(worker).toContain('/assets/mux-worker-')
+  for (const prefix of ['audio-export-worker-', 'audio-codecs-', 'mediabunny-mp3-encoder-']) {
+    expect(assets.some(name => name.startsWith(prefix))).toBe(true)
+    expect(worker).not.toContain(prefix)
+    expect(entry).not.toContain(prefix)
+  }
+  const encoder = assets.find(name => name.startsWith('mediabunny-mp3-encoder-'))
+  const imports = readFileSync(`${BUILD}assets/${encoder}`, 'utf8')
+  expect(imports).toContain('audio-codecs-')
+  expect(imports).not.toContain('audio-export-worker-')
+})
 
 const drop = (route: Route) => route.abort('internetdisconnected')
 const deploy = (route: Route) => route.fulfill({

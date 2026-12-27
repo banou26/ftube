@@ -1,19 +1,20 @@
+import type { AudioExportRequest } from './audio-export-worker'
 import type { MuxWorkerRequest, MuxWorkerResponse } from './mux-worker'
 import type { TrimRange } from './trim'
 
 import { toStandaloneBuffer } from './bytes'
 
 export type MuxJob =
+  | { kind: AudioExportRequest['kind'], audioChunks: Uint8Array[], trim?: TrimRange, mimeType: string }
   | { kind: 'mp4', videoChunks: Uint8Array[], audioChunks: Uint8Array[], trim?: TrimRange, mimeType: string }
   | { kind: 'm4a', audioChunks: Uint8Array[], trim?: TrimRange, mimeType: string }
   | { kind: 'webm-trim', audioChunks: Uint8Array[], trim: TrimRange, mimeType: string }
 
 /**
- * Remuxes or trims downloaded media chunks off the main thread in a dedicated Web Worker
- * (falling back directly in Node test environments lacking `Worker`), returning the resulting `Blob`
- * while transferring source buffers out and terminating the worker heap on completion or cancellation.
+ * Sends source buffers to the file format's worker and terminates it on completion or cancellation.
+ * Audio conversion also reports the number of bytes written so far.
  */
-export const muxInWorker = async (job: MuxJob, signal?: AbortSignal): Promise<Blob> => {
+export const muxInWorker = async (job: MuxJob, signal?: AbortSignal, onWrite?: (bytes: number) => void): Promise<Blob> => {
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
 
   if (typeof Worker === 'undefined') {
@@ -24,15 +25,17 @@ export const muxInWorker = async (job: MuxJob, signal?: AbortSignal): Promise<Bl
     } else if (job.kind === 'm4a') {
       const { muxMp4Audio } = await import('./mp4-muxer')
       parts = muxMp4Audio(job.audioChunks, job.trim)
-    } else {
+    } else if (job.kind === 'webm-trim') {
       const { trimWebmAudio } = await import('./webm-trimmer')
       parts = trimWebmAudio(job.audioChunks, job.trim)
+    } else {
+      throw new Error('Audio conversion needs a web worker. Choose WebM or M4A.')
     }
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
     return new Blob(parts as BlobPart[], { type: job.mimeType })
   }
 
-  let request: MuxWorkerRequest
+  let request: MuxWorkerRequest | AudioExportRequest
   let transfer: ArrayBuffer[]
   if (job.kind === 'mp4') {
     const videoBuffers = job.videoChunks.map(toStandaloneBuffer)
@@ -42,15 +45,16 @@ export const muxInWorker = async (job: MuxJob, signal?: AbortSignal): Promise<Bl
     request = { kind: 'mp4', videoBuffers, audioBuffers, trim: job.trim, mimeType: job.mimeType }
     transfer = [...videoBuffers, ...audioBuffers]
   } else {
-    const audioBuffers = job.audioChunks.map(toStandaloneBuffer)
-    job.audioChunks.length = 0
-    request = job.kind === 'm4a'
-      ? { kind: 'm4a', audioBuffers, trim: job.trim, mimeType: job.mimeType }
-      : { kind: 'webm-trim', audioBuffers, trim: job.trim, mimeType: job.mimeType }
+    const { audioChunks, ...options } = job
+    const audioBuffers = audioChunks.map(toStandaloneBuffer)
+    audioChunks.length = 0
+    request = { ...options, audioBuffers }
     transfer = audioBuffers
   }
 
-  const worker = new Worker(new URL('./mux-worker.ts', import.meta.url), { type: 'module' })
+  const worker = job.kind === 'mp3' || job.kind === 'wav'
+    ? new Worker(new URL('./audio-export-worker.ts', import.meta.url), { type: 'module' })
+    : new Worker(new URL('./mux-worker.ts', import.meta.url), { type: 'module' })
   return await new Promise<Blob>((resolve, reject) => {
     let settled = false
     const cleanup = () => {
@@ -67,11 +71,11 @@ export const muxInWorker = async (job: MuxJob, signal?: AbortSignal): Promise<Bl
       reject(error)
     }
     const onAbort = () => finishReject(new DOMException('Cancelled', 'AbortError'))
-    const onMessage = (event: MessageEvent<MuxWorkerResponse>) => {
+    const onMessage = ({ data }: MessageEvent<MuxWorkerResponse | { written: number }>) => {
       if (settled) return
+      if ('written' in data) return onWrite?.(data.written)
       settled = true
       cleanup()
-      const data = event.data
       if (data?.ok) resolve(data.blob)
       else reject(new Error(data?.error || 'Mux worker failed'))
     }
@@ -86,6 +90,10 @@ export const muxInWorker = async (job: MuxJob, signal?: AbortSignal): Promise<Bl
     worker.addEventListener('message', onMessage)
     worker.addEventListener('error', onError)
     worker.addEventListener('messageerror', onMessageError)
-    worker.postMessage(request, transfer)
+    try {
+      worker.postMessage(request, transfer)
+    } catch (error) {
+      finishReject(error)
+    }
   })
 }

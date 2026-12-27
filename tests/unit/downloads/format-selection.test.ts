@@ -3,6 +3,7 @@ import type { DownloadFormatOption } from '../../../src/frame/protocol'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
+  audioOptions,
   DOWNLOAD_PREFS_STORAGE_KEY,
   isCompatibleVideoFormat,
   pickCompatibleVideoFormatKey,
@@ -135,6 +136,31 @@ describe('download format selection', () => {
     expect(pickDefaultAudioFormat(AUDIO_FORMATS, { audioContainer: 'webm' })?.key).toBe('opus-251')
   })
 
+  it('offers two conversions per voice without treating a converted file as a source', () => {
+    const original = AUDIO_FORMATS.map(item => ({ ...item, audioTrackId: 'en', isOriginal: true }))
+    const dubbed = { ...AUDIO_FORMATS[1]!, audioTrackId: 'es', key: 'es-aac', isAutoDubbed: true }
+    const inputs = [...original, dubbed, { ...dubbed, key: 'ec3', codec: 'ec-3', bitrate: 384_000 }]
+    const options = audioOptions(inputs, 60_000, true)
+    expect(options).toHaveLength(inputs.length + 4)
+    expect(options.slice(0, inputs.length)).toEqual(inputs)
+    expect(options.filter(item => item.container === 'mp3').map(item => item.sourceKey)).toEqual(['opus-251', 'es-aac'])
+    expect(pickDefaultAudioFormat(options, { audioContainer: 'mp3' })).toMatchObject({
+      audioTrackId: 'en', mimeType: 'audio/mpeg', bitrate: 192_000, estimatedBytes: 1_440_000,
+    })
+    expect(pickDefaultAudioFormat(options, { audioContainer: 'wav' })).toMatchObject({
+      audioTrackId: 'en', mimeType: 'audio/wav', estimatedBytes: 11_520_000,
+    })
+    expect(pickDefaultAudioFormat(options)?.key).toBe('aac-140')
+    expect(audioOptions(inputs, 60_000, false)).toEqual(inputs)
+  })
+
+  it('does not default a WebM-only voice to a much larger WAV file', () => {
+    const options = audioOptions([AUDIO_FORMATS[0]!], 9_000_000, true)
+    expect(pickDefaultAudioFormat(options)?.container).toBe('webm')
+    expect(pickDefaultAudioFormat(options, { audioContainer: 'wav' })?.estimatedBytes).toBeGreaterThan(1024 ** 3)
+    expect(pickDefaultAudioFormat(audioOptions(AUDIO_FORMATS, 0, false), { audioContainer: 'mp3' })?.container).toBe('m4a')
+  })
+
   it('persists preferences safely in localStorage and ignores corrupt JSON', () => {
     const map = new Map<string, string>()
     vi.stubGlobal('localStorage', {
@@ -151,6 +177,10 @@ describe('download format selection', () => {
       audioContainer: 'webm',
     })
 
+    for (const audioContainer of ['mp3', 'wav'] as const) {
+      writeDownloadFormatPreference({ audioContainer })
+      expect(readDownloadFormatPreference().audioContainer).toBe(audioContainer)
+    }
     map.set(DOWNLOAD_PREFS_STORAGE_KEY, '{not-json')
     expect(readDownloadFormatPreference()).toEqual({})
   })

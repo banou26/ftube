@@ -147,8 +147,8 @@ const HarnessRoot = ({ title, onOpen }: { title: string, onOpen?: () => void }) 
                 engine: async () => ({
                   startDownload: async () => ({
                     downloadId: `sess-${nonce}`,
-                    container: input.container,
-                    mimeType: input.container === 'webm' ? 'audio/webm' : 'video/mp4',
+                    container: input.mode === 'video' ? 'mp4' : input.audioKey === 'opus-251' ? 'webm' : 'm4a',
+                    mimeType: input.mode === 'video' ? 'video/mp4' : input.audioKey === 'opus-251' ? 'audio/webm' : 'audio/mp4',
                   }),
                   pollDownload: async () => ({
                     videoChunks: [],

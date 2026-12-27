@@ -35,10 +35,17 @@ AI wrote most of the code. I decide what it does.
 
 ## Watch and discuss
 
+- In **Subtitles**, choose **Second language** to read two languages together. On a Short, open **More > Captions**. You can also save the pair in **Settings > Subtitles**. If a video lacks captions in the second language, FTube asks YouTube for a translation.
 - Pick **Quality** on the player bar. Fullscreen suggestions offer numbered topics from the video's related filters. When those are missing, choose a public topic such as Technology or Music. Changing the topic leaves the current video playing.
 - **Watch later** saves the current video. To clear reminders automatically, turn on **Remove fully watched videos from Watch later** in **Playback and performance**. Automatic removal starts off.
 - Choose **Default comment tab** in **General > Comments**. On phones, open the comments button to read the discussion.
 - Channel bells keep YouTube's notification level separate from local inbox filters for videos, livestreams and posts. Alerts that cannot be classified stay visible.
+
+## Save audio
+
+In **Download > Audio**, choose WebM or M4A to save an original stream. Browsers with audio decoding support also offer MP3 (192 kbps) and WAV (16-bit PCM). Set start and end times for a clip. Conversion runs on your device. WAV uses about 11 MB per minute.
+
+Audio conversion uses [Mediabunny](https://mediabunny.dev/) and the [LAME MP3 encoder](https://lame.sourceforge.io/). Both builds include their [licenses and source links](https://ftube.fkn.app/audio-licenses.txt).
 
 ## Customize the player
 
@@ -65,7 +72,7 @@ FTube runs in your browser. Sign in to FKN and unlock storage to sync encrypted 
 - Home, subscriptions, channels, playlists, hashtags, posts, shorts, and live streams
 - SABR playback via Shaka Player with multi-audio tracks, stable volume, ambient mode, chapters, transcripts, downloadable subtitles, SponsorBlock segments, and Return YouTube Dislike counts
 - A customizable player bar with saved profiles, adjustable control positions and optional jump buttons
-- Watch history, playlists, Watch later and channels to follow without a YouTube account, and custom channel groups (all with optional encrypted FKN account sync), offline VOD/audio MP4 downloads, and encrypted Watch Together rooms with Social names and avatars
+- Watch history, playlists, Watch later and channels to follow without a YouTube account, and custom channel groups (all with optional encrypted FKN account sync), offline video and audio downloads, and encrypted Watch Together rooms with Social names and avatars
 - Direct FKN relay / WebVPN / FKN extension egress with no analytics or tracking
 
 ### Development

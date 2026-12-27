@@ -80,7 +80,8 @@ test('remuxes and trims real MP4, M4A, and WebM fixtures into playable and seeka
       el.volume = 0
       el.preload = 'auto'
       if (el instanceof HTMLVideoElement) el.playsInline = true
-      el.style.cssText = 'position: fixed; left: -9999px; width: 160px; height: 90px'
+      // WebKit can start a muted video off screen with readyState 4 and never advance its clock.
+      el.style.cssText = 'position: fixed; top: 12px; left: 12px; width: 160px; height: 90px'
       const canPlayType = el.canPlayType(mime)
       if (!canPlayType) {
         return {
@@ -114,7 +115,7 @@ test('remuxes and trims real MP4, M4A, and WebM fixtures into playable and seeka
         })
 
         const currentTimeBeforePlay = el.currentTime
-        await el.play().catch(() => {})
+        await el.play()
         await new Promise<void>((resolve) => {
           const start = performance.now()
           const check = () => {

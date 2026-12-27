@@ -3,7 +3,7 @@ import type { Storyboard } from '../frame/storyboard'
 
 import { css } from '@emotion/react'
 import { Minus, Pause, Play, Plus, ZoomIn, ZoomOut } from 'lucide-react'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import {
   ensureRangeVisible,
@@ -825,10 +825,9 @@ export const ClipRangeEditor = ({
   const boardUrl = board?.templateUrl
   const renderPreviewStage = showPreviewStage ?? (hasWatchPlayer || Boolean(thumbnail))
 
-  useEffect(() => {
-    setStartDraft(formatTimestamp(startMs))
-    setEndDraft(formatTimestamp(endMs))
-  }, [startMs, endMs])
+  // A deferred reset after editing one field can erase the next keystroke in the other.
+  useLayoutEffect(() => setStartDraft(formatTimestamp(startMs)), [startMs])
+  useLayoutEffect(() => setEndDraft(formatTimestamp(endMs)), [endMs])
 
   useEffect(() => {
     setSpriteError(false)

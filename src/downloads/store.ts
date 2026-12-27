@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 
 import type { DownloadFormatOption, FrameApi, StartDownloadOptions, StartDownloadResult } from '../frame/protocol'
+import type { AudioExport } from './audio-export'
 import type { TrimRange } from './trim'
 
 import { startEngine } from '../engine/client'
@@ -26,11 +27,11 @@ export type DownloadItem = {
   channelName?: string
   thumbnail?: string
   mode: 'video' | 'audio'
-  container: 'mp4' | 'm4a' | 'webm'
+  container: DownloadFormatOption['container'] | AudioExport
   qualityLabel: string
   clipLabel?: string
   filename: string
-  status: 'starting' | 'downloading' | 'muxing' | 'completed' | 'failed' | 'cancelled'
+  status: 'starting' | 'downloading' | 'muxing' | 'converting' | 'completed' | 'failed' | 'cancelled'
   loadedBytes: number
   totalBytes?: number
   sizeBytes?: number
@@ -50,7 +51,7 @@ export type StartVideoDownloadInput = {
   videoKey?: string
   audioKey: string
   qualityLabel: string
-  container: 'mp4' | 'm4a' | 'webm'
+  container: DownloadItem['container']
   estimatedBytes?: number
   durationMs?: number
   trim?: TrimRange
@@ -124,7 +125,8 @@ const readHistory = (storage: StorageLike | undefined = defaultStorage()): Downl
           && typeof candidate.videoId === 'string'
           && typeof candidate.title === 'string'
           && (candidate.mode === 'video' || candidate.mode === 'audio')
-          && (candidate.container === 'mp4' || candidate.container === 'm4a' || candidate.container === 'webm')
+          && (candidate.container === 'mp4' || candidate.container === 'm4a' || candidate.container === 'webm'
+            || (candidate.mode === 'audio' && (candidate.container === 'mp3' || candidate.container === 'wav')))
           && typeof candidate.filename === 'string'
           && FINAL_STATUSES.has(candidate.status as DownloadItem['status'])
       })
@@ -153,9 +155,9 @@ export const writeDownloadHistory = (
   }
 }
 
-/** Returns whether a download item is currently in flight (`starting`, `downloading`, or `muxing`). */
+/** Returns whether a download item is currently in flight. */
 export const isDownloadActive = (item: Pick<DownloadItem, 'status'>): boolean =>
-  item.status === 'starting' || item.status === 'downloading' || item.status === 'muxing'
+  item.status === 'starting' || item.status === 'downloading' || item.status === 'muxing' || item.status === 'converting'
 
 /** Whether an item belongs in the history of downloads. */
 export const isPast = (item: Pick<DownloadItem, 'status' | 'kept'>): boolean =>
@@ -171,6 +173,7 @@ export const downloadPercent = (item: Pick<DownloadItem, 'loadedBytes' | 'totalB
 export const downloadStatusLabel = (status: DownloadItem['status']): string => {
   if (status === 'starting') return 'Preparing…'
   if (status === 'downloading') return 'Downloading…'
+  if (status === 'converting') return 'Converting…'
   if (status === 'muxing') return 'Muxing MP4…'
   if (status === 'cancelled') return 'Cancelled'
   if (status === 'failed') return 'Failed'
@@ -586,7 +589,11 @@ export const startVideoDownload = (
     }, (track, bytes) => chunks[track].push(bytes), input.estimatedBytes)
 
     let blob: Blob
-    if (input.mode === 'video' || input.container === 'm4a' || trim) {
+    if (input.mode === 'audio' && (input.container === 'mp3' || input.container === 'wav')) {
+      update({ status: 'converting', loadedBytes: 0, totalBytes: input.estimatedBytes })
+      blob = await mux({ kind: input.container, audioChunks: chunks.audio, trim, mimeType }, signal,
+        loadedBytes => update({ loadedBytes }))
+    } else if (input.mode === 'video' || input.container === 'm4a' || trim) {
       update({ status: 'muxing' })
       await new Promise((resolve) => setTimeout(resolve, 0))
       signal.throwIfAborted()
@@ -598,10 +605,10 @@ export const startVideoDownload = (
             : { kind: 'm4a', audioChunks: chunks.audio, trim, mimeType },
         signal,
       )
-      signal.throwIfAborted()
     } else {
       blob = new Blob(chunks.audio as BlobPart[], { type: mimeType })
     }
+    signal.throwIfAborted()
     if (blob.size === 0) throw new Error('youtube: downloaded file was empty')
     const blobUrl = URL.createObjectURL(blob)
     saveFile(blobUrl, filename)

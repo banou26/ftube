@@ -693,6 +693,40 @@ describe('download store history and flow', () => {
     expect(cancelled).toEqual(['sess-big'])
   })
 
+  it('cancels audio conversion without saving a late result', async () => {
+    const store = await loadStore()
+    const saveFile = vi.fn()
+    const result = await store.startVideoDownload({
+      mode: 'audio', container: 'wav', qualityLabel: 'WAV 16-bit PCM', target: { videoId: 'test', title: 'Sample' },
+      audioKey: 'opus', estimatedBytes: 192_000,
+    }, {
+      engine: async () => ({
+        startDownload: async () => ({ downloadId: 'test', container: 'webm', mimeType: 'audio/webm' }),
+        pollDownload: async () => ({ audioChunks: [new ArrayBuffer(7)], videoChunks: [], loadedBytes: 7, done: true }),
+        cancelDownload: async () => {},
+      }),
+      mux: async (job, signal, onWrite) => {
+        expect(job.kind).toBe('wav')
+        onWrite?.(12_345)
+        const [active] = store.getDownloadTray().active
+        expect(active).toMatchObject({ status: 'converting', loadedBytes: 12_345, totalBytes: 192_000 })
+        await store.cancelDownload(active!.id)
+        expect(signal?.aborted).toBe(true)
+        return new Blob(['late'])
+      },
+      saveFile,
+    })
+    expect(result).toMatchObject({ status: 'cancelled', filename: 'Sample.wav' })
+    expect(saveFile).not.toHaveBeenCalled()
+  })
+
+  it.each(['wav', 'mp3'] as const)('retains the %s extension on completed audio history only', async container => {
+    const { readDownloadHistory } = await loadStore()
+    const item = { id: 'test', title: 'Title', videoId: 'v', filename: `test.${container}`, container, status: 'completed' }
+    const storage = { getItem: () => JSON.stringify([{ ...item, mode: 'audio' }, { ...item, mode: 'video' }]), setItem: vi.fn() }
+    expect(readDownloadHistory(storage)).toMatchObject([{ ...item, mode: 'audio' }])
+  })
+
   it('transfers buffers to Web Worker when Worker is available and terminates it cleanly', async () => {
     const terminated: boolean[] = []
     let transferredCount = 0

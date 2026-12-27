@@ -3,11 +3,12 @@ import type { AudioTrack, DownloadFormatOption, DownloadFormatsResult, Storyboar
 
 import { css } from '@emotion/react'
 import { Check, Download, HardDriveDownload, Pause, Play, RefreshCw, Scissors } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { LARGE_DOWNLOAD_WARNING_BYTES, MAX_DOWNLOAD_BYTES } from '../downloads/bytes'
 import {
+  audioOptions,
   isCompatibleVideoFormat,
   pickCompatibleVideoFormatKey,
   pickDefaultAudioFormat,
@@ -274,7 +275,7 @@ const style = css`
   }
 `
 
-/** Modal dialog for choosing Video (MP4) or Audio (M4A/WebM) download options, zoomable clip trimming, and live preview. */
+/** Video and audio downloads with clip trimming and live preview. */
 export const DownloadDialog = (
   { videoId, title, thumbnail, channelName, onClose, loadFormats, startDownload = startVideoDownload }: {
     videoId: string
@@ -348,7 +349,8 @@ export const DownloadDialog = (
         const trackAudio = defaultTrackId
           ? result.audioFormats.filter((item) => item.audioTrackId === defaultTrackId)
           : result.audioFormats
-        const firstAudio = pickDefaultAudioFormat(trackAudio.length > 0 ? trackAudio : result.audioFormats, preference)
+        const choices = audioOptions(trackAudio.length > 0 ? trackAudio : result.audioFormats, result.durationMs)
+        const firstAudio = pickDefaultAudioFormat(choices, preference)
           ?? pickDefaultAudioForVideo(result.audioFormats, defaultTrackId)
           ?? result.audioFormats[0]
         setSelectedAudioKey(firstAudio?.key)
@@ -369,7 +371,8 @@ export const DownloadDialog = (
   const tracks: AudioTrack[] = audioTracksOf(audioFormats)
   const mp4AudioForTrack = pickDefaultAudioForVideo(audioFormats, selectedTrackId)
   const activeVideo = videoFormats.find((item) => item.key === selectedVideoKey) ?? videoFormats[0]
-  const activeAudio = audioFormats.find((item) => item.key === selectedAudioKey) ?? audioFormats[0]
+  const files = useMemo(() => audioOptions(audioFormats, durationMs), [audioFormats, durationMs])
+  const activeAudio = files.find(item => item.key === selectedAudioKey) ?? files[0]
   const compatibleVideoKey = pickCompatibleVideoFormatKey(videoFormats, hasWatchPlayer ? player.playingHeight : undefined)
   const effectiveStoryboards = storyboards.length > 0 ? storyboards : (hasWatchPlayer ? player.storyboards : undefined)
 
@@ -427,11 +430,11 @@ export const DownloadDialog = (
       return
     }
     if (!activeAudio) return
-    writeDownloadFormatPreference({ audioContainer: activeAudio.container === 'webm' ? 'webm' : 'm4a' })
+    writeDownloadFormatPreference({ audioContainer: activeAudio.container === 'mp4' ? 'm4a' : activeAudio.container })
     void startDownload({
       target: { videoId, title, thumbnail, channelName },
       mode: 'audio',
-      audioKey: activeAudio.key,
+      audioKey: activeAudio.sourceKey ?? activeAudio.key,
       qualityLabel: `${activeAudio.container.toUpperCase()} ${activeAudio.qualityLabel}`,
       container: activeAudio.container,
       estimatedBytes: selectedEstimatedBytes,
@@ -612,7 +615,7 @@ export const DownloadDialog = (
                         value={activeAudio?.key ?? ''}
                         onChange={(event: TargetedEvent<HTMLSelectElement>) => setSelectedAudioKey(event.currentTarget.value)}
                       >
-                        {audioFormats.map((format) => {
+                        {files.map((format) => {
                           const totalBytes = estimateTrimmedBytes(format.estimatedBytes, durationMs, currentRange)
                           const parts = [`${format.container.toUpperCase()} ${format.qualityLabel}`, format.codec]
                           if (format.audioTrackName && tracks.length > 1) parts.push(format.audioTrackName)

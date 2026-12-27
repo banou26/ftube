@@ -5,6 +5,7 @@ import { defineConfig, lazyPlugins } from 'vite-plus'
 import preact from '@preact/preset-vite'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 
+import { audioLicenses } from './scripts/audio-licenses'
 import { normalizeCommitHash } from './src/version'
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -122,6 +123,7 @@ export default defineConfig({
     },
   },
   plugins: lazyPlugins(() => [
+    audioLicenses,
     // unpkg answers 500 for 0-byte chunks, and signed releases verify every listed asset.
     {
       name: 'ftube-no-empty-chunks',
