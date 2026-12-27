@@ -23,6 +23,8 @@ test('Settings links the privacy page, which lists every server the browser reac
   await expect(main).toContainText(`FKN's own servers (${FKN_DOMAINS.join(' and ')})`)
   await expect(main).toContainText('loads FTube itself from ftube.fkn.app')
   await expect(main.locator('#local-storage')).toContainText('whether to show tips in the header')
+  await expect(main.locator('#local-storage')).toContainText('clear watch history or change YouTube accounts')
+  await expect(main.locator('#preview-reporting')).toContainText('Loading the next Short in advance sends no start report')
   await expect(main.locator('#shared-sign-in')).toContainText('run code on www.youtube.com for signed-in playback')
   await expect(main).toContainText('The extension keeps your YouTube link choices in this browser')
   await expect(main.getByRole('link', { name: 'Browser extension' })).toHaveAttribute('href', '/settings?section=extension&setting=open-youtube-links')

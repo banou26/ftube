@@ -25,7 +25,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Fresh recommendations',
-    what: 'This tab keeps up to 96 video and Short IDs from Home to vary what appears next. Until you reload the page or switch accounts, FTube also remembers up to 96 Shorts you played in memory. Two numbers in this browser rotate the public Shorts grid and Explore rows on Home. Your existing watch history helps put recent videos later in these lists.',
+    what: 'This tab keeps the IDs of up to 96 recommendations from Home. FTube keeps a separate list of up to 96 recently played Short IDs in memory. It clears this list when you reload the page, clear watch history or change YouTube accounts. Two numbers stored in this browser rotate the public Shorts grid and Explore rows on Home. Your existing watch history helps put recently watched videos later in these lists.',
   },
   {
     title: 'Hidden recommendations',
