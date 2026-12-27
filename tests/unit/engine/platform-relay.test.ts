@@ -19,6 +19,13 @@ vi.mock('@fkn/lib', () => ({
   setMissingExtensionHandler: () => {},
 }))
 
+vi.mock('../../../src/social', () => ({
+  get social() {
+    steps.push('Social loads')
+    return {}
+  },
+}))
+
 describe("the relay's requests", () => {
   beforeEach(() => {
     vi.resetModules()
@@ -37,6 +44,16 @@ describe("the relay's requests", () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it.each([false, true])('loads Social once the page has its final broker channel (extension: %s)', async extension => {
+    exposed = extension
+    const { loadLiveActivitySocial } = await import('../../../src/social/live-activity-bridge')
+    const first = loadLiveActivitySocial()
+    expect(loadLiveActivitySocial()).toBe(first)
+    await first
+    expect(steps).toEqual(extension ? ['Social loads'] : ['the worker is relayed', 'Social loads'])
+    exposed = false
   })
 
   const start = async () => {

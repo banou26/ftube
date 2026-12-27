@@ -1,4 +1,4 @@
-import { waitForBroker } from '../engine/platform'
+import { startPlatform, waitForBroker } from '../engine/platform'
 
 /** The calls of `@banou/social` FTube's players, its header, its Settings and the Share window make. */
 export type LiveActivitySocial = Pick<
@@ -16,7 +16,8 @@ let loading: Promise<LiveActivitySocial> | undefined
  */
 export const loadLiveActivitySocial = (): Promise<LiveActivitySocial> =>
   loading ??= (async () => {
-    await waitForBroker()
+    // Handing the broker to the worker cancels pending calls, including Social's first read.
+    await Promise.all([waitForBroker(), startPlatform()])
     const { social } = await import('./index')
     loaded = social
     return social

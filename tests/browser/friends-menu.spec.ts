@@ -57,6 +57,47 @@ const open = async (page: Page, { access = FRIENDS_ALLOWED, width = 1280, settin
   await page.goto('/privacy')
 }
 
+test('opening Friends during startup waits for the worker and keeps permission on the user’s press', async ({ page }) => {
+  await hideFknNotice(page)
+  const worker = Promise.withResolvers<void>()
+  let requested = false
+  await page.route('**/src/engine/egress.worker.ts*', async route => {
+    if (!new URL(route.request().url()).searchParams.has('worker_file')) return route.fallback()
+    requested = true
+    await worker.promise
+    await route.fulfill({ contentType: 'application/javascript', body: 'postMessage("ready")' })
+  })
+  await page.route('**/src/social/index.ts*', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `
+      export const social = {
+        onAccess(hear) {
+          const ready = document.documentElement.hasAttribute('data-released')
+          hear(ready ? { ready, friends: false } : { ready, reason: 'unavailable' })
+          return () => {}
+        },
+        onFriendActivity() { return () => {} },
+        onJoinAsks() { return () => {} },
+        ask() { document.documentElement.dataset.asked = String(navigator.userActivation.isActive) },
+      }
+    `,
+  }))
+  const action = menu(page).getByRole('menuitem', { name: 'Show friends from Social' })
+  try {
+    await page.goto('/privacy')
+    await button(page).click()
+    await expect.poll(() => requested).toBe(true)
+    await expect(menu(page).getByText('Loading…')).toBeVisible()
+    await page.evaluate(() => { document.documentElement.dataset.released = 'true' })
+  } finally {
+    worker.resolve()
+  }
+  await expect(action).toBeVisible()
+  await expect(page.locator('html')).not.toHaveAttribute('data-asked')
+  await action.click()
+  await expect(page.locator('html')).toHaveAttribute('data-asked', 'true')
+})
+
 test('the three-person button switches between Friends and the same room without starting one on open', async ({ page }) => {
   await open(page, { access: sharing(true), width: 657 })
   const trigger = button(page)
