@@ -304,10 +304,20 @@ export const keepFknAway = async (page: Page) => {
 export const failPlayback = (video: Locator, words: string) =>
   video.evaluate((element, detail) => { element.dispatchEvent(new CustomEvent('mock-failure', { detail })) }, words)
 
+/** Keep the real player and playback engine, with a local video page and no live services. */
+export const useFramePlayback = async (page: Page) => {
+  await page.context().route('https://**', route => route.abort())
+  // An entirely silent frame makes the real broker check fail when the test advances the clock.
+  await page.route('https://fkn.app/api*', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<script>onmessage = () => parent.postMessage("here", "*")</script>',
+  }))
+  await installEngineHook(page, createPlaybackHook, { thumbUrl: THUMB, useFrame: true }, { allowSubframes: true })
+}
+
 /** Reject inside the frame so the real frame logger, player and retry budget all see the same error. */
 export const rejectFramePlayback = async (page: Page, message: string) => {
-  await page.context().route('https://**', route => route.abort())
-  await page.route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+  await useFramePlayback(page)
   await page.route('**/src/frame/playback.ts*', route => {
     if (new URL(route.request().url()).searchParams.has('original')) return route.continue()
     return route.fulfill({
@@ -322,5 +332,4 @@ export const rejectFramePlayback = async (page: Page, message: string) => {
       `,
     })
   })
-  await installEngineHook(page, createPlaybackHook, { thumbUrl: THUMB, useFrame: true }, { allowSubframes: true })
 }

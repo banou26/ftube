@@ -14,6 +14,7 @@ const cloudFetch = vi.fn(async (_url: string, _init: RequestInit) => {
 vi.mock('@fkn/lib', () => ({
   FORGEABLE_HEADERS: ['cookie'],
   cloud: { fetch: cloudFetch },
+  relayOf: (response: Response) => response.headers.get('test-relay') ?? undefined,
   isExtensionExposed: () => exposed,
   relayWorker,
   setMissingExtensionHandler: () => {},
@@ -60,6 +61,14 @@ describe("the relay's requests", () => {
     const { startPlatform } = await import('../../../src/engine/platform')
     return startPlatform()
   }
+
+  it('carries This computer only on the watch page that came without a relay', async () => {
+    const { relayFetch } = await start()
+    const url = 'https://www.youtube.com/watch?v=dockvid0001'
+    expect((await relayFetch(url, {})).fromDevice).toBe(true)
+    cloudFetch.mockResolvedValueOnce(new Response('{}', { headers: { 'test-relay': 'one' } }))
+    expect((await relayFetch(url, {})).fromDevice).toBe(false)
+  })
 
   // relaying the worker ends the calls that the page has under way
   it.each([false, true])('go out from the page itself, once the worker is relayed (the extension was there at first: %s)', async (extension) => {

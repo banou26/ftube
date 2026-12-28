@@ -6,6 +6,7 @@ import process from 'process'
 import { expose, transfer as transferStream } from 'osra'
 import { libcurl } from 'libcurl.js'
 import wasmUrl from 'libcurl.js/libcurl.wasm?url'
+import { relayOf } from '@fkn/lib'
 import * as net from '@fkn/lib/net'
 
 // the node-polyfill plugin misses the production worker chunk, so without this shim every dial dies on process.nextTick as libcurl error 7
@@ -19,6 +20,7 @@ import type { EgressApi } from './protocol'
 import { bringFile } from './line'
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from './protocol'
 import { withLanguage } from './accept-language'
+import { PLAYER_ENDPOINT } from './last-player'
 
 declare const self: DedicatedWorkerGlobalScope
 
@@ -33,6 +35,17 @@ type Pipe = {
 const left = new Set<string>()
 // each connection, and what ends it for curl
 const open = new Map<net.Socket, () => void>()
+const playerSockets = new WeakSet<net.Socket>()
+const playerUrl = new URL(PLAYER_ENDPOINT)
+const playerPath = playerUrl.origin + playerUrl.pathname
+
+// Before connect, even a relayed socket has no relay name. Curl can reuse a connection or have
+// several to the same host, so only count this as local when all connected candidates agree.
+const playerFromDevice = (url: string) => {
+  if (url !== playerPath && !url.startsWith(playerPath + '?')) return false
+  const sockets = [...open.keys()].filter(socket => playerSockets.has(socket))
+  return sockets.length > 0 && sockets.every(socket => relayOf(socket) === undefined)
+}
 
 const connect = (host: string, port: number) => new Promise<Pipe>((resolve, reject) => {
   const socket = net.connect({ host, port, relay: left.size > 0 ? { exclude: [...left] } : undefined })
@@ -58,6 +71,7 @@ const connect = (host: string, port: number) => new Promise<Pipe>((resolve, reje
     // heard only where the connection is still being made
     reject(new Error('webvpn: the server was left'))
   })
+  if (host === playerUrl.hostname && port === 443) socket.on('connect', () => playerSockets.add(socket))
   socket.on('connect', () => resolve({
     read: () => new Promise((receive) => {
       if (chunks.length) return receive(chunks.shift() ?? null)
@@ -216,6 +230,7 @@ const api = {
       },
     }) : null
     return {
+      fromDevice: playerFromDevice(url),
       status: response.status,
       statusText: response.statusText,
       headers,
@@ -231,7 +246,7 @@ const api = {
     // of its call, but let only one close each socket, even if its close event is late.
     const connections = [...open]
     if (!connections.length) return false
-    const { relayOf } = await import('@fkn/lib')
+    await Promise.resolve()
     for (const [socket, end] of connections) {
       if (!open.delete(socket)) continue
       const server = relayOf(socket)

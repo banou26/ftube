@@ -34,7 +34,7 @@ import { readRefusal, refusesPlace } from './refusal'
 import { parseStoryboards } from './storyboard'
 import { catalogContextKey, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
 import { knownPlayer, loadKnownPlayer } from './known-player'
-import { realm } from './realm'
+import { deviceAnswers, realm } from './realm'
 import { searchPlayer } from './search-player'
 import { fetchPlayerResponse, pageJsUrlOf, pagePlayerOf, pageStsOf, warmChallengePage } from './watch-page'
 
@@ -780,6 +780,12 @@ const askPlayer = (body: string, fields = '') => egressFetch(PLAYER_ENDPOINT + f
   redirect: 'follow',
 })
 
+const readPlayerJson = async (response: Response) => {
+  const raw = await response.json() as Record<string, unknown>
+  if (raw && typeof raw === 'object' && deviceAnswers.has(response)) deviceAnswers.add(raw)
+  return raw
+}
+
 const fetchSignedOutPlayerJson = async (
   videoId: string,
   signatureTimestamp: number,
@@ -806,7 +812,7 @@ const fetchSignedOutPlayerJson = async (
   }
   let raw: Record<string, unknown>
   try {
-    raw = await response.json() as Record<string, unknown>
+    raw = await readPlayerJson(response)
   } catch {
     return {}
   }
@@ -969,7 +975,7 @@ const readWatchWithStsRecovery = async (
       }
     }
     const raw = winner.kind === 'watch' ? winner.raw : await watchRaw
-    if (takesForProgram(raw) && !loadedLib()?.isExtensionExposed()) throw refusedWith(readRefusal(raw))
+    if (takesForProgram(raw) && !directLogin(raw)) throw refusedWith(readRefusal(raw))
     return raw
   } catch (error) {
     if (isWatchPageNotFound(error)) throw error
@@ -1220,7 +1226,7 @@ const playsWithParams = (raw: Record<string, unknown>) =>
 // An explicit sign-in request on the viewer's device applies even when the watch page lists media.
 const directLogin = (raw: Record<string, unknown>) =>
   (raw.playabilityStatus as { status?: string } | undefined)?.status === 'LOGIN_REQUIRED'
-  && !hasSessionCookie() && loadedLib()?.isExtensionExposed()
+  && !hasSessionCookie() && (deviceAnswers.has(raw) || loadedLib()?.isExtensionExposed())
 
 const isAnswered = (raw: Record<string, unknown>) =>
   playsWithParams(raw) || directLogin(raw) || isComing(raw.playabilityStatus as { status?: string } | undefined) || refusesPlace(raw)
@@ -1262,7 +1268,7 @@ export const askRefusal = async (videoId: string): Promise<PlaybackRefusal | und
   const signatureTimestamp = playerHint()?.signatureTimestamp ?? 0
   const raw = hasSessionCookie()
     ? await askPlayerSignedIn(resolvedCatalog ?? await catalogInnertube(), videoId, signatureTimestamp)
-    : await (await askPlayer(fastPlayerRequestBody(videoId, signatureTimestamp), '&$fields=playabilityStatus')).json() as Record<string, unknown>
+    : await readPlayerJson(await askPlayer(fastPlayerRequestBody(videoId, signatureTimestamp), '&$fields=playabilityStatus'))
   return plays(raw) ? undefined : refusalOf(videoId, raw)
 }
 
@@ -1308,7 +1314,7 @@ const fetchPreviewPlayerResponse = async (
         redirect: 'follow',
       })
       if (!response.ok) return undefined
-      raw = await response.json() as Record<string, unknown>
+      raw = await readPlayerJson(response)
     }
     return playsWithParams(raw) || directLogin(raw) ? { raw, player, playerId } : undefined
   } catch {

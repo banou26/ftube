@@ -42,7 +42,8 @@ const connect = vi.fn(({ relay }: { relay?: { exclude: string[] } }) => {
   return socket
 })
 
-vi.mock('@fkn/lib', () => ({ relayOf: (socket: { server: string }) => socket.server }))
+const relayOf = vi.fn((socket: { server: string }): string | undefined => socket.server)
+vi.mock('@fkn/lib', () => ({ relayOf }))
 vi.mock('@fkn/lib/net', () => ({ connect }))
 vi.mock('osra', () => ({ expose, transfer: <T>(value: T) => value }))
 // as curl: a request goes over a connection that is still there from one before, or opens its own through what the worker gave it
@@ -79,6 +80,7 @@ describe('the server of FKN that the tunnel goes by (APP-2508)', () => {
     sockets.length = 0
     idle.length = 0
     slow = false
+    relayOf.mockReset()
     connect.mockClear()
     const listeners: ((event: { data: unknown }) => void)[] = []
     vi.stubGlobal('self', { postMessage: () => {}, addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
@@ -89,6 +91,24 @@ describe('the server of FKN that the tunnel goes by (APP-2508)', () => {
   })
 
   afterEach(() => { vi.unstubAllGlobals() })
+
+  it('identifies a player answer on a connected socket with no relay, including a reused socket', async () => {
+    relayOf.mockReturnValue(undefined)
+    expect((await ask()).fromDevice).toBe(true)
+    expect((await ask()).fromDevice).toBe(true)
+    expect(sockets).toHaveLength(1)
+  })
+
+  it('does not label a relayed answer as a request from this device', async () => {
+    expect((await ask()).fromDevice).not.toBe(true)
+  })
+
+  it('keeps the answer unmarked while sockets to the player disagree', async () => {
+    relayOf.mockReturnValueOnce(undefined)
+    const pair = await Promise.all([ask(), ask()])
+    expect(pair.every(answer => !answer.fromDevice)).toBe(true)
+    expect(sockets).toHaveLength(2)
+  })
 
   it('is the one that FKN picks, until it is left for another', async () => {
     await ask()

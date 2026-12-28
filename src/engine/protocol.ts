@@ -1,4 +1,6 @@
 export type TransportResponse = {
+  /** FKN served this answer over the viewer's connection, without a named relay. */
+  fromDevice?: boolean
   status: number
   statusText: string
   headers: [string, string][]

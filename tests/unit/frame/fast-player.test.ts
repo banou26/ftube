@@ -275,6 +275,39 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect((await getSabrSource(VIDEO)).videoId).toBe(VIDEO)
   })
 
+  it.each(['player', 'prefetch', 'watch page', 'status'])('keeps a sign-in request over This computer without the extension (%s)', async path => {
+    state.extExposed = false
+    const { toResponse } = await import('../../../src/frame/lanes')
+    const { askRefusal, getSabrSource, prefetchInitialPlayerResponse } = await import('../../../src/frame/innertube')
+    const login = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to watch this video' } }
+    const here = (body: string) => toResponse({ status: 200, statusText: 'OK', headers: [], body: new Response(body).body, fromDevice: true })
+    if (path !== 'watch page') writeLastPlayer(PLAYER_ID, 20788, false)
+    state.egressResponder = () => path === 'watch page' ? Response.json(okPlayerPayload()) : here(JSON.stringify(login))
+    state.fetchResponder = url => url.includes('/watch')
+      ? here(okWatchHtml(VIDEO, { payload: path === 'watch page' ? login : okPlayerPayload() }))
+      : iframeApi()
+    if (path === 'prefetch') await prefetchInitialPlayerResponse(VIDEO, undefined, false, { fastOnly: true })
+    const refusal = path === 'status' ? await askRefusal(VIDEO) : await getSabrSource(VIDEO).then(() => undefined, playbackRefusal)
+    expect(refusal).toMatchObject({ status: 'LOGIN_REQUIRED', signIn: true, manualRetry: true, final: false })
+    expect(state.recovery).toEqual([])
+    expect(state.fetchCalls.filter(c => c.url.includes('/watch'))).toHaveLength(path === 'watch page' ? 1 : 0)
+    expect(state.egressCalls.filter(c => c.url.startsWith(PLAYER_ENDPOINT))).toHaveLength(path === 'watch page' ? 0 : 1)
+  })
+
+  it.each([
+    { reason: 'Private video' },
+    { reason: 'Sign in to confirm your age', desktopLegacyAgeGateReason: 1 },
+  ])('keeps a final refusal on This computer ($reason)', async details => {
+    state.extExposed = false
+    const { toResponse } = await import('../../../src/frame/lanes')
+    const { askRefusal } = await import('../../../src/frame/innertube')
+    const body = Response.json({ playabilityStatus: { status: 'LOGIN_REQUIRED', ...details } }).body
+    state.egressResponder = () => toResponse({ status: 200, statusText: 'OK', headers: [], body, fromDevice: true })
+    const refusal = await askRefusal(VIDEO)
+    expect(refusal?.final).toBe(true)
+    expect(refusal?.manualRetry).toBeUndefined()
+  })
+
   it('uses /watch on cold load, persists LAST_PLAYER_KEY, then uses ad-free direct /player on SPA navs', async () => {
     await wireDirectRealmFetch()
     const { getSabrSource } = await import('../../../src/frame/innertube')

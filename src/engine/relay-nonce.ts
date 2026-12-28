@@ -91,6 +91,7 @@ const isRelayRefusal = async (response: Response) => {
  */
 export const createRelayFetch = (
   fetchWithFkn: (url: string, init: RequestInit) => Promise<Response>,
+  fromDevice?: (response: Response) => boolean,
 ) => async (url: string, options: TransportRequest): Promise<TransportResponse> => {
   const response = await readAgain(
     () => fetchWithFkn(url, {
@@ -104,6 +105,7 @@ export const createRelayFetch = (
     () => console.warn(`yt-client: the relay is at its rate limit for ${new URL(url).pathname}, sending it again`),
   )
   return {
+    fromDevice: fromDevice?.(response),
     status: response.status,
     statusText: response.statusText,
     headers: [...response.headers.entries()],

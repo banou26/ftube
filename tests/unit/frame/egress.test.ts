@@ -5,6 +5,19 @@ describe('direct frame egress', () => {
     vi.resetModules()
   })
 
+  it('keeps the connection on the individual answer without adding HTTP headers', async () => {
+    const { connectDirectEgress, egressFetch } = await import('../../../src/frame/egress')
+    const { deviceAnswers } = await import('../../../src/frame/realm')
+    let fromDevice = true
+    connectDirectEgress(async () => ({ status: 200, statusText: 'OK', headers: [], body: null, fromDevice }), async () => false)
+    const device = await egressFetch('https://www.youtube.com/youtubei/v1/player', {})
+    fromDevice = false
+    const relay = await egressFetch('https://www.youtube.com/youtubei/v1/player', {})
+    expect(deviceAnswers.has(relay)).toBe(false)
+    expect(deviceAnswers.has(device)).toBe(true)
+    expect([...device.headers]).toEqual([])
+  })
+
   it('streams chunks directly without copying via Uint8Array.from and forwards aborts', async () => {
     const { connectDirectEgress, egressFetch } = await import('../../../src/frame/egress')
     const chunk = new Uint8Array([1, 2, 3, 4])

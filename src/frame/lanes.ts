@@ -5,6 +5,7 @@ import { withInterfaceLanguage, withLanguage } from '../engine/accept-language'
 import { withRelayNonce } from '../engine/relay-nonce'
 import { accountsListReportsSignOut } from '../engine/account-status'
 import { forgetAuthUser, forgetChannel, normalizeAuthUser, readAuthUser, readChannel } from '../engine/signed-in'
+import { deviceAnswers } from './realm'
 
 /** The extension's fetch from the app realm: null when the extension is not exposed or cannot make the request. */
 export type ExtEgressFetch = (url: string, options: TransportRequest, signal?: AbortSignal) => Promise<TransportResponse | null>
@@ -140,12 +141,14 @@ export const withVisitorData = (body: string, visitorId: string | undefined) => 
 const NULL_BODY_STATUSES = [101, 204, 205, 304]
 
 /** A lane's answer as a Response. A status that carries no body drops the one it came with. */
-export const toResponse = ({ status, statusText, headers, body }: Omit<TransportResponse, 'body'> & { body: TransportResponse['body'] | ArrayBuffer }) => {
+export const toResponse = ({ status, statusText, headers, body, fromDevice }: Omit<TransportResponse, 'body'> & { body: TransportResponse['body'] | ArrayBuffer }) => {
   if (NULL_BODY_STATUSES.includes(status)) {
     if (body instanceof ReadableStream) void body.cancel().catch(() => {})
     return new Response(null, { status, statusText, headers })
   }
-  return new Response(body, { status, statusText, headers })
+  const response = new Response(body, { status, statusText, headers })
+  if (fromDevice) deviceAnswers.add(response)
+  return response
 }
 
 const encoder = new TextEncoder()

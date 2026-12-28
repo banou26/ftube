@@ -1,7 +1,7 @@
 import { freshHeaders } from '../engine/relay-nonce'
 import { readSignedIn } from '../engine/signed-in'
 import { readAgain } from '../read-again'
-import { realm } from './realm'
+import { deviceAnswers, realm } from './realm'
 
 /**
  * A watch page's attestation challenge and the `ytcfg` it was issued with, which BotGuard reads as
@@ -265,6 +265,7 @@ const readWatchPage = (
         playerFrom = scannedResponse.nextFrom
         player = scannedResponse.parsed
         if (player) {
+          if (deviceAnswers.has(response)) deviceAnswers.add(player)
           if (pagePlayer) {
             pagePlayers.set(player, pagePlayer.playerId)
             pageJsUrls.set(player, pagePlayer.jsUrl)

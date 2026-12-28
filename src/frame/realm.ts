@@ -12,6 +12,9 @@ export const realm: { fetch: typeof fetch, anonymousFetch: typeof fetch, cookie?
   signedOut: false,
 }
 
+/** Keep the route on each response and its parsed player data. A prefetched answer can outlive a change of server. */
+export const deviceAnswers = new WeakSet<object>()
+
 /** A blank or deleted cookie cannot authenticate a request. */
 export const SESSION_COOKIE = /(?:^|;\s*)(?:SAPISID|__Secure-3PAPISID|__Secure-1PAPISID)=[^;\s]+/
 const EXPLICIT_SAPISID = /(?:^|;\s*)SAPISID=[^;\s]+/

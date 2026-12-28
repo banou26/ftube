@@ -1,8 +1,42 @@
+import { PLAYER_ENDPOINT } from '../../src/engine/last-player'
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { installEngineHook } from './mock-engine'
-import { installMockPlayback } from './mock-playback'
+import { installMockPlayback, useFramePlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
 import { expect, hideFknNotice, test } from './test'
+
+test('This computer keeps a signed-out player on the sign-in request after a refused Retry', async ({ page }) => {
+  await useFramePlayback(page)
+  await installEngineHook(page, endpoint => ({
+    extFetch: async url => {
+      const data = document.documentElement.dataset
+      if (url.startsWith(endpoint)) {
+        data.requests = String(Number(data.requests ?? 0) + 1)
+        const body = Response.json({ playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to watch' } }).body
+        return { fromDevice: true, status: 200, statusText: 'OK', headers: [], body }
+      }
+      if (url.startsWith('https://www.youtube.com/watch?') || url.includes('/videoplayback')) data.fallback = 'true'
+      return { status: 404, statusText: 'Not Found', headers: [], body: null }
+    },
+  }), PLAYER_ENDPOINT)
+  await page.clock.install()
+  await page.goto('/watch?v=dockvid0001')
+  const html = page.locator('html')
+  await expect(html).not.toHaveAttribute('data-fkn-extension', 'true')
+  const player = page.locator('[data-player-root]')
+  const retry = player.getByRole('button', { name: 'Retry', exact: true })
+  const expectWaiting = async (count: number) => {
+    await expect(html).toHaveAttribute('data-requests', String(count), { timeout: 30_000 })
+    await expect(player.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    await page.clock.fastForward(70_000)
+    await expect(retry).toBeVisible()
+    await expect(html).toHaveAttribute('data-requests', String(count))
+    await expect(html).not.toHaveAttribute('data-fallback', 'true')
+  }
+  await expectWaiting(1)
+  await retry.click()
+  await expectWaiting(2)
+})
 
 for (const short of [false, true]) {
   test(`a sign-in request keeps the current ${short ? 'Short' : 'video'} in place until Retry`, async ({ page }) => {

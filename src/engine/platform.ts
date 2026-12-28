@@ -465,7 +465,7 @@ const create = async () => {
   // The page's own call, on the channel it keeps beside the one it hands to the worker (@fkn/lib 0.9.42), so an answer
   // waits neither for the worker's code nor on its way through it. Only where `extFetch` answered null: that relayed the
   // worker first, which ends every call the page has under way.
-  const relayFetch = createRelayFetch(lib.cloud.fetch)
+  const relayFetch = createRelayFetch(lib.cloud.fetch, response => lib.relayOf(response) === undefined)
 
   const isPermissionDenied = (error: unknown) =>
     Boolean((lib as Partial<typeof import('@fkn/lib')>).isPermissionDenied?.(error))
