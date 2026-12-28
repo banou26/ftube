@@ -4,7 +4,7 @@ import type { DownloadFormatOption, PlaybackFormat } from '../../src/frame/proto
 import { disconnect, startBuildServer } from './built-server'
 import { AUDIO, CAPTIONS, FILES, VIDEO } from './fixtures/kept-files'
 import { installKeptPlayback, SESSION } from './kept-playback'
-import { installEngineHook, wrapStartLocalEngineSource } from './mock-engine'
+import { BUILT_ENGINE_PATH, installEngineHook, wrapStartLocalEngineSource } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
@@ -17,7 +17,7 @@ let origin = ''
 let closeServer: (() => Promise<void>) | undefined
 
 test.beforeAll(async () => {
-  const started = await startBuildServer({ files: /^\/assets\/local-/, change: wrapStartLocalEngineSource })
+  const started = await startBuildServer({ files: BUILT_ENGINE_PATH, change: wrapStartLocalEngineSource })
   origin = started.origin
   closeServer = started.close
 })

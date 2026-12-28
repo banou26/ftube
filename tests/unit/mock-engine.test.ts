@@ -1,6 +1,12 @@
 import { expect, it } from 'vite-plus/test'
 
-import { wrapStartLocalEngineSource } from '../browser/mock-engine'
+import { BUILT_ENGINE_PATH, wrapStartLocalEngineSource } from '../browser/mock-engine'
+
+it('wraps only the built engine, even when another chunk starts with local-', () => {
+  expect('/assets/local--abc_123.js').toMatch(BUILT_ENGINE_PATH)
+  expect('/assets/local-network-DJDmcAt5.js').not.toMatch(BUILT_ENGINE_PATH)
+  expect(() => wrapStartLocalEngineSource('export {}')).toThrow('could not locate startLocalEngine')
+})
 
 it.each(['t', '$t', '_t', 'a$b', '$'])('wraps the complete engine export %s without changing neighboring exports', async name => {
   const source = `

@@ -14,7 +14,7 @@ export type EngineExtFetch = (
 ) => Promise<unknown>
 
 export type EngineHook = {
-  call?: (context: EngineCallContext) => Promise<unknown> | unknown
+  call?: (context: EngineCallContext) => unknown
   extFetch?: (
     url: string,
     options: Record<string, unknown>,
@@ -29,7 +29,8 @@ export type EngineHookOptions = {
 }
 
 const LOCAL_ENGINE_ROUTE = '**/__yt_engine__/local.ts*'
-const PROD_ENGINE_ROUTE = '**/assets/local-*.js'
+// FKN's own frame also loads a local-network chunk.
+export const BUILT_ENGINE_PATH = /^\/assets\/local-[\w-]{8}\.js$/
 const DEV_EXPORT = 'export const startLocalEngine ='
 // A minified name may start with or contain $, which a word boundary splits.
 const PROD_EXPORT = /export\s*\{([^}]*?)([$\w]+)\s+as\s+startLocalEngine\b([^}]*)\}/
@@ -104,7 +105,9 @@ export const ensureEngineRoute = async (page: Page, { includeBuilt = false }: En
   if (routedPages.has(page)) return
   routedPages.add(page)
   await page.route(LOCAL_ENGINE_ROUTE, fulfillWrappedEngine)
-  if (includeBuilt) await page.route(PROD_ENGINE_ROUTE, fulfillWrappedEngine)
+  if (includeBuilt) {
+    await page.route(url => BUILT_ENGINE_PATH.test(url.pathname) && url.origin === new URL(page.url()).origin, fulfillWrappedEngine)
+  }
 }
 
 /**
