@@ -31,12 +31,10 @@ test("Sign in opens FKN's window and reaches Google's form from YouTube, includi
     await popup.close()
   }
   const card = inline ? page.frameLocator('iframe[title="FKN"]').getByRole('dialog') : popup.locator('body')
-  await expect(card.getByText('Click and type on these sites')).toBeVisible({ timeout: 15_000 })
-  // The card also announces both sign-in sites below the permission rows.
-  const evaluation = card.getByRole('checkbox').filter({ hasText: 'Run its own code' })
-  await expect(evaluation).toHaveCount(1)
-  await expect(evaluation.getByText('Run its own code on youtube.com', { exact: true })).toBeVisible()
-  await expect(evaluation).not.toContainText(/google\.com/)
+  const permissions = card.getByRole('checkbox')
+  await expect(permissions).toHaveCount(2, { timeout: 15_000 })
+  await expect(card.getByRole('checkbox', { name: 'Click and type on youtube.com, google.com', exact: true })).toBeChecked()
+  await expect(card.getByRole('checkbox', { name: 'Read, click and run its own code on youtube.com', exact: true })).toBeChecked()
   await card.getByRole('button', { name: /^Allow/ }).click()
   await expect.poll(() => showsGoogleForm(inline ? page : popup), { timeout: 120_000 }).toBe(true)
   expect(new URL(page.url()).pathname).toBe('/')
