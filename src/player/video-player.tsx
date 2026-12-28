@@ -1243,6 +1243,8 @@ const VideoPlayer = (
       clearStartupTimer()
       document.removeEventListener('visibilitychange', onVisibility)
       holdPlace()
+      // The live bar still accepts seeks while the connection check and retry timer are pending.
+      if (controller?.isLive) video.addEventListener('seeking', holdPlace, { signal: abort.signal })
       const refused = playbackRefusal(error)
       const hopeless = cannotStart(error)
       const lineGone = !fromDevice && !refused && !hopeless && !isStreamRefusal(error) && await lineIsToBlame()
