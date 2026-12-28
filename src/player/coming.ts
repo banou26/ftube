@@ -41,7 +41,7 @@ export const followRefusal = (
     try {
       const refusal = await ask()
       if (stopped) return
-      if (!refusal || refusal.final || isComing(refusal)) {
+      if (!refusal || refusal.final || refusal.manualRetry || isComing(refusal)) {
         last = refusal
         onAnswer(refusal)
       }

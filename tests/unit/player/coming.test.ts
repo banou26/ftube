@@ -63,6 +63,16 @@ describe('followRefusal', () => {
     expect(ask).toHaveBeenCalledOnce()
   })
 
+  it('stops checking an upcoming stream once the viewer needs to sign in', async () => {
+    const login = { status: 'LOGIN_REQUIRED', title: 'Sign in', final: false, signIn: true, manualRetry: true }
+    const onAnswer = vi.fn()
+    ask.mockResolvedValue(login)
+    followRefusal(ask, onAnswer, coming(MINUTE))
+    await vi.advanceTimersByTimeAsync(2 * MINUTE)
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith(login)
+    expect(ask).toHaveBeenCalledOnce()
+  })
+
   it('goes on after a question that fails and an answer another try can change', async () => {
     const soon = coming(MINUTE)
     ask

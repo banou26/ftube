@@ -969,7 +969,7 @@ const readWatchWithStsRecovery = async (
       }
     }
     const raw = winner.kind === 'watch' ? winner.raw : await watchRaw
-    if (takesForProgram(raw)) throw refusedWith(readRefusal(raw))
+    if (takesForProgram(raw) && !loadedLib()?.isExtensionExposed()) throw refusedWith(readRefusal(raw))
     return raw
   } catch (error) {
     if (isWatchPageNotFound(error)) throw error
@@ -977,7 +977,7 @@ const readWatchWithStsRecovery = async (
       ?? (!hasSessionCookie() && await leaveServer() ? await readWithoutWatchPage(videoId).catch(() => undefined) : undefined)
     if (!started) {
       const refusal = await askRefusal(videoId).catch(() => undefined)
-      throw refusal?.final ? refusedWith(refusal) : error
+      throw refusal?.final || refusal?.manualRetry ? refusedWith(refusal) : error
     }
     onPlayer(Promise.resolve(started.player), started.playerId)
     onStsMatched(started.signedIn, started.playerId)
@@ -1217,9 +1217,13 @@ const plays = (raw: Record<string, unknown>) => (raw.playabilityStatus as { stat
 const playsWithParams = (raw: Record<string, unknown>) =>
   plays(raw) && Boolean((raw.streamingData as { serverAbrStreamingUrl?: string } | undefined)?.serverAbrStreamingUrl)
 
-// the watch page says nothing more of a stream that has not begun, nor of a video refused for where it is asked from
+// An explicit sign-in request on the viewer's device applies even when the watch page lists media.
+const directLogin = (raw: Record<string, unknown>) =>
+  (raw.playabilityStatus as { status?: string } | undefined)?.status === 'LOGIN_REQUIRED'
+  && !hasSessionCookie() && loadedLib()?.isExtensionExposed()
+
 const isAnswered = (raw: Record<string, unknown>) =>
-  playsWithParams(raw) || isComing(raw.playabilityStatus as { status?: string } | undefined) || refusesPlace(raw)
+  playsWithParams(raw) || directLogin(raw) || isComing(raw.playabilityStatus as { status?: string } | undefined) || refusesPlace(raw)
 
 const refusedWith = (refusal: PlaybackRefusal) => new Error(`${PLAYBACK_REFUSED}${JSON.stringify(refusal)}`)
 
@@ -1241,6 +1245,7 @@ const askFromHere = async (videoId: string) => {
  */
 const refusalOf = async (videoId: string, raw: Record<string, unknown>): Promise<PlaybackRefusal> => {
   const refusal = readRefusal(raw)
+  if (!refusal.final && directLogin(raw)) return { ...refusal, signIn: true, manualRetry: true }
   const signedIn = hasSessionCookie()
   // FKN's page, which holds an account's session, asks from FKN's server with the extension too
   const askedFromHere = loadedLib()?.isExtensionExposed() && !(signedIn && readAuthSource() === 'cloud')
@@ -1305,7 +1310,7 @@ const fetchPreviewPlayerResponse = async (
       if (!response.ok) return undefined
       raw = await response.json() as Record<string, unknown>
     }
-    return playsWithParams(raw) ? { raw, player, playerId } : undefined
+    return playsWithParams(raw) || directLogin(raw) ? { raw, player, playerId } : undefined
   } catch {
     return undefined
   }
@@ -1399,6 +1404,7 @@ export const getSabrSource = async (
     fastPlayerId = meta?.playerId
     catalogClient = resolvedCatalog
   }
+  if (directLogin(raw)) throw refusedWith(await refusalOf(videoId, raw))
   let playerPromise = decipherPlayer(
     pagePlayerOf(raw) ?? previewAnswer?.playerId ?? fastPlayerId,
     startedPlayer ?? (rawPromise ? prefetchedPlayerFor.get(rawPromise)?.() : undefined),

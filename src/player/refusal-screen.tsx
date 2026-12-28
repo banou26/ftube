@@ -70,12 +70,12 @@ const style = css`
     gap: 0 0.8rem;
   }
 
-  .refusal-action.extension {
+  .refusal-action.secondary {
     background: rgba(255, 255, 255, 0.1);
     color: #ffffff;
   }
 
-  .refusal-action.extension:hover {
+  .refusal-action.secondary:hover {
     background: rgba(255, 255, 255, 0.2);
   }
 
@@ -205,11 +205,12 @@ const style = css`
  * what it takes to watch it, a 360° video and one refused where FKN's server is lead to youtube.com, the last also to the
  * `extension` (./get-extension.tsx). A player on another site offers neither that nor Sign in, and so has no `onSignIn`.
  */
-export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, extension }: {
+export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, onRetry, extension }: {
   refusal: PlaybackRefusal
   videoId: string
   offer?: string | null
   onSignIn?: () => void
+  onRetry?: () => void
   extension?: ComponentChildren
 }) => {
   if (isComing(refusal)) {
@@ -256,9 +257,14 @@ export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, extension }: 
     <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
       <p className='refusal-title'>{refusal.title}</p>
       {description}
-      {refusal.signIn && onSignIn
-        ? <button type='button' className={refusal.largeSignIn ? 'refusal-action large' : 'refusal-action'} title='Sign in' onClick={onSignIn}>Sign in</button>
-        : undefined}
+      <div className='refusal-ways'>
+        {refusal.signIn && onSignIn
+          ? <button type='button' className={refusal.largeSignIn ? 'refusal-action large' : 'refusal-action'} title='Sign in' onClick={onSignIn}>Sign in</button>
+          : undefined}
+        {refusal.manualRetry && onRetry
+          ? <button type='button' className='refusal-action secondary' onClick={onRetry}>Retry</button>
+          : undefined}
+      </div>
     </div>
   )
 }

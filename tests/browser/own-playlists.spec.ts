@@ -271,6 +271,21 @@ test('Watch later is empty once it was played to its end and watched videos leav
   await expect(page.locator('main').getByText('Nothing in this playlist')).toBeVisible({ timeout: 30_000 })
 })
 
+test('a playlist waits on the chosen video when YouTube requests sign-in on this device', async ({ page }) => {
+  await rejectFramePlayback(page, PLAYBACK_REFUSED + JSON.stringify({
+    status: 'LOGIN_REQUIRED', title: 'Sign in to watch', signIn: true, manualRetry: true, final: false,
+  }))
+  await saved(page, { Bread: BREAD })
+  await page.clock.install()
+  await page.goto('/watch?v=aaaaaaaaaaa&list=ftube-Bread&index=1')
+  const player = page.locator('[data-player-root]')
+  await expect(player.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('region', { name: 'Playlist queue' }).getByText('1 / 3', { exact: true })).toBeVisible()
+  await page.clock.runFor(10_000)
+  await expect(page).toHaveURL(/aaaaaaaaaaa/)
+  await expect(page.locator('html')).toHaveAttribute('data-playback-attempts', '1')
+})
+
 test('a playlist goes on past videos that YouTube has no more, and stays on the last one', async ({ page }) => {
   await rejectFramePlayback(page, PLAYBACK_REFUSED + JSON.stringify({ status: 'ERROR', title: 'Video unavailable', final: true }))
   // YouTube answers some visits to such a video with a page of its own

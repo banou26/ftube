@@ -72,6 +72,8 @@ export type PlaybackRefusal = {
   avatar?: string
   signIn?: boolean
   largeSignIn?: boolean
+  /** Wait for the viewer without skipping the item in a queue or automatically reopening it. */
+  manualRetry?: boolean
   /** When a stream or premiere that has not begun is to begin, in milliseconds since 1970. */
   startsAt?: number
   /** How long YouTube itself waits before it asks again whether such a stream has begun. */

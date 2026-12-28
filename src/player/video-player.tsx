@@ -642,7 +642,7 @@ const VideoPlayer = (
   const coming = isComing(refusal)
   // a stream that has not begun plays by itself once it does
   useEffect(() => coming
-    ? followRefusal(() => askRefusal(videoId), answer => isComing(answer) ? setRefusal(answer) : setAttempt(value => value + 1), refusal)
+    ? followRefusal(() => askRefusal(videoId), answer => isComing(answer) || answer?.manualRetry ? setRefusal(answer) : setAttempt(value => value + 1), refusal)
     : undefined, [refusal])
   // what waited for the video on a slow line waits for nothing then
   useEffect(() => {
@@ -675,6 +675,11 @@ const VideoPlayer = (
   const keptRef = useRef(kept)
   keptRef.current = kept
   const [fromDevice, setFromDevice] = useState(Boolean(kept))
+  const retryPlayback = () => {
+    restarts.reset()
+    setFromDevice(Boolean(kept))
+    setAttempt(value => value + 1)
+  }
   const [keptThumbnail, setKeptThumbnail] = useState<string | undefined>(undefined)
   const [soundPicked, setSoundPicked] = useState(() => !isolateSettings && isSoundOnly())
   const soundOnly = (soundPicked || (fromDevice && kept !== undefined && !kept.quality)) && !isShort
@@ -1263,13 +1268,14 @@ const VideoPlayer = (
         return
       }
       const waits = isComing(refused)
+      const showRefusal = waits || refused?.final || refused?.manualRetry
       // a try over a line that is gone tells nothing, so it takes none away and leaves the engine as it is
-      if (waits || refused?.final === true || hopeless || (!lineGone && !restarts.spend())) {
+      if (showRefusal || hopeless || (!lineGone && !restarts.spend())) {
         abort.abort()
         closeOwnedSession()
         void controller?.destroy()
         giveUp(refused, hopeless)
-        if (!waits && refused?.final !== true) logPlayerFailure(error)
+        if (!showRefusal) logPlayerFailure(error)
         // a player without anything to read leaves it to its host what to show until a stream begins
         if (!waits || isChromeless) embedRef.current?.onFatalError?.(classifyEmbedError(error, refused))
         return
@@ -2414,11 +2420,7 @@ const VideoPlayer = (
                   type='button'
                   className='playback-retry'
                   title='Retry'
-                  onClick={() => {
-                    restarts.reset()
-                    setFromDevice(Boolean(kept))
-                    setAttempt((value) => value + 1)
-                  }}
+                  onClick={retryPlayback}
                 >
                   Retry
                 </button>
@@ -2433,7 +2435,8 @@ const VideoPlayer = (
             videoId={videoId}
             offer={offer}
             onSignIn={isEmbed ? undefined : signIn}
-            extension={isEmbed ? undefined : <GetExtension className='refusal-action extension' onInstalled={() => setAttempt((value) => value + 1)} />}
+            onRetry={isEmbed ? undefined : retryPlayback}
+            extension={isEmbed ? undefined : <GetExtension className='refusal-action secondary' onInstalled={() => setAttempt((value) => value + 1)} />}
           />
         )
         : undefined}

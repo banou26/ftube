@@ -10,7 +10,7 @@ import { logPlayerFailure } from '../../../src/frame/failure-log'
 const urlOf = (input: RequestInfo | URL): string =>
   typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
 import { anonymousCueTracks, catalogInnertube, getSabrSource, hasSessionCookie, prefetchInitialPlayerResponse, youtubeFetch } from '../../../src/frame/innertube'
-import { STREAM_REFUSED } from '../../../src/frame/protocol'
+import { PLAYBACK_REFUSED, STREAM_REFUSED } from '../../../src/frame/protocol'
 import { realm } from '../../../src/frame/realm'
 import { createSabrSession } from '../../../src/frame/sabr'
 import { updateSettings } from '../../../src/settings'
@@ -514,6 +514,22 @@ describe('speculative pointerdown prewarm', () => {
   afterEach(() => {
     closeSessions()
     vi.useRealTimers()
+  })
+
+  it.each([true, false])('passes a sign-in request from a prewarmed video to its first open (already answered: %s)', async answered => {
+    const response = Promise.withResolvers<SabrSource>()
+    const error = PLAYBACK_REFUSED + JSON.stringify({ status: 'LOGIN_REQUIRED', title: 'Sign in', signIn: true, manualRetry: true, final: false })
+    vi.mocked(getSabrSource).mockReturnValueOnce(response.promise).mockRejectedValue(new Error('second call'))
+    await call('prefetchPlayback', 'video', undefined, { prewarmSession: { maxHeight: 720 } })
+    if (answered) {
+      response.reject(new Error(error))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    const waiting = call('openPlayback', 'video', 720)
+    if (!answered) response.reject(new Error(error))
+    expect(await waiting).toEqual({ error })
+    expect(getSabrSource).toHaveBeenCalledOnce()
+    expect(await call('openPlayback', 'video', 720)).toEqual({ error: 'second call' })
   })
 
   it('claims a matching speculative session on openPlayback, registers once, and closes expired/mismatched/live slots', async () => {

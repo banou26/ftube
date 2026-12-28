@@ -18,7 +18,7 @@ import { buildLiveManifest, liveAnchor, timelineEndMs } from './live-manifest'
 import { openLiveManifest } from './live-open'
 import { cancelPlaybackRequest, cancelTrackMediaRequests, closePlaybackEntry, isCancellation, openPlaybackEntry, requestPlaybackSegment } from './playback'
 import { resetIdentity } from './identity'
-import { FRAME_METHODS } from './protocol'
+import { FRAME_METHODS, playbackRefusal } from './protocol'
 import { realm } from './realm'
 
 const sessions = new Map<string, PlaybackEntry>()
@@ -224,7 +224,9 @@ const buildApi = (): FrameApi => {
             }
             return opened
           },
-          () => {
+          (error: unknown) => {
+            // The open that claims this press must show the prompt, even if the answer arrived first.
+            if (playbackRefusal(error)?.manualRetry) throw error
             if (speculativePrewarm === slot && !slot.claimed) clearSpeculativePrewarm(false)
             return undefined
           },

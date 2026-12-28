@@ -253,6 +253,28 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(state.fetchCalls.some(call => call.url.includes('/videoplayback'))).toBe(false)
   })
 
+  it.each(['direct', 'prefetched', 'watch page'])('keeps a direct sign-in requirement until the viewer acts (%s)', async path => {
+    await wireDirectRealmFetch()
+    if (path !== 'watch page') writeLastPlayer(PLAYER_ID, 20788, true)
+    const { getSabrSource, prefetchInitialPlayerResponse } = await import('../../../src/frame/innertube')
+    const payload = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } }
+    state.fetchResponder = url => url === PLAYER_ENDPOINT
+      ? Response.json(payload)
+      : new Response(okWatchHtml(VIDEO, { payload: path === 'watch page' ? payload : okPlayerPayload() }))
+    if (path === 'prefetched') await prefetchInitialPlayerResponse(VIDEO, undefined, false, { fastOnly: true })
+    const failure = await getSabrSource(VIDEO).catch((error: unknown) => error)
+    expect(playbackRefusal(failure)).toMatchObject({
+      status: 'LOGIN_REQUIRED', title: payload.playabilityStatus.reason, signIn: true, manualRetry: true, final: false,
+    })
+    expect(state.fetchCalls.filter(c => c.url === PLAYER_ENDPOINT)).toHaveLength(path === 'watch page' ? 0 : 1)
+    expect(state.fetchCalls.filter(c => c.url.includes('/watch'))).toHaveLength(path === 'watch page' ? 1 : 0)
+    expect(state.recovery).toEqual([])
+
+    // On a later open the answer can change. No old refusal should survive in either prefetch cache.
+    state.fetchResponder = url => url === PLAYER_ENDPOINT ? Response.json(okPlayerPayload()) : new Response(okWatchHtml())
+    expect((await getSabrSource(VIDEO)).videoId).toBe(VIDEO)
+  })
+
   it('uses /watch on cold load, persists LAST_PLAYER_KEY, then uses ad-free direct /player on SPA navs', async () => {
     await wireDirectRealmFetch()
     const { getSabrSource } = await import('../../../src/frame/innertube')

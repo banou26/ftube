@@ -1,7 +1,7 @@
 import type { TargetedEvent, TargetedMouseEvent, TargetedPointerEvent } from 'preact'
 
 import type { LiveActivityBindingHandle, LiveActivityBroadcastState } from '../social/live-activity'
-import type { AudioTrack, CaptionPick, CaptionTrack, TranslationLanguage } from '../frame/protocol'
+import type { AudioTrack, CaptionPick, CaptionTrack, PlaybackRefusal, TranslationLanguage } from '../frame/protocol'
 import type { ShortsMediaState, ShortsMenuActions } from './shorts-menu'
 // must stay type-only: a value import puts the on-demand shaka chunk back in the entry
 import type { startShakaPlayback } from './shaka'
@@ -19,6 +19,7 @@ import { playedShort } from '../feeds/recommendations'
 import { captionControlCopy, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { cannotStart, FKN_SILENT, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE, YOUTUBE_REFUSES } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
+import { signIn } from '../sign-in'
 import { useChannelSpeed } from './channel-speed'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { AmbientBars } from './ambient-glow'
@@ -490,7 +491,7 @@ const ShortsPlayer = (
   const [ready, setReady] = useState(false)
   const [hasFrame, setHasFrame] = useState(false)
   const [status, setStatus] = useState('')
-  const [refusal, setRefusal] = useState<string | undefined>(undefined)
+  const [refusal, setRefusal] = useState<PlaybackRefusal | undefined>(undefined)
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
   const [canEndEarly, setCanEndEarly] = useState(false)
@@ -540,7 +541,7 @@ const ShortsPlayer = (
 
   // one that failed while it was loaded ahead is asked for anew once it is seen
   useEffect(() => {
-    if (!active || !status) return
+    if (!active || !status || refusal?.manualRetry) return
     restarts.reset()
     setAttempt((value) => value + 1)
   }, [active])
@@ -617,8 +618,8 @@ const ShortsPlayer = (
     const fail = async (error: unknown) => {
       if (abort.signal.aborted || failing) return
       const refused = playbackRefusal(error)
-      if (refused?.final === true) {
-        setRefusal(refused.title)
+      if (refused?.final || refused?.manualRetry) {
+        setRefusal(refused)
         return
       }
       failing = true
@@ -912,8 +913,8 @@ const ShortsPlayer = (
 
   useEffect(() => {
     if (!active || refusal === undefined) return
-    if (onRefusedRef.current) onRefusedRef.current()
-    else setStatus(refusal)
+    if (refusal.final && onRefusedRef.current) onRefusedRef.current()
+    else setStatus(refusal.title)
   }, [active, refusal])
 
   useEffect(() => {
@@ -1256,7 +1257,21 @@ const ShortsPlayer = (
           <div className='status'>
             {visibleStatus}
             {visibleStatus === ENDS_EARLY ? <Elsewhere link={() => linkHere(videoId, true)} className='retry' /> : undefined}
-            {refusal === undefined && visibleStatus !== ENDS_EARLY
+            {refusal?.manualRetry && refusal.signIn
+              ? (
+                <button
+                  type='button'
+                  className='retry'
+                  onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
+                    event.stopPropagation()
+                    signIn()
+                  }}
+                >
+                  Sign in
+                </button>
+              )
+              : undefined}
+            {(refusal === undefined || refusal.manualRetry) && visibleStatus !== ENDS_EARLY
               ? (
                 <button
                   type='button'
