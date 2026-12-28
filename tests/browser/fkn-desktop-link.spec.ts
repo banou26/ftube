@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import { expect, test } from './test'
+import { expect, pauseFknNoticeDismissal, test } from './test'
 
 // Use the installed library in FTube. Only the other side of its iframe is a fixture.
 const bar = `<!doctype html>
@@ -12,6 +12,8 @@ const bar = `<!doctype html>
       expose(context(() => ({
         overlay: {
           setHost: async (show, options, question, pressed, address) => {
+            // The worker takes the shared channel during startup. Wait for the page's own callbacks.
+            if (key !== 'fkn-api-window') return
             const output = document.querySelector('output')
             output.textContent = address ? await address() ?? 'no address' : 'unsupported'
             console.info('FTube address checked')
@@ -25,6 +27,8 @@ const bar = `<!doctype html>
 
 test('FKN Desktop gets the current FTube route only on a press, including after navigation', async ({ page }) => {
   const osra = readFileSync(resolve(import.meta.dirname, '../../node_modules/osra/build/index.js'))
+  await pauseFknNoticeDismissal(page)
+  await page.route('https://fkn.app/**', route => route.abort())
   await page.route('https://fkn.app/osra.js', route => route.fulfill({ contentType: 'text/javascript', body: osra }))
   await page.route('https://fkn.app/api', route => route.fulfill({ contentType: 'text/html', body: bar }))
   const settings = '/settings?section=player&setting=seek-bar-color#player'
