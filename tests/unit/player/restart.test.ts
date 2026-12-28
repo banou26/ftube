@@ -105,7 +105,7 @@ describe('createStallWatch', () => {
     expect(run(watch, 120, (second) => ({ time: second % 2 ? second * 3 : second }))).toEqual([])
   })
 
-  it('does not count time while the video is paused, ended or hidden', () => {
+  it('does not count time while the video is paused, ended or inactive', () => {
     const watch = createStallWatch()
     expect(run(watch, 100, () => ({ time: 5, playing: false }))).toEqual([])
     expect(run(watch, 40, () => ({ time: 5 }), 100)).toEqual([129])

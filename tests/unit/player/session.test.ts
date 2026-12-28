@@ -57,6 +57,19 @@ describe('player session theater persistence and sync', () => {
     expect(getPlayerSession().theater).toBe('theater')
   })
 
+  it('remembers playback across a playlist until closed and ignores late events', async () => {
+    const { openPlayer, closePlayer, markPlayerPlayed, getPlayerSession } = await load()
+    openPlayer({ videoId: 'first' })
+    expect(getPlayerSession().hasPlayed).toBe(false)
+    markPlayerPlayed('first')
+    openPlayer({ videoId: 'second' })
+    expect(getPlayerSession().hasPlayed).toBe(true)
+    closePlayer()
+    openPlayer({ videoId: 'third' })
+    markPlayerPlayed('second')
+    expect(getPlayerSession().hasPlayed).toBe(false)
+  })
+
   it('tracks player pause state and resets it when opening a different video or closing playback', async () => {
     const { getPlayerSession, openPlayer, setPlayerPaused, closePlayer } = await load()
     openPlayer({ videoId: 'live-1', title: 'Live stream' })

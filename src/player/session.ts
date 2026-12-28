@@ -54,6 +54,8 @@ export type PlayerSession = {
   panel?: VideoPanel
   // true while the live/video element is paused or ended so overlays suppress stale live chat
   paused: boolean
+  // Persists between consecutive videos, so a background playlist keeps its startup timeout.
+  hasPlayed: boolean
   // active shared clip range when opened from `/watch?...&start=...&end=...`
   clip?: ClipRange
   // temporarily suspends Clip playback enforcement while the Share/Download dialog previews a clip range
@@ -70,6 +72,7 @@ let session: PlayerSession = {
   claimed: false,
   chapter: -1,
   paused: false,
+  hasPlayed: false,
   inDocumentPip: false,
 }
 const listeners = new Set<() => void>()
@@ -197,6 +200,7 @@ const CLOSED_PLAYER_SESSION = {
   storyboards: undefined,
   panel: undefined,
   paused: false,
+  hasPlayed: false,
   inDocumentPip: false,
 }
 
@@ -227,6 +231,10 @@ export const setPlayingChapter = (chapter: number) => {
 
 export const setPanel = (panel: VideoPanel | undefined) => {
   if (panel !== session.panel) update({ panel })
+}
+
+export const markPlayerPlayed = (videoId: string) => {
+  if (session.videoId === videoId && !session.hasPlayed) update({ hasPlayed: true })
 }
 
 export const setPlayerPaused = (paused: boolean) => {

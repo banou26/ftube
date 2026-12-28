@@ -555,6 +555,7 @@ export const startShakaPlayback = async ({
   onQualityFallback,
   onAudioLayouts,
   onDevice,
+  watchInBackground,
 }: {
   api: PlaybackApi
   video: HTMLVideoElement
@@ -587,6 +588,8 @@ export const startShakaPlayback = async ({
   onAudioLayouts?: (state: AudioLayoutState | undefined) => void
   /** Whether this device has the video: then a piece that fails for the line fails, and the video plays on from here. */
   onDevice?: () => boolean
+  /** Continue stall detection for background listening, including a playlist that has already started. */
+  watchInBackground?: () => boolean
 }) => {
   if (signal.aborted) throw signal.reason
   installScheme()
@@ -890,6 +893,8 @@ export const startShakaPlayback = async ({
         abr: { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrRestrictionMaxHeight } },
       })
     }
+    const shouldAdvance = () => !video.paused && !video.ended && !lineWasGone()
+      && (document.visibilityState === 'visible' || watchInBackground?.() === true)
     // no goToLive(): it seeks to the availability end, which is where the NEXT segment will begin, not where the newest one is
     if (session.isLive) {
       activePlayer.configure({ abr: { restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } } })
@@ -925,15 +930,14 @@ export const startShakaPlayback = async ({
       }
       const stalled = createStallWatch()
       if (!destroyed) stallTimer = setInterval(() => {
-        const playing = !video.paused && !video.ended && document.visibilityState === 'visible' && !lineWasGone()
-        if (!destroyed && stalled(video.currentTime, playing, Date.now())) onError(new Error(LIVE_STALLED))
+        if (!destroyed && stalled(video.currentTime, shouldAdvance(), Date.now())) onError(new Error(LIVE_STALLED))
       }, 1_000)
     } else if (!preview && !destroyed) {
       const stalled = createStallWatch()
       // the first piece in 720p takes 40 s and more on 250 kbit/s, and a start that is thrown away then never gets further
       stallTimer = setInterval(() => {
         const atEnd = Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration - 0.5
-        const playing = !video.paused && !video.ended && !atEnd && document.visibilityState === 'visible' && !lineWasGone() && !fknBrings(session.id)
+        const playing = !atEnd && shouldAdvance() && !fknBrings(session.id)
         if (!destroyed && stalled(video.currentTime, playing, Date.now())) {
           failed = true
           void destroy()

@@ -51,7 +51,7 @@ import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
 import { revealCards } from './cards'
 import { registerSeek, clearSeek } from './seek'
 import { clampToWindow, liveBarState, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
-import { closePlayer, getPlayerSession, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayerStoryboards, setPlayingChapter } from './session'
+import { closePlayer, getPlayerSession, markPlayerPlayed, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayerStoryboards, setPlayingChapter } from './session'
 import { observeWatchCompletion } from './watch-later'
 import { watchToEnd } from './finished'
 import { keepPlace, placeOf } from './places'
@@ -1199,17 +1199,19 @@ const VideoPlayer = (
       clearTimeout(startupTimer)
       startupTimer = undefined
     }
+    const watchInBackground = () => !isEmbed && !video.muted && video.volume > 0 && getPlayerSession().hasPlayed
+    const watchStartup = () => document.visibilityState === 'visible' || (!before?.paused && watchInBackground())
     const onVisibility = () => {
       if (settled || restarting || abort.signal.aborted) {
         clearStartupTimer()
         return
       }
-      if (document.visibilityState === 'visible') {
+      if (watchStartup()) {
         if (startupTimer === undefined) {
           startupTimer = setTimeout(() => {
             startupTimer = undefined
             if (fknBrings(sessionId)) return onVisibility()
-            if (!settled && !restarting && !abort.signal.aborted && document.visibilityState === 'visible') {
+            if (!settled && !restarting && !abort.signal.aborted && watchStartup()) {
               void restart(new Error('youtube: playback startup timed out'))
             }
           }, startedSlowly() ? 4 * STARTUP_TIMEOUT_MS : STARTUP_TIMEOUT_MS)
@@ -1374,6 +1376,7 @@ const VideoPlayer = (
         sessionPromise,
         signal: abort.signal,
         onError: restart,
+        watchInBackground,
         onEndScreen: setEndScreen,
         onAudioLayouts: setAudioLayout,
         onDevice: () => fromDevice || Boolean(keptRef.current),
@@ -2328,6 +2331,7 @@ const VideoPlayer = (
           onLoadedMetadata={(event: TargetedEvent<HTMLVideoElement>) => showFirstFrame(event.currentTarget)}
           onLoadedData={() => setHasFrame(true)}
           onPlaying={() => {
+            if (!isEmbed) markPlayerPlayed(videoId)
             setHasFrame(true)
             setStartsOnPress(false)
           }}

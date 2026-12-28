@@ -165,6 +165,7 @@ const start = async (
     signal?: AbortSignal
     onAutoplayMuted?: () => void
     onDevice?: () => boolean
+    watchInBackground?: () => boolean
   },
 ) => {
   const api = {
@@ -210,6 +211,7 @@ const start = async (
     onAudioLayouts: options?.onAudioLayouts,
     signal: options?.signal ?? new AbortController().signal,
     onDevice: options?.onDevice,
+    watchInBackground: options?.watchInBackground,
     onError,
     onEndScreen,
     onAutoplayMuted,
@@ -424,6 +426,28 @@ describe('VOD startup play timeout and stall watch in Shaka', () => {
     const result = await pending
     expect(settled).toBe(true)
     await result.controller.destroy()
+  })
+
+  it.each([false, true])('recovers frozen background audio only after playback and while unpaused (live: %s)', async isLive => {
+    vi.useFakeTimers()
+    Object.assign(document, { visibilityState: 'hidden' })
+    let listening = false
+    const { video, controller, onError } = await start({ isLive }, undefined, undefined, { watchInBackground: () => listening })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(onError).not.toHaveBeenCalled()
+    listening = true
+    video.paused = true
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(onError).not.toHaveBeenCalled()
+    video.paused = false
+    await vi.advanceTimersByTimeAsync(24_000)
+    video.currentTime += 10
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(onError).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(onError).toHaveBeenCalledOnce()
+    expect(onError.mock.calls[0]![0]).toMatchObject({ message: isLive ? 'youtube: live stream stopped delivering' : 'youtube: playback stalled' })
+    await controller.destroy()
   })
 
   it('detects VOD stalls after 30s of frozen playback while visible and playing, and ignores paused/ended/hidden/preview', async () => {

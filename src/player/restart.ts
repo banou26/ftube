@@ -1,6 +1,6 @@
 import { cannotStart, isComing, isWatchPageNotFound, isWatchPageRefused, playbackRefusal, STREAM_REFUSED } from '../frame/protocol'
 
-/** Error message raised when visible, unpaused VOD playback freezes with no clock movement. */
+/** Error message raised when active VOD playback freezes with no clock movement. */
 export const VOD_STALLED = 'youtube: playback stalled'
 
 /**
@@ -71,7 +71,7 @@ export const createRestartBudget = (limit = 3, settleSeconds = 30) => {
 /**
  * Whether a clock that should be moving has stood still for `limitMs`. Shaka only asks for the segments its live
  * manifest lists, so a session that stops delivering leaves it buffering for good with no error of its own. Time while
- * not `playing` (paused, ended, hidden) does not count, and it fires once per stretch of `limitMs`.
+ * not `playing` (paused, ended or inactive) does not count, and it fires once per stretch of `limitMs`.
  */
 export const createStallWatch = (limitMs = 30_000) => {
   let last: number | undefined

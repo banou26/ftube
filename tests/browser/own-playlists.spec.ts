@@ -307,6 +307,40 @@ test('a playlist goes on past videos that YouTube has no more, and stays on the 
   await expect(page).toHaveURL(/ccccccccccc/)
 })
 
+test('a playlist restarts a silent next video while the page is still hidden', async ({ page }) => {
+  await installMockPlayback(page, { waitsForEngine: true, ends: true })
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => {
+      if (method === 'openPlayback' && args[0] === 'bbbbbbbbbbb') {
+        const data = document.documentElement.dataset
+        data.secondOpens = String(Number(data.secondOpens ?? 0) + 1)
+        if (data.secondOpens === '1') return new Promise(() => {})
+      }
+      return next(...args)
+    },
+  }))
+  await saved(page, { Bread: BREAD })
+  await page.clock.install()
+  await page.goto('/watch?v=aaaaaaaaaaa&list=ftube-Bread&index=1')
+  const video = page.locator('[data-player-root] video')
+  const time = () => video.evaluate((element: HTMLVideoElement) => element.currentTime)
+  await expect.poll(time, { timeout: 60_000 }).toBeGreaterThan(0)
+  await video.evaluate((element: HTMLVideoElement) => {
+    Object.defineProperties(document, { hidden: { value: true }, visibilityState: { value: 'hidden' } })
+    document.dispatchEvent(new Event('visibilitychange'))
+    element.currentTime = element.duration - 0.25
+  })
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-second-opens', '1')
+  await page.clock.fastForward(35_000)
+  await expect(html).toHaveAttribute('data-second-opens', '1')
+  await page.clock.fastForward(12_000)
+  await expect(html).toHaveAttribute('data-second-opens', '2', { timeout: 12_000 })
+  await expect(page).toHaveURL(/bbbbbbbbbbb/)
+  await expect.poll(time).toBeGreaterThan(0)
+  expect(await page.evaluate(() => document.visibilityState)).toBe('hidden')
+})
+
 test('a long playlist as the queue shows the rows around the video that plays (APP-2013)', async ({ page }) => {
   await installMockPlayback(page)
   await saved(page, { Bread: loaves(1_000) })
