@@ -21,6 +21,7 @@ for (const width of [1440, 390]) {
     await expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
     const discord = footer.getByRole('link', { name: 'Discord', exact: true })
     await expect(discord).toHaveAttribute('href', 'https://discord.gg/ng6MtBRjUV')
+    await expect(discord).toHaveAttribute('title', 'The Orange Room on Discord')
     await expect(discord).toHaveAttribute('target', '_blank')
     await expect(discord).toHaveAttribute('rel', /\bnoreferrer\b/)
     await discord.click({ trial: true })
