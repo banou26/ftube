@@ -75,6 +75,15 @@ FTube runs in your browser. Sign in to FKN and unlock storage to sync encrypted 
 - Watch history, playlists, Watch later and channels to follow without a YouTube account, and custom channel groups (all with optional encrypted FKN account sync), offline video and audio downloads, and encrypted Watch Together rooms with Social names and avatars
 - Direct FKN relay / WebVPN / FKN extension egress with no analytics or tracking
 
+### Embedded previews
+
+Use `https://ftube.fkn.app/embed/VIDEO_ID?preferHighQuality=1` for a preview that can switch to a sharper picture sooner.
+With `ftube-embed@1`, set `preferHighQuality: true` in `initial` or in the options for each `remote.open()`.
+
+This option keeps quality on Auto. When measured download speed and the playback buffer allow it, the player can replace
+queued low-resolution video once per load. This can use more data. Manual quality takes precedence until you return to Auto.
+Leave the option out for normal buffering.
+
 ### Development
 
 Requires Node.js 24 and npm.

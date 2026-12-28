@@ -123,6 +123,7 @@ export const EmbedPlayer = ({
         volume: config.volume,
         playbackRate: config.playbackRate,
         quality: config.quality,
+        preferHighQuality: config.preferHighQuality,
         chromeless: config.chromeless,
         showControls: config.controls,
         disableKeyboard: config.disableKeyboard,

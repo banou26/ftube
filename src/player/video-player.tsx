@@ -512,6 +512,7 @@ export type EmbedVideoOptions = {
   volume?: number
   playbackRate?: number
   quality?: 'auto' | number
+  preferHighQuality?: boolean
   chromeless: boolean
   showControls: boolean
   disableKeyboard: boolean
@@ -1371,6 +1372,7 @@ const VideoPlayer = (
         autoPlay: initialAutoPlay,
         maxHeight,
         pinVideoFormat: pinned,
+        preferHighQuality: prePlayEmbed?.preferHighQuality,
         abrMaxHeight: fallbackCap,
         openOptions,
         sessionPromise,

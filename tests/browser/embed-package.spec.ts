@@ -44,6 +44,7 @@ const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
 const SHAKA_PACKAGE_MOCK_JS = `
 export const startShakaPlayback = async (options) => {
   const video = options.video
+  video.dataset.preferHighQuality = String(options.preferHighQuality === true)
   await new Promise((resolve) => setTimeout(resolve, 60))
   if (options.signal?.aborted) throw options.signal.reason
 
@@ -233,6 +234,7 @@ test('packages.mount ftube-embed@1 protocol boots mounted playback, serves comma
         {
           initial: {
             videoId: 'embedvid1',
+            preferHighQuality: true,
             chromeless: true,
             fit: 'cover',
             autoplay: true,
@@ -292,6 +294,7 @@ test('packages.mount ftube-embed@1 protocol boots mounted playback, serves comma
 
     const video = frame.locator('video')
     await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 10_000 }).toBeGreaterThan(0.2)
+    await expect(video).toHaveAttribute('data-prefer-high-quality', 'true')
 
     await page.evaluate(async () => {
       const remote = (window as unknown as {
@@ -335,6 +338,7 @@ test('packages.mount ftube-embed@1 protocol boots mounted playback, serves comma
       (window as unknown as { __pkgEvents: { type: string }[] }).__pkgEvents.filter(e => e.type === 'ready').length,
     ), { timeout: 10_000 }).toBe(2)
     await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 10_000 }).toBeGreaterThanOrEqual(12)
+    await expect(video).toHaveAttribute('data-prefer-high-quality', 'false')
     const nextInfo = await page.evaluate(async () => {
       const remote = (window as unknown as { __ftubeRemote: { getInfo: () => Promise<{ muted: boolean, videoData?: { video_id?: string } } | null> } }).__ftubeRemote
       return await remote.getInfo()

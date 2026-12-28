@@ -143,6 +143,19 @@ describe('parseEmbedRoute', () => {
 })
 
 describe('buildEmbedUrl and quality helpers', () => {
+  it('opts into sharper Auto playback independently of an explicit quality', () => {
+    const url = new URL(buildEmbedUrl('https://ftube.fkn.app', {
+      videoId: 'embedvid001', chromeless: true, preferHighQuality: true, quality: 360,
+    }))
+    expect(url.searchParams.get('preferHighQuality')).toBe('1')
+    expect(parseEmbedRoute(url.pathname, url.search)).toMatchObject({ preferHighQuality: true, quality: 360 })
+    expect(parseEmbedRoute(url.pathname, '?preferHighQuality=true').preferHighQuality).toBe(true)
+    for (const value of ['', '0', 'false', 'other']) {
+      expect(parseEmbedRoute(url.pathname, '?preferHighQuality=' + value).preferHighQuality).toBeUndefined()
+    }
+    expect(buildEmbedUrl(url.origin, { preferHighQuality: false })).toBe(url.origin + '/embed')
+  })
+
   it('builds minimal clean URLs and omits defaults', () => {
     expect(buildEmbedUrl('https://ftube.fkn.app', { videoId: 'dQw4w9WgXcQ' }))
       .toBe('https://ftube.fkn.app/embed/dQw4w9WgXcQ')

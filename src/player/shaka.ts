@@ -13,7 +13,7 @@ import { normalizeQualityHeight, qualityTierHeight } from '../frame/quality-tier
 import { markStartup } from '../perf'
 import { askOnce } from './ask-once'
 import { indexAudioLayouts, retainAudioCodecs } from './audio-layout'
-import { createAutoQuality } from './auto-quality'
+import { createAutoQuality, sharperAuto } from './auto-quality'
 import { buildQualityOptions, resolveQualityHeight } from './quality'
 import { createPinnedQualityGuard, pickFallbackFormat } from './pinned-quality'
 import { createStallWatch, isStreamRefusal, isTerminalSessionError, VOD_STALLED } from './restart'
@@ -543,6 +543,7 @@ export const startShakaPlayback = async ({
   bufferingGoal = 30,
   maxHeight: requestedMaxHeight,
   preview = false,
+  preferHighQuality = false,
   pinVideoFormat = false,
   abrMaxHeight,
   openOptions,
@@ -568,6 +569,8 @@ export const startShakaPlayback = async ({
   bufferingGoal?: number
   maxHeight?: number
   preview?: boolean
+  /** Let an embedded VOD replace buffered low resolution video when Auto measures enough bandwidth. */
+  preferHighQuality?: boolean
   /** Keeps ABR off on `session.selectedVideoKey` after load (used by Shorts and fixed manual Watch quality). */
   pinVideoFormat?: boolean
   /** Caps ABR max height when restarting after a pinned-quality fallback while leaving ABR enabled. */
@@ -864,6 +867,12 @@ export const startShakaPlayback = async ({
           ? { abr: { restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrRestrictionMaxHeight } } }
           : {}),
       })
+    }
+    if (preferHighQuality && !session.isLive && !soundOnly && !preview) {
+      activePlayer.configure(sharperAuto(video, () => {
+        if (destroyed || isBuffering || openingRestricted || pendingAbrUnlock || bridge.switchingVideoTo || bridge.pendingInits.size) return
+        return activePlayer.getVariantTracks().find(track => track.active)
+      }, activePlayer))
     }
     if (layouts.multiple && !preview) retainAudioCodecs(activePlayer)
     await activePlayer.load(loadUrl, safeStartTime || undefined, 'application/dash+xml')

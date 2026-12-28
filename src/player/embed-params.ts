@@ -39,6 +39,7 @@ export type EmbedConfig = {
   volume?: number
   playbackRate?: number
   quality?: 'auto' | number
+  preferHighQuality?: boolean
   sponsorBlock: boolean
   ambientMode: boolean
   showTitle: boolean
@@ -76,6 +77,8 @@ export type BuildEmbedUrlOptions = {
   volume?: number
   playbackRate?: number
   quality?: 'auto' | number
+  /** Let Auto replace queued video with a sharper picture on fast connections. Manual quality still wins. */
+  preferHighQuality?: boolean
   sponsorBlock?: boolean
   ambientMode?: boolean
   showTitle?: boolean
@@ -331,6 +334,7 @@ export const parseEmbedRoute = (pathname: string, search: string): EmbedConfig =
     ...(volume !== undefined ? { volume } : {}),
     ...(playbackRate !== undefined ? { playbackRate } : {}),
     ...(quality !== undefined ? { quality } : {}),
+    ...(parseBooleanFlag(query.get('preferHighQuality')) === true ? { preferHighQuality: true } : {}),
     sponsorBlock,
     ambientMode,
     showTitle,
@@ -396,6 +400,7 @@ export const buildEmbedUrl = (origin: string, options: BuildEmbedUrlOptions): st
     params.set('speed', String(clampEmbedPlaybackRate(options.playbackRate)))
   }
   if (options.quality !== undefined) params.set('quality', String(options.quality))
+  if (options.preferHighQuality === true) params.set('preferHighQuality', '1')
   if (options.sponsorBlock && !options.chromeless) params.set('sponsorblock', '1')
   if (options.ambientMode && !options.chromeless) params.set('ambient', '1')
   if (options.showTitle === false && !options.chromeless) params.set('title', '0')

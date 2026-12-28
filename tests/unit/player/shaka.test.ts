@@ -4,6 +4,7 @@ import type { FrameApi, OpenPlaybackOptions } from '../../../src/frame/protocol'
 import type { AudioLayoutState } from '../../../src/player/audio-layout'
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
 import * as perf from '../../../src/perf'
+import { createAutoQuality } from '../../../src/player/auto-quality'
 import { PLAY_START_TIMEOUT_MS, POOLED_PLAYER_TAKE_TIMEOUT_MS, startShakaPlayback, warmShakaRuntime } from '../../../src/player/shaka'
 
 // Shaka as startShakaPlayback reaches it: a player that loads anything and reports errors as events
@@ -157,6 +158,7 @@ const start = async (
     muted?: boolean
     readyState?: number
     preview?: boolean
+    preferHighQuality?: boolean
     pinVideoFormat?: boolean
     abrMaxHeight?: number
     openOptions?: OpenPlaybackOptions
@@ -204,6 +206,7 @@ const start = async (
     autoPlay: options?.autoPlay,
     bufferingGoal: options?.bufferingGoal,
     preview: options?.preview,
+    preferHighQuality: options?.preferHighQuality,
     pinVideoFormat: options?.pinVideoFormat,
     abrMaxHeight: options?.abrMaxHeight,
     openOptions: options?.openOptions,
@@ -398,6 +401,24 @@ describe('a Shaka player whose stream the frame refused', () => {
       }),
     })
     await controller.destroy()
+  })
+
+  it('only changes Auto for opted-in video on demand, including after a manual opening', async () => {
+    for (const { session, options, sharper } of [
+      { session: {}, options: {}, sharper: false },
+      { session: {}, options: { preferHighQuality: true }, sharper: true },
+      { session: {}, options: { preferHighQuality: true, pinVideoFormat: true }, sharper: true },
+      { session: {}, options: { preferHighQuality: true, preview: true }, sharper: false },
+      { session: {}, options: { preferHighQuality: true, openOptions: { soundOnly: true } }, sharper: false },
+      { session: { isLive: true }, options: { preferHighQuality: true }, sharper: false },
+    ]) {
+      const { player, controller } = await start(session, undefined, undefined, options)
+      const factory = player.configs.findLast(config => config.abrFactory)?.abrFactory
+      expect(factory).toBeTypeOf('function')
+      expect(factory !== createAutoQuality).toBe(sharper)
+      if (options.pinVideoFormat) expect(player.abrEnabled).toBe(false)
+      await controller.destroy()
+    }
   })
 })
 

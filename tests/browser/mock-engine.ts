@@ -94,8 +94,11 @@ export const startLocalEngine = __wrapStartLocalEngine(__origStartLocalEngine);
 }
 
 const fulfillWrappedEngine = async (route: Route) => {
+  // Chromium resolves *.localhost itself. Playwright fetches the test module through Node, whose resolver may not.
+  const url = new URL(route.request().url())
+  if (url.hostname === 'ftube.sdbx.localhost') url.hostname = 'localhost'
   // the dev server closes an idle connection just as this one takes it up again, now and then: ECONNRESET
-  const response = await route.fetch({ maxRetries: 3 })
+  const response = await route.fetch({ url: url.href, maxRetries: 3 })
   const source = await response.text()
   await route.fulfill({ response, body: wrapStartLocalEngineSource(source) })
 }

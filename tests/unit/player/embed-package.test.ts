@@ -244,6 +244,19 @@ describe('createEmbedPackageController', () => {
     expect(getMountedEmbedState().active).toBe(false)
   })
 
+  it('takes the sharper Auto option on initial mount and on each open independently', () => {
+    const harness = createFakeOnConnect()
+    createEmbedPackageController(harness.onConnect)
+    const { remote, close } = harness.connect({}, { initial: { videoId: 'first', preferHighQuality: true } })
+    const preference = () => new URLSearchParams(getMountedEmbedState().route?.search).get('preferHighQuality')
+    expect(preference()).toBe('1')
+    remote.open({ videoId: 'second' })
+    expect(preference()).toBeNull()
+    remote.open({ videoId: 'third', preferHighQuality: true })
+    expect(preference()).toBe('1')
+    close()
+  })
+
   it('activates standby, opens initial config, queues early commands until bound, and emits deduped events', async () => {
     activateMountedEmbedStandby()
     expect(getMountedEmbedState().active).toBe(true)
