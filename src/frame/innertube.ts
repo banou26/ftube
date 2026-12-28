@@ -29,12 +29,12 @@ import { parseEndScreen } from './end-screen'
 import { evenAudioBitrates, manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats, shownFormats } from './formats'
 import { DIRECT_PATIENCE_MS, directPauses, simpleRequest } from './lanes'
 import { buildVodManifest } from './live-manifest'
-import { COLD_START_MAX_MS, isComing, isWatchPageNotFound, NOT_IN_FTUBE, PLAYBACK_REFUSED } from './protocol'
+import { COLD_START_MAX_MS, isComing, isWatchPageNotFound, NOT_IN_FTUBE, refusedWith } from './protocol'
 import { readRefusal, refusesPlace } from './refusal'
 import { parseStoryboards } from './storyboard'
 import { catalogContextKey, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
 import { knownPlayer, loadKnownPlayer } from './known-player'
-import { deviceAnswers, realm } from './realm'
+import { answerFromDevice, realm } from './realm'
 import { searchPlayer } from './search-player'
 import { fetchPlayerResponse, pageJsUrlOf, pagePlayerOf, pageStsOf, warmChallengePage } from './watch-page'
 
@@ -749,7 +749,7 @@ const playbackResponseCache = new Map<string, Promise<Record<string, unknown>>>(
 type FastPlayerResult = { raw: Record<string, unknown>, playerId: string, signedIn: boolean }
 const fastResponseCache = new Map<string, Promise<FastPlayerResult | undefined>>()
 const prefetchedPlayerFor = new WeakMap<Promise<Record<string, unknown>>, () => Promise<Player> | undefined>()
-type FastPathMeta = { used: boolean, signedIn: boolean, stsAttempted?: boolean, playerId?: string }
+type FastPathMeta = { used: false | 'initial' | 'matched', signedIn: boolean, stsAttempted?: boolean, playerId?: string }
 const fastPathMeta = new WeakMap<Promise<Record<string, unknown>>, FastPathMeta>()
 
 const playbackCacheKey = (videoId: string, playerParams?: string) =>
@@ -782,7 +782,8 @@ const askPlayer = (body: string, fields = '') => egressFetch(PLAYER_ENDPOINT + f
 
 const readPlayerJson = async (response: Response) => {
   const raw = await response.json() as Record<string, unknown>
-  if (raw && typeof raw === 'object' && deviceAnswers.has(response)) deviceAnswers.add(raw)
+  const fromDevice = answerFromDevice.get(response)
+  if (raw && typeof raw === 'object' && fromDevice !== undefined) answerFromDevice.set(raw, fromDevice)
   return raw
 }
 
@@ -1050,7 +1051,7 @@ export function prefetchInitialPlayerResponse(
     if (hint) {
       const fast = await getOrStartFastPlayer(key, videoId, hint)
       if (fast) {
-        fastMeta.used = true
+        fastMeta.used = 'initial'
         fastMeta.signedIn = fast.signedIn
         fastMeta.playerId = fast.playerId
         return fast.raw
@@ -1065,7 +1066,7 @@ export function prefetchInitialPlayerResponse(
         fastMeta.playerId ??= pageId
       },
       (signedIn, pageId) => {
-        fastMeta.used = true
+        fastMeta.used = 'matched'
         fastMeta.signedIn = signedIn
         fastMeta.playerId = pageId
       },
@@ -1190,6 +1191,8 @@ const playbackFormat = (format: YoutubeFormat, allowRangeless: boolean): Playbac
 
 export type SabrSource = {
   videoId: string
+  /** A preliminary sign-in prompt to show if the public page's stream also refuses to start. */
+  startupLogin?: PlaybackRefusal
   isLive: boolean
   durationMs: number
   lengthSeconds?: number
@@ -1223,15 +1226,14 @@ const plays = (raw: Record<string, unknown>) => (raw.playabilityStatus as { stat
 const playsWithParams = (raw: Record<string, unknown>) =>
   plays(raw) && Boolean((raw.streamingData as { serverAbrStreamingUrl?: string } | undefined)?.serverAbrStreamingUrl)
 
-// An explicit sign-in request on the viewer's device applies even when the watch page lists media.
+const onViewerDevice = (raw: object) => answerFromDevice.get(raw) ?? loadedLib()?.isExtensionExposed()
+
 const directLogin = (raw: Record<string, unknown>) =>
   (raw.playabilityStatus as { status?: string } | undefined)?.status === 'LOGIN_REQUIRED'
-  && !hasSessionCookie() && (deviceAnswers.has(raw) || loadedLib()?.isExtensionExposed())
+  && !hasSessionCookie() && onViewerDevice(raw)
 
 const isAnswered = (raw: Record<string, unknown>) =>
   playsWithParams(raw) || directLogin(raw) || isComing(raw.playabilityStatus as { status?: string } | undefined) || refusesPlace(raw)
-
-const refusedWith = (refusal: PlaybackRefusal) => new Error(`${PLAYBACK_REFUSED}${JSON.stringify(refusal)}`)
 
 // "Sign in to confirm you're not a bot", which it says of any video, and to one in five who ask (measured 2026-12-26)
 const takesForProgram = (raw: Record<string, unknown>) =>
@@ -1322,22 +1324,52 @@ const fetchPreviewPlayerResponse = async (
   }
 }
 
+// The quick startup answer can disagree with the ordinary signed-out page in Desktop. Only accept
+// an explicit OK for this video from the viewer's own connection. A failed check keeps the prompt.
+const checkWatchPage = async (videoId: string, playerParams: string | undefined, login: PlaybackRefusal) => {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const page = await Promise.race([
+    fetchPlayerResponse(videoId, playerParams ? catalogVisitor() : undefined, playerParams, undefined, controller.signal).catch(() => undefined),
+    new Promise<undefined>(resolve => {
+      timer = setTimeout(() => {
+        controller.abort()
+        resolve(undefined)
+      }, 12_000)
+    }),
+  ]).finally(() => clearTimeout(timer))
+  if (!page || hasSessionCookie() || !onViewerDevice(page)) throw refusedWith(login)
+  if (!plays(page)) {
+    const status = page.playabilityStatus as { status?: string } | undefined
+    if (status?.status) {
+      const reason = readRefusal(page)
+      if (reason.final || isComing(reason)) throw refusedWith(reason)
+    }
+    throw refusedWith(login)
+  }
+  const details = page.videoDetails as { videoId?: string, isPrivate?: boolean } | undefined
+  if (details?.videoId !== videoId || details.isPrivate || !playsWithParams(page)) throw refusedWith(login)
+  return page
+}
+
 /**
  * A SABR session's source, off the video's watch page. A card's hover preview, or a click on the card, passes its
  * inline playback params, and the page is read afresh with them and the catalog's visitor; an answer to them that does
  * not play is read again as the plain page without a visitor header. The plain page an intent prefetch read for the
  * click is neither used nor dropped.
  *
- * When `preview` is true and a warmed web player is already available, tries `/player` first when `playerParams` is
+ * For a preview with a warmed web player, tries `/player` first when `playerParams` is
  * given or a signed-in session is active, and falls back to the watch page if `/player` cannot serve it.
  */
 export const getSabrSource = async (
   videoId: string,
   playerParams?: string,
-  preview = false,
+  purpose: 'playback' | 'preview' | 'refresh' | 'download' | 'fresh' = 'playback',
   previewMaxHeight?: number,
-  forceWatchPage = false,
 ): Promise<SabrSource> => {
+  const preview = purpose === 'preview'
+  const forceWatchPage = purpose === 'fresh'
+  let startupLogin: PlaybackRefusal | undefined
   let startedPlayer: Promise<Player> | undefined
   let catalogClient = resolvedCatalog
   let raw: Record<string, unknown>
@@ -1375,7 +1407,7 @@ export const getSabrSource = async (
           forceFastMeta.playerId ??= pageId
         },
         (signedIn, pageId) => {
-          forceFastMeta.used = true
+          forceFastMeta.used = 'matched'
           forceFastMeta.signedIn = signedIn
           forceFastMeta.playerId = pageId
         },
@@ -1399,12 +1431,18 @@ export const getSabrSource = async (
       // Try the same video without card context once. A plain URL has no
       // playerParams, so a second 404 reaches the normal retry UI.
       if (playerParams && isWatchPageNotFound(error)) {
-        return getSabrSource(videoId, undefined, preview, previewMaxHeight, forceWatchPage)
+        return getSabrSource(videoId, undefined, purpose, previewMaxHeight)
       }
       throw error
     }
     const meta = forceWatchPage ? forceFastMeta : fastPathMeta.get(rawPromise)
-    usedFastPath = Boolean(meta?.used)
+    if (purpose === 'playback' && meta?.used === 'initial' && directLogin(raw)) {
+      const login = await refusalOf(videoId, raw)
+      if (!login.manualRetry) throw refusedWith(login)
+      raw = await checkWatchPage(videoId, playerParams, login)
+      startupLogin = login
+    }
+    usedFastPath = Boolean(meta?.used && !startupLogin)
     signedInFastPlayer = Boolean(meta?.signedIn)
     stsAttempted = Boolean(meta?.stsAttempted)
     fastPlayerId = meta?.playerId
@@ -1415,7 +1453,7 @@ export const getSabrSource = async (
     pagePlayerOf(raw) ?? previewAnswer?.playerId ?? fastPlayerId,
     startedPlayer ?? (rawPromise ? prefetchedPlayerFor.get(rawPromise)?.() : undefined),
   )
-  if (!usedFastPath && !previewAnswer && !stsAttempted && (pageStsOf(raw) !== undefined || isMismatchedPlayerVariant(pageJsUrlOf(raw)))) {
+  if (!startupLogin && !usedFastPath && !previewAnswer && !stsAttempted && (pageStsOf(raw) !== undefined || isMismatchedPlayerVariant(pageJsUrlOf(raw)))) {
     const resolvedPlayer = await playerPromise
     playerPromise = Promise.resolve(resolvedPlayer)
     if (needsStsMatchedPlayer(raw, resolvedPlayer)) {
@@ -1439,7 +1477,7 @@ export const getSabrSource = async (
   }
   const effectivePlayerParams = usedFastPath ? undefined : playerParams
   if (effectivePlayerParams && !playsWithParams(raw)) {
-    return getSabrSource(videoId, undefined, preview, previewMaxHeight, forceWatchPage)
+    return getSabrSource(videoId, undefined, purpose, previewMaxHeight)
   }
   const nonce = Utils.generateRandomString(16)
   const actions = catalogClient?.actions && 'session' in catalogClient.actions
@@ -1553,6 +1591,7 @@ export const getSabrSource = async (
   }
   return {
     videoId,
+    startupLogin,
     isLive,
     durationMs,
     lengthSeconds: isLive ? undefined : Number(microformat?.playerMicroformatRenderer?.lengthSeconds) || undefined,

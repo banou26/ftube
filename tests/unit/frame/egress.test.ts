@@ -7,14 +7,14 @@ describe('direct frame egress', () => {
 
   it('keeps the connection on the individual answer without adding HTTP headers', async () => {
     const { connectDirectEgress, egressFetch } = await import('../../../src/frame/egress')
-    const { deviceAnswers } = await import('../../../src/frame/realm')
+    const { answerFromDevice } = await import('../../../src/frame/realm')
     let fromDevice = true
     connectDirectEgress(async () => ({ status: 200, statusText: 'OK', headers: [], body: null, fromDevice }), async () => false)
     const device = await egressFetch('https://www.youtube.com/youtubei/v1/player', {})
     fromDevice = false
     const relay = await egressFetch('https://www.youtube.com/youtubei/v1/player', {})
-    expect(deviceAnswers.has(relay)).toBe(false)
-    expect(deviceAnswers.has(device)).toBe(true)
+    expect(answerFromDevice.get(relay)).toBe(false)
+    expect(answerFromDevice.get(device)).toBe(true)
     expect([...device.headers]).toEqual([])
   })
 

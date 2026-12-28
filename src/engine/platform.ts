@@ -455,6 +455,7 @@ const create = async () => {
       return fallbackToTunnel(signal)
     }
     return releaseWhenOver({
+      fromDevice: true,
       status: response.status,
       statusText: response.statusText,
       headers: [...response.headers] as [string, string][],

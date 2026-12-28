@@ -671,7 +671,7 @@ describe('runSabrDownload unified VOD loop', () => {
       if (!stop) expected.push('/current?rn=0')
       expect(requests).toEqual(expected)
       expect(getSource).toHaveBeenCalledTimes(2)
-      expect(getSource).toHaveBeenLastCalledWith('video', undefined, false, undefined, true)
+      expect(getSource).toHaveBeenLastCalledWith('video', undefined, 'fresh')
       expect(old.clearStoredToken).toHaveBeenCalledOnce()
       expect(responses).toHaveBeenCalledTimes(outcome === 'still refused' ? 2 : 1)
       expect(old.recoverMint).not.toHaveBeenCalled()

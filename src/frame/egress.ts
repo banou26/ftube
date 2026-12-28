@@ -1,6 +1,6 @@
 import type { TransportRequest, TransportResponse } from '../engine/protocol'
 
-import { deviceAnswers } from './realm'
+import { answerFromDevice } from './realm'
 
 /** Direct in-realm fetch handler used by the engine frame to bypass a redundant local MessageChannel hop. */
 export type DirectEgressHandler = (
@@ -123,7 +123,7 @@ export const egressFetch = async (
     throw reason
   }
   const wrapped = wrapResponse(raw, (reason) => localAbort.abort(reason), signal, onAbort)
-  if (raw.fromDevice) deviceAnswers.add(wrapped.response)
+  if (raw.fromDevice !== undefined) answerFromDevice.set(wrapped.response, raw.fromDevice)
   control.abortStream = wrapped.abortStream
   return wrapped.response
 }

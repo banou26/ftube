@@ -113,6 +113,12 @@ describe('createStallWatch', () => {
 })
 
 describe('isTerminalSessionError', () => {
+  it('stops the player on a sign-in request from the first media segment', () => {
+    const error = new Error(PLAYBACK_REFUSED + JSON.stringify({ status: 'LOGIN_REQUIRED', manualRetry: true, final: false }))
+    expect(isTerminalSessionError(error)).toBe(true)
+    expect(isStreamRefusal(error)).toBe(false)
+  })
+
   it('matches a browser in which no video can start, so that Shaka asks for no other quality', () => {
     expect(isTerminalSessionError(new Error(CANNOT_START))).toBe(true)
     expect(isTerminalSessionError(new Error(UNPLAYABLE))).toBe(false)

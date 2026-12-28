@@ -4,6 +4,7 @@ import { BinaryWriter, WireType } from '@bufbuild/protobuf/wire'
 import { LiveMetadata, MediaHeader, NextRequestPolicy, PlaybackCookie, ReloadPlaybackContext, SabrContextSendingPolicy, SabrContextUpdate, SabrContextWritePolicy, SabrRedirect, StreamProtectionStatus, UMPPartId, VideoPlaybackAbrRequest } from 'googlevideo/protos'
 import type { SabrSource } from '../../../src/frame/innertube'
 import type { SegmentRequest } from '../../../src/frame/protocol'
+import { playbackRefusal } from '../../../src/frame/protocol'
 import { egressFetch } from '../../../src/frame/egress'
 import { createSabrSession, createUmpFramer, createUmpSegmentCollector, inspectUmpChunks, isSabrSessionRefreshError, LIVE_HEAD_MS } from '../../../src/frame/sabr'
 
@@ -246,6 +247,24 @@ describe('a SABR session answered with no media', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it.each([401, 403, 2, 3])('preserves the first sign-in request when prewarming is refused (%i)', async status => {
+    const startupLogin = { status: 'LOGIN_REQUIRED', title: 'Sign in to watch', signIn: true, manualRetry: true, final: false }
+    if (status < 100) answerWithStatus(status)
+    else vi.mocked(egressFetch).mockImplementation(async () => new Response(null, { status }))
+    const playbackFormats = source.playbackFormats.map(format => ({ ...format, initRange: { start: 0, end: 700 } }))
+    const session = createSabrSession({ ...source, startupLogin, playbackFormats })
+    session.prewarmStart()
+    await vi.runAllTimersAsync()
+    expect(egressFetch).toHaveBeenCalledOnce()
+    for (const request of [init, seek]) {
+      const error = await failure(session, request)
+      expect(playbackRefusal(new Error(error))).toEqual(startupLogin)
+    }
+    expect(egressFetch).toHaveBeenCalledOnce()
+    expect(recoverMint).not.toHaveBeenCalled()
+    session.close()
   })
 
   it.each([
@@ -1084,6 +1103,20 @@ describe('post-seek VOD dual-track requests and single-track harvest isolation',
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('forgets a provisional sign-in request when playback starts, including after a later seek', async () => {
+    const startupLogin = { status: 'LOGIN_REQUIRED', title: 'Sign in', manualRetry: true, final: false }
+    const session = createSabrSession({ ...makeSource(), startupLogin }, 720)
+    vi.mocked(egressFetch)
+      .mockResolvedValueOnce(new Response(mediaPart(1, 398, 0, [10, 11, 12])))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    const first = { requestId: 'one', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot } as const
+    const media = await session.requestSegment(first)
+    expect(media.data?.byteLength).toBe(3)
+    await expect(session.requestSegment({ ...first, requestId: 'two', generation: 1, startTimeMs: 60_000 }))
+      .rejects.toMatchObject({ name: 'SabrSessionRefreshError', status: 403 })
+    session.close()
   })
 
   it('does not stall a single-track VOD companion request in cache-wait behind a single-track harvest', async () => {

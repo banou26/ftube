@@ -170,7 +170,7 @@ export const selectDownloadFormats = (
 }
 
 export const getDownloadFormats = async (videoId: string): Promise<DownloadFormatsResult> => {
-  const source = await getSabrSource(videoId)
+  const source = await getSabrSource(videoId, undefined, 'download')
   if (source.isLive) {
     return { videoId, durationMs: 0, isLive: true, videoFormats: [], audioFormats: [] }
   }
@@ -221,7 +221,7 @@ const downloadPlayer = async (source: SabrSource): Promise<DownloadPlayer> => {
 
 /** Starts a unified SABR VOD download session in the engine frame for `options`. */
 export const startDownloadSession = async (options: StartDownloadOptions): Promise<StartDownloadResult> => {
-  const source = await getSabrSource(options.videoId)
+  const source = await getSabrSource(options.videoId, undefined, 'download')
   if (source.isLive) throw new Error('youtube: live streams cannot be downloaded')
 
   const byKey = new Map(source.formats.map((format) => [FormatKeyUtils.fromFormat(format), format]))
@@ -298,7 +298,7 @@ export const startDownloadSession = async (options: StartDownloadOptions): Promi
       clearLastPlayer()
       const failed = (error: unknown): never => { throw refusal ?? error }
       // A prefetch can finish while the format picker is open. A refresh needs a new player response.
-      const next = await getSabrSource(options.videoId, undefined, false, undefined, true).catch(failed)
+      const next = await getSabrSource(options.videoId, undefined, 'fresh').catch(failed)
       controller.signal.throwIfAborted()
       for (const selected of [audioFormat, videoFormat]) {
         if (!selected) continue

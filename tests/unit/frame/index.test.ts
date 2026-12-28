@@ -277,7 +277,7 @@ it('reads a card\'s playback again with the params its open read played with, an
     const session = (await call('openPlayback', 'video-1', 360, 'params-1')).result as PlaybackSession
     expect(session.playerParams).toBe(played)
     await call('requestSegment', segment('a', session.id))
-    expect(vi.mocked(getSabrSource).mock.calls).toEqual([['video-1', 'params-1'], ['video-1', played]])
+    expect(vi.mocked(getSabrSource).mock.calls).toEqual([['video-1', 'params-1'], ['video-1', played, 'refresh']])
   }
   errors.mockRestore()
 })

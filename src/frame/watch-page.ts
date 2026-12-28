@@ -1,7 +1,7 @@
 import { freshHeaders } from '../engine/relay-nonce'
 import { readSignedIn } from '../engine/signed-in'
 import { readAgain } from '../read-again'
-import { deviceAnswers, realm } from './realm'
+import { answerFromDevice, realm } from './realm'
 
 /**
  * A watch page's attestation challenge and the `ytcfg` it was issued with, which BotGuard reads as
@@ -195,11 +195,15 @@ export const pageJsUrlOf = (raw: object) => pageJsUrls.get(raw)
 /** The `STS` signature timestamp the watch page answering `raw` carried in `ytcfg`; undefined when absent. */
 export const pageStsOf = (raw: object) => pageStsValues.get(raw)
 
-const fetchYoutubePage = async (url: string, visitorData: string | undefined, fresh = false) => {
+const fetchYoutubePage = async (url: string, visitorData: string | undefined, fresh = false, signal?: AbortSignal) => {
   const response = await readAgain(
-    () => realm.fetch(url, {
-      headers: { ...(visitorData && { 'X-Goog-Visitor-Id': visitorData }), ...(fresh && freshHeaders()) },
-    }),
+    () => {
+      signal?.throwIfAborted()
+      return realm.fetch(url, {
+        signal,
+        headers: { ...(visitorData && { 'X-Goog-Visitor-Id': visitorData }), ...(fresh && freshHeaders()) },
+      })
+    },
     ({ status }) => status === 429 || status >= 500,
     ({ status }) => console.warn(`youtube: the watch page returned ${status}, reading it again`),
   )
@@ -219,13 +223,17 @@ const readWatchPage = (
   visitorData: Promise<string> | undefined,
   playerParams: string | undefined,
   onPlayerId?: (playerId: string, jsUrl: string, sts: Promise<number>) => void,
+  signal?: AbortSignal,
 ) => {
   const playerResponse = Promise.withResolvers<Record<string, unknown>>()
   const signatureTimestamp = Promise.withResolvers<number>()
   const challenge = Promise.withResolvers<PageChallenge>()
   void (async () => {
-    const response = await fetchYoutubePage(watchUrl(videoId, playerParams), await visitorData)
+    const response = await fetchYoutubePage(watchUrl(videoId, playerParams), await visitorData, false, signal)
     const reader = response.body?.getReader()
+    const cancel = () => { void reader?.cancel().catch(() => {}) }
+    if (signal?.aborted) { cancel(); throw signal.reason }
+    signal?.addEventListener('abort', cancel, { once: true })
     const decoder = new TextDecoder()
     let html = reader ? '' : await response.text()
     let player: Record<string, unknown> | undefined
@@ -265,7 +273,8 @@ const readWatchPage = (
         playerFrom = scannedResponse.nextFrom
         player = scannedResponse.parsed
         if (player) {
-          if (deviceAnswers.has(response)) deviceAnswers.add(player)
+          const fromDevice = answerFromDevice.get(response)
+          if (fromDevice !== undefined) answerFromDevice.set(player, fromDevice)
           if (pagePlayer) {
             pagePlayers.set(player, pagePlayer.playerId)
             pageJsUrls.set(player, pagePlayer.jsUrl)
@@ -365,8 +374,9 @@ export const fetchPlayerResponse = (
   visitorData?: Promise<string>,
   playerParams?: string,
   onPlayerId?: (playerId: string, jsUrl: string, sts: Promise<number>) => void,
+  signal?: AbortSignal,
 ) => {
-  const page = readWatchPage(videoId, visitorData, playerParams, onPlayerId)
+  const page = readWatchPage(videoId, visitorData, playerParams, onPlayerId, signal)
   hasStartedRead = true
   lastRead = { videoId, visitorData, playerParams }
   unusedChallenge = page.challenge

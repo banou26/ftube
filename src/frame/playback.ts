@@ -5,7 +5,7 @@ import type { LiveSessionCallbacks } from './sabr'
 import { clearLastPlayer } from '../engine/last-player'
 import { getSettings } from '../settings'
 import { getSabrSource, warmForLateStart } from './innertube'
-import { COLD_START_MAX_MS, PLAYBACK_REFUSED, SEGMENT_CANCELLED, SPHERICAL_VIDEO, STREAM_REFUSED } from './protocol'
+import { COLD_START_MAX_MS, refusedWith, SEGMENT_CANCELLED, SPHERICAL_VIDEO, STREAM_REFUSED } from './protocol'
 import { createSabrSession, isSabrSessionRefreshError } from './sabr'
 
 type SabrSession = ReturnType<typeof createSabrSession>
@@ -111,9 +111,9 @@ export const openPlaybackEntry = async (
     : 0
   if (!preview && startTimeMs > COLD_START_MAX_MS) warmForLateStart()
   const source = preview
-    ? await getSabrSource(videoId, playerParams, true, maxHeight)
+    ? await getSabrSource(videoId, playerParams, 'preview', maxHeight)
     : await getSabrSource(videoId, playerParams)
-  if (source.spherical && !soundOnly) throw new Error(PLAYBACK_REFUSED + JSON.stringify({ status: 'UNPLAYABLE', title: SPHERICAL_VIDEO, final: true }))
+  if (source.spherical && !soundOnly) throw refusedWith({ status: 'UNPLAYABLE', title: SPHERICAL_VIDEO, final: true })
   if (!source.isLive && startTimeMs <= COLD_START_MAX_MS) source.enableColdStart?.()
   const videoSelection = cover || pinnedHeight !== undefined ? { cover, pinnedHeight } : undefined
   const ref: { entry?: PlaybackEntry, session?: SabrSession } = {}
@@ -191,7 +191,7 @@ const refreshSession = async (entry: PlaybackEntry): Promise<boolean> => {
   const audioKey = previous.audioFormat.key
   const audioMimeType = previous.audioFormat.mimeType
   clearLastPlayer()
-  const source = await getSabrSource(entry.videoId, entry.playerParams)
+  const source = await getSabrSource(entry.videoId, entry.playerParams, 'refresh')
   if (entry.closed) throw new Error('youtube: playback session closed during refresh')
   const isDrc = Boolean(previous.audioFormat.isDrc)
   const nextRef: { session?: SabrSession } = {}

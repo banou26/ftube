@@ -149,7 +149,7 @@ describe('a playback YouTube keeps refusing', () => {
     const first = failureOf(requestPlaybackSegment(entry, segment('a'), () => {}))
     await vi.advanceTimersByTimeAsync(5_000)
     expect(await first).toMatch(STREAM_REFUSED)
-    expect(vi.mocked(getSabrSource).mock.calls).toEqual([['video-1', 'params-1'], ['video-1', 'params-1']])
+    expect(vi.mocked(getSabrSource).mock.calls).toEqual([['video-1', 'params-1'], ['video-1', 'params-1', 'refresh']])
     closePlaybackEntry(entry)
   })
 

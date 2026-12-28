@@ -176,7 +176,7 @@ it('uses /player over the media lane for hover previews once a player is warmed,
   vi.mocked(egressFetch).mockImplementation(async (url) =>
     url.includes('/youtubei/v1/player') ? new Response(JSON.stringify(playerResponse), { status: 200 }) : new Response(null))
 
-  const fast = await getSabrSource(VIDEO, PARAMS, true)
+  const fast = await getSabrSource(VIDEO, PARAMS, 'preview')
   expect(fast.streamingUrl).toMatch(/^https:\/\/rr1\.googlevideo\.com\/videoplayback\?id=1&/)
   expect(fast.streamingUrl).toContain('decipher=page_player')
   expect(fast.streamingUrl).not.toContain('decipher=iframe_api')
@@ -198,7 +198,7 @@ it('uses /player over the media lane for hover previews once a player is warmed,
     url.includes('/youtubei/v1/player')
       ? new Response(JSON.stringify({ playabilityStatus: { status: 'UNPLAYABLE' } }), { status: 200 })
       : new Response(null))
-  const fallback = await getSabrSource(VIDEO, PARAMS, true)
+  const fallback = await getSabrSource(VIDEO, PARAMS, 'preview')
   expect(fallback.streamingUrl).toMatch(/^https:\/\/rr1\.googlevideo\.com\/videoplayback\?id=1&/)
   expect(fetched.filter(({ url }) => url.includes('/watch'))).toEqual([{ url: card, visitor: 'visitor' }])
 })
@@ -235,7 +235,7 @@ it('trims VOD hover preview manifests to the single selected video and audio for
   }
   respond = () => page(vodResponse)
   const { getSabrSource } = await import('../../../src/frame/innertube')
-  const preview = await getSabrSource('vod-1', undefined, true, 360)
+  const preview = await getSabrSource('vod-1', undefined, 'preview', 360)
   expect(preview.manifest).toContain('id="396"')
   expect(preview.manifest).toContain('id="251"')
   expect(preview.manifest).not.toContain('id="399"')
@@ -288,7 +288,7 @@ it('trims VOD hover preview manifests using ManagedMediaSource when MediaSource 
   }
   respond = () => page(vodResponse)
   const { getSabrSource } = await import('../../../src/frame/innertube')
-  const preview = await getSabrSource('vod-ios', undefined, true, 360)
+  const preview = await getSabrSource('vod-ios', undefined, 'preview', 360)
   expect(preview.manifest).toContain('id="396"')
   expect(preview.manifest).toContain('id="140"')
   expect(preview.manifest).not.toContain('id="399"')
@@ -314,7 +314,7 @@ it('uses authenticated /player without params and skips playback stats for signe
   fetched.length = 0
 
   playerExecute.mockResolvedValueOnce({ data: trackedPlayerResponse })
-  const fast = await getSabrSource(VIDEO, undefined, true)
+  const fast = await getSabrSource(VIDEO, undefined, 'preview')
   fast.registerPlayback?.()
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(fast.streamingUrl).toMatch(/^https:\/\/rr1\.googlevideo\.com\/videoplayback\?id=1&/)
@@ -332,7 +332,7 @@ it('uses authenticated /player without params and skips playback stats for signe
   expect('params' in (playerExecute.mock.calls[0]![1] as Record<string, unknown>)).toBe(false)
 
   playerExecute.mockResolvedValueOnce({ data: { playabilityStatus: { status: 'UNPLAYABLE' } } })
-  const fallback = await getSabrSource(VIDEO, undefined, true)
+  const fallback = await getSabrSource(VIDEO, undefined, 'preview')
   fallback.registerPlayback?.()
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(fallback.streamingUrl).toMatch(/^https:\/\/rr1\.googlevideo\.com\/videoplayback\?id=1&/)
@@ -364,7 +364,7 @@ it('preserves preview manifest trimming and skips playback stats when card param
     ? page({ playabilityStatus: { status: 'UNPLAYABLE' } })
     : page(vodResponse)
   const { getSabrSource } = await import('../../../src/frame/innertube')
-  const preview = await getSabrSource('vod-fallback', PARAMS, true, 360)
+  const preview = await getSabrSource('vod-fallback', PARAMS, 'preview', 360)
   preview.registerPlayback?.()
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(preview.manifest).toContain('id="396"')

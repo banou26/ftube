@@ -1,5 +1,6 @@
 import { PLAYER_ENDPOINT } from '../../src/engine/last-player'
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { installKeptPlayback } from './kept-playback'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback, useFramePlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
@@ -15,7 +16,12 @@ test('This computer keeps a signed-out player on the sign-in request after a ref
         const body = Response.json({ playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to watch' } }).body
         return { fromDevice: true, status: 200, statusText: 'OK', headers: [], body }
       }
-      if (url.startsWith('https://www.youtube.com/watch?') || url.includes('/videoplayback')) data.fallback = 'true'
+      if (url.startsWith('https://www.youtube.com/watch?')) {
+        data.pages = String(Number(data.pages ?? 0) + 1)
+        const body = new Response('<script>var ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};</script>').body
+        return { fromDevice: true, status: 200, statusText: 'OK', headers: [], body }
+      }
+      if (url.includes('/videoplayback')) data.media = 'true'
       return { status: 404, statusText: 'Not Found', headers: [], body: null }
     },
   }), PLAYER_ENDPOINT)
@@ -31,11 +37,38 @@ test('This computer keeps a signed-out player on the sign-in request after a ref
     await page.clock.fastForward(70_000)
     await expect(retry).toBeVisible()
     await expect(html).toHaveAttribute('data-requests', String(count))
-    await expect(html).not.toHaveAttribute('data-fallback', 'true')
+    await expect(html).toHaveAttribute('data-pages', String(count))
+    await expect(html).not.toHaveAttribute('data-media', 'true')
   }
   await expectWaiting(1)
   await retry.click()
   await expectWaiting(2)
+})
+
+test('a sign-in request on the first media response stops the player and waits for Retry', async ({ page }) => {
+  await useFramePlayback(page)
+  await installKeptPlayback(page)
+  const prompt = PLAYBACK_REFUSED + JSON.stringify({ status: 'LOGIN_REQUIRED', title: 'Sign in to watch', signIn: true, manualRetry: true, final: false })
+  await installEngineHook(page, message => ({
+    call: ({ method, args, next }) => {
+      const data = document.documentElement.dataset
+      if (method === 'openPlayback') data.opens = String(Number(data.opens ?? 0) + 1)
+      if (method === 'requestSegment' && data.opens === '1') throw new Error(message)
+      return next(...args)
+    },
+  }), prompt)
+  await page.clock.install()
+  await page.goto('/watch?v=dockvid0001')
+  const player = page.locator('[data-player-root]')
+  const signIn = player.getByRole('button', { name: 'Sign in', exact: true })
+  await expect(signIn).toBeVisible({ timeout: 40_000 })
+  await page.clock.fastForward(70_000)
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1')
+  await expect(player).not.toContainText('Trying again')
+  await player.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '2')
+  await expect.poll(() => player.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0)
+  await expect(signIn).toHaveCount(0)
 })
 
 for (const short of [false, true]) {

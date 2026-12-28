@@ -84,10 +84,12 @@ export type PlaybackRefusal = {
 /** Whether a video is not there yet: a stream or premiere that has not begun, or one that stopped for a while. */
 export const isComing = (refusal: Pick<PlaybackRefusal, 'status'> | undefined) => refusal?.status === 'LIVE_STREAM_OFFLINE'
 
-/** Leads the message `openPlayback` rejects with when upstream refuses the video, followed by its `PlaybackRefusal` as JSON. */
+/** Leads a playback refusal from the initial open or a segment request, followed by the refusal as JSON. */
 export const PLAYBACK_REFUSED = 'youtube: refused: '
 
-/** The refusal an `openPlayback` rejection carries, undefined for any other failure. */
+export const refusedWith = (refusal: PlaybackRefusal) => new Error(`${PLAYBACK_REFUSED}${JSON.stringify(refusal)}`)
+
+/** The refusal a playback error carries, undefined for any other failure. */
 export const playbackRefusal = (error: unknown): PlaybackRefusal | undefined => {
   if (!(error instanceof Error) || !error.message.startsWith(PLAYBACK_REFUSED)) return undefined
   try {

@@ -17,7 +17,7 @@ import { SabrStreamingAdapter, SabrUmpProcessor } from 'googlevideo/sabr-streami
 import { LiveMetadata, MediaHeader, SabrContextWritePolicy, UMPPartId, VideoPlaybackAbrRequest } from 'googlevideo/protos'
 import { FormatKeyUtils } from 'googlevideo/utils'
 import { GVS_ORIGIN_KEY } from './innertube'
-import { NO_SOUND_FORMAT } from './protocol'
+import { NO_SOUND_FORMAT, refusedWith } from './protocol'
 import { egressFetch } from './egress'
 import { pickAudioFormat, pickInitialVideoFormat, shownFormats, type VideoSelection } from './formats'
 
@@ -491,6 +491,15 @@ export const createSabrSession = (
   // the track asked for first, whose answers bring the other one along where that is wanted
   const leadTrack: 'audio' | 'video' = soundOnly ? 'audio' : 'video'
   const leadFormat = () => soundOnly ? audioFormat : videoFormat
+  // A prewarm can be refused before the player requests its first piece. Keep that answer for
+  // the player, but forget the preliminary prompt once the stream delivers real media.
+  let startupLogin = source.startupLogin
+  let signInError: Error | undefined
+  const stopForLogin = () => {
+    if (!startupLogin) return
+    signInError ??= refusedWith(startupLogin)
+    throw signInError
+  }
   // Every live stream measured used 5s segments
   const targetDurationMs = initialVideoFormat.targetDurationMs ?? initialAudioFormat.targetDurationMs ?? 5_000
   /* a live segment is asked for at its middle, never its start: the server can answer a start with the segment that
@@ -673,6 +682,7 @@ export const createSabrSession = (
       ...(format.width && segment.elapsedMs >= 10 ? { harvestElapsedMs: Math.round(segment.elapsedMs) } : {}),
     }
     mediaCache.set(cacheKey, cached)
+    if (cached.track === leadTrack) startupLogin = undefined
     if (source.isLive) {
       recordLiveSegment(cached, targetDurationMs)
     }
@@ -916,6 +926,7 @@ export const createSabrSession = (
     coldUpgraded = false,
   ): Promise<ExecutedResponse> => {
     if (signal?.aborted) throw signal.reason
+    if (signInError) throw signInError
     const request: PlayerHttpRequest = {
       url,
       method: 'GET',
@@ -986,6 +997,7 @@ export const createSabrSession = (
     progress('headers')
     if (!response.ok) {
       await response.body?.cancel().catch(() => {})
+      if (response.status === 401 || response.status === 403) stopForLogin()
       if (response.status === 403 && !coldUpgraded && mintedCold && source.upgradeColdMint) {
         progress('token-upgrade')
         if (await raceAbort(source.upgradeColdMint(), signal)) {
@@ -1117,6 +1129,7 @@ export const createSabrSession = (
       const modified = await state.responseFilter?.(output)
       Object.assign(output, modified)
       const streamStatus = output.metadata.streamInfo?.streamProtectionStatus?.status
+      if (!output.data?.byteLength && (streamStatus === 2 || streamStatus === 3)) stopForLogin()
       if (
         !output.data?.byteLength
         && !delegated
@@ -1419,6 +1432,7 @@ export const createSabrSession = (
     const base = request.kind === 'init' && !crossesGeneration ? serialTail : chain
     const run = base.then(async () => {
       if (signal?.aborted) throw signal.reason
+      if (signInError) throw signInError
       if (request.generation > resetGeneration) {
         resetGeneration = request.generation
         resetBufferTracking()
@@ -1512,6 +1526,7 @@ export const createSabrSession = (
         const raw = bytes(data)
         const whole = raw && request.kind === 'init' && !requestedRange ? initSegmentPrefix(raw) : raw
         if (!whole?.byteLength || incomplete) return
+        if (request.kind === 'media' && request.track === leadTrack) startupLogin = undefined
         const media = metadata.streamInfo?.mediaHeader
         return {
           generation: request.generation,

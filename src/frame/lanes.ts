@@ -5,7 +5,7 @@ import { withInterfaceLanguage, withLanguage } from '../engine/accept-language'
 import { withRelayNonce } from '../engine/relay-nonce'
 import { accountsListReportsSignOut } from '../engine/account-status'
 import { forgetAuthUser, forgetChannel, normalizeAuthUser, readAuthUser, readChannel } from '../engine/signed-in'
-import { deviceAnswers } from './realm'
+import { answerFromDevice } from './realm'
 
 /** The extension's fetch from the app realm: null when the extension is not exposed or cannot make the request. */
 export type ExtEgressFetch = (url: string, options: TransportRequest, signal?: AbortSignal) => Promise<TransportResponse | null>
@@ -147,7 +147,7 @@ export const toResponse = ({ status, statusText, headers, body, fromDevice }: Om
     return new Response(null, { status, statusText, headers })
   }
   const response = new Response(body, { status, statusText, headers })
-  if (fromDevice) deviceAnswers.add(response)
+  if (fromDevice !== undefined) answerFromDevice.set(response, fromDevice)
   return response
 }
 

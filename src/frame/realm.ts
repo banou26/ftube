@@ -13,7 +13,7 @@ export const realm: { fetch: typeof fetch, anonymousFetch: typeof fetch, cookie?
 }
 
 /** Keep the route on each response and its parsed player data. A prefetched answer can outlive a change of server. */
-export const deviceAnswers = new WeakSet<object>()
+export const answerFromDevice = new WeakMap<object, boolean>()
 
 /** A blank or deleted cookie cannot authenticate a request. */
 export const SESSION_COOKIE = /(?:^|;\s*)(?:SAPISID|__Secure-3PAPISID|__Secure-1PAPISID)=[^;\s]+/
