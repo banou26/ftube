@@ -82,14 +82,17 @@ export const bindNativeTransitionResume = (
     }, retryMs)
   }
 
+  const isHidden = () => doc?.hidden || doc?.visibilityState === 'hidden'
+
   const onTransition = (event?: Event) => {
     const type = event?.type
     const mode = video.webkitPresentationMode
     // Safari announces inline mode just before webkitendfullscreen. The video-only API can
-    // send just the latter. Stop entry retries here and let the fullscreen ponyfill own exit.
+    // send just the latter. The ponyfill owns return to the page. Leaving the tab or
+    // switching to picture in picture can also close fullscreen during their own recovery.
     if (type === 'webkitendfullscreen' || (type === 'webkitpresentationmodechanged' && fullscreen && mode === 'inline')) {
       fullscreen = false
-      if (mode !== 'picture-in-picture') {
+      if (mode !== 'picture-in-picture' && !isHidden()) {
         resumesUntil = -Infinity
         clearRetry()
       }
@@ -101,7 +104,7 @@ export const bindNativeTransitionResume = (
   }
 
   const onVisibilityChange = () => {
-    if (doc && (doc.hidden || doc.visibilityState === 'hidden')) onTransition()
+    if (isHidden()) onTransition()
   }
 
   const onPlaybackActive = () => {

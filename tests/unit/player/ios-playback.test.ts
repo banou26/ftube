@@ -174,6 +174,23 @@ describe('bindNativeTransitionResume', () => {
     controller.destroy()
   })
 
+  it.each([false, true])('keeps background recovery if hiding the tab closes fullscreen (explicit pause: %s)', (explicit) => {
+    const { video, doc, play } = createHarness()
+    const controller = bindNativeTransitionResume({ video, doc })
+    video.present('fullscreen')
+    vi.advanceTimersByTime(5_000)
+    doc.hidden = true
+    doc.emit('visibilitychange')
+    video.present('inline')
+    video.emit('webkitendfullscreen')
+    vi.advanceTimersByTime(200)
+    if (explicit) controller.markExplicitPause()
+    video.paused = true
+    video.emit('pause')
+    expect(play).toHaveBeenCalledTimes(explicit ? 0 : 1)
+    controller.destroy()
+  })
+
   it('resumes involuntary pause within 600ms of visibilitychange(hidden) and ignores visible changes', () => {
     const { video, doc, play } = createHarness()
     const controller = bindNativeTransitionResume({ video, doc })
