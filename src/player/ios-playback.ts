@@ -4,12 +4,14 @@ const DEFAULT_RETRY_DELAY_MS = 100
 const VIDEO_TRANSITION_EVENTS = [
   'webkitpresentationmodechanged',
   'webkitbeginfullscreen',
+  'webkitendfullscreen',
   'enterpictureinpicture',
 ] as const
 
 export interface NativeTransitionResumeTarget {
   paused: boolean
   ended: boolean
+  readonly webkitPresentationMode?: string
   play: () => unknown
   addEventListener: (type: string, listener: EventListener) => void
   removeEventListener: (type: string, listener: EventListener) => void
@@ -50,7 +52,8 @@ export const bindNativeTransitionResume = (
 
   let destroyed = false
   let wasPlaying = !video.paused && !video.ended
-  let resumesUntil = 0
+  let fullscreen = video.webkitPresentationMode === 'fullscreen'
+  let resumesUntil = -Infinity
   let retryTimer: ReturnType<typeof setTimeout> | null = null
 
   const clearRetry = () => {
@@ -79,7 +82,21 @@ export const bindNativeTransitionResume = (
     }, retryMs)
   }
 
-  const onTransition = () => {
+  const onTransition = (event?: Event) => {
+    const type = event?.type
+    const mode = video.webkitPresentationMode
+    // Safari announces inline mode just before webkitendfullscreen. The video-only API can
+    // send just the latter. Stop entry retries here and let the fullscreen ponyfill own exit.
+    if (type === 'webkitendfullscreen' || (type === 'webkitpresentationmodechanged' && fullscreen && mode === 'inline')) {
+      fullscreen = false
+      if (mode !== 'picture-in-picture') {
+        resumesUntil = -Infinity
+        clearRetry()
+      }
+      return
+    }
+    if (type === 'webkitbeginfullscreen') fullscreen = true
+    if (type === 'webkitpresentationmodechanged') fullscreen = mode === 'fullscreen'
     resumesUntil = Math.max(resumesUntil, now() + windowMs)
   }
 

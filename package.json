@@ -75,7 +75,7 @@
   "dependencies": {
     "@banou/fkn-3p-auth": "^0.2.0",
     "@banou/magni": "^0.1.0",
-    "@banou/media-player": "^0.10.85",
+    "@banou/media-player": "^0.10.86",
     "@banou/ponyfill": "^0.0.23",
     "@banou/social": "^0.1.5",
     "@banou/watch-together": "^0.0.4",
@@ -91,7 +91,7 @@
     "libcurl.js": "0.7.5",
     "lucide-react": "^1.24.0",
     "mediabunny": "1.66.8",
-    "osra": "^0.6.17",
+    "osra": "^0.6.19",
     "preact": "11.3.0",
     "shaka-player": "4.16.37",
     "urql": "^5.0.1",

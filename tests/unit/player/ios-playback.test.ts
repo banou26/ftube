@@ -37,10 +37,15 @@ const createHarness = (initialPaused = false) => {
   const video = {
     paused: initialPaused,
     ended: false,
+    webkitPresentationMode: 'inline',
     play,
     addEventListener: videoEmitter.addEventListener.bind(videoEmitter),
     removeEventListener: videoEmitter.removeEventListener.bind(videoEmitter),
     emit: videoEmitter.emit.bind(videoEmitter),
+    present (mode: 'fullscreen' | 'inline' | 'picture-in-picture') {
+      this.webkitPresentationMode = mode
+      this.emit('webkitpresentationmodechanged')
+    },
   }
   const doc = {
     hidden: false,
@@ -70,6 +75,7 @@ describe('bindNativeTransitionResume', () => {
     const { video, doc, play } = createHarness()
     const controller = bindNativeTransitionResume({ video, doc })
 
+    video.webkitPresentationMode = event === 'enterpictureinpicture' ? 'picture-in-picture' : 'fullscreen'
     video.emit(event)
     // a second word on the same transition cuts nothing short
     video.emit('webkitpresentationmodechanged')
@@ -90,25 +96,81 @@ describe('bindNativeTransitionResume', () => {
 
   it.each([
     ['resumes exactly once when the native player pauses on close', -70, 1],
+    ['resumes exactly once for a pause shortly after a swipe', 350, 1],
     ['resumes exactly once after a swipe closes the native player', 750, 1],
     ['keeps an earlier pause', -700, 0],
     ['keeps a pause immediately after closing', 50, 0],
   ] as const)('%s', async (_, pauseAt, plays) => {
     const { video, doc, play } = createHarness()
     const controller = bindNativeTransitionResume({ video, doc })
-    Object.assign(video, { ownerDocument: doc, isConnected: true, webkitEnterFullscreen: () => video.emit('webkitbeginfullscreen') })
+    const close = () => {
+      video.present('inline')
+      video.emit('webkitendfullscreen')
+    }
+    Object.assign(video, {
+      ownerDocument: doc,
+      isConnected: true,
+      webkitEnterFullscreen () {
+        video.present('fullscreen')
+        video.emit('webkitbeginfullscreen')
+      },
+    })
     await requestFullscreen(video as unknown as HTMLVideoElement)
     vi.advanceTimersByTime(5_000)
-    if (pauseAt >= 0) video.emit('webkitendfullscreen')
+    if (pauseAt >= 0) close()
     vi.advanceTimersByTime(Math.abs(pauseAt))
     video.paused = true
     video.emit('pause')
     if (pauseAt < 0) {
       vi.advanceTimersByTime(-pauseAt)
-      video.emit('webkitendfullscreen')
+      close()
     }
     vi.advanceTimersByTime(3_100)
     expect(play).toHaveBeenCalledTimes(plays)
+    controller.destroy()
+  })
+
+  it.each(['presentation', 'video-only'])('cancels a pending entry retry on a quick return from %s fullscreen', (api) => {
+    const { video, play } = createHarness()
+    const controller = bindNativeTransitionResume({ video })
+    if (api === 'presentation') video.present('fullscreen')
+    video.emit('webkitbeginfullscreen')
+    video.paused = true
+    video.emit('pause')
+    expect(play).toHaveBeenCalledOnce()
+    if (api === 'presentation') video.present('inline')
+    video.emit('webkitendfullscreen')
+    vi.advanceTimersByTime(500)
+    expect(play).toHaveBeenCalledOnce()
+    controller.destroy()
+  })
+
+  it('leaves a pause between inline mode and fullscreen exit to the fullscreen helper', () => {
+    const { video, play } = createHarness()
+    video.webkitPresentationMode = 'fullscreen'
+    const controller = bindNativeTransitionResume({ video })
+    video.present('inline')
+    video.paused = true
+    video.emit('pause')
+    video.emit('webkitendfullscreen')
+    vi.advanceTimersByTime(500)
+    expect(play).not.toHaveBeenCalled()
+    controller.destroy()
+  })
+
+  it.each(['enter', 'leave'])('keeps recovery when switching from fullscreen to picture in picture (%s)', (step) => {
+    const { video, play } = createHarness()
+    const controller = bindNativeTransitionResume({ video })
+    video.present('fullscreen')
+    video.present('picture-in-picture')
+    video.emit('webkitendfullscreen')
+    if (step === 'leave') {
+      vi.advanceTimersByTime(5_000)
+      video.present('inline')
+    }
+    video.paused = true
+    video.emit('pause')
+    expect(play).toHaveBeenCalledOnce()
     controller.destroy()
   })
 
