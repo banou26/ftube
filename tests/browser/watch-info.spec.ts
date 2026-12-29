@@ -45,6 +45,27 @@ test('a video without a description still opens and closes its details', async (
   await expect(about.getByRole('region')).toHaveCount(0)
 })
 
+test('film details open without a description, counts or dates, and an empty list adds no control', async ({ page }) => {
+  const empty = {
+    noDescription: true, viewCountText: null, shortViewCountText: null, publishedDateText: null, relativeDateText: null,
+    likeCount: null, likeCountText: null,
+  }
+  const about = (await watch(page, {
+    ...empty, details: [{ label: 'Audio', runs: [{ text: 'English' }] }],
+  })).locator('.about')
+  const more = about.getByRole('button', { name: 'Show more', exact: true })
+  await expect(more).toBeVisible()
+  await more.press('Enter')
+  const details = about.getByRole('region', { name: 'Video details' })
+  await expect(details.locator('dt')).toHaveText(['Audio'])
+  await expect(details.locator('dd')).toHaveText(['English'])
+  await about.getByRole('button', { name: 'Show less' }).click()
+  await expect(details).toHaveCount(0)
+
+  const blank = await watch(page, { ...empty, details: [] })
+  await expect(blank.locator('.about').getByRole('button', { name: 'Show more' })).toHaveCount(0)
+})
+
 test('a hashtag in a title leads to its page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 })
   const host = await watch(page, { title: 'A talk #333', titleRuns: [{ text: 'A talk ' }, { text: '#333', url: '/hashtag/333' }] })

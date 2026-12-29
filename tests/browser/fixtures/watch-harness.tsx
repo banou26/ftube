@@ -1,6 +1,6 @@
 import type { NotificationLevel } from '../../../src/generated/graphql'
 import type { TheaterMode } from '../../../src/player/theater'
-import type { SourceApi } from '../../../src/sources/types'
+import type { SourceApi, SourceDetailRow } from '../../../src/sources/types'
 
 import { createSchema, createYoga } from 'graphql-yoga'
 import { render } from 'preact'
@@ -73,6 +73,7 @@ export type WatchHarnessOptions = {
   theater?: TheaterMode | boolean
   longDescription?: boolean
   noDescription?: boolean
+  details?: SourceDetailRow[]
   withChips?: boolean
   longTopics?: boolean
   chipDelays?: Record<string, number>
@@ -244,6 +245,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       likeCount: 'likeCount' in options ? options.likeCount : 3746,
       likeCountText: 'likeCountText' in options ? options.likeCountText : '1.2K',
       ...(options.noDescription ? { descriptionRuns: [] } : { description: descriptionText, descriptionRuns: [{ text: descriptionText }] }),
+      details: options.details,
       channel: {
         id: 'UC-harness',
         name: options.channelName ?? 'Harness Creator Studio',

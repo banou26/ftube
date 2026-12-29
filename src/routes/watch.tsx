@@ -2024,7 +2024,7 @@ const WatchPage = () => {
             : undefined}
           {watch?.publisherNote ? <div className='publisher-note'><RichText runs={watch.publisherNote} /></div> : undefined}
           <div className='about'>
-            {watch && (watch.description || watch.viewCountText || watch.publishedDateText || watch.summary || watch.howThisWasMade || effectiveHype?.pointsText || effectiveHype?.rankText)
+            {watch && (watch.description || watch.details?.length || watch.viewCountText || watch.publishedDateText || watch.summary || watch.howThisWasMade || effectiveHype?.pointsText || effectiveHype?.rankText)
               ? (
                 <DescriptionBox
                   key={`description:${videoId}`}
