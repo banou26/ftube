@@ -1,10 +1,12 @@
 import type { Page } from '@playwright/test'
 
-export const RELAY_INVITE = `${'A'.repeat(43)}.relay-room`
+import { ROOM_NAME, SHORT_INVITE } from '../party-state'
+
+export { SHORT_INVITE as RELAY_INVITE }
 
 // as FKN's are, with the origin that opened the room, which a link leaves out, or the app that it is verified as
 const roomsJs = (id: string, scope?: string) => `
-const invite = '${RELAY_INVITE}'.replace('.', '.' + ${scope ? `'${scope}'` : 'location.origin'} + '/')
+const invite = '${SHORT_INVITE}'.replace('.', '.' + ${scope ? `'${scope}'` : 'location.origin'} + '/')
 const listeners = new Set()
 // later, since Firefox takes what a test runs in the page for a press of the viewer's
 window.__relayHear = event => setTimeout(() => { for (const listener of [...listeners]) listener(event) })
@@ -13,7 +15,7 @@ const sit = async () => {
   const { promise: closed, resolve: close } = Promise.withResolvers()
   const seat = id => ({ id, maxMessageBytes: 262144, permissions: { remove: id === owner, block: id === owner } })
   return {
-    id: 'relay-room', invite, owner, self: seat('${id}'), closed,
+    id: '${ROOM_NAME}', invite, owner, self: seat('${id}'), closed,
     members: async () => (await window.__relayMembers()).map(seat),
     send: text => window.__relaySay(text),
     remove: async () => {},

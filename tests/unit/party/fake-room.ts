@@ -1,12 +1,15 @@
 import type { RoomEventLike, RoomLike, RoomsApi } from '@banou/watch-together'
 
+import { ROOM_NAME } from '../../party-state'
+
 type Seat = { listeners: Set<(event: RoomEventLike) => void>, close: (end: { reason: string }) => void }
 
 /** One room in memory, as FKN's rooms run it: one order for everybody, and a member hears its own messages too. */
 export const fakeRoom = () => {
   const seats = new Map<string, Seat>()
   const sent: { from: string, text: string }[] = []
-  const invite = `${'k'.repeat(43)}.https://ftube.example/room-1`
+  const roomId = `https://ftube.example/${ROOM_NAME}`
+  const invite = `${'k'.repeat(43)}.${roomId}`
   let owner = ''
   let seq = 0
   const tell = (event: RoomEventLike, except?: string) => queueMicrotask(() => {
@@ -30,7 +33,7 @@ export const fakeRoom = () => {
     const self = (id: string) => ({ id, maxMessageBytes: 262_144, permissions: { remove: id === owner, block: id === owner } })
     tell({ type: 'joined', member: { id } }, id)
     return {
-      id: 'https://ftube.example/room-1', invite, self: self(id), owner, closed,
+      id: roomId, invite, self: self(id), owner, closed,
       members: async () => [...seats.keys()].map(self),
       send: async text => say(id, text),
       remove: async target => leave(target, 'removed'),

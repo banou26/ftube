@@ -1,26 +1,30 @@
 import { failMessage } from '../components/party-widget'
 import { showToast } from '../components/ui/toast'
-import { FTUBE_PACKAGE_APP, isFtubeHostname, partyShareOrigin } from '../origins'
+import { FTUBE_PACKAGE_APP, isFtubeHostname, parseLink, partyShareOrigin } from '../origins'
 import { inviteFromHash, party, PARTY_PATH, partyLink } from './index'
+import { videoIdOf } from './video'
 
 /**
- * The invite in a link to a party of FTube's, on either of its sites, in fkn.app's tab or on this page's own origin, else
- * undefined. A link leaves out a room scope that equals its own origin, so the invite is read with the origin of the link:
- * with this page's it would name another room. No room has fkn.app's address for its scope, so a link there names it in full.
+ * Recognize the party page even when its invite was cut short. Search must never send that
+ * fragment for suggestions. A short invite uses the link's origin, never the reader's.
+ * Links through fkn.app need the full scope, since no room belongs to fkn.app itself.
  */
-export const inviteOfLink = (link: string): string | undefined => {
-  let url: URL
-  try {
-    url = new URL(link)
-  } catch {
-    return undefined
-  }
+export const readPartyLink = (link: string) => {
+  if (!link.includes(PARTY_PATH)) return undefined
+  const url = parseLink(link)
+  if (!url) return undefined
   const { origin, pathname, hash } = url
-  if (`${origin}${pathname}` === `${FTUBE_PACKAGE_APP}${PARTY_PATH}`) return inviteFromHash(hash, '')
+  const packaged = `${origin}${pathname}` === `${FTUBE_PACKAGE_APP}${PARTY_PATH}`
   const site = url.protocol === 'https:' && !url.port && isFtubeHostname(url.hostname)
-  if (pathname !== PARTY_PATH || !(site || origin === location.origin)) return undefined
-  return inviteFromHash(hash, origin)
+  if (!packaged && (pathname !== PARTY_PATH || !(site || origin === location.origin))) return undefined
+  const videoId = videoIdOf(url.searchParams.get('v'))
+  return {
+    invite: inviteFromHash(hash, packaged ? '' : origin),
+    fallback: videoId ? `${PARTY_PATH}?v=${videoId}` : hash ? undefined : PARTY_PATH,
+  }
 }
+
+export const inviteOfLink = (link: string) => readPartyLink(link)?.invite
 
 /** Joins a party from any page, leaving the one this tab is in, and says why when it cannot. PartySync then goes to its page. */
 export const joinParty = async (invite: string) => {

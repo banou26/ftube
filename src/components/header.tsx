@@ -16,16 +16,17 @@ import { ExtensionNotice, useExtensionExposed } from './extension-notice'
 import { HeaderMenu } from './header-menu'
 import { MOBILE_SEARCH_MAX_WIDTH, registerHeaderSearchFocus, setMobileSearchOpen, useMobileSearchOpen } from './mobile-search'
 import { NotificationsMenu } from './notifications-menu'
-import { PartyPanelProvider, PartyWidget } from './party-widget'
+import { failMessage, PartyPanelProvider, PartyWidget } from './party-widget'
 import { PHONE_SIDEWAYS } from './phone-navigation'
 import { readSavedSearchFilters, searchQueryHref } from './search-filters'
 import { splitSuggestion } from './suggestion'
 import { useBackCloses } from './ui/back-closes'
 import { clearOfCamera } from './ui/clear-of-camera'
+import { showToast } from './ui/toast'
 import Keycaps from '../navigation/keycaps'
 import { chordForRoute, GLOBAL_SHORTCUTS, spokenShortcut } from '../navigation/spatial'
 import { isPlainHomeClick, requestHomeRefresh } from '../home-refresh'
-import { inviteOfLink, joinParty } from '../party/join'
+import { joinParty, readPartyLink } from '../party/join'
 import { pathOfLink } from '../player/links'
 import { closeInPageMiniplayer } from '../player/session'
 import {
@@ -868,7 +869,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
   // src/engine/client.ts has no cancellation path for a non-segment call, so the debounce is load-bearing rather than a nicety
   useEffect(() => {
     if (typed === undefined) return
-    const timer = setTimeout(() => setDebounced(typed.trim()), SUGGEST_DEBOUNCE_MS)
+    const timer = setTimeout(() => setDebounced(readPartyLink(typed) ? '' : typed.trim()), SUGGEST_DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [typed])
 
@@ -891,17 +892,18 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
 
   /** Opens what a link to YouTube or FTube names, or joins the party of one. False for any other text. */
   const openLink = (text: string) => {
-    const invite = inviteOfLink(text)
-    const path = pathOfLink(text)
+    const party = readPartyLink(text)
+    const path = party ? party.fallback : pathOfLink(text)
     const input = inputRef.current
-    if (!(invite || path) || !input || isEasterEggHeaderActive()) return false
+    if (!(party || path) || !input || isEasterEggHeaderActive()) return false
     closeSuggestions()
     setMobileSearchOpen(false)
     input.value = ''
     // the keys are the player's now
     input.blur()
-    if (invite) void joinParty(invite)
-    else navigate(path!)
+    if (party?.invite) void joinParty(party.invite)
+    else if (path) navigate(path)
+    else showToast(failMessage('invalid'))
     return true
   }
 

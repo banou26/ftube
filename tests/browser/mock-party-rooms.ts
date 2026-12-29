@@ -1,11 +1,13 @@
 import type { Page } from '@playwright/test'
 
-export const MOCK_PARTY_INVITE = `${'A'.repeat(43)}.autoroom01`
+import { ROOM_NAME, SHORT_INVITE } from '../party-state'
+
+export { SHORT_INVITE as MOCK_PARTY_INVITE }
 
 // Serves `src/party/rooms-bridge.ts` with an in-memory FKN room so Watch together flows run offline in Playwright.
 const MOCK_PARTY_ROOMS_JS = `
-const INVITE = ${JSON.stringify(MOCK_PARTY_INVITE)}
-const ROOM_ID = 'autoroom01'
+const INVITE = ${JSON.stringify(SHORT_INVITE)}
+const ROOM_ID = '${ROOM_NAME}'
 const SELF_ID = 'host-1'
 
 const makeRoom = (invite) => {
@@ -57,3 +59,6 @@ export const installMockPartyRooms = async (page: Page) => {
 
 export const readPartyRoomCreates = (page: Page) =>
   page.evaluate(() => (window as unknown as { __mockPartyRoomCreates?: number }).__mockPartyRoomCreates ?? 0)
+
+export const readPartyRoomJoins = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __mockPartyRoomJoins?: number }).__mockPartyRoomJoins ?? 0)

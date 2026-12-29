@@ -2,10 +2,11 @@ import type { Locator, Page } from '@playwright/test'
 
 import type { PartyWidgetHarnessApi } from './fixtures/party-widget-harness'
 
+import { ROOM_NAME } from '../party-state'
 import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/party-widget-harness.tsx'
-const VALID_INVITE = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/room-1'
+const VALID_INVITE = `${'A'.repeat(43)}.example/${ROOM_NAME}`
 
 declare global {
   interface Window {
@@ -284,8 +285,8 @@ test('builds the invite link on the origin that opened the room, its scope then 
   const key = 'A'.repeat(43)
   await page.evaluate((invite) => {
     window.__partyWidgetHarness?.setParty('peer-host', ['peer-host'], invite)
-  }, `${key}.${origin}/room-1`)
+  }, `${key}.${origin}/${ROOM_NAME}`)
   await host.getByRole('button', { name: /Hosting/ }).click()
   await expect(page.getByRole('dialog', { name: 'Watch together', exact: true }).getByRole('textbox', { name: 'Invite link', exact: true }))
-    .toHaveValue(`${origin}/party#${key}.room-1`)
+    .toHaveValue(`${origin}/party#${key}.${ROOM_NAME}`)
 })

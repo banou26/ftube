@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { FriendActivity } from '../../src/social'
 import type { MockAccess } from './mock-social'
 
-import { installMockPartyRooms, readPartyRoomCreates } from './mock-party-rooms'
+import { installMockPartyRooms, MOCK_PARTY_INVITE, readPartyRoomCreates, readPartyRoomJoins } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
 import {
   ALLOWED, answerMockAsk, FRIENDS_ALLOWED, installMockSocial, NOTHING, readSets, readSocialCalls, readSocialLoadCount,
@@ -11,7 +11,6 @@ import {
 } from './mock-social'
 import { expect, hideFknNotice, test } from './test'
 
-const INVITE = `${'k'.repeat(43)}.room-1`
 const MIKA = { name: 'mika', displayName: 'Mika', picture: '' }
 const NOOR = { name: 'noor', displayName: 'Noor', picture: '' }
 
@@ -20,7 +19,7 @@ const cabin = (now: number): FriendActivity => ({
   ...MIKA,
   kind: 'watching',
   title: 'Building a cabin alone in the far north of Norway, from the first tree to the last window',
-  buttons: [{ label: 'Come over', url: `https://youtube.fkn.app/party#${INVITE}` }],
+  buttons: [{ label: 'Come over', url: `https://youtube.fkn.app/party#${MOCK_PARTY_INVITE}` }],
   asks: true,
   playback: { startedAt: now - 760_000, endsAt: now + 1_105_000, rate: 1 },
 })
@@ -39,7 +38,6 @@ const callsOf = async (page: Page, method: string) =>
   (await readSocialCalls(page)).filter(call => call.method === method)
 const button = (page: Page) => page.getByRole('button', { name: /^Friends on FTube/ })
 const menu = (page: Page) => page.getByRole('menu', { name: 'Friends on FTube' })
-const joins = (page: Page) => page.evaluate(() => (window as unknown as { __mockPartyRoomJoins?: number }).__mockPartyRoomJoins ?? 0)
 
 const open = async (page: Page, { access = FRIENDS_ALLOWED, width = 1280, settings, allowedBefore = false }: {
   access?: MockAccess, width?: number, settings?: object, allowedBefore?: boolean,
@@ -227,7 +225,7 @@ test('Join goes into the friend\'s party, and says so of nobody who is in it', a
   await menu(page).getByRole('menuitem', { name: /^Mika, .*, Join$/ }).click()
   await expect(menu(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Hosting/ })).toBeVisible()
-  expect(await joins(page)).toBe(1)
+  expect(await readPartyRoomJoins(page)).toBe(1)
   expect(await readPartyRoomCreates(page)).toBe(0)
 
   // Mika's link leads here, though Social proves nobody in a room that FTube's other site opened
@@ -268,10 +266,10 @@ test('Ask to join waits for its answer through a pause and a closed menu, and go
   await button(page).click()
   await expect(noor).toHaveAccessibleName('Noor, How bridges fail, Asking…')
 
-  await answerMockAsk(page, { ok: true, link: `https://ftube.fkn.app/party#${INVITE}` })
+  await answerMockAsk(page, { ok: true, link: `https://ftube.fkn.app/party#${MOCK_PARTY_INVITE}` })
   await expect(page.getByRole('button', { name: /Hosting/ })).toBeVisible()
   await expect(menu(page)).toHaveCount(0)
-  expect(await joins(page)).toBe(1)
+  expect(await readPartyRoomJoins(page)).toBe(1)
 })
 
 test('an ask nobody answers says so, and can be made again', async ({ page }) => {
@@ -283,7 +281,7 @@ test('an ask nobody answers says so, and can be made again', async ({ page }) =>
   await answerMockAsk(page, { ok: false, reason: 'no-answer' })
   await expect(page.getByText('No answer from Noor')).toBeVisible()
   await expect(noor).toHaveAccessibleName('Noor, How bridges fail, Ask to join')
-  expect(await joins(page)).toBe(0)
+  expect(await readPartyRoomJoins(page)).toBe(0)
 })
 
 test('friends come after Try again, and stay in the menu while Social cannot say whether it may show them', async ({ page }) => {
@@ -345,9 +343,9 @@ test('a friend and their pending invitation leave when access is revoked', async
   await setMockAccess(page, FRIENDS_ALLOWED)
   await tellMockAccess(page)
   await expect(menu(page)).toContainText('No friends on FTube right now')
-  await answerMockAsk(page, { ok: true, link: `https://ftube.fkn.app/party#${INVITE}` })
+  await answerMockAsk(page, { ok: true, link: `https://ftube.fkn.app/party#${MOCK_PARTY_INVITE}` })
   await expect(menu(page)).toBeVisible()
-  expect(await joins(page)).toBe(0)
+  expect(await readPartyRoomJoins(page)).toBe(0)
 })
 
 test('a page of somebody who never allowed friends stays without Social', async ({ page }) => {

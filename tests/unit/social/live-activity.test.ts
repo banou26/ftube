@@ -5,7 +5,7 @@ import type { LiveActivitySettings } from '../../../src/social/live-activity-set
 
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { partyOf } from '../../party-state'
+import { partyOf, SHORT_INVITE as SAMPLE_INVITE } from '../../party-state'
 
 import {
   buildWatchLiveActivity,
@@ -30,7 +30,6 @@ const flushMicrotasks = async (turns = 6) => {
 const ALLOWED: Access = { ready: true, friendLinks: [], friends: false, posts: [], activity: true, asked: [] }
 const NOT_ALLOWED: Access = { ready: true, friendLinks: [], friends: false, posts: [], activity: false, asked: [] }
 const AWAY: Access[] = (['signed-out', 'locked', 'setup', 'unavailable'] as const).map(reason => ({ ready: false, reason }))
-const SAMPLE_INVITE = `${'A'.repeat(43)}.room01`
 const SAMPLE_PARTY_URL = `https://ftube.fkn.app/party#${SAMPLE_INVITE}`
 
 /**

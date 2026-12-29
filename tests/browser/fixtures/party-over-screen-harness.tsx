@@ -7,6 +7,7 @@ import type { PlayerState } from '../../../src/player/use-player-state'
 import { render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { ROOM_NAME, SHORT_INVITE } from '../../party-state'
 import {
   resetOverScreenSettings,
   updateOverScreenSettings,
@@ -77,8 +78,8 @@ const createControlledParty = () => {
   const buildRoom = (): RoomLike => {
     closed = Promise.withResolvers<RoomEndLike>()
     return {
-      id: 'https://ftube.fkn.app/party-overlay-test',
-      invite: `${'A'.repeat(43)}.party-overlay-test`,
+      id: `https://ftube.fkn.app/${ROOM_NAME}`,
+      invite: SHORT_INVITE,
       self: member(SELF_ID),
       owner: 'host-1',
       members: async () => members,
@@ -307,7 +308,7 @@ export const mountPartyOverScreenHarness = async () => {
   document.body.prepend(host)
 
   const controller = createControlledParty()
-  await controller.store.join(`${'A'.repeat(43)}.party-overlay-test`)
+  await controller.store.join(SHORT_INVITE)
 
   for (const [id, name] of [['host-1', 'Alice'], ['guest-a', 'Bob'], ['guest-b', 'Carol']] as const) controller.introduce(id, name)
   controller.say('host-1', 'Said before the page showed it')

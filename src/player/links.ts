@@ -3,7 +3,7 @@ import type { EmbedBackground, EmbedFit } from './embed-params'
 import type { PlayerSession } from './session'
 
 import { safeDecode } from '../components/format'
-import { isFtubeHostname } from '../origins'
+import { isFtubeHostname, parseLink } from '../origins'
 import { isOwnPlaylist } from '../playlists/store'
 import { channelTabFor } from '../routes/channel-tabs'
 import { parseClipParams, setClipParams } from './clips'
@@ -203,15 +203,9 @@ const YOUTUBE_HOSTS = ['youtube.com', 'm.youtube.com', 'music.youtube.com', 'you
  * else the link is for. Undefined for any other text, and for a link to the site alone.
  */
 export const pathOfLink = (text: string): string | undefined => {
-  let url: URL
-  try {
-    // an address bar shows a link without its scheme
-    url = new URL(text.trim().replace(/^(?!https?:\/\/)/i, 'https://'))
-  } catch {
-    return undefined
-  }
-  const { searchParams, username, password, port } = url
-  if (username || password || port) return undefined
+  const url = parseLink(text)
+  if (!url || url.port) return undefined
+  const { searchParams } = url
   // names who shared the link
   searchParams.delete('si')
   const { search } = url

@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vite-plus/test'
 
 import { loadPartyRooms } from '../../../src/party/rooms-bridge'
+import { createPartyStore } from '../../../src/party/store'
 import { fakeRoom } from './fake-room'
 
 const door = vi.hoisted(() => ({ rooms: undefined as unknown }))
@@ -24,4 +25,24 @@ it('brings every message to the others as it was sent', async () => {
   ].map(frame => JSON.stringify(frame))
   for (const text of sent) await guest.send(text)
   expect(heard).toEqual(sent)
+})
+
+it('a friend who reopened an empty room gives the returning host moderation rights', async () => {
+  const hub = fakeRoom()
+  const seat = await hub.rooms('friend').create()
+  const grant = vi.fn(async () => {})
+  door.rooms = { create: async () => ({ ...seat, grant }) }
+  const friend = createPartyStore(loadPartyRooms, null)
+  try {
+    await friend.join(hub.invite)
+    expect(friend.isLeader()).toBe(true)
+    const host = await hub.rooms('host').join(hub.invite)
+    expect(grant).not.toHaveBeenCalled()
+    await host.send(JSON.stringify({ wt: 1, t: 'leader.sync', owner: 'host', leaderId: 'host', sinceSeq: 0, guess: false }))
+    expect(friend.leaderId()).toBe('host')
+    expect(grant).toHaveBeenCalledWith('host', 'remove')
+    expect(grant).toHaveBeenCalledWith('host', 'block')
+  } finally {
+    await friend.leave()
+  }
 })

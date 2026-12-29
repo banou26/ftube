@@ -1,5 +1,6 @@
 import type { Browser, Page } from '@playwright/test'
 
+import { installMockPartyRooms, MOCK_PARTY_INVITE, readPartyRoomJoins } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
 import { answerLookups, expect, hideFknNotice, openWatchTogether, test } from './test'
 import { installTwoMinutes } from './two-minutes'
@@ -39,13 +40,16 @@ test('shows a short error on /party for a malformed invite link', async ({ page 
 })
 
 test('a link that was cut still leads to its video, if it names one', async ({ page }) => {
+  await installMockPartyRooms(page)
   await installMockPlayback(page)
   const watchNow = page.getByRole('link', { name: 'Watch it now' })
-  for (const cut of ['v=javascript:1#AAAA', 'v=prevvid0002#AAAA', 'v=prevvid0002']) {
+  for (const cut of ['v=javascript:1#AAAA', 'v=prevvid0002#AAAA', 'v=prevvid0002', `v=prevvid0002#${MOCK_PARTY_INVITE.slice(0, -1)}`]) {
     await page.goto(`/party?${cut}`)
     await expect(page.getByText('This invite link is invalid.')).toBeVisible({ timeout: 30_000 })
+    expect(await readPartyRoomJoins(page)).toBe(0)
     await expect(watchNow).toHaveCount(cut.includes('prevvid0002') ? 1 : 0)
   }
+  expect(await page.evaluate(() => sessionStorage.getItem('yt-client:party-invite'))).toBeNull()
   await expect(page.getByText('Second Preview Video')).toBeVisible()
   await watchNow.click()
   await expect(page).toHaveURL(/\/watch\?v=prevvid0002$/)
@@ -65,7 +69,7 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
     const inviteInput = host.page.getByRole('textbox', { name: 'Invite link' })
     await expect(inviteInput).toBeVisible()
     const inviteLink = await inviteInput.inputValue()
-    expect(inviteLink).toMatch(/\/party#[A-Za-z0-9_-]{43}\.(?:[\x21-\x7e]+\/)?[a-z0-9][a-z0-9._-]*$/)
+    expect(inviteLink).toMatch(/\/party#[A-Za-z0-9_-]{43}\.(?:[\x21-\x7e]+\/)?[0-9a-f]{24,64}$/)
     await host.page.keyboard.press('Escape')
 
     // Guest opens the invite link and waits there while the host looks for a video.

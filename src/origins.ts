@@ -4,6 +4,16 @@ export const FTUBE_ORIGIN = 'https://ftube.fkn.app'
 // the second is the address FTube had beside it until December 2026, which older links name
 const FTUBE_HOSTNAMES = ['ftube.fkn.app', 'youtube.fkn.app']
 
+/** Address bars can omit the scheme when showing a link. */
+export const parseLink = (text: string): URL | undefined => {
+  try {
+    const url = new URL(text.trim().replace(/^(?!https?:\/\/)/i, 'https://'))
+    return url.username || url.password ? undefined : url
+  } catch {
+    return undefined
+  }
+}
+
 /** Whether a link to `hostname` is one to FTube. */
 export const isFtubeHostname = (hostname: string): boolean =>
   FTUBE_HOSTNAMES.includes(hostname.trim().toLowerCase())
