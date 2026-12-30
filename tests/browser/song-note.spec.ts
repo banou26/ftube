@@ -117,8 +117,56 @@ test('Identify song keeps captions above the controls while listening after idle
   expect(await cue.evaluate(el => el.getBoundingClientRect().bottom <= document.querySelector('.bar')!.getBoundingClientRect().top)).toBe(true)
 })
 
-test('Autoplay and More videos both respond in a 640px fullscreen player', async ({ page }) => {
-  const { note, wake } = await watch(page, { width: 640, height: 360 })
+test('expanding volume beside Identify song and live sharing leaves a long clock readable', async ({ page }) => {
+  await installMockSocial(page, ALLOWED)
+  const { wake } = await watch(page)
+  const player = page.locator('[data-player-root]')
+  await expect(player.locator('[data-live-activity-broadcasting]')).toBeVisible({ timeout: 15_000 })
+  await wake()
+  await player.locator('.volume').hover()
+  await player.locator('.volume button').focus()
+  await expect(player.locator('.volume-slider')).toHaveCSS('width', '52px')
+  const clipped = await player.evaluate(async root => {
+    const clock = root.querySelector('.time')!
+    const issues: number[] = []
+    for (const width of [761, 790, 820, 821, 860, 861, 940, 941, 1000, 1001]) {
+      root.style.setProperty('width', width + 'px', 'important')
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      clock.firstChild!.textContent = '1:05:44'
+      clock.lastChild!.textContent = '11:01:40'
+      if (root.querySelector('.volume-slider')!.clientWidth !== 52 || clock.scrollWidth > clock.clientWidth + 1) issues.push(width)
+    }
+    return issues
+  })
+  expect(clipped).toEqual([])
+})
+
+test('hiding Identify song keeps the Volume slider and Repeat time at their original widths', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({
+    theater: true, playerBarLayout: { hidden: ['identifySong'] },
+  })))
+  const { wake } = await watch(page, { width: 900, height: 800 })
+  const player = page.locator('[data-player-root]')
+  await video(page).evaluate((el: HTMLVideoElement) => el.pause())
+  await wake()
+  await expect(player.locator('[data-song-note]')).toHaveCount(0)
+  await player.getByRole('button', { name: 'Repeat options' }).click()
+  await player.getByRole('textbox', { name: 'Start at' }).fill('1:05')
+  await player.getByRole('button', { name: 'Set custom repeat start' }).click()
+  await expect(player.locator('[data-repeat-chip]')).toBeVisible()
+  await page.setViewportSize({ width: 728, height: 800 })
+  await player.locator('.volume').hover()
+  await expect(player.locator('.volume-slider')).toHaveCSS('width', '52px')
+})
+
+for (const width of [640, 768]) test(`Autoplay and More videos both respond in a ${width}px fullscreen player`, async ({ page }) => {
+  if (width === 768) await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({
+    playerBarLayout: {
+      left: ['play', 'volume', 'time', 'chapter'],
+      right: ['autoplay', 'repeat', 'identifySong', 'captions', 'quality', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen', 'next'],
+    },
+  })))
+  const { note, wake } = await watch(page, { width, height: 432 })
   await page.keyboard.press('f')
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true)
   await wake()

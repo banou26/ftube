@@ -135,11 +135,11 @@ const style = css`
 
   /* Leave room for both the playback bar and the phone's video actions. */
   *:fullscreen & {
-    bottom: calc(12.8rem + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--player-controls-clearance, 8rem) + 4.8rem + env(safe-area-inset-bottom, 0px));
   }
 
   *:-webkit-full-screen & {
-    bottom: calc(12.8rem + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--player-controls-clearance, 8rem) + 4.8rem + env(safe-area-inset-bottom, 0px));
   }
 
   @media (max-width: 792px) {

@@ -226,9 +226,7 @@ test('the fullscreen editor keeps the center free for playback and restores the 
   await button(dialog, 'Reset bar').click()
   await button(dialog, 'Save').click()
   await expect(root.locator('.center')).toHaveCount(0)
-  await expect.poll(() => root.evaluate(el =>
-    el.querySelector<HTMLElement>('[data-player-surface]')!.style.getPropertyValue('--player-controls-clearance'),
-  )).toBe('')
+  await expect.poll(() => root.evaluate(el => getComputedStyle(el).getPropertyValue('--player-controls-clearance'))).toBe('')
   await button(root, 'Exit full screen').click()
   await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull()
 })

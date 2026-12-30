@@ -194,6 +194,37 @@ const repeatPanelCss = css`
 
 const EMPTY_HEATMAP: readonly HeatMarker[] = []
 
+const compactButtons = css`
+  .right .control {
+    width: 3.6rem;
+  }
+
+  .bar .control.repeat-customize {
+    width: 1.8rem;
+    min-width: 1.8rem;
+  }
+
+  .repeat-chip {
+    display: none;
+  }
+
+  .bar .control.repeat-toggle.has-chip {
+    width: 3.6rem;
+    padding: 0;
+  }
+`
+
+const tightBar = css`
+  .bar:not(.extended):has(.bar-quality) .right .control:not(.repeat-customize, .embed-brand) {
+    width: 3.2rem;
+  }
+
+  .bar:not(.extended):has(.bar-quality) .time {
+    padding-inline: 0.6rem;
+    font-size: 1.2rem;
+  }
+`
+
 /* youtube.com's 2025 bar, measured headless at 1280 and 1920 (the sizes do not scale with the player):
    40 px tall groups on a 30% black wash, 12 px from the sides and 8 px from the bottom, no gradient behind them, and the
    4 px rail resting 1 px above the 56 px row of groups */
@@ -1034,40 +1065,26 @@ const style = css`
 
   /* below these player widths the clock would clip, so right controls compact first, then chapter,
      then the volume slider (FTube draws Next, Repeat, and PiP, which youtube.com's bar does not) */
-  @container player (max-width: 940px) {
-    .right .control {
-      width: 3.6rem;
-    }
+  @container player (max-width: 820px) {
+    ${compactButtons}
+  }
 
-    .bar .control.repeat-customize {
-      width: 1.8rem;
-      min-width: 1.8rem;
-    }
-
-    .repeat-chip {
-      display: none;
-    }
-
-    .bar .control.repeat-toggle.has-chip {
-      width: 3.6rem;
-      padding: 0;
-    }
+  @container player (820px < width <= 1000px) {
+    &:has([data-song-note]) { ${compactButtons} }
   }
 
   @container player (max-width: 760px) {
-    .chapter,
-    .volume-slider {
-      display: none;
-    }
+    .chapter { display: none; }
+    .bar:has([data-song-note]) .volume-slider { display: none; }
+  }
 
-    .bar:not(.extended):has(.bar-quality) .right .control:not(.repeat-customize, .embed-brand) {
-      width: 3.2rem;
-    }
+  @container player (max-width: 700px) {
+    .volume-slider { display: none; }
+    ${tightBar}
+  }
 
-    .bar:not(.extended):has(.bar-quality) .time {
-      padding-inline: 0.6rem;
-      font-size: 1.2rem;
-    }
+  @container player (700px < width <= 860px) {
+    &:has([data-song-note]) { ${tightBar} }
   }
 
   /* Compact phone bar with circular transport buttons. */
@@ -2348,9 +2365,10 @@ export const PlayerControls = (
   const songOnBar = !!identifySong && isBarControlVisible(barLayout, 'identifySong')
   const controlsWidth = playerWidth ?? viewportWidth
   const crowded = controlsWidth < 320 || (controlsWidth <= 700 && (liveActivity?.active || !!onPrevious))
+  const movedRight = barLayout.right.some(id => !hiddenControls.has(id) && PLAYER_BAR_CONTROL_META[id].defaultSide === 'left')
   // The stock phone bar sends Repeat to the gear. A pinned row can wrap, and the gear may be gone.
   const extendedBar = hiddenControls.has('settings') || barLayout.center?.some(id => !hiddenControls.has(id))
-    || (songOnBar && (barLayout.left.includes('identifySong') || crowded))
+    || (songOnBar && (barLayout.left.includes('identifySong') || movedRight || crowded))
     || [...barLayout.left, ...barLayout.right].some(id => id !== 'quality' && id !== 'identifySong' && PLAYER_BAR_CONTROL_META[id].optional && !hiddenControls.has(id))
 
   // Both surfaces read and change the same values. A missing action means the
@@ -3581,19 +3599,19 @@ export const PlayerControls = (
 
   const leftItems = barLayout.left.map(id => renderBarControl(id, 'left')).filter((node): node is ComponentChildren => node !== undefined)
   const centerItems = (barLayout.center ?? []).map(id => renderBarControl(id, 'center')).filter((node): node is ComponentChildren => node !== undefined)
-  // Custom controls can wrap or add a center row. Keep floating actions
-  // above the actual seek rail, including after the player is resized.
+  // Fullscreen toasts are mounted on the frame, alongside the player surface.
+  // Both need the height of the seek rail and any wrapped control rows.
   useLayoutEffect(() => {
     const controls = controlsRef.current
-    const surface = controls?.closest<HTMLElement>('[data-player-surface]')
-    if (!extendedBar || filmstrip || !controls || !surface) return
-    const sync = () => surface.style.setProperty('--player-controls-clearance', `${controls.offsetHeight + 8}px`)
+    const root = controls?.closest<HTMLElement>('[data-player-root]')
+    if (!extendedBar || filmstrip || !controls || !root) return
+    const sync = () => root.style.setProperty('--player-controls-clearance', `${controls.offsetHeight + 8}px`)
     sync()
     const observer = new ResizeObserver(sync)
     observer.observe(controls)
     return () => {
       observer.disconnect()
-      surface.style.removeProperty('--player-controls-clearance')
+      root.style.removeProperty('--player-controls-clearance')
     }
   }, [extendedBar, filmstrip])
   const rawRightItems = barLayout.right.map(id => renderBarControl(id, 'right')).filter((node): node is ComponentChildren => node !== undefined)
