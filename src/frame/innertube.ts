@@ -29,7 +29,7 @@ import { parseEndScreen } from './end-screen'
 import { evenAudioBitrates, manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats, shownFormats } from './formats'
 import { DIRECT_PATIENCE_MS, directPauses, simpleRequest } from './lanes'
 import { buildVodManifest } from './live-manifest'
-import { COLD_START_MAX_MS, isComing, isWatchPageNotFound, NOT_IN_FTUBE, refusedWith } from './protocol'
+import { COLD_START_MAX_MS, isComing, isLoginPrompt, isWatchPageNotFound, NOT_IN_FTUBE, playbackRefusal, refusedWith } from './protocol'
 import { readRefusal, refusesPlace } from './refusal'
 import { parseStoryboards } from './storyboard'
 import { catalogContextKey, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
@@ -984,7 +984,13 @@ const readWatchWithStsRecovery = async (
       ?? (!hasSessionCookie() && await leaveServer() ? await readWithoutWatchPage(videoId).catch(() => undefined) : undefined)
     if (!started) {
       const refusal = await askRefusal(videoId).catch(() => undefined)
-      throw refusal?.final || refusal?.manualRetry ? refusedWith(refusal) : error
+      if (refusal?.final || refusal?.manualRetry) throw refusedWith(refusal)
+      // Once the page and the status check agree, restarting the engine only repeats the same sign-in request.
+      const prompt = playbackRefusal(error)
+      if (prompt && isLoginPrompt(prompt) && isLoginPrompt(refusal)) {
+        throw refusedWith({ ...prompt, signIn: true, manualRetry: true })
+      }
+      throw error
     }
     onPlayer(Promise.resolve(started.player), started.playerId)
     onStsMatched(started.signedIn, started.playerId)

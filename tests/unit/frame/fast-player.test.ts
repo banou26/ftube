@@ -826,6 +826,42 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     const botCheck = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you\u2019re not a bot' } }
     const byAnother = () => state.recovery.includes('another server')
 
+    it('waits for the viewer when both the page and the final status require sign-in', async () => {
+      state.extExposed = false
+      state.fetchResponder = url => url.includes('/watch') ? new Response(okWatchHtml(VIDEO, { payload: botCheck })) : iframeApi()
+      state.egressResponder = () => Response.json(botCheck)
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      const answer = await getSabrSource(VIDEO).then(() => undefined, playbackRefusal)
+      expect(answer).toMatchObject({
+        status: 'LOGIN_REQUIRED', title: botCheck.playabilityStatus.reason, manualRetry: true, signIn: true, final: false,
+      })
+      state.fetchResponder = () => new Response(okWatchHtml(VIDEO))
+      state.egressResponder = () => Response.json(okPlayerPayload(VIDEO))
+      expect((await getSabrSource(VIDEO)).videoId).toBe(VIDEO)
+    })
+
+    it('keeps an age restriction from the status check even if the page gave a general sign-in prompt', async () => {
+      state.extExposed = false
+      state.fetchResponder = url => url.includes('/watch') ? new Response(okWatchHtml(VIDEO, { payload: botCheck })) : iframeApi()
+      state.egressResponder = () => Response.json({
+        playabilityStatus: { status: 'LOGIN_REQUIRED', desktopLegacyAgeGateReason: 1, reason: 'Sign in to confirm your age' },
+      })
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      const answer = await getSabrSource(VIDEO).then(() => undefined, playbackRefusal)
+      expect(answer).toMatchObject({ title: 'Sign in to confirm your age', final: true })
+      expect(answer?.manualRetry).toBeUndefined()
+    })
+
+    it('keeps automatic recovery when the last status cannot confirm the sign-in prompt', async () => {
+      state.extExposed = false
+      state.fetchResponder = url => url.includes('/watch') ? new Response(okWatchHtml(VIDEO, { payload: botCheck })) : iframeApi()
+      state.egressResponder = url => Response.json(url.includes('$fields=playabilityStatus') ? {} : botCheck)
+      const { getSabrSource } = await import('../../../src/frame/innertube')
+      const answer = await getSabrSource(VIDEO).then(() => undefined, playbackRefusal)
+      expect(answer).toMatchObject({ status: 'LOGIN_REQUIRED', final: false })
+      expect(answer?.manualRetry).toBeUndefined()
+    })
+
     it.each([
       ['its page sends elsewhere', () => new Response(null, { status: 302 })],
       ['its page wants a sign-in', () => new Response(okWatchHtml(VIDEO, { payload: botCheck }))],
