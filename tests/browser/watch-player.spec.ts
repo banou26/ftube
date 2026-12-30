@@ -4,6 +4,7 @@ import type { SourceWatchMeta } from '../../src/sources/types'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, plainTest, startCaptionsOff, test } from './test'
+import { checkPlayback } from './watchdog-playback'
 
 /* The watch page's player. One video's end and the keyboard run against the live source: `dQw4w9WgXcQ` is a 213 s static
    video with a related list. What FTube does after an end is checked on a made-up video. */
@@ -149,13 +150,15 @@ test('YouTube still gives the queue of a playlist beside its video', { tag: '@yo
 // YouTube lets a stream that it refuses play for its first minute, so the check jumps past that. It refuses none of VIDEO_ID's
 plainTest('a video plays, also past its first minute', { tag: ['@youtube', '@watchdog'] }, async ({ page }) => {
   test.setTimeout(240_000)
-  await page.goto('/watch?v=aqz-KE-bpKQ')
-  const video = await startPlayback(page)
-  await video.evaluate((element) => { (element as HTMLVideoElement).currentTime = 150 })
-  await expect.poll(
-    () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 60_000, message: 'it did not play on from 2:30' },
-  ).toBeGreaterThan(152)
+  await checkPlayback(page.locator('[data-player-root]'), async () => {
+    await page.goto('/watch?v=aqz-KE-bpKQ')
+    const video = await startPlayback(page)
+    await video.evaluate((element) => { (element as HTMLVideoElement).currentTime = 150 })
+    await expect.poll(
+      () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
+      { timeout: 60_000, message: 'it did not play on from 2:30' },
+    ).toBeGreaterThan(152)
+  })
 })
 
 test('the miniplayer moves on in place, without leaving the page', async ({ page }) => {

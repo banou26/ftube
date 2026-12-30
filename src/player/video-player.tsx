@@ -678,6 +678,7 @@ const VideoPlayer = (
   const [fromDevice, setFromDevice] = useState(Boolean(kept))
   const retryPlayback = () => {
     restarts.reset()
+    setRefusal(undefined)
     setFromDevice(Boolean(kept))
     setAttempt(value => value + 1)
   }

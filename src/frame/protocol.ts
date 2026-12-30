@@ -84,6 +84,9 @@ export type PlaybackRefusal = {
 /** Whether a video is not there yet: a stream or premiere that has not begun, or one that stopped for a while. */
 export const isComing = (refusal: Pick<PlaybackRefusal, 'status'> | undefined) => refusal?.status === 'LIVE_STREAM_OFFLINE'
 
+/** A sign-in request that leaves the current video available for Retry. Private and age-restricted videos are final. */
+export const isLoginPrompt = (refusal: PlaybackRefusal | undefined) => refusal?.status === 'LOGIN_REQUIRED' && !refusal.final
+
 /** Leads a playback refusal from the initial open or a segment request, followed by the refusal as JSON. */
 export const PLAYBACK_REFUSED = 'youtube: refused: '
 

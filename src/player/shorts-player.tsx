@@ -17,7 +17,7 @@ import { fknIsSilent, lineIsToBlame } from '../engine/line'
 import { startedSlowly } from '../engine/slow-start'
 import { playedShort } from '../feeds/recommendations'
 import { captionControlCopy, detectVideoLanguage, startingCaption } from '../frame/captions'
-import { cannotStart, FKN_SILENT, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE, YOUTUBE_REFUSES } from '../frame/protocol'
+import { cannotStart, FKN_SILENT, isLoginPrompt, NOT_IN_FTUBE, playbackRefusal, UNPLAYABLE, YOUTUBE_REFUSES } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { signIn } from '../sign-in'
 import { useChannelSpeed } from './channel-speed'
@@ -176,6 +176,22 @@ const playerStyle = css`
     outline-offset: 2px;
   }
 
+  /* Keep the actions above the channel and title, even on a landscape phone. */
+  .status.login {
+    inset: 0 var(--shorts-rail, 0px) var(--caption-lift, 13.6rem) 0;
+    transform: none;
+    place-content: safe center;
+    grid-template-columns: auto auto;
+    gap: 0.8rem;
+    overflow: auto;
+    padding: 0.6rem;
+  }
+
+  .status.login > :is(span, a) { grid-column: 1 / -1; }
+  .status.login .retry { padding-inline: 1rem; }
+  .status.login button:first-of-type { justify-self: end; }
+  .status.login button:last-of-type { justify-self: start; }
+
   .paused-glyph {
     position: absolute;
     inset: 0;
@@ -309,6 +325,7 @@ const playerStyle = css`
   @container short-player (34rem < width <= 38rem) { .top-bar:has([data-song-note]) { ${sliderBelow} } }
 
   @container short-player (max-width: 23rem) {
+    .status.login { bottom: calc(var(--caption-lift, 13.6rem) - 2.8rem); }
     .top-bar { display: grid; grid-template-columns: minmax(0, 1fr); }
     .top-group:last-of-type { justify-content: flex-end; flex-wrap: wrap; }
     .volume-pill:is(:hover, :focus-within) .volume-slider { width: min(7.2rem, 34cqw); }
@@ -633,11 +650,13 @@ const ShortsPlayer = (
         return
       }
       const hopeless = cannotStart(error)
+      const prompt = isLoginPrompt(refused) ? refused : undefined
       // a try over a line that is gone tells nothing
-      const lineGone = !hopeless && await lineIsToBlame()
+      const lineGone = !prompt && !hopeless && await lineIsToBlame()
       if (abort.signal.aborted) return
       if (hopeless || (!lineGone && !restarts.spend())) {
-        setStatus(hopeless ?? (fknIsSilent() ? FKN_SILENT : UNPLAYABLE))
+        if (prompt) setRefusal({ ...prompt, signIn: true, manualRetry: true })
+        else setStatus(hopeless ?? (fknIsSilent() ? FKN_SILENT : UNPLAYABLE))
         return
       }
       tryAgain(400)
@@ -1125,6 +1144,7 @@ const ShortsPlayer = (
 
   const effectiveVolume = muted ? 0 : volume
   const visibleStatus = active ? status : ''
+  const login = isLoginPrompt(refusal)
   const lineGone = useLineGone(active && !visibleStatus && (hasFrame ? starved : !startedSlowly()))
   const captionCopy = captionControlCopy(Boolean(caption))
 
@@ -1254,8 +1274,8 @@ const ShortsPlayer = (
       {active && longPress.boosted ? <SpeedBoostPill placement='shorts' /> : undefined}
       {visibleStatus
         ? (
-          <div className='status'>
-            {visibleStatus}
+          <div className={login ? 'status login' : 'status'} role='status' data-playability-status={refusal?.status}>
+            <span>{visibleStatus}</span>
             {visibleStatus === ENDS_EARLY ? <Elsewhere link={() => linkHere(videoId, true)} className='retry' /> : undefined}
             {refusal?.manualRetry && refusal.signIn
               ? (
@@ -1286,15 +1306,21 @@ const ShortsPlayer = (
                 </button>
               )
               : undefined}
-            {visibleStatus === NOT_IN_FTUBE
+            {visibleStatus === NOT_IN_FTUBE || login
               ? (
-                <>
-                  <a className='retry' href={`https://www.youtube.com/shorts/${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>
-                    Watch on YouTube
-                  </a>
-                  <GetExtension className='retry extension' onInstalled={() => setAttempt((value) => value + 1)} />
-                </>
+                <a
+                  className='retry'
+                  href={`https://www.youtube.com/shorts/${encodeURIComponent(videoId)}`}
+                  target='_blank'
+                  rel='noopener noreferrer'
+                  onClick={(event: TargetedMouseEvent<HTMLAnchorElement>) => event.stopPropagation()}
+                >
+                  Watch on YouTube
+                </a>
               )
+              : undefined}
+            {visibleStatus === NOT_IN_FTUBE
+              ? <GetExtension className='retry extension' onInstalled={() => setAttempt((value) => value + 1)} />
               : undefined}
           </div>
         )

@@ -5,6 +5,7 @@ import { installEngineHook } from './mock-engine'
 import { keepFknAway } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
 import { expect, extensionArrives, plainTest, startCaptionsOff, test } from './test'
+import { checkPlayback } from './watchdog-playback'
 
 // the refusal yt-client was given for the Short aOAe17zPggA on 2026-11-10
 const REFUSAL = `${PLAYBACK_REFUSED}${JSON.stringify({ title: 'Video unavailable', description: 'The uploader has not made this video available in your country', final: true })}`
@@ -344,8 +345,11 @@ test('YouTube still sends a channel\'s Shorts shelf, and that channel\'s next Sh
 
 plainTest('a Short plays', { tag: ['@youtube', '@watchdog'] }, async ({ page }) => {
   test.setTimeout(240_000)
-  await page.goto(`/shorts/${NAMED_SHORT}`)
-  await playing(page.locator(`[data-short-id="${NAMED_SHORT}"]`))
+  const slide = page.locator(`[data-short-id="${NAMED_SHORT}"]`)
+  await checkPlayback(slide, async () => {
+    await page.goto(`/shorts/${NAMED_SHORT}`)
+    await playing(slide)
+  })
 })
 
 test('Shorts fills full viewport height and renders play, volume bar, fullscreen and counts', async ({ page }) => {

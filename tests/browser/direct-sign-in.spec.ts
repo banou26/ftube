@@ -72,6 +72,72 @@ test('a sign-in request on the first media response stops the player and waits f
 })
 
 for (const short of [false, true]) {
+  test(`a repeated sign-in requirement offers recovery on the same ${short ? 'Short' : 'video'} after automatic retries`, async ({ page, context }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    if (short) await setupShortsRoutes(page)
+    else {
+      await hideFknNotice(page)
+      await installMockPlayback(page, { waitsForEngine: true })
+    }
+    const id = short ? 'shortvid001' : 'dockvid0001'
+    const title = 'Sign in to confirm you’re not a bot'
+    const attempts = short ? 3 : 4
+    const message = PLAYBACK_REFUSED + JSON.stringify({
+      status: 'LOGIN_REQUIRED', title, description: 'This helps protect our community. Learn more',
+      signIn: true, largeSignIn: true, final: false,
+    })
+    await installEngineHook(page, ({ id, attempts, message }) => ({
+      call: async ({ method, args, next }) => {
+        if (method === 'openPlayback' && args[0] === id) {
+          const data = document.documentElement.dataset
+          data.opens = String(Number(data.opens ?? 0) + 1)
+          if (Number(data.opens) <= attempts) throw new Error(message)
+          await new Promise<void>(resolve => window.addEventListener('finish-retry', () => resolve(), { once: true }))
+        }
+        return next(...args)
+      },
+    }), { id, attempts, message })
+    await page.goto(short ? '/shorts?play=1' : '/watch?v=' + id)
+    const player = page.locator(short ? '[data-short-id="shortvid001"]' : '[data-player-root]')
+    const notice = player.locator(short ? '.status' : '[data-refusal]')
+    const signIn = notice.getByRole('button', { name: 'Sign in', exact: true })
+    const retry = notice.getByRole('button', { name: 'Retry', exact: true })
+    const original = notice.getByRole('link', { name: 'Watch on YouTube' })
+    await expect(page.locator('html')).toHaveAttribute('data-opens', String(attempts), { timeout: 30_000 })
+    await expect(notice).toHaveAttribute('data-playability-status', 'LOGIN_REQUIRED')
+    await expect(notice).toContainText(title)
+    await expect(signIn).toBeVisible()
+    await expect(retry).toBeVisible()
+    const target = `https://www.youtube.com/${short ? 'shorts/' : 'watch?v='}${id}`
+    await expect(original).toHaveAttribute('href', target)
+    if (short) {
+      await page.setViewportSize({ width: 640, height: 360 })
+      await expect(player.locator('.byline')).toBeVisible()
+      await expect.poll(() => player.evaluate(el => {
+        const link = el.querySelector('.status a')!.getBoundingClientRect()
+        return link.bottom <= el.querySelector('.byline')!.getBoundingClientRect().top
+      })).toBe(true)
+    }
+    for (const action of [signIn, retry, original]) {
+      expect(await action.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+      })).toBe(true)
+    }
+    expect(context.pages()).toHaveLength(1)
+    await context.route(target, route => route.fulfill({ contentType: 'text/html', body: '<title>Original</title>' }))
+    const [tab] = await Promise.all([context.waitForEvent('page'), original.click()])
+    await expect(tab).toHaveURL(target)
+    await tab.close()
+    await expect(page.locator('html')).toHaveAttribute('data-opens', String(attempts))
+    await retry.click()
+    await expect(page.locator('html')).toHaveAttribute('data-opens', String(attempts + 1))
+    await expect(notice).toHaveCount(0)
+    await expect(player.locator('.spinner')).toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new Event('finish-retry')))
+    await expect.poll(() => player.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0)
+  })
+
   test(`a sign-in request keeps the current ${short ? 'Short' : 'video'} in place until Retry`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 })
     await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }))
@@ -105,13 +171,13 @@ for (const short of [false, true]) {
     await expect(retry).toBeVisible()
     const modal = page.getByRole('dialog', { name: 'Sign in to YouTube' })
     await expect(modal).toHaveCount(0)
-    await signIn.click()
+    await signIn.press('Space')
     await expect(modal).toBeVisible()
     await modal.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(modal).toHaveCount(0)
     await expect(page.locator('html')).toHaveAttribute('data-opens', '1')
     expect(page.context().pages()).toHaveLength(1)
-    await retry.click()
+    await retry.press('Space')
     await expect(page.locator('html')).toHaveAttribute('data-opens', '2')
     await expect(signIn).toHaveCount(0)
     await expect.poll(() => player.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0)

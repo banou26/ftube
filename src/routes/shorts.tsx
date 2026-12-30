@@ -444,6 +444,7 @@ const style = css`
     }
 
     .stage {
+      --shorts-rail: 5.6rem;
       width: min(calc(var(--stage-height) * 9 / 16), 100vw);
       max-width: 100%;
     }
@@ -576,6 +577,7 @@ const style = css`
     }
 
     .stage {
+      --shorts-rail: 0px;
       width: min(calc(var(--stage-height) * 9 / 16), calc(100vw - 15rem));
       max-width: calc(100vw - 15rem);
     }

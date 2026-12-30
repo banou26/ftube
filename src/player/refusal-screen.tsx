@@ -3,7 +3,7 @@ import type { PlaybackRefusal } from '../frame/protocol'
 
 import { css } from '@emotion/react'
 
-import { isComing, NOT_IN_FTUBE, SPHERICAL_VIDEO } from '../frame/protocol'
+import { isComing, isLoginPrompt, NOT_IN_FTUBE, SPHERICAL_VIDEO } from '../frame/protocol'
 import { startText } from './coming'
 
 // youtube.com's two screens, measured in its 880 px player on 2026-11-10
@@ -175,6 +175,12 @@ const style = css`
       padding: 0 2.4rem;
     }
 
+    &.notice:has(.refusal-ways.login) {
+      padding-inline: min(2.4rem, 4cqw);
+      justify-content: safe center;
+      overflow: auto;
+    }
+
     .refusal-title,
     &.offer .refusal-title {
       font-size: 1.6rem;
@@ -185,6 +191,13 @@ const style = css`
       margin-top: 0.8rem;
       font-size: 1.2rem;
       line-height: 1.6rem;
+    }
+
+    .refusal-ways.login .refusal-action {
+      margin-top: 0.8rem;
+      height: 3.6rem;
+      padding: 0 1rem;
+      font-size: 1.3rem;
     }
 
     .refusal-offer {
@@ -253,16 +266,20 @@ export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, onRetry, exte
       </div>
     )
   }
+  const login = isLoginPrompt(refusal)
   return (
-    <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
+    <div css={style} className='notice' role='status' data-refusal data-playability-status={refusal.status}>
       <p className='refusal-title'>{refusal.title}</p>
       {description}
-      <div className='refusal-ways'>
-        {refusal.signIn && onSignIn
+      <div className={login ? 'refusal-ways login' : 'refusal-ways'}>
+        {(refusal.signIn || login) && onSignIn
           ? <button type='button' className={refusal.largeSignIn ? 'refusal-action large' : 'refusal-action'} title='Sign in' onClick={onSignIn}>Sign in</button>
           : undefined}
-        {refusal.manualRetry && onRetry
+        {(refusal.manualRetry || login) && onRetry
           ? <button type='button' className='refusal-action secondary' onClick={onRetry}>Retry</button>
+          : undefined}
+        {login && onSignIn
+          ? <a className='refusal-action secondary' href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>Watch on YouTube</a>
           : undefined}
       </div>
     </div>
