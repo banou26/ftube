@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { openAnswers } from './search-answers'
 import { expect, test } from './test'
 
 // the scheduled video's date is printed in the viewer's zone, as youtube.com printed it in Tokyo
@@ -145,40 +146,45 @@ test('a broad search shows the topic card in a right column, dropped below 1091p
   await expect(topic).toBeHidden()
 })
 
-test('a channel search shows the topic card avatar and Follow button and styles the shelf expand button', async ({ page }) => {
-  test.setTimeout(240_000)
+test('a channel search shows the avatar and Follow button and expands the latest videos', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/results?search_query=mkbhd')
+  await openAnswers(page, '/results?search_query=people')
 
-  const topic = page.getByRole('complementary', { name: 'Marques Brownlee', exact: true })
-  await expect(topic).toBeVisible({ timeout: 120_000 })
+  const topic = page.getByRole('complementary', { name: 'Studio', exact: true })
+  await expect(topic).toBeVisible({ timeout: 30_000 })
 
   const head = topic.locator('.topic-head')
   const avatar = head.locator('.topic-avatar')
   await expect(avatar).toBeVisible()
   await expect(avatar).toHaveCSS('border-radius', '50%')
   expect(await avatar.boundingBox()).toMatchObject({ width: 64, height: 64 })
-  await expect(avatar.locator('img')).toHaveAttribute('src', /^https:\/\//)
+  await expect(avatar.locator('img')).toHaveAttribute('src', '/favicon.svg')
+  await expect(avatar.locator('img')).toBeVisible()
 
-  await expect(head.locator('a.topic-head-link')).toHaveAttribute('href', '/channel/UCBJycsmduvYEL83R_U4JriQ')
+  await expect(head.locator('a.topic-head-link')).toHaveAttribute('href', '/channel/UC-demo')
   await expect(head.locator('[data-badge="verified"]')).toBeVisible()
-  await expect(head.getByText('@mkbhd', { exact: true })).toBeVisible()
+  await expect(head.getByText('@studio', { exact: true })).toBeVisible()
 
   const follow = head.getByRole('button', { name: 'Follow', exact: true })
   await expect(follow).toBeVisible()
   expect(await follow.evaluate(button => button.closest('a'))).toBeNull()
 
-  const latest = page.getByRole('region', { name: 'Latest from Marques Brownlee' })
+  const latest = page.getByRole('region', { name: 'Latest from Studio', exact: true })
   await expect(latest).toBeVisible()
-  const rows = latest.locator('article.result')
-  const shown = await rows.count()
+  const titles = latest.getByRole('article').getByRole('heading')
+  await expect(titles).toHaveText(['Episode 1', 'Episode 2'])
   const fold = latest.getByRole('button', { name: /^\+\d+ More$/ })
-  await expect(fold).toBeVisible()
+  await expect(fold).toHaveAccessibleName('+3 More')
   await expect(fold).toHaveCSS('border-top-width', '1px')
   await expect(fold).toHaveCSS('border-radius', '18px')
   await expect(fold.locator('svg')).toBeVisible()
-  const hidden = Number((await fold.textContent())!.match(/\d+/)![0])
   await fold.click()
-  await expect(rows).toHaveCount(shown + hidden)
+  await expect(titles).toHaveText(['Episode 1', 'Episode 2', 'Episode 3', 'Episode 4', 'Episode 5'])
   await expect(fold).toHaveCount(0)
+})
+
+test('YouTube still returns a channel card with an avatar for a channel search', { tag: '@youtube' }, async ({ page }) => {
+  await page.goto('/results?search_query=mkbhd')
+  const topic = page.getByRole('complementary', { name: 'Marques Brownlee', exact: true })
+  await expect(topic.locator('.topic-avatar img')).toHaveAttribute('src', /^https:\/\//, { timeout: 60_000 })
 })

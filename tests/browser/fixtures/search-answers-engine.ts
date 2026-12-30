@@ -1,6 +1,6 @@
-import type { SourceChannelPage, SourcePlaylist, SourceSearchFilters, SourceSearchHelp, SourceSearchPage, SourceSearchResult } from '../../../src/sources/types'
+import type { SourceChannelPage, SourcePlaylist, SourceSearchFilters, SourceSearchHelp, SourceSearchPage, SourceVideo } from '../../../src/sources/types'
 
-const video = (id: string, title: string): SourceSearchResult => ({
+const video = (id: string, title: string): SourceVideo & { kind: 'video' } => ({
   kind: 'video', id, title, durationSeconds: 135, badges: [], channel: { id: 'UC-demo', name: 'Studio' },
 })
 
@@ -49,7 +49,7 @@ const answers: Record<string, (filters?: SourceSearchFilters) => Partial<SourceS
   }),
   shorts: () => ({
     // a row says how long the Short is, which youtube.com leaves out for the mark
-    results: [{ ...video('shortrow001', 'A Short as a row'), isShort: true, durationSeconds: 50 } as SourceSearchResult, {
+    results: [{ ...video('shortrow001', 'A Short as a row'), isShort: true, durationSeconds: 50 }, {
       kind: 'shelf',
       title: 'Shorts',
       videos: [],
@@ -67,13 +67,24 @@ const answers: Record<string, (filters?: SourceSearchFilters) => Partial<SourceS
         chapters: [{ title: 'Intro', startSeconds: 0 }, matchingChapter, { title: 'The end', startSeconds: 100 }],
         chaptersTitle: 'Matching chapter',
         matchingChapter,
-      } as SourceSearchResult],
+      }],
     }
   },
   people: () => ({
+    results: [{
+      kind: 'shelf',
+      title: 'Latest from Studio',
+      collapsedCount: 2,
+      videos: [1, 2, 3, 4, 5].map(n => video(`studio0000${n}`, `Episode ${n}`)),
+      shorts: [],
+    }],
     topic: {
       title: 'Studio',
+      subtitle: '@studio',
       channelId: 'UC-demo',
+      avatar: '/favicon.svg',
+      isChannel: true,
+      isVerified: true,
       hero: { id: 'newest00001', title: 'The newest', subtitle: 'Studio • 517K • 1d ago' },
       videos: [
         { id: 'newest00001', title: 'The newest', subtitle: '517K • 1d ago', channel: { id: 'UC-demo', name: 'Studio' } },
