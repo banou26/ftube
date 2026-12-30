@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { installMockPlayback } from './mock-playback'
+import { ALLOWED, installMockSocial } from './mock-social'
 import { answerSong, installMockSong, searchSong, stoppedSongs } from './mock-song'
 import { expect, hideFknNotice, test } from './test'
 
@@ -34,11 +35,14 @@ test('the music note names the song playing, and leaves the video playing', asyn
   const { surface, wake, note, panel } = await watch(page)
   await wake()
   await expect(note).toBeVisible()
-  const [box, corner] = [(await note.boundingBox())!, (await surface.boundingBox())!]
-  expect([corner.x + corner.width - box.x - box.width, box.y - corner.y, box.width, box.height]).toEqual([12, 8, 36, 36])
+  await expect(page.locator('.bar .right [data-control-id="identifySong"]')).toHaveAccessibleName('Identify song')
+  await expect(page.locator('[data-song-note]')).toHaveCount(1)
 
   await note.click()
   await expect(panel.getByRole('status')).toHaveText('Listening...')
+  const anchor = (await note.boundingBox())!
+  const box = (await panel.boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual(anchor.y)
   await searchSong(page)
   await expect(panel.getByRole('status')).toHaveText('Searching...')
   await answerSong(page, { title: 'Never Gonna Give You Up', artist: 'Rick Astley', url: 'https://www.shazam.com/track/1' })
@@ -61,6 +65,122 @@ test('the music note names the song playing, and leaves the video playing', asyn
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
   expect(await stoppedSongs(page)).toEqual([false, true])
+})
+
+for (const sharing of [false, true]) test(`Identify song leaves the clock and neighboring buttons clear with Repeat active${sharing ? ' while sharing' : ''}`, async ({ page }) => {
+  if (sharing) await installMockSocial(page, ALLOWED)
+  const { wake, note } = await watch(page)
+  await wake()
+  const player = page.locator('[data-player-root]')
+  if (sharing) await expect(player.locator('[data-live-activity-broadcasting]')).toBeVisible({ timeout: 15_000 })
+  await player.getByRole('button', { name: 'Repeat', exact: true }).click()
+  await expect(player.locator('.repeat-toggle')).toHaveAttribute('aria-pressed', 'true')
+  await expect(note).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  const problems = await player.evaluate(async root => {
+    const bar = root.querySelector('.bar')!
+    const clock = bar.querySelector('.time')!
+    const issues: number[] = []
+    for (const width of [280, 320, 360, 375, 390, 412, 441, 520, 521, 600, 601, 640, 701, 760, 821, 940, 941]) {
+      root.style.setProperty('width', width + 'px', 'important')
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      clock.firstChild!.textContent = '1:05:44'
+      clock.lastChild!.textContent = '11:01:40'
+      const barBox = bar.getBoundingClientRect()
+      const boxes = [...bar.querySelectorAll('button, .time, [data-live-activity-broadcasting]')].map(el => el.getBoundingClientRect()).filter(box => box.width)
+      if (width >= 375 && !bar.querySelector('.pip')?.getBoundingClientRect().width) issues.push(width)
+      if (Math.abs(barBox.width - width) > 1 || clock.scrollWidth > clock.clientWidth + 1
+        || boxes.some((b, i) => b.left < barBox.left - 0.5 || b.right > barBox.right + 0.5 || boxes.slice(0, i).some(
+          a => a.right > b.left + 0.5 && a.left < b.right - 0.5 && a.bottom > b.top + 0.5 && a.top < b.bottom - 0.5,
+        ))) issues.push(width)
+    }
+    return issues
+  })
+  expect(problems).toEqual([])
+})
+
+test('Identify song keeps captions above the controls while listening after idle', async ({ page }) => {
+  const { wake, note, surface, panel } = await watch(page)
+  await video(page).evaluate((v: HTMLVideoElement) => {
+    const track = v.addTextTrack('captions', 'English', 'en')
+    track.mode = 'showing'
+    Object.defineProperty(track, 'activeCues', { get: () => [{ text: 'Playing' }] })
+    v.textTracks.dispatchEvent(new Event('change'))
+  })
+  await wake()
+  await note.click()
+  await expect(panel.getByRole('status')).toHaveText('Listening...')
+  await expect(surface).toHaveClass(/\bidle\b/, { timeout: 10_000 })
+  const cue = page.locator('[data-caption-cue]')
+  await expect(cue).toBeVisible()
+  await expect(page.locator('[data-caption-overlay]')).toHaveClass(/controls-visible/)
+  expect(await cue.evaluate(el => el.getBoundingClientRect().bottom <= document.querySelector('.bar')!.getBoundingClientRect().top)).toBe(true)
+})
+
+test('Autoplay and More videos both respond in a 640px fullscreen player', async ({ page }) => {
+  const { note, wake } = await watch(page, { width: 640, height: 360 })
+  await page.keyboard.press('f')
+  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true)
+  await wake()
+  await expect(note).toBeVisible()
+  const toggle = page.getByRole('switch', { name: 'Autoplay', exact: true })
+  const more = page.getByRole('button', { name: 'More videos', exact: true })
+  for (const control of [toggle, more]) {
+    expect(await control.evaluate(el => {
+      const box = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })).toBe(true)
+  }
+  const previous = await toggle.getAttribute('aria-checked')
+  await toggle.click({ timeout: 4_000 })
+  await expect(toggle).toHaveAttribute('aria-checked', String(previous !== 'true'))
+  await more.click()
+  await expect(page.getByRole('list', { name: 'More videos' })).toBeVisible()
+})
+
+test('Customize player moves, hides and restores Identify song on the watch bar', async ({ page }) => {
+  const { wake, note, panel } = await watch(page)
+  const player = page.locator('[data-player-root]')
+  const editor = page.getByRole('dialog', { name: 'Customize player' })
+  const edit = async () => {
+    await wake()
+    await player.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit player layout' }).click()
+    await expect(editor).toBeVisible()
+  }
+  const save = async () => {
+    await editor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(editor).toHaveCount(0)
+  }
+  const palette = editor.locator('[data-palette-control="identifySong"]')
+  await edit()
+  await expect(palette).toHaveAccessibleName('Identify song, right controls')
+  await palette.press('Enter')
+  await editor.getByRole('button', { name: 'Move to center' }).click()
+  await save()
+  await expect(player.locator('.bar .center [data-song-note]')).toBeVisible()
+  await note.press('Space')
+  await expect(panel.getByRole('status')).toHaveText('Listening...')
+  await page.keyboard.press('Escape')
+  await expect(note).toBeFocused()
+  await edit()
+  await palette.click()
+  await editor.getByRole('button', { name: 'Remove from bar' }).click()
+  await save()
+  await page.reload()
+  await expect.poll(() => video(page).evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+  await expect(player.locator('[data-song-note]')).toHaveCount(0)
+  await edit()
+  await expect(palette).toHaveAccessibleName('Identify song, available')
+  await palette.click()
+  await editor.getByRole('button', { name: 'Add to left' }).click()
+  await save()
+  await expect(player.locator('.bar .left [data-song-note]')).toBeVisible()
+  await edit()
+  await editor.getByRole('button', { name: 'Reset bar' }).click()
+  await save()
+  await expect(player.locator('.bar .right [data-song-note]')).toBeVisible()
+  await expect(player.locator('[data-song-note]')).toHaveCount(1)
 })
 
 test('the panel shows in full screen, tells a miss, and closes when Magni is not added', async ({ page }) => {
@@ -136,7 +256,7 @@ test.describe('on a phone', () => {
     const { surface, note, panel } = await watch(page, { width: 412, height: 915 })
     // a tap shows the controls, but hides those that the start still shows
     await expect(async () => {
-      if (!await note.isVisible()) await surface.tap({ position: { x: 100, y: 100 } })
+      if (await note.evaluate(el => getComputedStyle(el).pointerEvents === 'none')) await surface.tap({ position: { x: 100, y: 100 } })
       await note.tap({ timeout: 2_000 })
     }).toPass({ timeout: 30_000 })
     await expect(panel).toBeVisible()

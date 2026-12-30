@@ -70,7 +70,7 @@ const openTabs = async () => {
 }
 
 const { left, right } = DEFAULT_PLAYER_BAR_LAYOUT
-const olderRight = right.filter(id => id !== 'quality')
+const olderRight = right.filter(id => id !== 'quality' && id !== 'identifySong')
 const olderMenu = DEFAULT_PLAYER_MENU_ORDER.filter(id => id !== 'stickyOnScroll' && id !== 'audioChannel')
 /** What an older or a newer build, or an account written by several devices, can have stored. */
 const FOUND: Record<string, readonly unknown[]> = {

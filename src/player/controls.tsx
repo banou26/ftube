@@ -1034,7 +1034,7 @@ const style = css`
 
   /* below these player widths the clock would clip, so right controls compact first, then chapter,
      then the volume slider (FTube draws Next, Repeat, and PiP, which youtube.com's bar does not) */
-  @container player (max-width: 820px) {
+  @container player (max-width: 940px) {
     .right .control {
       width: 3.6rem;
     }
@@ -1055,12 +1055,7 @@ const style = css`
   }
 
   @container player (max-width: 760px) {
-    .chapter {
-      display: none;
-    }
-  }
-
-  @container player (max-width: 700px) {
+    .chapter,
     .volume-slider {
       display: none;
     }
@@ -1195,7 +1190,7 @@ const style = css`
   }
 
   /* allow crowded custom left/right phone bars to flex-shrink gracefully without clipping settings popups */
-  @container player (max-width: 440px) {
+  @container player (max-width: 520px) {
     .left {
       gap: 0.25rem;
     }
@@ -1206,23 +1201,17 @@ const style = css`
       margin-left: 0.25rem;
     }
 
+    .bar:not(.extended):has([data-song-note]) .left {
+      min-width: min-content;
+    }
+
+    .bar:not(.extended):has([data-song-note]) .right > .menu-anchor {
+      min-width: 2.4rem;
+    }
+
     .bar:not(.extended):has(.bar-quality) .right .control:not(.repeat-customize, .embed-brand) {
       width: 2.8rem;
       flex-basis: 2.8rem;
-    }
-
-    /* Stack the two clocks instead of squeezing them between transport and quality. */
-    .bar:not(.extended):has(.bar-quality) .time {
-      display: grid;
-      place-content: center;
-      text-align: center;
-      line-height: 1.3rem;
-      font-size: 1.1rem;
-      padding-inline: 0.4rem;
-    }
-
-    .bar:not(.extended):has(.bar-quality) .time .separator {
-      display: none;
     }
 
     .play,
@@ -1260,7 +1249,24 @@ const style = css`
     }
   }
 
-  @container player (min-width: 360px) and (max-width: 440px) {
+  /* The full set of desktop controls returns above 600px. Stack the clocks while space is tight. */
+  @container player (max-width: 520px) or (600px < width <= 680px) {
+    .bar:not(.extended):has(.bar-quality, [data-song-note]) .time {
+      display: grid;
+      flex: none;
+      place-content: center;
+      text-align: center;
+      line-height: 1.3rem;
+      font-size: 1.1rem;
+      padding-inline: 0.4rem;
+    }
+
+    .bar:not(.extended):has(.bar-quality, [data-song-note]) .time .separator {
+      display: none;
+    }
+  }
+
+  @container player (min-width: 360px) and (max-width: 520px) {
     .bar:not(.extended):has(.bar-quality) .left :is(.play, .prev, .next, .volume, .volume .control) {
       flex: none;
       width: 3.6rem;
@@ -1278,6 +1284,20 @@ const style = css`
   @container player (max-width: 374px) {
     &:not([data-miniplayer='true']):not([data-pip-controls='true']) .bar:not(.extended) .pip {
       display: none;
+    }
+  }
+
+  @container player (max-width: 389px) {
+    .bar:not(.extended):has([data-song-note]) {
+      padding-inline: 0.4rem;
+      .left { gap: 0; }
+    }
+  }
+
+  @container player (max-width: 359px) {
+    .bar:not(.extended):has([data-song-note]) .left :is(.play, .prev, .next, .volume, .volume .control) {
+      flex-basis: 2.6rem;
+      width: 2.6rem;
     }
   }
 
@@ -1629,6 +1649,7 @@ type ControlsProps = {
   segments?: readonly SkipSegment[]
   /** Told whether a settings menu is open, which keeps the controls shown while the pointer is still. */
   onMenu?: (open: boolean) => void
+  identifySong?: (side: PlayerBarSide) => ComponentChildren
   sleepTimer?: SleepTimer
   // counts the requests to open the Sleep timer panel, so each one opens it again
   sleepMenu?: number
@@ -1670,7 +1691,7 @@ export const PlayerControls = (
     audioLayouts = [], audioChannelCount, onAudioChannelCount,
     ambientMode = true, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
-    theater, onTheater, onMiniplayer, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
+    theater, onTheater, onMiniplayer, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu, identifySong,
     sleepTimer, sleepMenu = 0, repeat = DEFAULT_REPEAT_OFF, onRepeat, docked = false, miniplayer = false, inDocumentPip = false, canDocumentPip = false, onToggleDocumentPip,
     allowFullscreen = true, allowPip = true, allowTheater = true, persist = true, watchHref,
     clip, onFilmstripChange, onUserPress, onWheelVolumeChange, onVolumeChange, onPlaybackRateChange, liveActivity,
@@ -2324,9 +2345,13 @@ export const PlayerControls = (
   const showQualityButton = isBarControlVisible(barLayout, 'quality')
   const hiddenControls = new Set<PlayerBarControlId>(barLayout.hidden)
   const hiddenMenuItems = new Set<PlayerSettingsMenuItemId>(settings.playerMenuHidden)
+  const songOnBar = !!identifySong && isBarControlVisible(barLayout, 'identifySong')
+  const controlsWidth = playerWidth ?? viewportWidth
+  const crowded = controlsWidth < 320 || (controlsWidth <= 700 && (liveActivity?.active || !!onPrevious))
   // The stock phone bar sends Repeat to the gear. A pinned row can wrap, and the gear may be gone.
   const extendedBar = hiddenControls.has('settings') || barLayout.center?.some(id => !hiddenControls.has(id))
-    || [...barLayout.left, ...barLayout.right].some(id => id !== 'quality' && PLAYER_BAR_CONTROL_META[id].optional && !hiddenControls.has(id))
+    || (songOnBar && (barLayout.left.includes('identifySong') || crowded))
+    || [...barLayout.left, ...barLayout.right].some(id => id !== 'quality' && id !== 'identifySong' && PLAYER_BAR_CONTROL_META[id].optional && !hiddenControls.has(id))
 
   // Both surfaces read and change the same values. A missing action means the
   // current video or device cannot offer it, independent of layout preferences.
@@ -3409,6 +3434,8 @@ export const PlayerControls = (
           </div>
         )
       }
+      case 'identifySong':
+        return identifySong?.(side)
       case 'captions': {
         if (captionTracks.length === 0) return undefined
         const copy = captionControlCopy(caption !== undefined)

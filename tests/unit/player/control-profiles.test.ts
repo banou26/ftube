@@ -53,7 +53,7 @@ describe('player profile drafts', () => {
     expect(playerProfileDraft(loaded).playerMenuHidden).toEqual(['ambientMode', 'stickyOnScroll'])
   })
 
-  it('retains old profile placements until a bar reset explicitly adds Quality', () => {
+  it('retains old profile placements until a bar reset adds Identify song and Quality', () => {
     const loaded = playerProfileDraft({
       playerProfiles: {
         activeId: DEFAULT_PLAYER_PROFILE_ID,
@@ -61,11 +61,13 @@ describe('player profile drafts', () => {
       },
     })
     expect(loaded.playerBarLayout.right).toContain('quality')
+    expect(loaded.playerBarLayout.right).toContain('identifySong')
     const old = switchPlayerProfile(loaded, 'old')
     expect(old.playerBarLayout).toEqual(custom.playerBarLayout)
     expect(old.playerBarLayout.right).not.toContain('quality')
+    expect(old.playerBarLayout.right).not.toContain('identifySong')
     const reset = resetPlayerProfile(old)
-    expect(reset.playerBarLayout.right.slice(2, 5)).toEqual(['captions', 'quality', 'settings'])
+    expect(reset.playerBarLayout.right.slice(1, 6)).toEqual(['repeat', 'identifySong', 'captions', 'quality', 'settings'])
     expect(switchPlayerProfile(old, DEFAULT_PLAYER_PROFILE_ID)).toEqual(loaded)
   })
 

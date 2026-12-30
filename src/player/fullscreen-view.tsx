@@ -138,9 +138,9 @@ const style = css`
   }
 
   /* Wrapped controls lift More videos onto the same line as the floating actions. */
-  @container player (max-width: 62rem) {
+  @container player (max-width: 76rem) {
     .fs-actions:has(+ .fs-more) { max-width: calc(100% - 7.2rem); }
-    .fs-actions + .fs-more {
+    .fs-more {
       left: 1.2rem;
       margin-left: 0;
       bottom: var(--player-controls-clearance, 8rem);

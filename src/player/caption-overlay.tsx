@@ -29,7 +29,7 @@ const layerStyle = css`
   transition: bottom 0.2s ease;
 
   &.controls-visible {
-    bottom: ${CAPTION_CONTROLS_INSET_REM}rem;
+    bottom: var(--player-controls-clearance, ${CAPTION_CONTROLS_INSET_REM}rem);
   }
 
   &.docked {
@@ -45,7 +45,7 @@ const layerStyle = css`
 
   @container player (max-width: 600px) {
     &.controls-visible {
-      bottom: 7.2rem;
+      bottom: var(--player-controls-clearance, 7.2rem);
     }
   }
 

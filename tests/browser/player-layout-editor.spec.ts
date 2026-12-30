@@ -93,9 +93,15 @@ test('profile edits, deletion and bar reset stay in a draft until Save and suppo
 test('abandoning a new profile leaves the saved setup alone and returns focus to the launcher', async ({ page }) => {
   await page.goto(tab)
   const dialog = await open(page)
-  const before = await snapshot(page)
-  await addProfile(dialog, 'Temporary')
+  // Start with a saved setup. An unrelated preference can persist an initially absent default during the edit.
+  await addProfile(dialog, 'Saved')
   await setCenter(dialog)
+  await button(dialog, 'Save').click()
+  await expect(dialog).toHaveCount(0)
+  const before = await snapshot(page)
+  await open(page)
+  await addProfile(dialog, 'Temporary')
+  await button(dialog, 'Reset bar').click()
   await button(dialog, 'Rename profile').click()
   await page.keyboard.press('Escape')
   await expect(dialog).toBeVisible()

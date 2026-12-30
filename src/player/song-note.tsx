@@ -1,49 +1,15 @@
 import type { RefObject, TargetedMouseEvent } from 'preact'
+import type { PlayerBarSide } from './control-layout'
 import type { SongAnswer } from './song'
 
 import { css } from '@emotion/react'
 import { Music } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { searchQueryHref } from '../components/search-filters'
 import { Popup, useDismiss } from '../components/ui/popup'
 import { identifySong } from './song'
-
-/* drawn like the info cards' "i", and beside it when the video has cards, whose teaser takes the corner while it shows */
-const cornerStyle = css`
-  position: absolute;
-  z-index: 1;
-  top: 0.8rem;
-  right: 1.2rem;
-  display: grid;
-  place-items: center;
-  width: 3.6rem;
-  height: 3.6rem;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: #ffffff;
-  cursor: pointer;
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.4));
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.1s cubic-bezier(0.4, 0, 1, 1), visibility 0s 0.1s;
-
-  &.shown {
-    opacity: 1;
-    visibility: visible;
-    transition: opacity 0.25s cubic-bezier(0, 0, 0.2, 1);
-  }
-
-  [data-info-cards] ~ & {
-    right: 5.2rem;
-  }
-
-  [data-info-cards]:has(.teaser) ~ &[aria-expanded='false'] {
-    visibility: hidden;
-  }
-`
 
 const panelStyle = css`
   &.media {
@@ -101,14 +67,13 @@ const SAID = {
   failed: 'Could not identify the song',
 } as const
 
-/** A music note over the video that names the song playing. It listens as it is pressed, and closing it stops. */
+/** Pressing Identify song starts listening. Closing the panel stops it. */
 export const SongNote = (
-  { video, placement, anchor, shown = true, onOpenChange }: {
+  { video, placement, anchor, onOpenChange }: {
     video: HTMLVideoElement
-    placement: 'video' | 'shorts'
-    /** What the panel opens under, its right edge on this one's. The note itself without it. */
+    placement: PlayerBarSide | 'shorts'
+    /** On Shorts the panel opens below the whole control group. */
     anchor?: RefObject<HTMLElement | null>
-    shown?: boolean
     onOpenChange: (open: boolean) => void
   },
 ) => {
@@ -142,9 +107,9 @@ export const SongNote = (
     else setAnswer(next)
   }
   useDismiss({ open, onClose: close, rootRef: triggerRef, panelRef, triggerRef })
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
-    // the panel is drawn at the end of the page, out of reach of Tab from the note
+    // Move focus before a quick Escape can return it to the button.
     if (byKeyboard.current) statusRef.current?.focus({ preventScroll: true })
     onOpenChange(true)
     return () => onOpenChange(false)
@@ -156,8 +121,8 @@ export const SongNote = (
       <button
         ref={triggerRef}
         type='button'
-        css={placement === 'video' ? cornerStyle : undefined}
-        className={placement === 'shorts' ? 'control-btn' : shown || open ? 'shown' : undefined}
+        className={placement === 'shorts' ? 'control-btn' : placement === 'left' ? 'control group' : 'control'}
+        data-control-id={placement === 'shorts' ? undefined : 'identifySong'}
         data-song-note=''
         aria-label='Identify song'
         aria-haspopup='dialog'
@@ -175,7 +140,11 @@ export const SongNote = (
       </button>
       {open
         ? (
-          <Popup label='Identify song' role='dialog' align='end' media anchor={anchor ?? triggerRef} panelRef={panelRef} panelCss={panelStyle}>
+          <Popup
+            label='Identify song' role='dialog' align={placement === 'left' ? 'start' : 'end'}
+            side={placement === 'shorts' ? 'below' : 'above'} media
+            anchor={anchor ?? triggerRef} panelRef={panelRef} panelCss={panelStyle}
+          >
             <div ref={statusRef} role='status' tabIndex={-1}>
               {song
                 ? (

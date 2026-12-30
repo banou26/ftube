@@ -306,10 +306,12 @@ const style = css`
   @media (min-width: 1000px) and (max-height: 800px) {
     .tile { gap: 0.4rem; padding-block: 0.5rem 0.2rem; font-size: 1.25rem; line-height: 1.5rem; }
     .symbol { width: 3.8rem; height: 3.8rem; }
+    .player { padding-block: 1.2rem 0.8rem; }
+    .progress { margin-bottom: 1.6rem; }
   }
 
   @container (min-width: 72rem) and (max-width: 86rem) {
-    .item { min-width: 3.4rem; padding-inline: 0.5rem; }
+    .item { min-width: 3.2rem; padding-inline: 0.4rem; }
     .zone { gap: 0.1rem; }
   }
 

@@ -31,6 +31,7 @@ export type PlayerBarControlId =
   | 'time'
   | 'chapter'
   | 'autoplay'
+  | 'identifySong'
   | 'captions'
   | 'settings'
   | 'miniplayer'
@@ -75,6 +76,7 @@ export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string
   chapter: { label: 'Chapter', defaultSide: 'left' },
   autoplay: { label: 'Autoplay', defaultSide: 'right' },
   repeat: { label: 'Repeat', defaultSide: 'right' },
+  identifySong: { label: 'Identify song', defaultSide: 'right', optional: true },
   captions: { label: 'Toggle captions', defaultSide: 'right' },
   quality: optionalSetting('quality'),
   settings: { label: 'Settings', defaultSide: 'right' },
@@ -112,7 +114,7 @@ const MENU_ITEM_ID_SET = new Set<string>(MENU_ITEM_IDS)
 /** Initial bar, also used when resetting a saved layout. */
 export const DEFAULT_PLAYER_BAR_LAYOUT: PlayerBarLayout = {
   left: ['play', 'next', 'volume', 'time', 'chapter'],
-  right: ['autoplay', 'repeat', 'captions', 'quality', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
+  right: ['autoplay', 'repeat', 'identifySong', 'captions', 'quality', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
   hidden: [],
 }
 
@@ -132,7 +134,8 @@ const isMenuItemId = (value: unknown): value is PlayerSettingsMenuItemId =>
 const sameList = <T>(a: readonly T[], b: readonly T[]) =>
   a.length === b.length && a.every((item, index) => item === b[index])
 
-const previousDefaultRight = DEFAULT_PLAYER_BAR_LAYOUT.right.filter(id => id !== 'quality')
+const beforeIdentifySong = DEFAULT_PLAYER_BAR_LAYOUT.right.filter(id => id !== 'identifySong')
+const beforeQuality = beforeIdentifySong.filter(id => id !== 'quality')
 
 /** Keeps the first placement of each control and fills in missing standard controls on their default side. */
 export const coercePlayerBarLayout = (value: unknown): PlayerBarLayout => {
@@ -158,7 +161,8 @@ export const coercePlayerBarLayout = (value: unknown): PlayerBarLayout => {
   const { left, center, right } = groups
   // Saving an unrelated preference also stored the default toolbar. Upgrade that
   // exact layout without changing user placements or a deliberate hidden control.
-  if (!center.length && !hidden.length && sameList(left, DEFAULT_PLAYER_BAR_LAYOUT.left) && sameList(right, previousDefaultRight)) {
+  if (!center.length && !hidden.length && sameList(left, DEFAULT_PLAYER_BAR_LAYOUT.left)
+    && (sameList(right, beforeIdentifySong) || sameList(right, beforeQuality))) {
     return cloneDefaultPlayerBarLayout()
   }
   return { left, ...(center.length ? { center } : {}), right, hidden }

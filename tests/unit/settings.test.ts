@@ -405,9 +405,9 @@ describe('settings in two open tabs', () => {
   it('stores what would read back differently as this tab shows it', async () => {
     const reopened = async (stored: unknown) => (await load(stored)).getSettings()
 
-    // the toolbar from before Quality joined it is upgraded only as a whole, so a changed one must hold Quality itself
+    // Older default bars upgrade only as a whole. Save both newer controls before the next edit customizes the bar.
     const { left, right } = DEFAULT_PLAYER_BAR_LAYOUT
-    const older = { playerBarLayout: { left, right: right.filter(id => id !== 'quality'), hidden: [] } }
+    const older = { playerBarLayout: { left, right: right.filter(id => id !== 'quality' && id !== 'identifySong'), hidden: [] } }
     const { a, b, saved } = await openTabs(older)
     a.save({ playerBarLayout: toggleBarControlVisibility(a.getSettings().playerBarLayout, 'pip') })
     expect(b.save({ volume: 0.4 }).playerBarLayout).toMatchObject({ right, hidden: ['pip'] })
@@ -1185,7 +1185,7 @@ describe('player bar layout and settings menu customization', () => {
     const initial = (await load()).getSettings()
     expect(initial.playerBarLayout).toEqual({
       left: ['play', 'next', 'volume', 'time', 'chapter'],
-      right: ['autoplay', 'repeat', 'captions', 'quality', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
+      right: ['autoplay', 'repeat', 'identifySong', 'captions', 'quality', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
       hidden: [],
     })
     expect(initial.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip', 'repeat'])

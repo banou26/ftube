@@ -10,6 +10,7 @@ import type { AudioLayoutState } from './audio-layout'
 import type { BezelCue } from './bezel'
 import type { PlayerChapter } from './chapters'
 import type { ClipRange } from './clips'
+import type { PlayerBarSide } from './control-layout'
 import type { EmbedBackground, EmbedColor, EmbedFit } from './embed-params'
 import type { EmbedErrorCode, EmbedLiveControl } from './embed-api'
 import type { HeatMarker } from './heatmap'
@@ -769,7 +770,6 @@ const VideoPlayer = (
   const [statsOpen, setStatsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [songOpen, setSongOpen] = useState(false)
-  const hasSongNote = !embed && canListen()
   // what was open as the pointer went down, since the press closes it before the click comes
   const menuAtPress = useRef(false)
   const songAtPress = useRef(false)
@@ -1660,6 +1660,7 @@ const VideoPlayer = (
   }, [])
 
   const plays = !loading && !state.paused
+  const controlsShown = active || state.paused || settingsOpen || songOpen
   useEffect(() => {
     if (plays) wake()
     return () => clearTimeout(idleTimer.current)
@@ -2369,7 +2370,7 @@ const VideoPlayer = (
             enabled={frameGeneration && !nativeView && !inDocumentPip && !status && !refusal}
             fps={state.videoFps}
             playbackRate={state.playbackRate}
-            controlsVisible={(active || state.paused || settingsOpen) && !grid && !docked && !compact}
+            controlsVisible={controlsShown && !grid && !docked && !compact}
           />
         )
         : undefined}
@@ -2381,7 +2382,7 @@ const VideoPlayer = (
             video={video}
             cueStyle={cueStyle}
             baseSize={captionBaseSize}
-            controlsVisible={isChromeless ? false : (active || state.paused || settingsOpen) && !grid}
+            controlsVisible={!isChromeless && controlsShown && !grid}
             docked={docked || inDocumentPip}
             draggable={!isChromeless}
             persist={!isolateSettings}
@@ -2470,7 +2471,7 @@ const VideoPlayer = (
             time={time}
             ended={state.ended}
             docked={docked || inDocumentPip}
-            underCards={teasers.length > 0 || hasSongNote}
+            underCards={teasers.length > 0}
             onOpen={upNext?.onOpen}
           />
         )
@@ -2486,9 +2487,6 @@ const VideoPlayer = (
             onOpen={openCards}
           />
         )
-        : undefined}
-      {hasSongNote && video && player && !status && !refusal && !docked && !inDocumentPip
-        ? <SongNote key={videoId} video={video} placement='video' shown={(active || state.paused) && !grid && !state.ended} onOpenChange={setSongOpen} />
         : undefined}
       {!isChromeless && upNext && ending === 'countdown' && upNext.pick
         ? <UpNextCountdown target={upNext.pick} onOpen={upNext.onOpen} onCancel={() => setCancelled(true)} />
@@ -2606,7 +2604,10 @@ const VideoPlayer = (
                   watchHref={embed?.watchHref}
                   clip={clipSuspended ? undefined : activeClip}
                   onFilmstripChange={setFilmstripOpen}
-                  visible={(active || state.paused || touchMiniControls) && !grid}
+                  identifySong={!embed && player && !docked && !inDocumentPip && (!state.ended || songOpen) && canListen()
+                    ? (side: PlayerBarSide) => <SongNote key={videoId} video={video} placement={side} onOpenChange={setSongOpen} />
+                    : undefined}
+                  visible={(active || state.paused || touchMiniControls || songOpen) && !grid}
                   onMenu={setSettingsOpen}
                   onUserPress={onUserPress}
                   onWheelVolumeChange={handleWheelVolume}
@@ -2621,7 +2622,7 @@ const VideoPlayer = (
       {!isChromeless && video && !status && !refusal && !docked && !inDocumentPip && !grid && !filmstripOpen && displayClip
         ? (
           <div
-            className={(active || state.paused || settingsOpen) ? 'clip-bar raised' : 'clip-bar'}
+            className={controlsShown ? 'clip-bar raised' : 'clip-bar'}
             data-clip-bar='true'
             role='region'
             aria-label='Clip playback'
