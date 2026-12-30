@@ -32,7 +32,7 @@ export const installGeneratedStream = async (page: Page, {
     let messages = 0
     const newest = () => FIRST + 3 + Math.floor((Date.now() - openedAt) / PART)
     const manifestTo = async (last: number) => {
-      const { buildLiveManifest, buildVodManifest, liveAnchor } = await import(manifests) as typeof import('../../src/frame/live-manifest')
+      const { buildLiveManifest, buildVodManifest, liveAnchor } = await import(new URL(manifests, location.href).href) as typeof import('../../src/frame/live-manifest')
       const formats = { videoFormats: [video], audioFormats: [], targetMs: PART }
       if (duration) return buildVodManifest({ ...formats, durationMs: duration * 1_000 })
       const nowMs = Date.now()
