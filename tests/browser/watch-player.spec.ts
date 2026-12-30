@@ -1,7 +1,8 @@
 import type { Locator, Page } from '@playwright/test'
+import type { SegmentRequest } from '../../src/frame/protocol'
 import type { SourceWatchMeta } from '../../src/sources/types'
 
-import { installKeptPlayback } from './kept-playback'
+import { SESSION, installKeptPlayback } from './kept-playback'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback, useFramePlayback } from './mock-playback'
 import { expect, hideFknNotice, plainTest, startCaptionsOff, test } from './test'
@@ -59,14 +60,20 @@ const relatedIds = (page: Page) =>
 test('counts down from 3 at the end, then plays the related video it names', async ({ page }) => {
   await useFramePlayback(page)
   await installKeptPlayback(page)
-  await installEngineHook(page, () => ({
+  await installEngineHook(page, session => ({
     call: ({ method, args, next }) => {
-      if (method === 'openPlayback') document.documentElement.dataset.opened = String(args[0])
+      if (method === 'openPlayback') return { ...session, id: String(args[0]) }
+      if (method === 'requestSegment') {
+        const { track, kind, sessionId } = args[0] as SegmentRequest
+        if (kind === 'media' && track === 'video') document.documentElement.dataset.playingSession = sessionId
+      }
       return next(...args)
     },
-  }))
+  }), SESSION)
   await page.goto(`/watch?v=${MOCK_ID}`)
   const video = await startPlayback(page)
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-playing-session', MOCK_ID)
   await expect(page.locator('main aside article').first()).toBeVisible({ timeout: 60_000 })
   // the first count is caught as the overlay mounts, since a poll after the end could start a second late
   await page.evaluate(() => new MutationObserver(() => {
@@ -85,9 +92,11 @@ test('counts down from 3 at the end, then plays the related video it names', asy
   expect(expected).not.toBe(MOCK_ID)
 
   await expect.poll(() => videoIdOf(page.url()), { timeout: 30_000 }).toBe(expected)
-  await expect(page.locator('html')).toHaveAttribute('data-opened', expected!)
+  await expect(html).toHaveAttribute('data-playing-session', expected!)
   await expect(video).toHaveJSProperty('ended', false)
-  await startPlayback(page)
+  const next = await startPlayback(page)
+  const at = await next.evaluate((el: HTMLVideoElement) => el.currentTime)
+  await expect.poll(() => next.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(at + 1)
 })
 
 test('cancelling the countdown leaves the end screen and the page', async ({ page }) => {
