@@ -34,6 +34,7 @@ const resetIdentity = vi.fn(async () => {
   await new Promise((resolve) => setTimeout(resolve, 5))
   calls.push('reset')
 })
+const startEngine = vi.fn(async () => ({ resetIdentity }))
 const resetEngine = vi.fn()
 
 type Options = Record<string, unknown>
@@ -164,7 +165,7 @@ const lib = vi.hoisted(() => ({
 }))
 
 vi.mock('../../src/components/ui/toast', () => ({ showToast, dismissToast, TOAST_DISMISS_MS: 5_000 }))
-vi.mock('../../src/engine/client', () => ({ startEngine: async () => ({ resetIdentity }), resetEngine: () => resetEngine() }))
+vi.mock('../../src/engine/client', () => ({ startEngine, resetEngine: () => resetEngine() }))
 vi.mock('../../src/engine/agent-host', () => ({
   mountHiddenFrame: () => ({ remove: () => {} }),
   stopAgentHost: () => {},
@@ -1504,6 +1505,29 @@ describe('extension browser-session sign-in', () => {
     expect(stored[SIGNED_IN_KEY]).toBe('1')
     expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
     expect(resetIdentity).toHaveBeenCalledOnce()
+  })
+
+  it('offers a single reload when browser sign-in finishes before a stalled engine starts', async () => {
+    const { reload, stored } = install(fakeLogin())
+    const engine = Promise.withResolvers<{ resetIdentity: typeof resetIdentity }>()
+    startEngine.mockReturnValueOnce(engine.promise)
+    getCookie.mockImplementation(async ({ name }) => ({ name, value: 'test' }))
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.waitFor(() => expect(stored[AUTH_SOURCE_KEY]).toBe('browser'))
+    expect(showToast).not.toHaveBeenCalled()
+    await poll(5)
+    expect(reload).not.toHaveBeenCalled()
+    expect(showToast).toHaveBeenCalledWith('Sign-in is taking longer than expected.', {
+      label: 'Reload', onAction: expect.any(Function),
+    }, { durationMs: Infinity })
+    showToast.mock.calls[0]![1].onAction()
+    expect(reload).toHaveBeenCalledOnce()
+    engine.resolve({ resetIdentity })
+    await poll()
+    expect(resetIdentity).toHaveBeenCalledOnce()
+    expect(reload).toHaveBeenCalledOnce()
   })
 
   it('falls back to cloud sign-in when the browser has no YouTube session, and offers direct cloud retry if blocked', async () => {

@@ -257,7 +257,7 @@ const finishSignIn = async (source: AuthSource = 'cloud') => {
   clearPendingAddedAccounts()
   markSignedIn(source)
   clearUndo()
-  // The old engine can still be awaiting a retry when the popup confirms.
+  // Sign-in can finish before the engine starts or while it waits for a retry.
   // A slow completion and a press on Reload must cause just one navigation.
   let landed = false
   const finish = () => {
@@ -269,9 +269,9 @@ const finishSignIn = async (source: AuthSource = 'cloud') => {
     landSignedIn()
   }
   let notice: number | undefined
-  const timer = source === 'cloud' ? setTimeout(() => {
+  const timer = setTimeout(() => {
     notice = showToast('Sign-in is taking longer than expected.', { label: 'Reload', onAction: finish }, { durationMs: Infinity })
-  }, 5_000) : undefined
+  }, 5_000)
   await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
   clearTimeout(timer)
   if (notice !== undefined) dismissToast(notice)
