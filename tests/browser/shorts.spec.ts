@@ -236,6 +236,19 @@ test('the next Short preloads while paused and plays immediately on ArrowDown, w
   const callsBeforeSwitch = await page.evaluate(() => (window as unknown as OpenPlaybackLog).openPlaybackCalls ?? [])
   expect(callsBeforeSwitch.filter(id => id === nextId)).toHaveLength(1)
 
+  // A later check can pass just because the old player finished tearing down.
+  const leaving = await first.evaluateHandle(slide => {
+    const video = slide.querySelector('video')!
+    const state = { paused: video.paused }
+    const observer = new MutationObserver(() => {
+      if (slide.hasAttribute('data-active')) return
+      state.paused = video.paused
+      observer.disconnect()
+    })
+    observer.observe(slide, { attributes: true, attributeFilter: ['data-active'] })
+    return state
+  })
+  expect(await leaving.jsonValue()).toEqual({ paused: false })
   const pressedAt = Date.now()
   await page.keyboard.press('ArrowDown')
   await expect.poll(() => shownShort(page), { timeout: 10_000 }).toBe(nextId)
@@ -248,6 +261,8 @@ test('the next Short preloads while paused and plays immediately on ArrowDown, w
   const afterActiveMs = Date.now() - activeAt
   console.log(`preload switch latency: ${totalElapsedMs}ms from ArrowDown (${afterActiveMs}ms after slide active)`)
   expect(totalElapsedMs).toBeLessThan(3_000)
+  expect(await leaving.jsonValue()).toEqual({ paused: true })
+  await leaving.dispose()
 
   // transitioning from preload to active keeps the same SABR session
   const callsAfterDown = await page.evaluate(() => (window as unknown as OpenPlaybackLog).openPlaybackCalls ?? [])

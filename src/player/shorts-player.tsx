@@ -763,12 +763,27 @@ const ShortsPlayer = (
     }
   }, [videoId, shouldLoad, attempt])
 
+  // Pause before teardown drops the controller. Start only after useChannelSpeed has applied the incoming rate.
   useLayoutEffect(() => {
+    if (!active) {
+      videoRef.current?.pause()
+      return
+    }
+    const controller = controllerRef.current
+    if (!ready || !controller) return
+    const activation = new AbortController()
+    playRef.current = () => controller.play(activation.signal)
+    return () => {
+      activation.abort()
+      playRef.current = undefined
+    }
+  }, [active, ready])
+
+  useEffect(() => {
     const video = videoRef.current
     const controller = controllerRef.current
     if (!video || !controller || !ready) return
     if (!active) {
-      video.pause()
       setPaused(false)
       if (video.currentTime > 0) video.currentTime = 0
       setProgress(0)
@@ -778,9 +793,8 @@ const ShortsPlayer = (
       controller.player.configure({ streaming: { bufferingGoal: PRELOAD_BUFFER_GOAL } })
       return
     }
-    const activation = new AbortController()
-    const play = () => controller.play(activation.signal)
-    playRef.current = play
+    const play = playRef.current
+    if (!play) return
     const settings = getSettings()
     const effectiveRate = getEffectivePlaybackRate(settings)
     video.volume = settings.volume
@@ -812,13 +826,9 @@ const ShortsPlayer = (
     } else {
       void play().finally(() => {
         // Returning to a preloaded Short can start a newer play on this same element.
-        if (!activation.signal.aborted) setPaused(video.paused)
+        if (playRef.current === play) setPaused(video.paused)
         else if (!activeRef.current) video.pause()
       })
-    }
-    return () => {
-      activation.abort()
-      playRef.current = undefined
     }
   }, [active, ready])
 
@@ -1041,8 +1051,9 @@ const ShortsPlayer = (
   const togglePlay = useCallback(() => {
     const video = videoRef.current
     if (!video || !activeRef.current || status || refusal) return
-    if (video.paused) void playRef.current?.()
-    else video.pause()
+    if (!video.paused) video.pause()
+    else if (playRef.current) void playRef.current()
+    else void video.play().catch(() => {})
   }, [status, refusal])
 
   const toggleMute = useCallback(() => {

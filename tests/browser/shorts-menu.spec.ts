@@ -273,4 +273,8 @@ test('each Short plays at the speed picked for its channel, once that is on (APP
   await root.getByRole('button', { name: 'Previous short', exact: true }).click()
   await openMenu('short-1', 'RTBF iXPé', 1.5)
   await expect(row).toContainText('1.5')
+  await page.keyboard.press('Escape')
+  await root.getByRole('button', { name: 'Next short', exact: true }).click()
+  await openMenu('short-2', 'Second Channel', 1)
+  await expect(row).toContainText('Normal')
 })
