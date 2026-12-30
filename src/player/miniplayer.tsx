@@ -606,7 +606,7 @@ export const MiniplayerControls = ({
   onToggleDocumentPip,
   onExpand,
   onVolumeChange,
-  onUserPause,
+  onTogglePlay,
 }: {
   video?: HTMLVideoElement
   videoId?: string
@@ -629,7 +629,7 @@ export const MiniplayerControls = ({
   onToggleDocumentPip?: () => void
   onExpand?: () => void
   onVolumeChange?: (next: { volume: number, muted: boolean }) => void
-  onUserPause?: () => void
+  onTogglePlay: () => void
 }) => {
   const [adjusting, setAdjusting] = useState(false)
   const [scrubbing, setScrubbing] = useState(false)
@@ -799,14 +799,7 @@ export const MiniplayerControls = ({
         aria-label={state.paused ? 'Play' : 'Pause'}
         aria-keyshortcuts='k'
         title={state.paused ? 'Play (k)' : 'Pause (k)'}
-        onClick={() => {
-          if (state.paused) {
-            void video.play().catch(() => {})
-            return
-          }
-          onUserPause?.()
-          video.pause()
-        }}
+        onClick={onTogglePlay}
       >
         {state.paused ? <Play size={42} fill='currentColor' strokeWidth={0} /> : <Pause size={42} fill='currentColor' strokeWidth={0} />}
       </button>

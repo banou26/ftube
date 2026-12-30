@@ -463,6 +463,7 @@ const ShortsPlayer = (
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null)
   const controllerRef = useRef<Awaited<ReturnType<typeof startShakaPlayback>> | undefined>(undefined)
+  const playRef = useRef<(() => Promise<void>) | undefined>(undefined)
   const liveActivityHandleRef = useRef<LiveActivityBindingHandle | null>(null)
   const [liveActivity, setLiveActivity] = useState<LiveActivityBroadcastState>(INACTIVE_LIVE_ACTIVITY_STATE)
   const activeRef = useRef(active)
@@ -636,6 +637,12 @@ const ShortsPlayer = (
       if (abort.signal.aborted || failing) return
       // The same load can report a player error and then reject during teardown.
       failing = true
+      if (controller) {
+        controllerRef.current = undefined
+        setReady(false)
+        onReadyRef.current?.(false)
+        void controller.destroy()
+      }
       const refused = playbackRefusal(error)
       if (refused?.final || refused?.manualRetry) {
         setRefusal(refused)
@@ -708,7 +715,10 @@ const ShortsPlayer = (
           if (!abort.signal.aborted && activeRef.current) setAutoMuted(true)
         },
       })
-      if (abort.signal.aborted || failing) return
+      if (abort.signal.aborted || failing) {
+        void controller.destroy()
+        return
+      }
       controllerRef.current = controller
       setCaptionTracks(controller.captionTracks)
       setTranslationLanguages(controller.translationLanguages)
@@ -769,6 +779,8 @@ const ShortsPlayer = (
       return
     }
     const activation = new AbortController()
+    const play = () => controller.play(activation.signal)
+    playRef.current = play
     const settings = getSettings()
     const effectiveRate = getEffectivePlaybackRate(settings)
     video.volume = settings.volume
@@ -798,7 +810,7 @@ const ShortsPlayer = (
       video.pause()
       setPaused(true)
     } else {
-      void controller.play(activation.signal).finally(() => {
+      void play().finally(() => {
         // Returning to a preloaded Short can start a newer play on this same element.
         if (!activation.signal.aborted) setPaused(video.paused)
         else if (!activeRef.current) video.pause()
@@ -806,6 +818,7 @@ const ShortsPlayer = (
     }
     return () => {
       activation.abort()
+      playRef.current = undefined
     }
   }, [active, ready])
 
@@ -826,7 +839,7 @@ const ShortsPlayer = (
     if (resumeSignal.startAt > 0 && Math.abs(videoEl.currentTime - resumeSignal.startAt) > 0.25) {
       videoEl.currentTime = resumeSignal.startAt
     }
-    if (resumeSignal.playing) void videoEl.play().catch(() => {})
+    if (resumeSignal.playing) void playRef.current?.()
     else videoEl.pause()
   }, [resumeSignal, videoId, active, ready, videoEl])
 
@@ -868,7 +881,7 @@ const ShortsPlayer = (
         return videoEl.playbackRate
       },
       isLive: false,
-      play: () => videoEl.play(),
+      play: () => playRef.current?.() ?? videoEl.play(),
       pause: () => videoEl.pause(),
     }
     const unbind = bindMediaSession(target)
@@ -1028,7 +1041,7 @@ const ShortsPlayer = (
   const togglePlay = useCallback(() => {
     const video = videoRef.current
     if (!video || !activeRef.current || status || refusal) return
-    if (video.paused) void video.play().catch(() => {})
+    if (video.paused) void playRef.current?.()
     else video.pause()
   }, [status, refusal])
 

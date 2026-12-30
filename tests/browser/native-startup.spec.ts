@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import type { SegmentRequest } from '../../src/frame/protocol'
 
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { installKeptPlayback } from './kept-playback'
@@ -7,7 +8,7 @@ import { installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
 import { expect, hideFknNotice, test } from './test'
 
-const openWithFailures = async (page: Page, short: boolean, rejections: number) => {
+const openWithFailures = async (page: Page, short: boolean, rejections: number, blockAutoplay = false) => {
   if (short) await setupShortsRoutes(page)
   else {
     await hideFknNotice(page)
@@ -25,19 +26,23 @@ const openWithFailures = async (page: Page, short: boolean, rejections: number) 
       return next(...args)
     },
   }), id)
-  await page.addInitScript(rejections => {
+  await page.addInitScript(({ rejections, blockAutoplay }) => {
     if (window !== window.top) return
     HTMLMediaElement.prototype.play = new Proxy(Reflect.get(HTMLMediaElement.prototype, 'play'), {
       apply(play, element: HTMLMediaElement) {
         const data = document.documentElement.dataset
         if (Number(data.opens) <= rejections && element.closest('[data-player-root], [data-short-id="shortvid001"]')) {
+          if (blockAutoplay && Number(data.denied ?? 0) < 2) {
+            data.denied = String(Number(data.denied ?? 0) + 1)
+            return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'))
+          }
           data.rejections = String(Number(data.rejections ?? 0) + 1)
           return Promise.reject(new DOMException('Source failed', 'NotSupportedError'))
         }
         return play.call(element)
       },
     })
-  }, rejections)
+  }, { rejections, blockAutoplay })
   await page.goto(short ? '/shorts/shortvid001' : '/watch?v=dockvid0001')
 }
 
@@ -53,6 +58,57 @@ for (const short of [false, true]) {
     await expect(root).toHaveAttribute('data-rejections', '1')
   })
 }
+
+for (const control of ['video overlay', 'video bar', 'keyboard', 'Short']) {
+  test(`a manual Play error after blocked autoplay restarts playback from the ${control}`, async ({ page }) => {
+    const short = control === 'Short'
+    await openWithFailures(page, short, 1, true)
+    const root = page.locator('html')
+    const player = page.locator(short ? '[data-short-id="shortvid001"]' : '[data-player-root]')
+    await expect(root).toHaveAttribute('data-denied', '2', { timeout: 30_000 })
+    await expect(player.locator(short ? '.paused-glyph' : '.first-play')).toBeVisible()
+    if (control === 'keyboard') await page.keyboard.press('k')
+    else if (short) await player.getByRole('button', { name: 'Play', exact: true }).click()
+    else await player.locator(control === 'video overlay' ? '.first-play' : '[data-control-id="play"]').click()
+    await expect(root).toHaveAttribute('data-rejections', '1')
+    await expect(root).toHaveAttribute('data-opens', '2', { timeout: 10_000 })
+    await expect.poll(() => player.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.5)
+  })
+}
+
+test('swiping past a Short whose media stopped keeps the next Short playable', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await page.unroute('**/src/player/shaka.ts*')
+  await installKeptPlayback(page)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.name))
+  const refusal = PLAYBACK_REFUSED + JSON.stringify({ status: 'LOGIN_REQUIRED', title: 'Sign in to watch', signIn: true, manualRetry: true, final: false })
+  await installEngineHook(page, message => {
+    const playing = new Promise<void>(resolve => window.addEventListener('stop-first-stream', () => resolve(), { once: true }))
+    return {
+      call: async ({ method, args, next }) => {
+        if (method === 'openPlayback') return { ...await next(...args) as object, id: args[0] }
+        if (method === 'requestSegment') {
+          const request = args[0] as SegmentRequest
+          if (request.sessionId === 'shortvid001' && request.track === 'video' && request.startTimeMs >= 4_000) {
+            await playing
+            throw new Error(message)
+          }
+        }
+        return next(...args)
+      },
+    }
+  }, refusal)
+  await page.goto('/shorts/shortvid001')
+  const first = page.locator('[data-short-id="shortvid001"]')
+  await expect.poll(() => first.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(0.3)
+  await page.evaluate(() => window.dispatchEvent(new Event('stop-first-stream')))
+  await expect(first.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 30_000 })
+  await page.keyboard.press('ArrowDown')
+  const next = page.locator('[data-short-id="shortvid002"] video')
+  await expect.poll(() => next.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 15_000 }).toBeGreaterThan(0.5)
+  expect(errors).toEqual([])
+})
 
 test('a Short that exhausts its restarts offers Retry without a Play icon over it', async ({ page }) => {
   await openWithFailures(page, true, 3)

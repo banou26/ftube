@@ -656,6 +656,7 @@ const VideoPlayer = (
   // the browser starts nothing by itself, so the video stands as before its first frame until it is pressed
   const [startsOnPress, setStartsOnPress] = useState(false)
   const [player, setPlayer] = useState<shaka.Player | undefined>(undefined)
+  const playRef = useRef<(() => Promise<void>) | undefined>(undefined)
   const [heights, setHeights] = useState<number[]>([])
   const [qualityOptions, setQualityOptions] = useState<QualityOption[]>([])
   const [hdrTrackIds, setHdrTrackIds] = useState<ReadonlySet<string>>(() => new Set())
@@ -1402,6 +1403,7 @@ const VideoPlayer = (
         return
       }
       settled = true
+      playRef.current = controller.play
       clearStartupTimer()
       document.removeEventListener('visibilitychange', onVisibility)
       const latestEmbed = embedRef.current
@@ -1514,6 +1516,7 @@ const VideoPlayer = (
       if (stopWatching) seen.current = stopWatching()
       if (!isEmbed) clearSeek(videoId)
       embedRef.current?.onControllerReady?.(undefined)
+      playRef.current = undefined
       setPlayer(undefined)
       setHeights([])
       setQualityOptions([])
@@ -1843,7 +1846,7 @@ const VideoPlayer = (
       get isLive () {
         return latest.current.isLive
       },
-      play: () => videoElement.play(),
+      play: () => playRef.current?.() ?? videoElement.play(),
       pause: () => videoElement.pause(),
       fastSeek: typeof videoElement.fastSeek === 'function' ? (time: number) => videoElement.fastSeek(time) : undefined,
       seekRange: () => seekWindow(videoElement, latest.current.player),
@@ -1905,6 +1908,19 @@ const VideoPlayer = (
     })
   }, [videoElement, isEmbed, isChromeless, videoId, title, channelName, channelId, channelAvatar, poster, isShort, isLive, isLiveHint])
 
+  const runTogglePlay = useCallback((showBezel: boolean) => {
+    const video = videoRef.current
+    if (!video || status || refusal) return
+    const plays = video.paused
+    onUserPress(plays)
+    if (plays) {
+      // A press can arrive before the controller has finished loading.
+      if (playRef.current) void playRef.current()
+      else void video.play().catch(() => {})
+    } else video.pause()
+    if (showBezel) flash(plays ? 'play' : 'pause')
+  }, [onUserPress, flash, status, refusal])
+
   const disableKeyboard = Boolean(embed?.disableKeyboard)
   useEffect(() => {
     if (disableKeyboard) return
@@ -1957,14 +1973,7 @@ const VideoPlayer = (
           // falls through
         case 'k':
           handled()
-          onUserPress(video.paused)
-          if (video.paused) {
-            void video.play().catch(() => {})
-            flash('play')
-          } else {
-            video.pause()
-            flash('pause')
-          }
+          runTogglePlay(true)
           return
         case 'ArrowLeft': handled(); seekBy(-SEEK_STEP); return
         case 'ArrowRight': handled(); seekBy(SEEK_STEP); return
@@ -2058,7 +2067,7 @@ const VideoPlayer = (
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [disableKeyboard, wake, flash, onUserPress, syncEmbedLiveAudio, syncEmbedLiveRate])
+  }, [disableKeyboard, wake, flash, runTogglePlay, syncEmbedLiveAudio, syncEmbedLiveRate])
 
   const video = videoElement
   const showSpinner = !status && !refusal && (loading || (Boolean(player) && (state.buffering || state.seeking)))
@@ -2092,18 +2101,6 @@ const VideoPlayer = (
 
   const linkElsewhere = () => linkHere(videoId, isShort, { list, clip: activeClip, t: videoRef.current?.currentTime || resumeAt.current })
 
-  const runTogglePlay = (showBezel: boolean) => {
-    const current = videoRef.current
-    if (!current) return
-    onUserPress(current.paused)
-    if (current.paused) {
-      void current.play().catch(() => {})
-      if (showBezel) flash('play')
-    } else {
-      current.pause()
-      if (showBezel) flash('pause')
-    }
-  }
   const togglePlay = () => runTogglePlay(true)
   const compactToggleRef = useRef<() => void>(() => {})
   compactToggleRef.current = () => runTogglePlay(false)
@@ -2515,7 +2512,7 @@ const VideoPlayer = (
             inDocumentPip={inDocumentPip}
             onToggleDocumentPip={onToggleDocumentPip}
             onExpand={onMiniplayer}
-            onUserPause={markExplicitPause}
+            onTogglePlay={compactToggleRef.current}
             onVolumeChange={handleWheelVolume}
           />
         )
@@ -2608,7 +2605,7 @@ const VideoPlayer = (
                     : undefined}
                   visible={(active || state.paused || touchMiniControls || songOpen) && !grid}
                   onMenu={setSettingsOpen}
-                  onUserPress={onUserPress}
+                  onTogglePlay={compactToggleRef.current}
                   onWheelVolumeChange={handleWheelVolume}
                   onVolumeChange={syncEmbedLiveAudio}
                   onPlaybackRateChange={syncEmbedLiveRate}
