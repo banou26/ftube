@@ -110,9 +110,13 @@ for (const short of [false, true]) {
     await expect(frame).toHaveJSProperty('allowFullscreen', true)
     const close = dialog.getByRole('button', { name: 'Close' })
     await expect(close).toBeFocused()
+    const controls = frame.contentFrame().getByRole('button', { name: 'Play' })
+    await controls.press('Tab')
+    await expect(close).toBeFocused()
     if (short) await close.press('ArrowDown')
-    for (const size of [{ width: 320, height: 568 }, { width: 640, height: 360 }, { width: 1280, height: 800 }]) {
+    for (const size of [{ width: 320, height: 568 }, { width: 640, height: 360 }, { width: 568, height: 320 }, { width: 1280, height: 800 }]) {
       await page.setViewportSize(size)
+      await page.evaluate(inset => document.documentElement.style.setProperty('--fkn-inset-top', inset, 'important'), size.height === 320 ? '48px' : '0px')
       await expect(frame).toBeInViewport({ ratio: 0.99 })
       const box = (await frame.boundingBox())!
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(200)
@@ -141,9 +145,9 @@ for (const short of [false, true]) {
     await expect(choice).toBeVisible()
     await expect(frame).toHaveCount(0)
 
+    await choice.click()
+    await expect(frame).toBeVisible()
     if (short) {
-      await choice.click()
-      await expect(frame).toBeVisible()
       const next = page.locator('[data-short-id="shortvid002"]')
       await next.evaluate(slide => slide.scrollIntoView({ behavior: 'instant' }))
       await expect(frame).toHaveCount(0)
@@ -152,6 +156,37 @@ for (const short of [false, true]) {
       await nextChoice.click()
       await expect(frame).toHaveAttribute('src', /\/embed\/shortvid002\?/)
     }
+    await page.evaluate(async path => {
+      const { openFollowedSignIn } = await import(path) as typeof import('../../src/sign-in')
+      openFollowedSignIn()
+    }, '/src/sign-in.ts')
+    await expect(page.getByText('YouTube session available.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Play with YouTube' })).toHaveCount(0)
+    await expect(frame).toHaveCount(0)
+  })
+
+  test(`an ordinary ${short ? 'Short' : 'Watch'} page inside another website never offers a direct player`, async ({ page }) => {
+    await page.context().route('https://**', route => route.abort())
+    if (short) await setupShortsRoutes(page)
+    else await installMockPlayback(page, { waitsForEngine: true })
+    const refusal = PLAYBACK_REFUSED + JSON.stringify({ status: 'LOGIN_REQUIRED', title: 'Sign in to watch', manualRetry: true, signIn: true, final: false })
+    await installEngineHook(page, message => ({
+      call: ({ method, args, next }) => {
+        if (method === 'openPlayback') throw new Error(message)
+        if (method === 'session') return { signedIn: false, accounts: [] }
+        return next(...args)
+      },
+    }), refusal, { allowSubframes: true })
+    const path = short ? '/shorts/shortvid001' : '/watch?v=dockvid0001'
+    await page.route('**/player-host', route => route.fulfill({
+      contentType: 'text/html',
+      body: `<iframe width="800" height="600" src="${path}"></iframe>`,
+    }))
+    await page.goto('/player-host')
+    const host = page.frameLocator('iframe')
+    const prompt = host.locator('[data-playability-status="LOGIN_REQUIRED"]')
+    await expect(prompt.getByRole('button', { name: 'Retry', exact: true })).toBeVisible({ timeout: 20_000 })
+    await expect(host.getByRole('button', { name: 'Play with YouTube' })).toHaveCount(0)
   })
 
   test(`a repeated sign-in requirement offers recovery on the same ${short ? 'Short' : 'video'} after automatic retries`, async ({ page, context }) => {

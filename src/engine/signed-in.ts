@@ -90,10 +90,15 @@ export const subscribeSignedIn = (listener: () => void) => {
   }
 }
 
+/** A saved sign-in can change before the current player switches accounts. */
+export const notifySignInChange = () => {
+  for (const listener of listeners) listener()
+}
+
 /** Notes whether the page plays as a YouTube account, as the session answers. Without `signedIn`, nothing is known again. */
 export const noteAccount = (signedIn?: boolean) => {
   noted = signedIn
-  for (const listener of listeners) listener()
+  notifySignInChange()
 }
 
 /** Notes what an engine found as it started, where nothing else is known: a later one may find another session than the page shows. */

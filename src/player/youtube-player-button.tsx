@@ -8,6 +8,8 @@ import { useLayoutEffect, useState } from 'preact/hooks'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { readSignedIn, subscribeSignedIn, usesAccount } from '../engine/signed-in'
+import { isSandboxHostname } from '../origins'
+import { isMountedPackageBoot } from './embed-package'
 
 const PLAYER_ORIGIN = 'https://www.youtube-nocookie.com'
 
@@ -41,6 +43,7 @@ const hasAccount = () => readSignedIn() || usesAccount()
 /** A direct connection is the viewer's choice for one item. Restoring an account also ends that choice. */
 export const YouTubePlayerButton = (props: Props) => {
   const signedIn = useSyncExternalStore(subscribeSignedIn, hasAccount)
+  if (window.top !== window && (!isSandboxHostname(location.hostname) || isMountedPackageBoot())) return null
   return signedIn || !/^[\w-]{11}$/.test(props.videoId) ? null : <PlayerChoice key={props.videoId} {...props} />
 }
 
@@ -84,7 +87,7 @@ const PlayerChoice = ({ videoId, startAt, short, className, onOpenChange }: Prop
         Play with YouTube
       </button>
       {src ? (
-        <Dialog title='YouTube player' wide={!short} onClose={() => setSrc(undefined)}>
+        <Dialog title='YouTube player' wide={!short} withFrame onClose={() => setSrc(undefined)}>
           <iframe
             css={frameStyle}
             className={short ? 'short' : undefined}

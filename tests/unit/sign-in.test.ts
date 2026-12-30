@@ -567,21 +567,26 @@ describe('the sign-in window', () => {
       vi.resetModules()
       const { setSessionRecoveryHandler } = await import('../../src/engine/session-recovery')
       setSessionRecoveryHandler(() => { opened.push(name) })
-      const { noteAccount, usesAccount } = await import('../../src/engine/signed-in')
+      const { noteAccount, subscribeSignedIn, usesAccount } = await import('../../src/engine/signed-in')
       // as the session answered when nobody was signed in
       noteAccount(false)
-      return { ...await import('../../src/sign-in'), usesAccount }
+      return { ...await import('../../src/sign-in'), subscribeSignedIn, usesAccount }
     }
 
     it('opens in every tab, and what plays there until the page loads again stays in FTube\'s own history', async () => {
       const { stored } = install(fakeLogin())
       const tab = await openTab('one')
-      await openTab('two')
+      const other = await openTab('two')
+      const changed = vi.fn()
+      tab.subscribeSignedIn(changed)
+      other.subscribeSignedIn(changed)
       tab.openFollowedSignIn()
       await poll()
       expect(opened).toEqual(['one', 'two'])
+      expect(changed).toHaveBeenCalledTimes(2)
       expect(stored).toMatchObject({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'synced' })
       expect(tab.usesAccount()).toBe(false)
+      expect(other.usesAccount()).toBe(false)
     })
 
     it('loads no page again under a sign-in window that is open, nor while its sign-in is taken over', async () => {

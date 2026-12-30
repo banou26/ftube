@@ -116,6 +116,13 @@ const style = css`
     padding: 0 2.4rem 2.4rem;
     color: var(--text-primary);
   }
+
+  @media (max-height: 400px) {
+    &.with-frame { padding-block: 0.4rem; }
+    &.with-frame > .panel { max-height: calc(100dvh - 0.8rem - var(--fkn-inset-top, 0px)); }
+    &.with-frame > .panel > .head { padding: 0.4rem 0.8rem 0.4rem 1.6rem; }
+    &.with-frame > .panel > .body { padding: 0 0.8rem 0.8rem; }
+  }
 `
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled, [hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
@@ -135,11 +142,13 @@ type DialogProps = {
   wide?: boolean
   closeButton?: boolean
   bottomSheet?: boolean
+  /** Reserve space for a framed player and catch Tab as it leaves the frame. */
+  withFrame?: boolean
   /** The content has its own title and close button. */
   ownHeader?: boolean
 }
 
-const DialogWindow = ({ title, onClose, onEscape = onClose, children, wide = false, closeButton = true, bottomSheet = false, ownHeader }: DialogProps) => {
+const DialogWindow = ({ title, onClose, onEscape = onClose, children, wide = false, closeButton = true, bottomSheet = false, ownHeader, withFrame }: DialogProps) => {
   const panelRef = useRef<HTMLDivElement>(null)
   // often a new function at each draw, for which the effect below must not run again and take the focus
   const escape = useRef(onEscape)
@@ -191,7 +200,7 @@ const DialogWindow = ({ title, onClose, onEscape = onClose, children, wide = fal
   }, [])
 
   return (
-    <div css={style} className={bottomSheet ? 'bottom-sheet' : undefined}>
+    <div css={style} className={bottomSheet ? 'bottom-sheet' : withFrame ? 'with-frame' : undefined}>
       <div className='scrim' onClick={onClose} />
       <div className={wide ? 'panel wide' : 'panel'} ref={panelRef} role='dialog' aria-modal='true' aria-label={title} tabIndex={-1} data-dialog-panel=''>
         {!ownHeader && (
@@ -208,6 +217,13 @@ const DialogWindow = ({ title, onClose, onEscape = onClose, children, wide = fal
         )}
         <div className='body'>{children}</div>
       </div>
+      {withFrame && (
+        <span
+          tabIndex={0}
+          style={{ position: 'absolute' }}
+          onFocus={() => panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true })}
+        />
+      )}
     </div>
   )
 }

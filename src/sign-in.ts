@@ -14,7 +14,7 @@ import { getAgentState, isAgentAwaitingConsent, mountHiddenFrame, onAgentState, 
 import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
 import { afterCloudCheck, openRestoredSession } from './engine/session-recovery'
-import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, playsAsNobody, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel, storeFollow } from './engine/signed-in'
+import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, notifySignInChange, playsAsNobody, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel, storeFollow } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
 import { exitFullscreenIfActive } from './player/fullscreen'
 import { endPlaces } from './player/places'
@@ -133,7 +133,10 @@ const landSignedIn = () => {
 }
 
 // a sign-in window that is open meanwhile is on the same jar, and brings the page along when it is done
-const openFollowed = () => { if (!opening && !finishing) openRestoredSession() }
+const openFollowed = () => {
+  notifySignInChange()
+  if (!opening && !finishing) openRestoredSession()
+}
 
 /** From here on this page keeps nothing, whatever still runs in it until it goes: a video that plays, an answer on its way. */
 const keepNothing = () => { Storage.prototype.setItem = () => {} }
