@@ -73,7 +73,7 @@
     "type-check": "npm run generate && tsc --noEmit"
   },
   "dependencies": {
-    "@banou/fkn-3p-auth": "^0.2.0",
+    "@banou/fkn-3p-auth": "^0.2.1",
     "@banou/magni": "^0.1.0",
     "@banou/media-player": "^0.10.86",
     "@banou/ponyfill": "^0.0.23",

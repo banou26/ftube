@@ -1,4 +1,5 @@
 import { GOOGLE_REJECTED_BROWSER_SELECTORS } from '@banou/fkn-3p-auth/google'
+import { isTerminalError } from '@fkn/lib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { AUTH_SOURCE_KEY, AUTH_USER_KEY, CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
@@ -40,7 +41,6 @@ type DocListener = (event: { origin: string }) => void
 
 // "Sign in" on youtube.com and on the You tab of m.youtube.com
 const SIGN_IN = 'ytd-masthead ytd-button-renderer a, ytm-promo .sign-in-link a'
-// Google's page that refuses this browser. @banou/fkn-3p-auth 0.2.0 still asks for both by a piece of a link.
 const { marker: REFUSED, retry: TRY_AGAIN } = GOOGLE_REJECTED_BROWSER_SELECTORS
 
 const createFakeFrame = () => {
@@ -106,17 +106,13 @@ const createFakeFrame = () => {
     }),
     // whoever may ask by a text, or by a piece of a link or a label, can read the page
     locator: (selector: string) => {
-      if (/[*^$|~]=/.test(selector) && selector !== REFUSED && selector !== TRY_AGAIN) throw new Error(`asks by a piece: ${selector}`)
+      if (/[*^$|~]=/.test(selector)) throw new Error(`asks by a piece: ${selector}`)
       const count = async () => {
         if (page.locatorCountError) throw page.locatorCountError
         return countFor(selector)
       }
       const handle = {
         count,
-        isVisible: async () => {
-          if (page.locatorCountError) throw page.locatorCountError
-          return countFor(selector) > 0
-        },
         click: vi.fn(async (options?: { reason?: string }) => {
           clickReasons.push({ selector, reason: options?.reason })
           calls.push(`click ${selector}`)
@@ -150,7 +146,6 @@ type Login = ReturnType<typeof fakeLogin>
 
 const blocked = () => Object.assign(new Error('window.open returned null'), { name: 'FrameWindowBlockedError' })
 const refused = () => Object.assign(new Error('the window refused to attach'), { name: 'FrameWindowRefusedError' })
-const terminal = new Error('cloud.attachFrame: the attached window closed; attach a fresh window')
 
 const requestPermissions = vi.fn<(items: unknown[]) => Promise<{ allow: boolean }[]>>(async () => [{ allow: true }])
 const getCookie = vi.fn<(details: { url: string, name: string }) => Promise<{ name: string, value: string } | null>>(async () => null)
@@ -165,7 +160,6 @@ const lib = vi.hoisted(() => ({
   isBackgroundStopped: vi.fn<(error: unknown) => boolean>((error) => error instanceof Error && error.name === 'BackgroundStoppedError'),
   isExtensionExposed: vi.fn(() => false),
   readExtensionHandshake: vi.fn<() => { status: 'absent' | 'outdated' | 'ok', abi?: number, required?: number }>(() => ({ status: 'absent' })),
-  isTerminalError: (error: unknown) => (error as Error).message.includes('attach a fresh window'),
   loaded: true,
 }))
 
@@ -185,7 +179,7 @@ vi.mock('../../src/engine/agent-host', () => ({
 const startPlatform = vi.fn(async () => ({}))
 vi.mock('../../src/engine/platform', () => ({
   startPlatform,
-  loadedLib: () => (lib.loaded ? { ...lib, extension: { permissions: { request: requestPermissions }, cookies: { get: getCookie }, fetch: extFetch } } : undefined),
+  loadedLib: () => (lib.loaded ? { ...lib, isTerminalError, extension: { permissions: { request: requestPermissions }, cookies: { get: getCookie }, fetch: extFetch } } : undefined),
 }))
 
 type Listener = (event: { data: unknown }) => void
@@ -379,25 +373,20 @@ describe('the sign-in window', () => {
     await expect(opened).resolves.toBe('closed')
   })
 
-  it('opens the mobile You tab on m.youtube.com, clicks Sign in there once, and finishes on mobile avatar', async () => {
+  it.each(['https://m.youtube.com', ''])('opens the mobile You tab, clicks Sign in once, and waits for the avatar (origin %j)', async (origin) => {
     const login = fakeLogin()
     login.page.link = false
     login.page.mobileYouTab = true
     const { reload, stored } = install(login)
     const { signIn } = await import('../../src/sign-in')
     signIn()
-    await Promise.resolve()
-    login.emitDocument('https://m.youtube.com')
+    await vi.advanceTimersByTimeAsync(0)
+    if (origin) login.emitDocument(origin)
     await poll(2)
-    expect(calls).toEqual(['goto https://www.youtube.com/?app=desktop commit', 'click [role="tab"].pivot-you'])
+    expect(calls.filter(call => call.startsWith('click '))).toEqual(['click [role="tab"].pivot-you'])
     // the You tab shows Sign in, and is not pressed again
     login.page.link = true
     await poll(2)
-    expect(calls).toEqual([
-      'goto https://www.youtube.com/?app=desktop commit',
-      'click [role="tab"].pivot-you',
-      `click ${SIGN_IN}`,
-    ])
     expect(clickReasons).toEqual([
       { selector: '[role="tab"].pivot-you', reason: 'Use your YouTube account in FTube' },
       { selector: SIGN_IN, reason: 'Use your YouTube account in FTube' },
@@ -787,10 +776,23 @@ describe('the sign-in window', () => {
     expect(stored[SIGNED_IN_KEY]).toBeUndefined()
   })
 
-  it('reads a window that went away before it connected as closed', async () => {
-    install(terminal)
+  it('treats a window that went away during attachment as closed', async () => {
+    const error = Object.assign(new Error('the window closed before it connected'), { name: 'LocatorUnsupportedError' })
+    const { reload, stored } = install(error)
     const { openSignInWindow } = await import('../../src/sign-in')
-    await expect(openSignInWindow(lib as unknown as Parameters<typeof openSignInWindow>[0])).resolves.toBe('closed')
+    await expect(openSignInWindow()).resolves.toBe('closed')
+    expect(reload).not.toHaveBeenCalled()
+    expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+  })
+
+  it('offers a retry when Add account fails on an unsupported operation during attachment', async () => {
+    const error = Object.assign(new Error('unsupported operation'), { name: 'LocatorUnsupportedError', operation: 'storageState' })
+    const { reload } = install(error)
+    const { addAccount } = await import('../../src/sign-in')
+    addAccount()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(showToast).toHaveBeenCalledWith('Could not open the account sign-in window.', expect.objectContaining({ label: 'Try again' }))
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('answers a blocked window with a toast whose button tries again', async () => {

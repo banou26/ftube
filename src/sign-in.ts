@@ -1,5 +1,5 @@
 import type { AttachWindowOptions, Frame, WindowFrame } from '@fkn/lib'
-import type { AuthAdapter, AuthOutcome, AuthStepContext, ClientSource, FknClient } from '@banou/fkn-3p-auth'
+import type { AuthAdapter, AuthOutcome, AuthStepContext, ClientSource, CloudCookies, FknClient } from '@banou/fkn-3p-auth'
 import type { GoogleAuthAdapterOptions } from '@banou/fkn-3p-auth/google'
 import type { AuthSource } from './engine/signed-in'
 
@@ -60,7 +60,6 @@ const BROWSER_SIGN_IN_ORIGIN = 'https://www.youtube.com'
 const BROWSER_SESSION_VERIFY_TIMEOUT_MS = 8_000
 const BROWSER_GRANT_COMMIT_MS = 250
 const PENDING_ADDED_ACCOUNT_KEY = 'yt-client:select-added-account'
-const IS_VISIBLE_TIMEOUT_MS = 250
 // Inline attachFrame shares the jar without WindowFrame's close flush, so pause briefly after authed
 // navigation for Mirage's scheduled IndexedDB cookie commit before removing the iframe.
 const INLINE_COOKIE_COMMIT_MS = 250
@@ -107,9 +106,7 @@ type TabMessage = typeof SIGNED_IN | typeof SIGNED_OUT | typeof SWITCHED | typeo
 /** Held by the tab that deletes what FTube keeps in this browser, for as long as that takes. */
 const FORGETTING = 'yt-client:forgetting'
 
-// FTube's own cookie jar at FKN, which can follow the person's FKN account. `@banou/fkn-3p-auth` hands the value on as it is,
-// and its types name it from 0.2.1 on
-const OWN_JAR = 'synced' as 'persistent'
+const OWN_JAR = 'synced'
 // the jar of every fkn.app app, where a sign-in was until December 2026
 const SHARED_JAR = 'persistent'
 
@@ -320,17 +317,6 @@ const isYouTubeOrigin = (origin: string): boolean => {
   return host === '' || (host !== undefined && YOUTUBE_HOSTS.has(host))
 }
 
-const isLocatorVisible = async (frame: Pick<WindowFrame, 'locator'>, selector: string): Promise<boolean> => {
-  const locator = frame.locator(selector)
-  if (await locator.count() === 0) return false
-  try {
-    return await locator.first().isVisible({ timeout: IS_VISIBLE_TIMEOUT_MS })
-  } catch (error) {
-    if ((error as { name?: unknown } | null)?.name === 'TimeoutError') return false
-    throw error
-  }
-}
-
 const isAssistDenied = (clientSource: ClientSource, error: unknown): boolean => {
   if (resolveClient(clientSource)?.isPermissionDenied?.(error)) return true
   const fullLib = loadedLib()
@@ -349,14 +335,14 @@ const MAX_TRANSIENT_LOCATOR_UNSUPPORTED = 10
 
 /** Presses Sign in on m.youtube.com, which has it on its You tab. */
 const pressMobileSignIn = async (ctx: AuthStepContext) => {
-  if (await isLocatorVisible(ctx.frame, SIGN_IN_LINK)) {
+  if (await ctx.frame.locator(SIGN_IN_LINK).count() > 0) {
     if (originHost(ctx.origin) !== MOBILE_YOUTUBE_HOST) return
     await ctx.once('click-service-login', async () => {
       await ctx.frame.locator(SIGN_IN_LINK).first().click({ reason: SIGN_IN_INTERACTION_REASON })
     })
     return
   }
-  if (await isLocatorVisible(ctx.frame, MOBILE_YOU_TAB)) {
+  if (await ctx.frame.locator(MOBILE_YOU_TAB).count() > 0) {
     await ctx.once('open-mobile-you-tab', async () => {
       await ctx.frame.locator(MOBILE_YOU_TAB).first().click({ reason: SIGN_IN_INTERACTION_REASON })
     })
@@ -435,8 +421,6 @@ const createYouTubeAddAccountAdapter = (clientSource: ClientSource) => createYou
   interactionReason: ADD_ACCOUNT_INTERACTION_REASON,
 })
 
-const isTerminal = (error: unknown) => loadedLib()?.isTerminalError?.(error) ?? false
-
 const resolveClient = (source: ClientSource): FknClient | undefined =>
   typeof source === 'function' ? source() : source
 
@@ -446,7 +430,7 @@ const mapOutcome = (outcome: AuthOutcome<void>): SignInOutcome => {
   if (outcome.status === 'blocked') return 'blocked'
   if (outcome.status === 'unsupported' || outcome.status === 'not-ready') return 'unsupported'
   if (outcome.error === PERMISSION_DECLINED) return 'denied'
-  if (outcome.error === MODAL_ABORTED || isTerminal(outcome.error)) return 'closed'
+  if (outcome.error === MODAL_ABORTED) return 'closed'
   throw outcome.error
 }
 
@@ -921,7 +905,7 @@ export const switchChannel = (brandPageId?: string) => switchAccount({ authUser:
  */
 export const SIGN_OUT_DOMAINS = ['www.youtube.com', 'accounts.google.com']
 
-const clearJar = (cookies: typeof OWN_JAR) => clearThirdPartyCookies({
+const clearJar = (cookies: CloudCookies) => clearThirdPartyCookies({
   client: () => loadedLib(),
   domains: SIGN_OUT_DOMAINS,
   cookies,
