@@ -1,7 +1,8 @@
 import type { ComponentChildren } from 'preact'
 
 import { css } from '@emotion/react'
-import { useErrorBoundary, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { createContext } from 'preact'
+import { useContext, useErrorBoundary, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { lineAnswers, lineWasGone } from '../../engine/line'
@@ -57,6 +58,8 @@ export const FAILED_LINE = 'Something went wrong.'
 
 const ASK_EVERY_MS = 3_000
 
+const InPlayer = createContext(false)
+
 /**
  * Runs `retry` by itself once the line is back that was why something failed, as youtube.com does for a page it could not load.
  * The browser does not notice every line that goes, as behind a router without internet, and a try made the moment it says that
@@ -108,6 +111,7 @@ export const useRetryWhenOnline = (retry: () => void, enabled = true) => {
  * With `whenOnline`, `retry` also runs by itself as useRetryWhenOnline says. The offline line leads to the kept videos.
  */
 export const Failure = ({ line, retry, whenOnline = false, reload = false }: { line: string, retry: () => void, whenOnline?: boolean, reload?: boolean }) => {
+  const inPlayer = useContext(InPlayer)
   const gone = useRetryWhenOnline(retry, whenOnline)
   const hasKept = useKeptVideos().length > 0
   const said = gone ? OFFLINE_LINE : line
@@ -120,14 +124,16 @@ export const Failure = ({ line, retry, whenOnline = false, reload = false }: { l
           ? <button type='button' onClick={() => void reloadPage()}>Reload</button>
           : <button type='button' onClick={retry}>Try again</button>}
         {hasKept && said === OFFLINE_LINE ? <Link href='/downloads'>Downloads</Link> : undefined}
-        <OpenOriginalOnceButton />
+        {!inPlayer && <OpenOriginalOnceButton />}
       </div>
     </div>
   )
 }
 
+type ErrorBoundaryProps = { children: ComponentChildren, place?: (line: ComponentChildren) => ComponentChildren }
+
 /** `place` puts something around the line, for content that has a place of its own in the page, as the player has. */
-export const ErrorBoundary = ({ children, place = line => line }: { children: ComponentChildren, place?: (line: ComponentChildren) => ComponentChildren }) => {
+export const ErrorBoundary = ({ children, place = line => line }: ErrorBoundaryProps) => {
   const failedBefore = useRef(false)
   const [stuck, setStuck] = useState(false)
   const [error, reset] = useErrorBoundary((caught) => {
@@ -142,5 +148,10 @@ export const ErrorBoundary = ({ children, place = line => line }: { children: Co
   const loadFailed = error instanceof RouteLoadError
   return <>{place(<Failure line={loadFailed && !navigator.onLine ? OFFLINE_LINE : FAILED_LINE} retry={reset} whenOnline={loadFailed} reload={loadFailed && stuck} />)}</>
 }
+
+/** A docked player or package embed can fail anywhere. Keep its errors in FTube without changing the surrounding page. */
+export const PlayerErrorBoundary = (props: ErrorBoundaryProps) => (
+  <InPlayer.Provider value={true}><ErrorBoundary {...props} /></InPlayer.Provider>
+)
 
 export default ErrorBoundary

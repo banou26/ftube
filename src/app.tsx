@@ -19,7 +19,7 @@ import { useParty } from './party/use-party'
 import { useTruncatedTooltips } from './components/truncated-title'
 import { leaveFromPage } from './components/ui/back-closes'
 import { clearOfCamera } from './components/ui/clear-of-camera'
-import ErrorBoundary from './components/ui/error-boundary'
+import ErrorBoundary, { PlayerErrorBoundary } from './components/ui/error-boundary'
 import { KeyboardNavigationHost } from './navigation/keyboard-nav'
 import { InboxPreferences } from './notifications/preferences'
 import { useMountedEmbedState } from './player/embed-package'
@@ -285,9 +285,9 @@ const Player = ({ phone }: { phone: boolean }) => {
   }, [location, search])
   if (!started.current) return null
   return (
-    <ErrorBoundary place={(line: ComponentChildren) => <PlayerPlace>{line}</PlayerPlace>}>
+    <PlayerErrorBoundary place={(line: ComponentChildren) => <PlayerPlace>{line}</PlayerPlace>}>
       <Suspense fallback={<PlayerPlace />}><PersistentPlayer phone={phone} lastPage={lastPage} /></Suspense>
-    </ErrorBoundary>
+    </PlayerErrorBoundary>
   )
 }
 
@@ -570,7 +570,7 @@ export const App = () => {
     const route = mountedEmbed.route
     const bg = parseEmbedRoute(route.pathname, route.search).background === 'transparent' ? 'transparent' : '#000'
     return (
-      <ErrorBoundary key={`${mountedEmbed.sessionId}:${route.openId}`}>
+      <PlayerErrorBoundary key={`${mountedEmbed.sessionId}:${route.openId}`}>
         <Suspense fallback={<div data-embed-root='true' data-embed-loading='true' style={{ position: 'fixed', inset: 0, background: bg }} />}>
           <EmbedPage
             pathname={route.pathname}
@@ -579,17 +579,17 @@ export const App = () => {
             packageBridge={mountedEmbed.bridge}
           />
         </Suspense>
-      </ErrorBoundary>
+      </PlayerErrorBoundary>
     )
   }
   if (isEmbedPath(location)) {
     const bg = parseEmbedRoute(location, search).background === 'transparent' ? 'transparent' : '#000'
     return (
-      <ErrorBoundary key={`${location}${search}`}>
+      <PlayerErrorBoundary key={`${location}${search}`}>
         <Suspense fallback={<div data-embed-root='true' data-embed-loading='true' style={{ position: 'fixed', inset: 0, background: bg }} />}>
           <EmbedPage pathname={location} search={search} />
         </Suspense>
-      </ErrorBoundary>
+      </PlayerErrorBoundary>
     )
   }
   return <InboxPreferences><MainApp /></InboxPreferences>

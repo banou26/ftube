@@ -1,9 +1,7 @@
 import { css } from '@emotion/react'
 import { useState } from 'preact/hooks'
-import { useRoute } from 'wouter'
+import { useLocation } from 'wouter'
 
-import { useMountedEmbedState } from '../player/embed-package'
-import { usePlayerSession } from '../player/session'
 import {
   describeOpenOriginalOutcome,
   detectYoutubeLinkSupport,
@@ -55,6 +53,11 @@ const style = css`
   }
 `
 
+// Some addresses can fail before the player opens, including a missing clip or a channel's active stream.
+const isPlaybackPage = (path: string) =>
+  /^\/(?:watch|watch_videos|shorts|v|live|clip|embed)(?:\/|$)/i.test(path)
+  || /^\/(?:@|(?:channel|c|user)\/)[^/]+\/live\/?$/i.test(path)
+
 /**
  * Offers one-time recovery back to the original YouTube URL when the FKN extension supports
  * `urlHandlers` in this document. Renders nothing otherwise so unsupported browsers keep the
@@ -62,15 +65,12 @@ const style = css`
  */
 export const OpenOriginalOnceButton = ({ className }: { className?: string }) => {
   const supported = useCanRegisterUrlHandler()
-  // A clip can fail before its watch page opens. A docked player or package embed can fail on any page.
-  const [playback] = useRoute(/^\/(?:watch|watch_videos|shorts|v|live|clip|embed)(?:\/|$)|\/live\/?$/i)
-  const { videoId } = usePlayerSession()
-  const embed = useMountedEmbedState()
+  const [path] = useLocation()
   const [busy, setBusy] = useState(false)
   const [noOriginal, setNoOriginal] = useState(false)
   const [status, setStatus] = useState('')
 
-  if (!supported || playback || videoId || embed.active) return null
+  if (!supported || isPlaybackPage(path)) return null
 
   const onClick = () => {
     if (busy || noOriginal) return

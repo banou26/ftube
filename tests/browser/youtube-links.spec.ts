@@ -372,12 +372,37 @@ test('failed channel live pages offer Try again without Open original once', asy
   await page.route('https://**', route => route.abort())
   await installUrlHandlerBridge(page)
   await page.route('**/src/routes/channel-live.tsx*', route => route.abort())
-  for (const path of ['/@example/live', '/channel/UCexample/live']) {
+  for (const path of ['/@example/live', '/channel/UCexample/live', '/c/example/live', '/user/example/live']) {
     await page.goto(path)
     const alert = page.getByRole('alert')
     await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 30_000 })
     await expect(alert.getByRole('button', { name: 'Open original once' })).toHaveCount(0)
   }
+})
+
+test('a failed /hashtag/live page still offers Open original once', async ({ page }) => {
+  await page.route('https://**', route => route.abort())
+  await installUrlHandlerBridge(page)
+  await page.route('**/src/routes/hashtag.tsx*', route => route.abort())
+  await page.goto('/hashtag/live')
+  const alert = page.getByRole('alert')
+  await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 30_000 })
+  await expect(alert.getByRole('button', { name: 'Open original once' })).toBeVisible()
+})
+
+test('an ordinary 404 still offers Open original once while a video plays in the miniplayer', async ({ page }) => {
+  await page.route('https://**', route => route.abort())
+  await installUrlHandlerBridge(page)
+  await installMockPlayback(page)
+  await page.goto('/watch?v=dockvid0001')
+  const video = page.locator('main video')
+  await expect(video).toBeVisible({ timeout: 30_000 })
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+  await page.evaluate(() => history.pushState(null, '', '/nope-page-xyz'))
+  const mini = page.getByRole('complementary', { name: 'Miniplayer' })
+  await expect(mini).toBeVisible({ timeout: 30_000 })
+  await expect(mini.locator('video')).toHaveJSProperty('paused', false)
+  await expect(page.getByRole('main').getByRole('button', { name: 'Open original once' })).toBeVisible()
 })
 
 test('a failed clip lookup offers Try again without Open original once', async ({ page }) => {
