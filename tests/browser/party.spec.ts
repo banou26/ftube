@@ -1,5 +1,6 @@
 import type { Browser, Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { installMockPartyRooms, MOCK_PARTY_INVITE, readPartyRoomJoins } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
 import { answerLookups, expect, hideFknNotice, openWatchTogether, test } from './test'
@@ -27,7 +28,7 @@ const plays = async (page: Page) => {
   await expect.poll(() => page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime), { timeout: 60_000 }).toBeGreaterThan(0.5)
 }
 
-const partyButton = (page: Page) => page.getByRole('button', { name: /Hosting|Following|Joining|Party ended/ })
+const partyButton = (page: Page) => page.getByRole('banner').getByRole('button', { name: /^(Hosting|Following|Joining|Party ended)/ })
 
 test('shows a short error on /party for a malformed invite link', async ({ page }) => {
   const errors: string[] = []
@@ -60,7 +61,15 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
   const host = await newViewer(browser)
   const guest = await newViewer(browser)
   try {
+    // The controls on a video card can also contain the word "Following".
+    const title = 'Something Is Following Me'
+    await installEngineHook(host.page, title => ({
+      call: ({ method, args, next }) => method === 'home'
+        ? { items: [{ id: 'dockvid0001', title, badges: [] }], shorts: [], chips: [] }
+        : next(...args),
+    }), title)
     await host.page.goto('/')
+    await expect(host.page.getByRole('main').getByRole('button', { name: `More actions for ${title}` })).toBeAttached({ timeout: 30_000 })
 
     // Host starts a party from the header control and copies the fragment invite link.
     await openWatchTogether(host.page)
