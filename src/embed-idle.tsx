@@ -33,7 +33,7 @@ const Player = (props: EmbedPlayerProps) => {
     ? (
       <>
         <EmbedPoster videoId={videoId} />
-        {refusal ? <RefusalScreen refusal={refusal} videoId={videoId} /> : <div className='embed-spinner' />}
+        {refusal ? <RefusalScreen refusal={refusal} /> : <div className='embed-spinner' />}
       </>
     )
     : undefined

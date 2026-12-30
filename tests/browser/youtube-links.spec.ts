@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
 
 type HostState = 'off' | 'enabled' | 'denied' | 'revoked' | 'unavailable'
@@ -338,6 +340,60 @@ test('preserves YouTube routes, encoded query, duplicate params, lc, start, and 
   await page.goto('/feed/library?x=1#lib')
   await expect.poll(() => page.evaluate(() => location.pathname + location.search + location.hash))
     .toBe('/feed/you?x=1#lib')
+})
+
+test('an unavailable video offers Home without Open original once', async ({ page }) => {
+  await page.route('https://**', route => route.abort())
+  await installUrlHandlerBridge(page)
+  await installMockPlayback(page)
+  const reason = 'This video is no longer available'
+  await installEngineHook(page, unavailableText => ({
+    call: async ({ method, args, next }) =>
+      method === 'watch' ? { ...await next(...args) as object, unavailableText } : next(...args),
+  }), reason)
+  await page.goto('/watch?v=aaaaaaaaaaa')
+  await expect(page.getByRole('heading', { name: reason })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('link', { name: 'GO TO HOME' })).toHaveAttribute('href', '/')
+  await expect(page.getByRole('button', { name: 'Open original once' })).toHaveCount(0)
+})
+
+for (const path of ['/clip/UgkxGone', '/watch_videos?video_ids=dockvid0001,prevvid0002']) {
+  test(`a missing playback page at ${path} has no Open original once on its 404`, async ({ page }) => {
+    await page.route('https://**', route => route.abort())
+    await installUrlHandlerBridge(page)
+    if (path.startsWith('/clip/')) await installMockPlayback(page)
+    await page.goto(path)
+    await expect(page.getByRole('main').locator('p')).toHaveCount(2, { timeout: 20_000 })
+    await expect(page.getByRole('button', { name: 'Open original once' })).toHaveCount(0)
+  })
+}
+
+test('failed channel live pages offer Try again without Open original once', async ({ page }) => {
+  await page.route('https://**', route => route.abort())
+  await installUrlHandlerBridge(page)
+  await page.route('**/src/routes/channel-live.tsx*', route => route.abort())
+  for (const path of ['/@example/live', '/channel/UCexample/live']) {
+    await page.goto(path)
+    const alert = page.getByRole('alert')
+    await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 30_000 })
+    await expect(alert.getByRole('button', { name: 'Open original once' })).toHaveCount(0)
+  }
+})
+
+test('a failed clip lookup offers Try again without Open original once', async ({ page }) => {
+  await page.route('https://**', route => route.abort())
+  await installUrlHandlerBridge(page)
+  await installMockPlayback(page)
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => {
+      if (method === 'clip') throw new Error('Cannot load clip')
+      return next(...args)
+    },
+  }))
+  await page.goto('/clip/UgkxFail')
+  const alert = page.getByRole('alert')
+  await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 20_000 })
+  await expect(alert.getByRole('button', { name: 'Open original once' })).toHaveCount(0)
 })
 
 test('offers Open original once on 404 only when ABI 9 urlHandlers is supported without altering the two paragraphs', async ({ page }) => {

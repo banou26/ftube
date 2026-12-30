@@ -128,16 +128,15 @@ for (const required of [true, false]) {
       await expect(refusal(page).locator('.refusal-title')).toHaveText(title)
       await expect(refusal(page)).toHaveAttribute('data-playability-status', 'LOGIN_REQUIRED')
       await expect(retry).toBeVisible()
-      await expect(player.getByRole('link', { name: 'Watch on YouTube' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=aqz-KE-bpKQ')
       await expect(player).not.toContainText('can\'t be played right now')
     } else {
       await expect(retry).toBeVisible()
       await expect(player).toContainText('This video can\'t be played right now')
       await expect(player).not.toContainText(title)
       await expect(signIn).toHaveCount(0)
-      await expect(player.getByRole('link', { name: 'Watch on YouTube' })).toHaveCount(0)
       await expect(refusal(page)).toHaveCount(0)
     }
+    await expect(player.locator('a[href*="youtube.com"], iframe')).toHaveCount(0)
     expect(context.pages()).toHaveLength(1)
     expect(mediaRequests).toBe(0)
     expect(await page.evaluate(() => localStorage.getItem('yt-client:signed-in'))).toBeNull()
@@ -286,24 +285,21 @@ test.describe('a stream that has not begun', () => {
   })
 })
 
-test('a film says what it takes to watch it, with a link to youtube.com', async ({ page }) => {
+test('an unavailable film keeps its offer in FTube, including in the phone dock', async ({ page }) => {
   await openRefused(page, { status: 'UNPLAYABLE', title: 'Video unavailable', description: 'This video is not available', final: true }, { offerText: 'Buy or rent' })
   await expect(refusal(page).locator('.refusal-title')).toHaveText('Buy or rent', { timeout: 60_000 })
-  const link = refusal(page).getByRole('link', { name: 'Watch on YouTube' })
-  await expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=dockvid0001')
-  await expect(link).toHaveAttribute('target', '_blank')
+  await expect(refusal(page).locator('a, button, iframe')).toHaveCount(0)
   await expect(page.locator('[data-player-root]')).not.toContainText('unavailable')
 
-  // in the dock of a phone a press opens the player again, not youtube.com
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('header a[href="/"]').first().click()
   await expect(page.getByRole('complementary', { name: 'Miniplayer' })).toBeVisible()
   await expect(refusal(page)).toBeVisible()
-  await expect(link).toBeHidden()
+  await expect(refusal(page).locator('.refusal-title')).toBeHidden()
+  await expect(refusal(page).locator('a, button, iframe')).toHaveCount(0)
 })
 
-test.describe('a video that YouTube plays and FTube does not', () => {
-  const link = (page: Page) => refusal(page).getByRole('link', { name: 'Watch on YouTube' })
+test.describe('playback refusal stays in FTube', () => {
   const extension = (page: Page) => refusal(page).getByRole('button', { name: 'Get the extension' })
   // longer than the page waits before it says that there is no extension
   const EXTENSION_KNOWN_MS = 1_500
@@ -320,11 +316,10 @@ test.describe('a video that YouTube plays and FTube does not', () => {
     }), { reply: PLAYBACK_REFUSED + JSON.stringify({ status: 'UNPLAYABLE', title, final: true }), signedIn })
     await page.goto('/watch?v=dockvid0001')
     await expect(refusal(page).locator('.refusal-title')).toHaveText(title, { timeout: 60_000 })
-    await expect(link(page)).toHaveAttribute('href', 'https://www.youtube.com/watch?v=dockvid0001')
-    await expect(link(page)).toHaveAttribute('target', '_blank')
+    await expect(refusal(page).locator('a, iframe')).toHaveCount(0)
   }
 
-  test('leads to YouTube, and on a computer to the extension, with which it plays at once', async ({ page }) => {
+  test('offers the extension on a computer and plays in FTube when it arrives', async ({ page }) => {
     await open(page)
     await extension(page).click()
     await expect(page.frameLocator('iframe[title="FKN"]').getByText('Play this video in FTube')).toBeVisible({ timeout: 30_000 })
@@ -333,20 +328,19 @@ test.describe('a video that YouTube plays and FTube does not', () => {
     await expect(refusal(page)).toHaveCount(0)
   })
 
-  test('leads an account to YouTube alone, since FKN\'s server asks for it with the extension too', async ({ page }) => {
+  test('keeps the notice without an extension offer for a signed-in viewer', async ({ page }) => {
     await open(page, { signedIn: true })
     await page.waitForTimeout(EXTENSION_KNOWN_MS)
     await expect(extension(page)).toHaveCount(0)
   })
 
-  test('leads to YouTube alone from a 360° video, which the extension does not turn either', async ({ page }) => {
+  test('shows the 360° notice without offering the extension', async ({ page }) => {
     await open(page, { title: SPHERICAL_VIDEO })
-    await expect(refusal(page)).toHaveText('This is a 360° videoWatch on YouTube')
     await page.waitForTimeout(EXTENSION_KNOWN_MS)
     await expect(extension(page)).toHaveCount(0)
   })
 
-  test('leads to YouTube alone in Safari, for which there is no extension', async ({ page }) => {
+  test('keeps the notice without an extension offer in Safari', async ({ page }) => {
     await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'vendor', { get: () => 'Apple Computer, Inc.' }))
     await open(page)
     await page.waitForTimeout(EXTENSION_KNOWN_MS)
@@ -356,13 +350,13 @@ test.describe('a video that YouTube plays and FTube does not', () => {
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
 
-    test('leads to YouTube alone', async ({ page }) => {
+    test('fits the notice inside the player without an extension offer', async ({ page }) => {
       await open(page)
       await page.waitForTimeout(EXTENSION_KNOWN_MS)
       await expect(extension(page)).toHaveCount(0)
-      const [player, way] = await Promise.all([page.locator('[data-player-root]').boundingBox(), link(page).boundingBox()])
-      expect(way!.y).toBeGreaterThan(player!.y)
-      expect(way!.y + way!.height).toBeLessThan(player!.y + player!.height)
+      const [player, title] = await Promise.all([page.locator('[data-player-root]').boundingBox(), refusal(page).locator('.refusal-title').boundingBox()])
+      expect(title!.y).toBeGreaterThan(player!.y)
+      expect(title!.y + title!.height).toBeLessThan(player!.y + player!.height)
     })
   })
 })

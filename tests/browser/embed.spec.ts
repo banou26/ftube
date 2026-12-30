@@ -616,7 +616,7 @@ test.describe('before the press', () => {
   test('a press on a stream that has not begun waits for it, still with its picture and title', async ({ page, baseURL }) => {
     await installOfflineEmbedEnv(page)
     await answerBrowser(page, { refusal: coming })
-    await answerRefused(page, coming)
+    await answerRefused(page, { ...coming, title: 'Starting soon' })
     await page.clock.install({ time: startsAt - 60_000 })
     await mountHostWithIframe(page, `/embed/embedvid1?enablejsapi=1&origin=${encodeURIComponent(new URL(baseURL!).origin)}`)
     const embed = page.frameLocator('#player')
@@ -627,16 +627,18 @@ test.describe('before the press', () => {
     })
     await embed.locator('[data-embed-facade]').click()
     await expect(embed.locator('[data-embed-facade]')).toHaveCount(0)
-    for (const answered of [false, true]) {
-      if (answered) await inEmbed(page, () => (window as unknown as Refused).release!())
-      await expect(embed.locator('[data-refusal]')).toHaveText('Live in 2 daysDecember 28 at 6:00 AM', { timeout: 1_000 })
+    // The loading screen already has the stream's notice. Wait for the player that replaces it.
+    await expect(embed.locator('[data-player-surface]')).toBeAttached({ timeout: 30_000 })
+    for (const title of [coming.title, 'Starting soon']) {
+      if (title !== coming.title) await inEmbed(page, () => (window as unknown as Refused).release!())
+      await expect(embed.locator('[data-refusal]')).toHaveText(`${title}December 28 at 6:00 AM`, { timeout: 20_000 })
       await expect(embed.locator('.poster')).toBeVisible()
       await expect(embed.locator('[data-embed-title-bar]')).toHaveCSS('opacity', '1')
       await expect(embed.locator('.spinner, [data-control-id="time"]')).toHaveCount(0)
     }
 
     await inEmbed(page, () => { delete (window as unknown as Refused).refusal })
-    await page.clock.fastForward(16_000)
+    await page.clock.runFor(16_000)
     await expect.poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => !video.paused && video.currentTime > 0)).toBe(true)
     await expect(embed.locator('[data-refusal]')).toHaveCount(0)
     expect(await errorsHeard(page)).toEqual([])
@@ -711,17 +713,17 @@ test.describe('before the press', () => {
     await expect(embed.locator('.playback-status')).toHaveCount(0)
   })
 
-  test('an embed of a film says what it takes to watch it, with a link to youtube.com', async ({ page }) => {
+  test('an embed of a film shows the offer without opening another player', async ({ page }) => {
     await installOfflineEmbedEnv(page)
     await answerRefused(page, { status: 'UNPLAYABLE', title: 'Video unavailable', final: true }, { offerText: 'Free with ads' })
     await page.goto('/embed/embedvid1')
     await expect(page.locator('.refusal-title')).toHaveText('Free with ads', { timeout: 20_000 })
-    await expect(page.getByRole('link', { name: 'Watch on YouTube' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=embedvid1')
+    await expect(page.locator('[data-refusal] :is(a, button, iframe)')).toHaveCount(0)
     await expect(page.locator('[data-embed-play]')).toHaveCount(0)
   })
 
   for (const [what, title] of [['that YouTube refuses for where FKN\'s server is', NOT_IN_FTUBE], ['in 360°', SPHERICAL_VIDEO]] as const) {
-    test(`an embed of a video ${what} leads to YouTube, and to nothing else`, async ({ page, baseURL }) => {
+    test(`an embed of a video ${what} stays in FTube and reports the refusal`, async ({ page, baseURL }) => {
       await installOfflineEmbedEnv(page)
       await answerRefused(page, { status: 'UNPLAYABLE', title, final: true })
       const embed = page.frameLocator('#player')
@@ -730,8 +732,8 @@ test.describe('before the press', () => {
         // the visitor's own browser hears from YouTube that it plays
         if (!start) await embed.locator('[data-embed-play]').click({ timeout: 20_000 })
         await expect(embed.locator('.refusal-title')).toHaveText(title, { timeout: 20_000 })
-        await expect(embed.getByRole('link')).toHaveText(['Watch on YouTube'])
-        await expect(embed.getByRole('link')).toHaveAttribute('href', 'https://www.youtube.com/watch?v=embedvid1')
+        await expect(embed.getByRole('link')).toHaveCount(0)
+        await expect(embed.locator('[data-refusal] iframe')).toHaveCount(0)
         // longer than a page waits before it says that the extension is not there
         await page.waitForTimeout(1_500)
         await expect(embed.getByRole('button')).toHaveCount(0)

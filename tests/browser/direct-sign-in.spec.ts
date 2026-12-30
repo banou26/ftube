@@ -1,5 +1,6 @@
 import { PLAYER_ENDPOINT } from '../../src/engine/last-player'
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { installGeneratedStream } from './generated-stream'
 import { installKeptPlayback } from './kept-playback'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback, useFramePlayback } from './mock-playback'
@@ -74,11 +75,15 @@ test('a sign-in request on the first media response stops the player and waits f
 for (const short of [false, true]) {
   test(`a repeated sign-in requirement offers recovery on the same ${short ? 'Short' : 'video'} after automatic retries`, async ({ page, context }) => {
     await page.setViewportSize({ width: 320, height: 640 })
-    if (short) await setupShortsRoutes(page)
-    else {
-      await hideFknNotice(page)
-      await installMockPlayback(page, { waitsForEngine: true })
-    }
+    let externalPlayers = 0
+    context.on('request', request => {
+      if (request.isNavigationRequest() && /^https?:\/\/(?:[\w-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be)\//.test(request.url())) externalPlayers++
+    })
+    if (short) {
+      await setupShortsRoutes(page)
+      await page.unroute('**/src/player/shaka.ts*')
+    } else await hideFknNotice(page)
+    await installGeneratedStream(page, { duration: 180 })
     const id = short ? 'shortvid001' : 'dockvid0001'
     const title = 'Sign in to confirm you’re not a bot'
     const attempts = short ? 3 : 4
@@ -102,40 +107,45 @@ for (const short of [false, true]) {
     const notice = player.locator(short ? '.status' : '[data-refusal]')
     const signIn = notice.getByRole('button', { name: 'Sign in', exact: true })
     const retry = notice.getByRole('button', { name: 'Retry', exact: true })
-    const original = notice.getByRole('link', { name: 'Watch on YouTube' })
     await expect(page.locator('html')).toHaveAttribute('data-opens', String(attempts), { timeout: 30_000 })
     await expect(notice).toHaveAttribute('data-playability-status', 'LOGIN_REQUIRED')
     await expect(notice).toContainText(title)
     await expect(signIn).toBeVisible()
     await expect(retry).toBeVisible()
-    const target = `https://www.youtube.com/${short ? 'shorts/' : 'watch?v='}${id}`
-    await expect(original).toHaveAttribute('href', target)
+    await expect(notice.getByRole('button')).toHaveText(['Sign in', 'Retry'])
+    await expect(notice.locator('a, iframe')).toHaveCount(0)
     if (short) {
       await page.setViewportSize({ width: 640, height: 360 })
       await expect(player.locator('.byline')).toBeVisible()
       await expect.poll(() => player.evaluate(el => {
-        const link = el.querySelector('.status a')!.getBoundingClientRect()
-        return link.bottom <= el.querySelector('.byline')!.getBoundingClientRect().top
+        const byline = el.querySelector('.byline')!.getBoundingClientRect()
+        return [...el.querySelectorAll('.status button')].every(button => button.getBoundingClientRect().bottom <= byline.top)
       })).toBe(true)
     }
-    for (const action of [signIn, retry, original]) {
+    for (const action of [signIn, retry]) {
       expect(await action.evaluate(el => {
         const box = el.getBoundingClientRect()
         return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
       })).toBe(true)
     }
     expect(context.pages()).toHaveLength(1)
-    await context.route(target, route => route.fulfill({ contentType: 'text/html', body: '<title>Original</title>' }))
-    const [tab] = await Promise.all([context.waitForEvent('page'), original.click()])
-    await expect(tab).toHaveURL(target)
-    await tab.close()
     await expect(page.locator('html')).toHaveAttribute('data-opens', String(attempts))
     await retry.click()
     await expect(page.locator('html')).toHaveAttribute('data-opens', String(attempts + 1))
     await expect(notice).toHaveCount(0)
     await expect(player.locator('.spinner')).toBeVisible()
     await page.evaluate(() => window.dispatchEvent(new Event('finish-retry')))
-    await expect.poll(() => player.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0)
+    const video = player.locator('video')
+    const time = () => video.evaluate((element: HTMLVideoElement) => element.currentTime)
+    await expect.poll(time, { timeout: 20_000 }).toBeGreaterThan(0.5)
+    if (!short) {
+      await video.evaluate((element: HTMLVideoElement) => { element.currentTime = 150 })
+      await expect.poll(time, { timeout: 15_000 }).toBeGreaterThan(152)
+    }
+    await expect(page.locator('html')).toHaveAttribute('data-opens', String(attempts + 1))
+    await expect(player.locator('iframe, [data-playability-status]')).toHaveCount(0)
+    expect(context.pages()).toHaveLength(1)
+    expect(externalPlayers).toBe(0)
   })
 
   test(`a sign-in request keeps the current ${short ? 'Short' : 'video'} in place until Retry`, async ({ page }) => {

@@ -3,7 +3,7 @@ import type { PlaybackRefusal } from '../frame/protocol'
 
 import { css } from '@emotion/react'
 
-import { isComing, isLoginPrompt, NOT_IN_FTUBE, SPHERICAL_VIDEO } from '../frame/protocol'
+import { isComing, isLoginPrompt, NOT_IN_FTUBE } from '../frame/protocol'
 import { startText } from './coming'
 
 // youtube.com's two screens, measured in its 880 px player on 2026-11-10
@@ -213,14 +213,9 @@ const style = css`
   }
 `
 
-/**
- * What the player shows in place of a video upstream refused, laid out as youtube.com does. A film, which says in `offer`
- * what it takes to watch it, a 360° video and one refused where FKN's server is lead to youtube.com, the last also to the
- * `extension` (./get-extension.tsx). A player on another site offers neither that nor Sign in, and so has no `onSignIn`.
- */
-export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, onRetry, extension }: {
+/** A refusal stays in the player. Embeds omit the account and extension actions. */
+export const RefusalScreen = ({ refusal, offer, onSignIn, onRetry, extension }: {
   refusal: PlaybackRefusal
-  videoId: string
   offer?: string | null
   onSignIn?: () => void
   onRetry?: () => void
@@ -253,16 +248,11 @@ export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, onRetry, exte
       </div>
     )
   }
-  if (refusal.title === NOT_IN_FTUBE || refusal.title === SPHERICAL_VIDEO || (offer && refusal.status === 'UNPLAYABLE')) {
+  if (refusal.title === NOT_IN_FTUBE || (offer && refusal.status === 'UNPLAYABLE')) {
     return (
-      <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
+      <div css={style} className='notice' role='status' data-refusal data-playability-status={refusal.status}>
         <p className='refusal-title'>{offer || refusal.title}</p>
-        <div className='refusal-ways'>
-          <a className='refusal-action' href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>
-            Watch on YouTube
-          </a>
-          {offer || refusal.title === SPHERICAL_VIDEO ? undefined : extension}
-        </div>
+        {!offer ? extension : undefined}
       </div>
     )
   }
@@ -277,9 +267,6 @@ export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, onRetry, exte
           : undefined}
         {(refusal.manualRetry || login) && onRetry
           ? <button type='button' className='refusal-action secondary' onClick={onRetry}>Retry</button>
-          : undefined}
-        {login && onSignIn
-          ? <a className='refusal-action secondary' href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>Watch on YouTube</a>
           : undefined}
       </div>
     </div>

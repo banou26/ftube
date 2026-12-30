@@ -34,7 +34,6 @@ import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
 import { lazyRoute } from '../components/lazy-route'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
-import { OpenOriginalOnceButton } from '../components/open-original-once'
 import { GroupsDialog } from '../components/groups-button'
 import { HypeDialog, type HypeAwardResult } from '../components/hype-dialog'
 import { actionTooltipStyle, LikePill } from '../components/like-pill'
@@ -1235,18 +1234,10 @@ const unavailableStyle = css`
     color: var(--text-primary);
   }
 
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 1.2rem;
-    margin-top: 3.2rem;
-  }
-
   .home {
     display: flex;
     align-items: center;
+    margin-top: 3.2rem;
     height: 3.6rem;
     padding: 0 1.5rem;
     border: 1px solid var(--border-strong);
@@ -1775,10 +1766,7 @@ const WatchPage = () => {
     return (
       <main css={unavailableStyle}>
         <h1>{unavailable}</h1>
-        <div className='actions'>
-          <Link href='/' className='home'>GO TO HOME</Link>
-          <OpenOriginalOnceButton />
-        </div>
+        <Link href='/' className='home'>GO TO HOME</Link>
       </main>
     )
   }

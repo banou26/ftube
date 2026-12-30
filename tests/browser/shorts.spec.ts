@@ -168,7 +168,7 @@ test('a refused Short the address names says so in the middle, off its title', a
   expect(shownShort(page)).toBe(NAMED_SHORT)
 })
 
-test('a Short that YouTube refuses for where FKN\'s server is leads to YouTube, and to the extension, with which it plays at once', async ({ page }) => {
+test('a refused Short offers the extension and starts in FTube when it arrives', async ({ page }) => {
   await setupShortsRoutes(page)
   await installEngineHook(page, reply => ({
     call: ({ method, args, next }) => method === 'openPlayback' && args[0] === 'shortvid001' && !document.documentElement.dataset.fknExtension
@@ -179,9 +179,9 @@ test('a Short that YouTube refuses for where FKN\'s server is leads to YouTube, 
   await page.goto('/shorts/shortvid001')
   const slide = page.locator('[data-short-id="shortvid001"]')
   const status = slide.locator('.status')
-  await expect(status).toHaveText('YouTube doesn\'t play this video in FTubeWatch on YouTubeGet the extension')
-  await expect(status.getByRole('link')).toHaveAttribute('href', 'https://www.youtube.com/shorts/shortvid001')
-  await expect(status.getByRole('link')).toHaveCSS('text-shadow', 'none')
+  await expect(status).toHaveText(NOT_IN_FTUBE + 'Get the extension')
+  await expect(status.locator('a, iframe')).toHaveCount(0)
+  await expect(status.getByRole('button')).toHaveCSS('text-shadow', 'none')
   const [words, buttons] = await Promise.all([status.boundingBox(), slide.locator('.rail').boundingBox()])
   expect(words!.x + words!.width, 'the words run under the buttons').toBeLessThanOrEqual(buttons!.x)
 

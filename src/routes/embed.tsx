@@ -1020,7 +1020,7 @@ export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player,
                 {!refused ? <EmbedPoster key={`${activeVideoId}:${queueState.loadNonce}`} videoId={activeVideoId} /> : undefined}
                 {titleBar}
                 {refusal
-                  ? <RefusalScreen refusal={refusal} videoId={activeVideoId} offer={watch?.offerText} />
+                  ? <RefusalScreen refusal={refusal} offer={watch?.offerText} />
                   : (
                     <button type='button' className='embed-play' data-embed-play='true' aria-label='Play'>
                       <Play size={26} fill='currentColor' strokeWidth={0} aria-hidden='true' />

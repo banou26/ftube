@@ -2442,7 +2442,6 @@ const VideoPlayer = (
         ? (
           <RefusalScreen
             refusal={refusal}
-            videoId={videoId}
             offer={offer}
             onSignIn={isEmbed ? undefined : signIn}
             onRetry={isEmbed ? undefined : retryPlayback}

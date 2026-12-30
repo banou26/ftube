@@ -1,6 +1,9 @@
 import { css } from '@emotion/react'
 import { useState } from 'preact/hooks'
+import { useRoute } from 'wouter'
 
+import { useMountedEmbedState } from '../player/embed-package'
+import { usePlayerSession } from '../player/session'
 import {
   describeOpenOriginalOutcome,
   detectYoutubeLinkSupport,
@@ -59,11 +62,15 @@ const style = css`
  */
 export const OpenOriginalOnceButton = ({ className }: { className?: string }) => {
   const supported = useCanRegisterUrlHandler()
+  // A clip can fail before its watch page opens. A docked player or package embed can fail on any page.
+  const [playback] = useRoute(/^\/(?:watch|watch_videos|shorts|v|live|clip|embed)(?:\/|$)|\/live\/?$/i)
+  const { videoId } = usePlayerSession()
+  const embed = useMountedEmbedState()
   const [busy, setBusy] = useState(false)
   const [noOriginal, setNoOriginal] = useState(false)
   const [status, setStatus] = useState('')
 
-  if (!supported) return null
+  if (!supported || playback || videoId || embed.active) return null
 
   const onClick = () => {
     if (busy || noOriginal) return

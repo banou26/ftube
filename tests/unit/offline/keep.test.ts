@@ -172,7 +172,7 @@ describe('keepVideo', () => {
 
   it('says why a video does not play that it cannot keep for that', async () => {
     const { start } = engine({ openPlayback: async () => { throw new Error(PLAYBACK_REFUSED + JSON.stringify({ status: 'UNPLAYABLE', title: SPHERICAL_VIDEO, final: true })) } })
-    expect(await keepVideo({ ...TARGET, height: 720 }, start)).toMatchObject({ status: 'failed', error: 'This is a 360° video' })
+    expect(await keepVideo({ ...TARGET, height: 720 }, start)).toMatchObject({ status: 'failed', error: 'FTube can’t play 360° videos.' })
   })
 
   it('leaves nothing behind when the device is full, the video has no index, or another tab keeps it', async () => {

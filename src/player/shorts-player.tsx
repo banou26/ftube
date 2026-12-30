@@ -187,7 +187,7 @@ const playerStyle = css`
     padding: 0.6rem;
   }
 
-  .status.login > :is(span, a) { grid-column: 1 / -1; }
+  .status.login > span { grid-column: 1 / -1; }
   .status.login .retry { padding-inline: 1rem; }
   .status.login button:first-of-type { justify-self: end; }
   .status.login button:last-of-type { justify-self: start; }
@@ -1304,19 +1304,6 @@ const ShortsPlayer = (
                 >
                   Retry
                 </button>
-              )
-              : undefined}
-            {visibleStatus === NOT_IN_FTUBE || login
-              ? (
-                <a
-                  className='retry'
-                  href={`https://www.youtube.com/shorts/${encodeURIComponent(videoId)}`}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  onClick={(event: TargetedMouseEvent<HTMLAnchorElement>) => event.stopPropagation()}
-                >
-                  Watch on YouTube
-                </a>
               )
               : undefined}
             {visibleStatus === NOT_IN_FTUBE

@@ -35,7 +35,7 @@ export const cannotStart = (error: unknown) =>
 export const NOT_IN_FTUBE = 'YouTube doesn\'t play this video in FTube'
 
 /** What it says of a video to look around in, which it can only show laid flat. */
-export const SPHERICAL_VIDEO = 'This is a 360° video'
+export const SPHERICAL_VIDEO = 'FTube can’t play 360° videos.'
 
 /** A missing watch page can be retried within the same engine. */
 export const isWatchPageNotFound = (error: unknown) =>
