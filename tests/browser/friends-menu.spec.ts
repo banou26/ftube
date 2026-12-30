@@ -99,6 +99,8 @@ test('opening Friends during startup waits for the worker and keeps permission o
 test('the three-person button switches between Friends and the same room without starting one on open', async ({ page }) => {
   await open(page, { access: sharing(true), width: 657 })
   const trigger = button(page)
+  await trigger.hover()
+  await expect(trigger).toHaveAttribute('title', 'Watch together & Friends on Ftube')
   const mark = trigger.locator('svg')
   await expect(mark).toHaveAttribute('data-symbol', 'groups')
   await expect(mark).toHaveAttribute('data-filled', 'false')
