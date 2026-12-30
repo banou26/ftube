@@ -4,6 +4,8 @@ import { chromium, firefox } from '@playwright/test'
 
 import { extensionBuild } from './extension-build'
 import { extensionChromiumOptions } from './extension-launch'
+import { installGeneratedStream } from './generated-stream'
+import { installEngineHook } from './mock-engine'
 import { dismissFknNotice, expect, plainTest, startCaptionsOff, test } from './test'
 
 const turnOff = (page: Page) => page.addInitScript(() => localStorage.setItem('yt-client:step:direct', '0'))
@@ -59,16 +61,17 @@ test('signed out, home and a search send InnerTube from the engine frame by defa
   for (const request of direct) expectSimple(request)
 })
 
-plainTest('a watch page fetches captions directly, displays them, and plays after a long seek', async ({ page }) => {
-  plainTest.setTimeout(240_000)
+const checkCaptionPlayback = async (page: Page, fromYouTube: boolean) => {
   await startCaptionsOff(page)
   const innertube = watchYoutube(page)
   const captions = watchYoutube(page, '/api/timedtext')
-  await page.goto('/watch?v=UF8uR6Z6KLc')
+  await page.goto(fromYouTube ? '/watch?v=UF8uR6Z6KLc' : '/watch?v=dockvid0001')
   const currentTime = () => page.locator('video').evaluate(element => (element as HTMLVideoElement).currentTime)
   await expect.poll(currentTime, { timeout: 120_000 }).toBeGreaterThan(1)
-  await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')
-  expect((await innertube.direct()).length).toBeGreaterThan(0)
+  if (fromYouTube) {
+    await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')
+    expect((await innertube.direct()).length).toBeGreaterThan(0)
+  }
 
   // A slow track lookup can pause direct requests between the CC press and the cue GET.
   // Keep this browser on the direct path for both. The fallback test below uses normal storage.
@@ -96,10 +99,41 @@ plainTest('a watch page fetches captions directly, displays them, and plays afte
     }
   }
 
+  const cue = page.locator('[data-caption-cue]')
+  if (!fromYouTube) await expect(cue).toHaveText('A train arrives')
   await page.locator('video').evaluate((element) => {
     (element as HTMLVideoElement).currentTime = 90
   })
   await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(92)
+  if (!fromYouTube) await expect(cue).toHaveText('The platform is clear')
+}
+
+plainTest('a watch page fetches captions directly, displays them, and plays after a long seek', { tag: '@youtube' }, async ({ page }) => {
+  plainTest.setTimeout(240_000)
+  await checkCaptionPlayback(page, true)
+})
+
+test('a generated video fetches JSON3 captions directly and plays past a 90 s seek', async ({ page }) => {
+  await installGeneratedStream(page, { duration: 120, captions: true })
+  await page.route('https://www.youtube.com/api/timedtext**', route => route.fulfill({
+    headers: { 'access-control-allow-origin': '*' },
+    json: { events: [
+      { tStartMs: 0, dDurationMs: 60_000, segs: [{ utf8: 'A train arrives' }] },
+      { tStartMs: 90_000, dDurationMs: 30_000, segs: [{ utf8: 'The platform is clear' }] },
+    ] },
+  }))
+  // A generated session has no remote track URL. Use the engine's own request path and cue parser.
+  await installEngineHook(page, ({ engine, captions }) => ({
+    call: async ({ method, args, next }) => {
+      if (method !== 'captionCues') return next(...args)
+      if (args[0] !== 'generated' || args[1] !== '.en') throw new Error('Unexpected caption track')
+      const { youtubeFetch } = await import(engine) as typeof import('../../src/frame/innertube')
+      const { timedTextUrl, json3ToWebVtt } = await import(captions) as typeof import('../../src/frame/captions')
+      const response = await youtubeFetch(timedTextUrl('https://www.youtube.com/api/timedtext?lang=en'))
+      return json3ToWebVtt(await response.text())
+    },
+  }), { engine: '/src/frame/innertube.ts', captions: '/src/frame/captions.ts' })
+  await checkCaptionPlayback(page, false)
 })
 
 // the other arms show the watch sees a direct request, so its empty list here means none was sent

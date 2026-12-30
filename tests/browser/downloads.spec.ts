@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test'
+
 import { readFileSync } from 'node:fs'
 
 import type { DownloadFormatsResult, StartDownloadOptions } from '../../src/frame/protocol'
@@ -17,10 +19,70 @@ const FORMATS: Omit<DownloadFormatsResult, 'videoId'> = {
   audioFormats: [{ key: 'audio', itag: 140, kind: 'audio', container: 'm4a', mimeType: 'audio/mp4; codecs="mp4a.40.2"', codec: 'AAC', qualityLabel: '48 kbps', bitrate: 48_000 }],
 }
 
-test('downloads audio (M4A) and muxed video (MP4) over SABR and manages them via the floating menu and /downloads', async ({ page }) => {
-  test.setTimeout(240_000)
+const installSampleDownloads = async (page: Page) => {
+  // The app's worker always gets the complete tracks and does any trimming itself.
+  const sample = (name: string) => readFileSync(`tests/unit/fixtures/sample-av-fmp4-${name}`).toString('base64')
+  await hideFknNotice(page)
+  await page.context().route('https://**', route => route.abort())
+  await installMockPlayback(page)
+  await installEngineHook(page, ({ formats, video, audio }) => {
+    const bytes = (base64: string) => Uint8Array.from(atob(base64), c => c.charCodeAt(0)).buffer
+    return {
+      call: ({ method, args, next }) => {
+        if (method === 'home') return { items: [{ id: 'dockvid0001', title: 'First Search Video', badges: [] }], shorts: [], chips: [] }
+        if (method === 'downloadFormats') return { ...formats, videoId: args[0] }
+        if (method === 'startDownload') {
+          const request = args[0] as StartDownloadOptions
+          const movie = request.mode === 'video'
+          Object.assign(window, { lastDownload: request })
+          return { downloadId: request.mode, container: movie ? 'mp4' : 'm4a', mimeType: movie ? 'video/mp4' : 'audio/mp4' }
+        }
+        if (method === 'pollDownload') {
+          const videoChunks = args[0] === 'video' ? [bytes(video)] : []
+          const sound = bytes(audio)
+          const loadedBytes = sound.byteLength + (videoChunks[0]?.byteLength ?? 0)
+          return { videoChunks, audioChunks: [sound], loadedBytes, done: true }
+        }
+        return next(...args)
+      },
+    }
+  }, { formats: FORMATS, video: sample('video.mp4'), audio: sample('audio.m4a') })
+}
+
+const playDownload = async (page: Page, bytes: Buffer, movie: boolean) => {
+  const meta = await page.evaluate(async ({ movie, data }) => {
+    const raw = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+    const url = URL.createObjectURL(new Blob([raw], { type: movie ? 'video/mp4' : 'audio/mp4' }))
+    const el = document.createElement(movie ? 'video' : 'audio')
+    el.muted = true
+    if (el instanceof HTMLVideoElement) el.playsInline = true
+    document.body.appendChild(el)
+    try {
+      el.src = url
+      await el.play()
+      for (let i = 0; i < 50 && el.currentTime < 0.1; i++) await new Promise(resolve => setTimeout(resolve, 50))
+      return {
+        duration: el.duration, width: el instanceof HTMLVideoElement ? el.videoWidth : 0,
+        ready: el.readyState, time: el.currentTime,
+        decodedAudio: (el as HTMLMediaElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount ?? 0,
+      }
+    } finally {
+      el.remove()
+      URL.revokeObjectURL(url)
+    }
+  }, { movie, data: bytes.toString('base64') })
+  expect(meta.time).toBeGreaterThan(0)
+  expect(meta.ready).toBeGreaterThanOrEqual(2)
+  return meta
+}
+
+const checkDownloads = async (page: Page, source: 'sample' | 'youtube') => {
+  const expectDuration = (seconds: number, sampleSeconds: number) => {
+    if (source === 'sample') expect(seconds).toBeCloseTo(sampleSeconds, 2)
+    else expect(seconds).toBeGreaterThan(10)
+  }
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`/watch?v=${SHORT_VOD}`)
+  await page.goto(`/watch?v=${source === 'sample' ? 'dockvid0001' : SHORT_VOD}`)
 
   await expect(page.getByRole('button', { name: /^Downloads:/ })).toHaveCount(0)
 
@@ -48,26 +110,12 @@ test('downloads audio (M4A) and muxed video (MP4) over SABR and manages them via
   expect(audioDownload.suggestedFilename()).toMatch(/\.m4a$/i)
   const audioPath = await audioDownload.path()
   expect(audioPath).toBeTruthy()
-  const audioSize = readFileSync(audioPath!).byteLength
-  expect(audioSize).toBeGreaterThan(10_000)
-
-  const audioMeta = await page.evaluate(async (bytesBase64) => {
-    const raw = Uint8Array.from(atob(bytesBase64), c => c.charCodeAt(0))
-    const url = URL.createObjectURL(new Blob([raw], { type: 'audio/mp4' }))
-    try {
-      const el = document.createElement('audio')
-      el.src = url
-      await new Promise<void>((resolve, reject) => {
-        el.onloadedmetadata = () => resolve()
-        el.onerror = () => reject(new Error('audio failed to load metadata'))
-      })
-      return { duration: el.duration, readyState: el.readyState }
-    } finally {
-      URL.revokeObjectURL(url)
-    }
-  }, readFileSync(audioPath!).toString('base64'))
-  expect(audioMeta.duration).toBeGreaterThan(10)
-  expect(audioMeta.readyState).toBeGreaterThanOrEqual(1)
+  const audioBytes = readFileSync(audioPath!)
+  expect(audioBytes.byteLength).toBeGreaterThan(10_000)
+  const audioMeta = await playDownload(page, audioBytes, false)
+  // The AAC track includes 1024 samples of encoder delay at 44100 Hz.
+  expectDuration(audioMeta.duration, 6 + 1024 / 44100)
+  expect(audioMeta.decodedAudio).toBeGreaterThan(0)
 
   await page.keyboard.press('Escape')
   await expect(floatingMenu).toBeHidden()
@@ -113,38 +161,10 @@ test('downloads audio (M4A) and muxed video (MP4) over SABR and manages them via
   expect(boxTypes).toEqual(['ftyp', 'moov', 'mdat'])
   expect(videoBytes.subarray(8, 12).toString('latin1')).toBe('isom')
 
-  const videoMeta = await page.evaluate(async (bytesBase64) => {
-    const raw = Uint8Array.from(atob(bytesBase64), c => c.charCodeAt(0))
-    const url = URL.createObjectURL(new Blob([raw], { type: 'video/mp4' }))
-    try {
-      const el = document.createElement('video')
-      el.muted = true
-      el.playsInline = true
-      el.src = url
-      document.body.appendChild(el)
-      await new Promise<void>((resolve, reject) => {
-        el.onloadeddata = () => resolve()
-        el.onerror = () => reject(new Error('muxed mp4 failed to load video data'))
-      })
-      await el.play()
-      await new Promise(resolve => setTimeout(resolve, 600))
-      const decodedAudio = (el as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount ?? 0
-      const out = {
-        duration: el.duration,
-        videoWidth: el.videoWidth,
-        videoHeight: el.videoHeight,
-        readyState: el.readyState,
-        decodedAudio,
-      }
-      el.remove()
-      return out
-    } finally {
-      URL.revokeObjectURL(url)
-    }
-  }, videoBytes.toString('base64'))
-  expect(videoMeta.duration).toBeGreaterThan(10)
-  expect(videoMeta.videoWidth).toBeGreaterThan(0)
-  expect(videoMeta.readyState).toBeGreaterThanOrEqual(2)
+  const videoMeta = await playDownload(page, videoBytes, true)
+  // The sample's first displayed frame is at 0.08 s.
+  expectDuration(videoMeta.duration, 6.08)
+  expect(videoMeta.width).toBeGreaterThan(0)
   expect(videoMeta.decodedAudio).toBeGreaterThan(0)
 
   await page.keyboard.press('Escape')
@@ -169,6 +189,16 @@ test('downloads audio (M4A) and muxed video (MP4) over SABR and manages them via
 
   await page.getByRole('button', { name: 'Clear history' }).click()
   await expect(page.getByText(/No downloads yet/)).toBeVisible()
+}
+
+test('downloads audio (M4A) and muxed video (MP4) over SABR and manages them via the floating menu and /downloads', { tag: '@youtube' }, async ({ page }) => {
+  test.setTimeout(240_000)
+  await checkDownloads(page, 'youtube')
+})
+
+madeUp('downloads generated M4A and muxed MP4, then manages them in the tray and /downloads', async ({ page }) => {
+  await installSampleDownloads(page)
+  await checkDownloads(page, 'sample')
 })
 
 madeUp('opens the Download dialog from a video card menu', async ({ page }) => {
@@ -237,32 +267,7 @@ madeUp('an interrupted save offers another try without showing an engine error',
 })
 
 madeUp('crops video and audio downloads at the selected timestamps', async ({ page }) => {
-  // Give the worker the complete six-second tracks. Only the app can trim them to the requested ranges.
-  const sample = (name: string) => readFileSync(`tests/unit/fixtures/sample-av-fmp4-${name}`).toString('base64')
-  await hideFknNotice(page)
-  await installMockPlayback(page)
-  await installEngineHook(page, ({ formats, video, audio }) => {
-    const bytes = (base64: string) => Uint8Array.from(atob(base64), c => c.charCodeAt(0)).buffer
-    return {
-      call: ({ method, args, next }) => {
-        if (method === 'downloadFormats') return { ...formats, videoId: args[0] }
-        if (method === 'startDownload') {
-          const request = args[0] as StartDownloadOptions
-          const movie = request.mode === 'video'
-          Object.assign(window, { lastDownload: request })
-          return { downloadId: request.mode, container: movie ? 'mp4' : 'm4a', mimeType: movie ? 'video/mp4' : 'audio/mp4' }
-        }
-        if (method === 'pollDownload') {
-          const videoChunks = args[0] === 'video' ? [bytes(video)] : []
-          const sound = bytes(audio)
-          const loadedBytes = sound.byteLength + (videoChunks[0]?.byteLength ?? 0)
-          return { videoChunks, audioChunks: [sound], loadedBytes, done: true }
-        }
-        return next(...args)
-      },
-    }
-  }, { formats: FORMATS, video: sample('video.mp4'), audio: sample('audio.m4a') })
-
+  await installSampleDownloads(page)
   await page.goto('/watch?v=dockvid0001')
   const dialog = page.getByRole('dialog', { name: 'Download', exact: true })
   const tray = page.getByRole('dialog', { name: 'Downloads', exact: true })
@@ -298,25 +303,7 @@ madeUp('crops video and audio downloads at the selected timestamps', async ({ pa
     expect(file.suggestedFilename()).toContain(`(0m${start}s-0m${end}s).${format}`)
     const bytes = readFileSync((await file.path())!)
     expect(bytes.length).toBeGreaterThan(10_000)
-    const meta = await page.evaluate(async ({ movie, data }) => {
-      const raw = Uint8Array.from(atob(data), c => c.charCodeAt(0))
-      const url = URL.createObjectURL(new Blob([raw], { type: movie ? 'video/mp4' : 'audio/mp4' }))
-      const el = document.createElement(movie ? 'video' : 'audio')
-      el.muted = true
-      if (el instanceof HTMLVideoElement) el.playsInline = true
-      document.body.appendChild(el)
-      try {
-        el.src = url
-        await el.play()
-        for (let i = 0; i < 50 && el.currentTime < 0.1; i++) await new Promise(resolve => setTimeout(resolve, 50))
-        return { duration: el.duration, width: el instanceof HTMLVideoElement ? el.videoWidth : 0, ready: el.readyState, time: el.currentTime }
-      } finally {
-        el.remove()
-        URL.revokeObjectURL(url)
-      }
-    }, { movie, data: bytes.toString('base64') })
-    expect(meta.time).toBeGreaterThan(0)
-    expect(meta.ready).toBeGreaterThanOrEqual(2)
+    const meta = await playDownload(page, bytes, movie)
     expect(meta.width).toBe(movie ? 160 : 0)
     expect(meta.duration).toBeCloseTo(duration, 1)
     await page.keyboard.press('Escape')

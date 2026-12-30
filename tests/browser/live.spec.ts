@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test'
 
+import { installGeneratedStream } from './generated-stream'
 import { frameApiLog, installFrameApiMonitor } from './live-monitor'
-import { expect, plainTest as test } from './test'
+import { expect, plainTest as test, test as generated } from './test'
 
 // Ashland's 24/7 rail camera has a twelve-hour window and live chat. The finished broadcast is from NASA.
 const LIVE = '4XYbh4Pegzw'
@@ -27,7 +28,15 @@ const wake = async (page: Page) => {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3)
 }
 
-test('a 24/7 live stream plays near its head for 60 s on one engine, with its chat', async ({ page }) => {
+const playback = (name: string, check: (args: { page: Page }) => Promise<void>, finished = false) => {
+  test(name, { tag: '@youtube' }, check)
+  generated(name + ' (generated)', async ({ page }) => {
+    await installGeneratedStream(page, finished ? { duration: 7_200 } : { windowSeconds: 43_200 })
+    await check({ page })
+  })
+}
+
+playback('a 24/7 live stream plays near its head for 60 s on one engine, with its chat', async ({ page }) => {
   test.setTimeout(300_000)
   await installFrameApiMonitor(page)
   await page.goto(`/watch/${LIVE}`)
@@ -72,7 +81,7 @@ test('a 24/7 live stream plays near its head for 60 s on one engine, with its ch
   expect(log.chatAnswers.length, report).toBeGreaterThan(chatAtStart)
 })
 
-test('the live bar seeks back through the stream\'s 12 h window, and Live takes it back to the edge', async ({ page }) => {
+playback('the live bar seeks back through the stream\'s 12 h window, and Live takes it back to the edge', async ({ page }) => {
   test.setTimeout(300_000)
   await page.goto(`/watch/${LIVE}`)
   const time = () => page.locator('[data-player-root] video').evaluate((video) => (video as HTMLVideoElement).currentTime)
@@ -127,7 +136,7 @@ test('live chat keeps polling across an engine reset', async ({ page }) => {
   await expect.poll(() => chatRows(page), { timeout: 60_000 }).toBeGreaterThan(rows)
 })
 
-test('a finished stream plays as a normal video', async ({ page }) => {
+playback('a finished stream plays as a normal video', async ({ page }) => {
   test.setTimeout(180_000)
   await page.goto(`/watch/${ENDED}`)
   const time = () => page.locator('[data-player-root] video').evaluate((video) => (video as HTMLVideoElement).currentTime)
@@ -137,4 +146,4 @@ test('a finished stream plays as a normal video', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^(Live|Skip ahead to live broadcast)$/ })).toHaveCount(0)
   const from = await time()
   await expect.poll(time, { timeout: 30_000 }).toBeGreaterThan(from + 3)
-})
+}, true)

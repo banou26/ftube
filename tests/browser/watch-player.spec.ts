@@ -1,13 +1,13 @@
 import type { Locator, Page } from '@playwright/test'
 import type { SourceWatchMeta } from '../../src/sources/types'
 
+import { installKeptPlayback } from './kept-playback'
 import { installEngineHook } from './mock-engine'
-import { installMockPlayback } from './mock-playback'
+import { installMockPlayback, useFramePlayback } from './mock-playback'
 import { expect, hideFknNotice, plainTest, startCaptionsOff, test } from './test'
 import { checkPlayback } from './watchdog-playback'
 
-/* The watch page's player. One video's end and the keyboard run against the live source: `dQw4w9WgXcQ` is a 213 s static
-   video with a related list. What FTube does after an end is checked on a made-up video. */
+/* The keyboard runs against a 213 s video with a related list. The countdown uses generated media for both videos. */
 
 const VIDEO_ID = 'dQw4w9WgXcQ'
 
@@ -57,8 +57,15 @@ const relatedIds = (page: Page) =>
   page.locator('main aside article a[href^="/watch"]').evaluateAll(links => links.map(link => new URL(link.getAttribute('href')!, location.href).searchParams.get('v')))
 
 test('counts down from 3 at the end, then plays the related video it names', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
+  await useFramePlayback(page)
+  await installKeptPlayback(page)
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => {
+      if (method === 'openPlayback') document.documentElement.dataset.opened = String(args[0])
+      return next(...args)
+    },
+  }))
+  await page.goto(`/watch?v=${MOCK_ID}`)
   const video = await startPlayback(page)
   await expect(page.locator('main aside article').first()).toBeVisible({ timeout: 60_000 })
   // the first count is caught as the overlay mounts, since a poll after the end could start a second late
@@ -75,8 +82,11 @@ test('counts down from 3 at the end, then plays the related video it names', asy
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
   const expected = videoIdOf((await countdown.locator('a[href^="/watch"]').getAttribute('href'))!)
   expect(await relatedIds(page)).toContain(expected)
+  expect(expected).not.toBe(MOCK_ID)
 
   await expect.poll(() => videoIdOf(page.url()), { timeout: 30_000 }).toBe(expected)
+  await expect(page.locator('html')).toHaveAttribute('data-opened', expected!)
+  await expect(video).toHaveJSProperty('ended', false)
   await startPlayback(page)
 })
 

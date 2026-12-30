@@ -1,11 +1,12 @@
 import type { Page, Request } from '@playwright/test'
 
-import { installMockPlayback } from './mock-playback'
+import { installKeptPlayback } from './kept-playback'
+import { holdAnswers, releaseAnswer } from './mock-channel'
+import { installMockPlayback, useFramePlayback } from './mock-playback'
 import { expect, test } from './test'
 
-/* SponsorBlock on `jNQXAC9IVRw`, whose hash prefix is 6745, which `zzzzzzzzzzz` is made to share. Every part here is a
-   routed answer. The video is made up too, except where a real one's seeks count: that one is 19 s long and has no
-   sponsor part of its own. */
+/* SponsorBlock on `jNQXAC9IVRw`, whose hash prefix is 6745, which `zzzzzzzzzzz` is made to share. All replies are
+   local. The tests that need native seeks play generated media through Shaka. */
 
 const VIDEO_ID = 'jNQXAC9IVRw'
 
@@ -66,11 +67,21 @@ const control = (page: Page, name: string) => page.locator('[data-player-root]')
 
 const within = (times: number[], low: number, high: number) => times.filter(time => time >= low && time < high)
 
-const openWithSponsor = async (page: Page, parts?: ReturnType<typeof sponsor>[], { real = false } = {}) => {
-  if (!real) await installMockPlayback(page)
+const openWithSponsor = async (page: Page, parts?: ReturnType<typeof sponsor>[], { real = false, start = 0 } = {}) => {
+  if (real) {
+    await useFramePlayback(page)
+    await installKeptPlayback(page)
+  } else await installMockPlayback(page)
   const requests = await answerSponsors(page, parts)
   await logTimes(page)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
+  if (start) {
+    // The sponsor part must already be known when Shaka seeks to the start time.
+    await holdAnswers(page, ['openPlayback'])
+    const answer = page.waitForResponse('https://sponsor.ajay.app/**')
+    await page.goto(`/watch?v=${VIDEO_ID}&t=${start}`)
+    await (await answer).finished()
+    await releaseAnswer(page, 'openPlayback')
+  } else await page.goto(`/watch?v=${VIDEO_ID}`)
   await startPlayback(page, real ? 1 : 0)
   await expect(marks(page)).toHaveCount(1, { timeout: 30_000 })
   return requests
@@ -169,13 +180,12 @@ test('a seek into a sponsor part plays it, and leaves the Undo of an earlier ski
 
 test('a start inside a sponsor part still skips it, since the player\'s own seek there is not the viewer\'s', async ({ page }) => {
   test.setTimeout(240_000)
-  await answerSponsors(page, [sponsor(5, 15)])
-  await logTimes(page)
-  await page.goto(`/watch?v=${VIDEO_ID}&t=6`)
-  await expect(control(page, 'Undo')).toBeVisible({ timeout: 120_000 })
-  expect(await currentTime(page)).toBeGreaterThanOrEqual(15)
-  // the answer can land after playback starts at 6, so the part may play for a while before the skip
-  expect(within(await timesFrom(page, 0), 10, 15)).toEqual([])
+  await openWithSponsor(page, [sponsor(5, 13)], { real: true, start: 6 })
+  await expect(control(page, 'Undo')).toBeVisible({ timeout: 30_000 })
+  expect(await currentTime(page)).toBeGreaterThanOrEqual(13)
+  const times = await timesFrom(page, 0)
+  expect(within(times, 5.9, 7), 'the video did not start inside the sponsor part').not.toEqual([])
+  expect(within(times, 8, 13)).toEqual([])
 })
 
 test('the video plays on while SponsorBlock never answers', async ({ page }) => {

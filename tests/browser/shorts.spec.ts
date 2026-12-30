@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { NOT_IN_FTUBE, PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { installKeptPlayback } from './kept-playback'
 import { installEngineHook } from './mock-engine'
 import { keepFknAway } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
@@ -191,8 +192,11 @@ test('a Short that YouTube refuses for where FKN\'s server is leads to YouTube, 
   await expect(status).toHaveCount(0)
 })
 
-plainTest('the next Short preloads while paused and plays immediately on ArrowDown, without a click or reopening playback', async ({ page }) => {
-  test.setTimeout(240_000)
+test('the next Short preloads while paused and plays immediately on ArrowDown, without a click or reopening playback', async ({ page }) => {
+  await setupShortsRoutes(page)
+  // Use Shaka and native buffering on both slides, with the same generated media.
+  await page.unroute('**/src/player/shaka.ts*')
+  await installKeptPlayback(page)
   await trackOpenPlayback(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/shorts?play=1')

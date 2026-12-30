@@ -3,8 +3,9 @@ import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
 import { BUILD, startBuildServer } from './built-server'
+import { installKeptPlayback } from './kept-playback'
 import { holdAnswers, releaseAnswer } from './mock-channel'
-import { installEngineHook } from './mock-engine'
+import { ensureEngineRoute, installEngineHook } from './mock-engine'
 import { expect, test } from './test'
 
 /* What a first visit on a slow line waits for (APP-2310). These run on the built app (`npm run build` first), since only
@@ -40,6 +41,35 @@ test('a returning visitor\'s early request for the video goes to YouTube at once
 })
 
 const lazyCode = async (page: Page) => JSON.parse(await page.locator('#lazy-code').textContent({ timeout: 10_000 }) ?? '[]') as string[]
+
+const videoId = 'aqz-KE-bpKQ'
+const title = 'The early title'
+const curl = /\/libcurl-[\w-]+\.wasm$/
+
+// Only the running egress worker asks for libcurl on its first request. Generated media must wait for it too.
+const playAfterWorkerStarts = async (page: Page) => {
+  await ensureEngineRoute(page, { includeBuilt: true })
+  // The direct answer lets the real title parser run before the worker arrives.
+  await page.route('https://www.youtube.com/youtubei/v1/next?*', (route) => {
+    const request = route.request()
+    if (request.method() !== 'POST' || request.postDataJSON()?.videoId !== videoId) return route.fallback()
+    const primary = { videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] } } }
+    return route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: {
+        contents: { twoColumnWatchNextResults: { results: { results: { contents: [primary] } } } },
+        currentVideoEndpoint: { watchEndpoint: { videoId } },
+      },
+    })
+  })
+  await installKeptPlayback(page)
+  await holdAnswers(page, ['openPlayback'])
+  page.context().on('response', async response => {
+    const url = new URL(response.url())
+    if (url.origin !== origin || !curl.test(url.pathname) || !response.ok() || response.request().serviceWorker()) return
+    if (!await response.finished()) await releaseAnswer(page, 'openPlayback')
+  })
+}
 
 // what the page asked of its own site, with what `held` matches kept back until `arrive`
 const watchSite = async (page: Page, held?: string | RegExp) => {
@@ -82,23 +112,8 @@ const expectAllAhead = async (page: Page, asked: Set<string>) => {
 
 test('a video shows its title before any of the media code is there, and nothing is fetched ahead until it plays', async ({ page }) => {
   test.setTimeout(240_000)
+  await playAfterWorkerStarts(page)
   const { asked, arrive } = await watchSite(page, `${origin}/assets/{egress.worker-*.js,libcurl-*.wasm}`)
-  // The fallback for a failed title request needs the worker we just held back.
-  // Answer only the direct metadata request so the parser and playback still run.
-  const videoId = 'aqz-KE-bpKQ'
-  const title = 'The early title'
-  await page.route('https://www.youtube.com/youtubei/v1/next?*', (route) => {
-    const request = route.request()
-    if (request.method() !== 'POST' || request.postDataJSON()?.videoId !== videoId) return route.fallback()
-    const primary = { videoPrimaryInfoRenderer: { title: { runs: [{ text: title }] } } }
-    return route.fulfill({
-      headers: { 'access-control-allow-origin': '*' },
-      json: {
-        contents: { twoColumnWatchNextResults: { results: { results: { contents: [primary] } } } },
-        currentVideoEndpoint: { watchEndpoint: { videoId } },
-      },
-    })
-  })
   await page.goto(`${origin}/watch?v=${videoId}`)
   await expect(page.locator('main h1')).toHaveText(title, { timeout: 30_000 })
   await expectNothingAhead(page, asked)
@@ -114,6 +129,7 @@ test('a video shows its title before any of the media code is there, and nothing
 
 test('a video plays by itself once the line is back, where it went before the code of the tunnel had come', async ({ page }) => {
   test.setTimeout(240_000)
+  await playAfterWorkerStarts(page)
   let gone = true
   const lost = new Set<string>()
   await page.route(({ href }) => href === `${origin}/` || href.startsWith(`${origin}/assets/egress.worker-`), (route) => {
@@ -121,13 +137,15 @@ test('a video plays by itself once the line is back, where it went before the co
     lost.add(new URL(route.request().url()).pathname)
     return route.abort('internetdisconnected')
   })
-  await page.goto(`${origin}/watch?v=aqz-KE-bpKQ`)
+  await page.goto(`${origin}/watch?v=${videoId}`)
+  const start = await page.evaluate(() => performance.timeOrigin)
   await expect.poll(() => lost.size, { timeout: 30_000, message: 'its own address was not asked, or the code of the tunnel' }).toBe(2)
   await page.waitForTimeout(5_000)
+  await expect(page.locator('[data-player-root] video')).toHaveJSProperty('currentTime', 0)
   gone = false
-  // A failed direct request can get the real title through the worker once the line is back.
-  await expect(page.locator('main h1')).toContainText('Big Buck Bunny', { timeout: 90_000 })
+  await expect(page.locator('main h1')).toHaveText(title, { timeout: 30_000 })
   await expect.poll(() => page.locator('[data-player-root] video').evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(1)
+  expect(await page.evaluate(() => performance.timeOrigin), 'the page reloaded').toBe(start)
 })
 
 test('a page has its data once the line is back, where it went before the code that asks for them had come (APP-2464)', async ({ page }) => {
@@ -166,15 +184,19 @@ for (const [what, held] of [['answer', () => SEARCH_ANSWER], ['code', searchCode
 
 test('over a slow line a search has only what a video starts with fetched ahead, and the rest once one plays', async ({ page }) => {
   test.setTimeout(240_000)
+  await playAfterWorkerStarts(page)
+  await installEngineHook(page, result => ({
+    call: ({ method, args, next }) => method === 'search' ? { results: [result], refinements: [] } : next(...args),
+  }), { id: videoId, kind: 'video', title, badges: [] })
   // as if the app's own code had taken 3 s to come
   await page.addInitScript(() => {
-    const { now } = performance
-    performance.now = () => now.call(performance) + 3_000
+    const now = performance.now.bind(performance)
+    performance.now = () => now() + 3_000
   })
   const { asked } = await watchSite(page)
   await page.goto(`${origin}/results?search_query=blender`, { waitUntil: 'commit' })
   await expect(page.locator('article.result').first()).toBeVisible({ timeout: 90_000 })
-  const tunnel = () => [...asked].some(path => /\/libcurl-.*\.wasm$/.test(path))
+  const tunnel = () => [...asked].some(path => curl.test(path))
   expect(tunnel()).toBe(false)
   const { watch } = JSON.parse(await page.locator('#route-preload').textContent() ?? '{}') as { watch: string[] }
   await expect.poll(() => watch.filter(path => !asked.has(path)), { timeout: 20_000 }).toEqual([])
