@@ -185,7 +185,8 @@ const DialogWindow = ({ title, onClose, onEscape = onClose, children, wide = fal
       doc.removeEventListener('keydown', onKeyDown)
       doc.body.style.overflow = previousOverflow
       if (previous?.hasAttribute(KB_CARD_ATTR)) restoreFocusToCardStop(previous)
-      else previous?.focus()
+      // A different Short may already be in view when its predecessor closes a dialog.
+      else previous?.focus({ preventScroll: true })
     }
   }, [])
 

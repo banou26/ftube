@@ -72,6 +72,88 @@ test('a sign-in request on the first media response stops the player and waits f
 })
 
 for (const short of [false, true]) {
+  test(`a signed-out viewer can play just the selected ${short ? 'Short' : 'video'} with YouTube and return to Retry`, async ({ page, context }) => {
+    await page.setViewportSize({ width: 390, height: 740 })
+    const requests: URL[] = []
+    await context.route('https://www.youtube-nocookie.com/**', route => {
+      requests.push(new URL(route.request().url()))
+      return route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' })
+    })
+    if (short) await setupShortsRoutes(page)
+    else {
+      await hideFknNotice(page)
+      await installMockPlayback(page, { waitsForEngine: true })
+    }
+    const id = short ? 'shortvid001' : 'dockvid0001'
+    const prompt = PLAYBACK_REFUSED + JSON.stringify({ status: 'LOGIN_REQUIRED', title: 'Sign in to watch', signIn: true, manualRetry: true, final: false })
+    await installEngineHook(page, message => ({
+      call: ({ method, args, next }) => {
+        if (method === 'openPlayback') throw new Error(message)
+        return next(...args)
+      },
+    }), prompt)
+    await page.goto(short ? '/shorts?play=1' : '/watch?v=' + id + '&t=37')
+    const player = page.locator(short ? '[data-short-id="shortvid001"]' : '[data-player-root]')
+    const choice = player.getByRole('button', { name: 'Play with YouTube' })
+    await expect(player.getByRole('button', { name: 'Retry', exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(choice).toBeVisible()
+    expect(requests).toHaveLength(0)
+    await choice.press('Space')
+    const dialog = page.getByRole('dialog', { name: 'YouTube player' })
+    const frame = dialog.locator('iframe')
+    await expect(frame.contentFrame().getByRole('button', { name: 'Play' })).toBeVisible()
+    expect(context.pages()).toHaveLength(1)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]!.pathname).toBe('/embed/' + id)
+    expect(Object.fromEntries(requests[0]!.searchParams)).toEqual({ autoplay: '1', playsinline: '1', ...(!short && { start: '37' }) })
+    await expect(frame).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin')
+    await expect(frame).toHaveJSProperty('allowFullscreen', true)
+    const close = dialog.getByRole('button', { name: 'Close' })
+    await expect(close).toBeFocused()
+    if (short) await close.press('ArrowDown')
+    for (const size of [{ width: 320, height: 568 }, { width: 640, height: 360 }, { width: 1280, height: 800 }]) {
+      await page.setViewportSize(size)
+      await expect(frame).toBeInViewport({ ratio: 0.99 })
+      const box = (await frame.boundingBox())!
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(200)
+      expect((await close.boundingBox())!.y).toBeLessThan(box.y)
+    }
+    await close.press('Escape')
+    await expect(frame).toHaveCount(0)
+    await expect(choice).toBeFocused()
+    await expect(player.getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+    await choice.click()
+    await expect(frame).toBeVisible()
+    await close.click()
+    await expect(page.locator('iframe[src*="youtube-nocookie.com"]')).toHaveCount(0)
+    await expect(choice).toBeFocused()
+    // A saved account can be restored after the first signed-out response.
+    await choice.click()
+    await expect(frame).toBeVisible()
+    const account = (signedIn: boolean) => page.evaluate(async ({ path, signedIn }) => {
+      const { noteAccount } = await import(path) as typeof import('../../src/engine/signed-in')
+      noteAccount(signedIn)
+    }, { path: '/src/engine/signed-in.ts', signedIn })
+    await account(true)
+    await expect(choice).toHaveCount(0)
+    await expect(frame).toHaveCount(0)
+    await account(false)
+    await expect(choice).toBeVisible()
+    await expect(frame).toHaveCount(0)
+
+    if (short) {
+      await choice.click()
+      await expect(frame).toBeVisible()
+      const next = page.locator('[data-short-id="shortvid002"]')
+      await next.evaluate(slide => slide.scrollIntoView({ behavior: 'instant' }))
+      await expect(frame).toHaveCount(0)
+      const nextChoice = next.getByRole('button', { name: 'Play with YouTube' })
+      await expect(nextChoice).toBeInViewport({ ratio: 1 })
+      await nextChoice.click()
+      await expect(frame).toHaveAttribute('src', /\/embed\/shortvid002\?/)
+    }
+  })
+
   test(`a repeated sign-in requirement offers recovery on the same ${short ? 'Short' : 'video'} after automatic retries`, async ({ page, context }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     if (short) await setupShortsRoutes(page)
@@ -102,6 +184,7 @@ for (const short of [false, true]) {
     const notice = player.locator(short ? '.status' : '[data-refusal]')
     const signIn = notice.getByRole('button', { name: 'Sign in', exact: true })
     const retry = notice.getByRole('button', { name: 'Retry', exact: true })
+    const playHere = notice.getByRole('button', { name: 'Play with YouTube' })
     const original = notice.getByRole('link', { name: 'Watch on YouTube' })
     await expect(page.locator('html')).toHaveAttribute('data-opens', String(attempts), { timeout: 30_000 })
     await expect(notice).toHaveAttribute('data-playability-status', 'LOGIN_REQUIRED')
@@ -118,7 +201,7 @@ for (const short of [false, true]) {
         return link.bottom <= el.querySelector('.byline')!.getBoundingClientRect().top
       })).toBe(true)
     }
-    for (const action of [signIn, retry, original]) {
+    for (const action of [signIn, retry, original, playHere]) {
       expect(await action.evaluate(el => {
         const box = el.getBoundingClientRect()
         return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))

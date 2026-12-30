@@ -169,6 +169,7 @@ describe('check-npm-package', () => {
     expect(repoManifest.homepage).toBe('https://ftube.fkn.app')
     expect(repoManifest.fkn.url).toBe('https://ftube.fkn.app/')
     expect(repoManifest.fkn.network).toContain('*.youtube.com')
+    expect(repoManifest.fkn.network).toContain('www.youtube-nocookie.com')
     expect(repoManifest.fkn.network).not.toContain('www.youtube.com')
     // by this an app that shows the player finds the newest FTube that still speaks it
     expect(repoManifest.fkn.protocols).toEqual([FTUBE_EMBED_PROTOCOL])

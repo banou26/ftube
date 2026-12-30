@@ -32,6 +32,7 @@ import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-ea
 import { isTypingTarget } from './controls'
 import { getFullscreenElement, isVideoFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { GetExtension } from './get-extension'
+import { YouTubePlayerButton } from './youtube-player-button'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
 import { NoConnection, useLineGone } from './no-connection'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
@@ -187,9 +188,15 @@ const playerStyle = css`
     padding: 0.6rem;
   }
 
-  .status.login > :is(span, a) { grid-column: 1 / -1; }
+  .status.login > :is(span, a, .youtube-player) { grid-column: 1 / -1; }
   .status.login .retry { padding-inline: 1rem; }
-  .status.login button:first-of-type { justify-self: end; }
+  .status.login :is(.youtube-player, a) { gap: 0.6rem; }
+  .status.login .youtube-player ~ .retry {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.16);
+  }
+  .status.login .youtube-player ~ .retry:hover { background: rgba(255, 255, 255, 0.25); }
+  .status.login button:not(.youtube-player) { justify-self: end; }
   .status.login button:last-of-type { justify-self: start; }
 
   .paused-glyph {
@@ -1276,6 +1283,9 @@ const ShortsPlayer = (
         ? (
           <div className={login ? 'status login' : 'status'} role='status' data-playability-status={refusal?.status}>
             <span>{visibleStatus}</span>
+            {login && !inDocumentPip
+              ? <YouTubePlayerButton className='retry youtube-player' videoId={videoId} startAt={videoEl?.currentTime || initialTime} short onOpenChange={onMenuOpenChange} />
+              : undefined}
             {visibleStatus === ENDS_EARLY ? <Elsewhere link={() => linkHere(videoId, true)} className='retry' /> : undefined}
             {refusal?.manualRetry && refusal.signIn
               ? (
@@ -1315,7 +1325,7 @@ const ShortsPlayer = (
                   rel='noopener noreferrer'
                   onClick={(event: TargetedMouseEvent<HTMLAnchorElement>) => event.stopPropagation()}
                 >
-                  Watch on YouTube
+                  Watch on YouTube {login && <span aria-hidden='true'>↗</span>}
                 </a>
               )
               : undefined}

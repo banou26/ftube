@@ -135,6 +135,17 @@ test('in a browser where none can start the first Short says so and stays, and p
   await expect(slide.locator('.status')).toHaveCount(0)
 })
 
+test('a private Short never offers the YouTube player', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await refuseFirstShort(page, PLAYBACK_REFUSED + JSON.stringify({
+    status: 'LOGIN_REQUIRED', title: 'Private video', signIn: true, final: true,
+  }))
+  await page.goto('/shorts/shortvid001')
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  await expect(slide.locator('.status')).toHaveText('Private video', { timeout: 20_000 })
+  await expect(slide.getByRole('button', { name: 'Play with YouTube' })).toHaveCount(0)
+})
+
 test('a Short that is gone has no buttons, and one that only does not play here has them', async ({ page }) => {
   await setupShortsRoutes(page)
   await refuseFirstShort(page, REFUSAL)

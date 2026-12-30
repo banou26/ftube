@@ -145,6 +145,42 @@ for (const required of [true, false]) {
   })
 }
 
+test('a blocked YouTube frame leaves the viewer on the video with the original actions', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.route('**/watch?*', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': "frame-src 'self' https://fkn.app" } })
+  })
+  await openRefused(page, { status: 'LOGIN_REQUIRED', title: 'Sign in to watch', signIn: true, manualRetry: true, final: false })
+  const notice = refusal(page)
+  await notice.getByRole('button', { name: 'Play with YouTube' }).click({ timeout: 20_000 })
+  await expect(page.getByText('YouTube player was blocked.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'YouTube player' })).toHaveCount(0)
+  await expect(notice.getByRole('button', { name: 'Retry' })).toBeVisible()
+  await expect(notice.getByRole('link', { name: 'Watch on YouTube' })).toBeVisible()
+  expect(await openPlaybackCalls(page)).toBe(1)
+})
+
+test('a viewer with a YouTube account keeps the sign-in prompt without switching players', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page, { waitsForEngine: true })
+  await refuseOpenPlayback(page, PLAYBACK_REFUSED + JSON.stringify({
+    status: 'LOGIN_REQUIRED', title: 'Sign in again', signIn: true, manualRetry: true, final: false,
+  }))
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => {
+      if (method === 'session') return { signedIn: true, name: 'Viewer', accounts: [] }
+      if (method === 'unseenNotificationCount') return 0
+      if (method === 'subscriptions') return { items: [] }
+      return next(...args)
+    },
+  }))
+  await page.goto('/watch?v=dockvid0001')
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible({ timeout: 20_000 })
+  await expect(refusal(page).getByRole('button', { name: 'Sign in' })).toBeVisible()
+  await expect(refusal(page).getByRole('button', { name: 'Play with YouTube' })).toHaveCount(0)
+})
+
 test('a browser that keeps FKN\'s page away reads at once that no video can start, and plays on Retry once it lets it through', async ({ page }) => {
   await installMockPlayback(page, { waitsForEngine: true })
   const letThrough = await keepFknAway(page)
@@ -445,6 +481,7 @@ for (const { name, title, description, largeSignIn, size } of [
     const button = panel.getByRole('button', { name: 'Sign in' })
     await expect(button).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Retry' })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Play with YouTube' })).toHaveCount(0)
     await expect(panel.getByRole('link', { name: 'Watch on YouTube' })).toHaveCount(0)
     await expect(button).toHaveCSS('height', size.height)
     await expect(button).toHaveCSS('font-size', size.fontSize)

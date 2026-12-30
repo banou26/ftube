@@ -535,6 +535,16 @@ test('chromeless Stub contract hides every UI element, honors early JS API comma
   })
 })
 
+test('a sign-in prompt in an embedded FTube video never offers another player', async ({ page }) => {
+  await installOfflineEmbedEnv(page)
+  await answerRefused(page, { status: 'LOGIN_REQUIRED', title: 'Sign in to watch', manualRetry: true, signIn: true, final: false })
+  await mountHostWithIframe(page, '/embed/dockvid0001?autoplay=1&mute=1')
+  const embed = page.frameLocator('#player')
+  await expect(embed.locator('[data-refusal]')).toBeVisible({ timeout: 20_000 })
+  await expect(embed.getByRole('button', { name: 'Play with YouTube' })).toHaveCount(0)
+  await expect(embed.locator('iframe[src*="youtube-nocookie.com"]')).toHaveCount(0)
+})
+
 test('a refused trailer reports each failed open once and sends one terminal error to its host', async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin
   const refusal = PLAYBACK_REFUSED + JSON.stringify({ title: 'Trailer requires sign-in', signIn: true, final: false })

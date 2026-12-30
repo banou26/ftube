@@ -222,7 +222,10 @@ export const PrivacyPage = () => {
           <div>
             <dt>What does a video play or preview send?</dt>
             <dd>
-              When a video or preview starts, FTube sends YouTube's playback start report and your YouTube visitor ID (used for Home recommendations), except while you are signed out and your watch history is paused. Without the FKN extension, YouTube pages, signed-in requests, and video go through FKN rather than your IP address; thumbnails, captions, unauthenticated API calls, and optional external services (dislike counts, SponsorBlock, and DeArrow) load directly from your browser.{' '}
+              When FTube's player starts a video or preview, it sends YouTube a playback start report and your YouTube visitor ID for Home recommendations, except while you are signed out and your watch history is paused.
+              Without the FKN extension, YouTube pages, videos and signed-in requests normally go through FKN.
+              Your browser makes unauthenticated API calls and loads thumbnails, captions and optional services (dislike counts, SponsorBlock and DeArrow) directly.
+              If you choose Play with YouTube, your browser loads that video directly from YouTube.{' '}
               <a className='link' href='#preview-reporting'>Preview reporting details</a>{' · '}
               <a className='link' href='#requests'>Where requests go</a>{' · '}
               <a className='link' href='#direct-servers'>Direct servers</a>
@@ -302,7 +305,7 @@ export const PrivacyPage = () => {
       <section className='section' id='requests'>
         <h2 className='section-title'>Where requests go</h2>
         <p>
-          Without the FKN browser extension, FTube reaches YouTube's pages and video through FKN, the platform it runs
+          Without the FKN browser extension, FTube normally reaches YouTube's pages and video through FKN, the platform it runs
           on, so YouTube sees FKN's address there rather than yours. Your browser makes some requests itself instead, to
           the servers listed further down: YouTube's API while FTube is not signed in to YouTube, captions, and titles and
           descriptions in your browser's language when it is not English, without your youtube.com cookies; thumbnails and
@@ -324,9 +327,15 @@ export const PrivacyPage = () => {
             their answers do not go through the relay's cache.
           </li>
           <li>
-            Video, and the checks YouTube runs before playing it, go over WebVPN: your browser encrypts the connection to
+            In FTube's player, video and the checks YouTube runs before playback go over WebVPN. Your browser encrypts the connection to
             YouTube's servers end to end, so the WebVPN relay carrying it cannot read it. The relay sees which server and
             port it reaches and how much data passes.
+          </li>
+          <li>
+            If you choose Play with YouTube, your browser connects directly to YouTube for that video or Short.
+            YouTube sees your IP address and the video ID even if you paused watch history in FTube. YouTube says it
+            does not use views in its embedded player's privacy-enhanced mode to personalize recommendations or ads.
+            FTube does not sync your progress from that player.
           </li>
           <li id='shared-sign-in'>
             When the FKN extension is installed and your browser is already signed in to youtube.com, signing in asks once
@@ -349,7 +358,7 @@ export const PrivacyPage = () => {
           To import your watch history, the extension reads it directly from YouTube using this browser's own sign-in.
         </p>
         <p id='preview-reporting'>
-          When a video or a preview starts, FTube tells YouTube it started playing, with the report youtube.com sends at
+          When FTube's player starts a video or preview, it tells YouTube it started playing, with the report youtube.com sends at
           that point and your YouTube visitor ID. For Shorts, the report waits until the Short plays on screen.
           Loading the next Short in advance sends no start report. YouTube uses these reports for Home recommendations.
           While you are signed out and your watch history is paused, FTube sends none.

@@ -35,6 +35,7 @@ AI wrote most of the code. I decide what it does.
 
 ## Watch and discuss
 
+- If FTube asks you to sign in before a public video or Short starts, **Play with YouTube** opens YouTube’s privacy-enhanced player inside FTube. Your browser connects directly to YouTube for that video. YouTube decides whether it can play signed out. Close the player to return to the same item and retry in FTube.
 - In **Subtitles**, choose **Second language** to read two languages together. On a Short, open **More > Captions**. You can also save the pair in **Settings > Subtitles**. If a video lacks captions in the second language, FTube asks YouTube for a translation.
 - Pick **Quality** on the player bar. Fullscreen suggestions offer numbered topics from the video's related filters. When those are missing, choose a public topic such as Technology or Music. Changing the topic leaves the current video playing.
 - **Watch later** saves the current video. To clear reminders automatically, turn on **Remove fully watched videos from Watch later** in **Playback and performance**. Automatic removal starts off.

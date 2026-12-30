@@ -28,6 +28,7 @@
     ],
     "network": [
       "*.youtube.com",
+      "www.youtube-nocookie.com",
       "*.googlevideo.com",
       "*.ytimg.com",
       "*.ggpht.com",

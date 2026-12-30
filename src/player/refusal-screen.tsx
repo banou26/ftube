@@ -66,15 +66,20 @@ const style = css`
 
   .refusal-ways {
     display: flex;
+    align-items: center;
     flex-wrap: wrap;
     gap: 0 0.8rem;
   }
 
+  .youtube-player, .refusal-ways.login a { gap: 0.6rem; }
+
+  .youtube-player ~ .refusal-action,
   .refusal-action.secondary {
     background: rgba(255, 255, 255, 0.1);
     color: #ffffff;
   }
 
+  .youtube-player ~ .refusal-action:hover,
   .refusal-action.secondary:hover {
     background: rgba(255, 255, 255, 0.2);
   }
@@ -218,13 +223,14 @@ const style = css`
  * what it takes to watch it, a 360° video and one refused where FKN's server is lead to youtube.com, the last also to the
  * `extension` (./get-extension.tsx). A player on another site offers neither that nor Sign in, and so has no `onSignIn`.
  */
-export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, onRetry, extension }: {
+export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, onRetry, extension, youtubePlayer }: {
   refusal: PlaybackRefusal
   videoId: string
   offer?: string | null
   onSignIn?: () => void
   onRetry?: () => void
   extension?: ComponentChildren
+  youtubePlayer?: ComponentChildren
 }) => {
   if (isComing(refusal)) {
     return (
@@ -272,6 +278,7 @@ export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, onRetry, exte
       <p className='refusal-title'>{refusal.title}</p>
       {description}
       <div className={login ? 'refusal-ways login' : 'refusal-ways'}>
+        {login ? youtubePlayer : undefined}
         {(refusal.signIn || login) && onSignIn
           ? <button type='button' className={refusal.largeSignIn ? 'refusal-action large' : 'refusal-action'} title='Sign in' onClick={onSignIn}>Sign in</button>
           : undefined}
@@ -279,7 +286,11 @@ export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, onRetry, exte
           ? <button type='button' className='refusal-action secondary' onClick={onRetry}>Retry</button>
           : undefined}
         {login && onSignIn
-          ? <a className='refusal-action secondary' href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>Watch on YouTube</a>
+          ? (
+            <a className='refusal-action secondary' href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target='_blank' rel='noopener noreferrer'>
+              Watch on YouTube <span aria-hidden='true'>↗</span>
+            </a>
+          )
           : undefined}
       </div>
     </div>

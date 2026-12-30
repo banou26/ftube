@@ -91,6 +91,7 @@ import { NoConnection, useLineGone } from './no-connection'
 import { subscribeVideoPip } from './pip'
 import { useFrame } from './player-frame'
 import { RefusalScreen } from './refusal-screen'
+import { YouTubePlayerButton } from './youtube-player-button'
 import { MAX_RATE, stepRate } from './rates'
 import { PlayerMenu } from './player-menu'
 import { StatsForNerds } from './stats-for-nerds'
@@ -2446,6 +2447,9 @@ const VideoPlayer = (
             offer={offer}
             onSignIn={isEmbed ? undefined : signIn}
             onRetry={isEmbed ? undefined : retryPlayback}
+            youtubePlayer={!isEmbed && !docked && !inDocumentPip
+              ? <YouTubePlayerButton className='refusal-action youtube-player' videoId={videoId} startAt={video?.currentTime || resumeAt.current} short={isShort} />
+              : undefined}
             extension={isEmbed ? undefined : <GetExtension className='refusal-action secondary' onInstalled={() => setAttempt((value) => value + 1)} />}
           />
         )

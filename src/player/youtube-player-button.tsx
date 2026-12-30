@@ -1,0 +1,102 @@
+import type { TargetedMouseEvent } from 'preact'
+
+import { css } from '@emotion/react'
+import { Play } from 'lucide-react'
+import { useSyncExternalStore } from 'preact/compat'
+import { useLayoutEffect, useState } from 'preact/hooks'
+
+import { Dialog } from '../components/ui/dialog'
+import { showToast } from '../components/ui/toast'
+import { readSignedIn, subscribeSignedIn, usesAccount } from '../engine/signed-in'
+
+const PLAYER_ORIGIN = 'https://www.youtube-nocookie.com'
+
+const frameStyle = css`
+  display: block;
+  width: 100%;
+  min-width: 200px;
+  min-height: 200px;
+  max-height: calc(100dvh - 14rem - var(--fkn-inset-top, 0px));
+  aspect-ratio: 16 / 9;
+  margin-inline: auto;
+  border: 0;
+  background: #000;
+
+  &.short {
+    max-width: max(200px, calc((100dvh - 14rem - var(--fkn-inset-top, 0px)) * 9 / 16));
+    aspect-ratio: 9 / 16;
+  }
+`
+
+type Props = {
+  videoId: string
+  startAt?: number
+  short?: boolean
+  className: string
+  onOpenChange?: (open: boolean) => void
+}
+
+const hasAccount = () => readSignedIn() || usesAccount()
+
+/** A direct connection is the viewer's choice for one item. Restoring an account also ends that choice. */
+export const YouTubePlayerButton = (props: Props) => {
+  const signedIn = useSyncExternalStore(subscribeSignedIn, hasAccount)
+  return signedIn || !/^[\w-]{11}$/.test(props.videoId) ? null : <PlayerChoice key={props.videoId} {...props} />
+}
+
+const PlayerChoice = ({ videoId, startAt, short, className, onOpenChange }: Props) => {
+  const [src, setSrc] = useState<string>()
+  useLayoutEffect(() => {
+    if (!src) return
+    onOpenChange?.(true)
+    // A declined frame host can fire load on an empty iframe.
+    const blocked = (event: SecurityPolicyViolationEvent) => {
+      if (event.disposition !== 'enforce' || event.effectiveDirective !== 'frame-src') return
+      if (event.blockedURI !== PLAYER_ORIGIN && !event.blockedURI.startsWith(PLAYER_ORIGIN + '/')) return
+      setSrc(undefined)
+      showToast('YouTube player was blocked.')
+    }
+    document.addEventListener('securitypolicyviolation', blocked)
+    return () => {
+      document.removeEventListener('securitypolicyviolation', blocked)
+      onOpenChange?.(false)
+    }
+  }, [src, onOpenChange])
+
+  return (
+    <>
+      <button
+        type='button'
+        className={className}
+        aria-haspopup='dialog'
+        title='Play here using a direct connection to YouTube'
+        onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
+          event.stopPropagation()
+          event.currentTarget.focus({ preventScroll: true })
+          const url = new URL(`/embed/${videoId}`, PLAYER_ORIGIN)
+          url.searchParams.set('autoplay', '1')
+          url.searchParams.set('playsinline', '1')
+          if (startAt && Number.isFinite(startAt) && startAt >= 1) url.searchParams.set('start', String(Math.floor(startAt)))
+          setSrc(url.href)
+        }}
+      >
+        <Play size={15} fill='currentColor' aria-hidden='true' />
+        Play with YouTube
+      </button>
+      {src ? (
+        <Dialog title='YouTube player' wide={!short} onClose={() => setSrc(undefined)}>
+          <iframe
+            css={frameStyle}
+            className={short ? 'short' : undefined}
+            title='YouTube video player'
+            src={src}
+            tabIndex={0}
+            referrerPolicy='strict-origin-when-cross-origin'
+            allow='autoplay; encrypted-media; picture-in-picture; fullscreen'
+            allowFullScreen
+          />
+        </Dialog>
+      ) : undefined}
+    </>
+  )
+}

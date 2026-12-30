@@ -32,7 +32,6 @@ const SHARE_TARGETS = ['src/components/share-dialog.tsx']
 const NOT_FETCHED_FROM_THE_PAGE: Record<string, string[]> = {
   'returnyoutubedislike.com': ['src/routes/settings/watching.tsx'],
   'studio.youtube.com': ['src/routes/channel.tsx'],
-  'www.google.com': ['src/frame/innertube.ts'],
   'yt-client.local': ['src/graphql.ts'],
   'messages.google.com': SHARE_TARGETS,
   'wa.me': SHARE_TARGETS,
@@ -108,6 +107,11 @@ describe('the hosts the privacy page lists', () => {
   it('name the captions the browser reads from www.youtube.com itself', () => {
     expect(laneOf('https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&fmt=json3', 'GET', false)).toBe('direct')
     expect(DIRECT_HOSTS.find(({ domain }) => domain === 'www.youtube.com')?.what).toMatch(/\bcaptions\b/)
+  })
+
+  it('name the hosts reached by the embedded player when a viewer chooses Play with YouTube', () => {
+    const playerHosts = DIRECT_HOSTS.filter(({ what }) => what.includes('Play with YouTube')).map(({ domain }) => domain)
+    expect(playerHosts).toEqual(expect.arrayContaining(['www.youtube-nocookie.com', 'googlevideo.com', 'jnn-pa.googleapis.com', 'www.google.com', 'gstatic.com']))
   })
 
   it('name the photos of the people a video mentions', () => {
