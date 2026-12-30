@@ -1161,21 +1161,31 @@ export const startShakaPlayback = async ({
       }, 1_000)
     }
 
-    const play = async () => {
-      if (destroyed) return
-      const start = () => video.play().then(() => undefined, (error: Error) => error.name)
-      let failure = await start()
-      if (!failure || failure === 'AbortError' || destroyed || signal.aborted) return
-      // the mute is the browser's choice, not the viewer's, so it is never written back to settings
-      const mutes = !video.muted
-      if (mutes) {
-        video.muted = true
-        onAutoplayMuted?.()
-        failure = await start()
+    // A preloaded Short can leave the screen and return within the same playback session.
+    const play = async (activation?: AbortSignal) => {
+      if (destroyed || failed || signal.aborted || activation?.aborted) return
+      for (const mutedAttempt of [false, true]) {
+        try {
+          await video.play()
+          return
+        } catch (error) {
+          const name = (error as { name?: string } | null)?.name
+          if (destroyed || failed || signal.aborted || activation?.aborted || name === 'AbortError') return
+          // Only a browser autoplay restriction can be resolved by trying again without sound.
+          if (name === 'NotAllowedError' && !mutedAttempt && !video.muted) {
+            video.muted = true
+            onAutoplayMuted?.()
+            continue
+          }
+          if (mutedAttempt) video.muted = false
+          if (name === 'NotAllowedError') onAutoplayRefused?.()
+          else {
+            failed = true
+            onError(error)
+          }
+          return
+        }
       }
-      if (failure !== 'NotAllowedError' || destroyed || signal.aborted) return
-      if (mutes) video.muted = false
-      onAutoplayRefused?.()
     }
     const waitForVodPlayStart = async (playAttempt: Promise<void>) => {
       if (signal.aborted) throw signal.reason

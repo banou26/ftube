@@ -634,12 +634,13 @@ const ShortsPlayer = (
     let failing = false
     const fail = async (error: unknown) => {
       if (abort.signal.aborted || failing) return
+      // The same load can report a player error and then reject during teardown.
+      failing = true
       const refused = playbackRefusal(error)
       if (refused?.final || refused?.manualRetry) {
         setRefusal(refused)
         return
       }
-      failing = true
       const tryAgain = (wait: number) => { retryTimer = setTimeout(() => setAttempt((value) => value + 1), wait) }
       if (isStreamRefusal(error)) {
         // one refused before it played was not cut off
@@ -707,7 +708,7 @@ const ShortsPlayer = (
           if (!abort.signal.aborted && activeRef.current) setAutoMuted(true)
         },
       })
-      if (abort.signal.aborted) return
+      if (abort.signal.aborted || failing) return
       controllerRef.current = controller
       setCaptionTracks(controller.captionTracks)
       setTranslationLanguages(controller.translationLanguages)
@@ -752,7 +753,7 @@ const ShortsPlayer = (
     }
   }, [videoId, shouldLoad, attempt])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const video = videoRef.current
     const controller = controllerRef.current
     if (!video || !controller || !ready) return
@@ -767,7 +768,7 @@ const ShortsPlayer = (
       controller.player.configure({ streaming: { bufferingGoal: PRELOAD_BUFFER_GOAL } })
       return
     }
-    let cancelled = false
+    const activation = new AbortController()
     const settings = getSettings()
     const effectiveRate = getEffectivePlaybackRate(settings)
     video.volume = settings.volume
@@ -797,13 +798,14 @@ const ShortsPlayer = (
       video.pause()
       setPaused(true)
     } else {
-      void controller.play().finally(() => {
-        if (cancelled) video.pause()
-        else setPaused(video.paused)
+      void controller.play(activation.signal).finally(() => {
+        // Returning to a preloaded Short can start a newer play on this same element.
+        if (!activation.signal.aborted) setPaused(video.paused)
+        else if (!activeRef.current) video.pause()
       })
     }
     return () => {
-      cancelled = true
+      activation.abort()
     }
   }, [active, ready])
 
@@ -1025,10 +1027,10 @@ const ShortsPlayer = (
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current
-    if (!video || !activeRef.current) return
+    if (!video || !activeRef.current || status || refusal) return
     if (video.paused) void video.play().catch(() => {})
     else video.pause()
-  }, [])
+  }, [status, refusal])
 
   const toggleMute = useCallback(() => {
     const video = videoRef.current
@@ -1312,7 +1314,7 @@ const ShortsPlayer = (
           </div>
         )
         : undefined}
-      {active && ready && paused
+      {active && ready && paused && !visibleStatus
         ? (
           <div className='paused-glyph'>
             <span className='badge'>

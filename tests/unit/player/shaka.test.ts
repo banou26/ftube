@@ -1328,6 +1328,60 @@ describe('unmuted autoplay fallback in Shaka', () => {
     vi.unstubAllGlobals()
   })
 
+  it.each([false, true])('reports an unsupported source without trying to fix it by muting (muted: %s)', async muted => {
+    const error = new DOMException('Unsupported source', 'NotSupportedError')
+    const play = vi.fn(async () => { throw error })
+    const { video, controller, onError, onAutoplayMuted, onAutoplayRefused } = await start({}, undefined, undefined, { play, muted })
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error)
+    expect(play).toHaveBeenCalledOnce()
+    expect(video.muted).toBe(muted)
+    expect(onAutoplayMuted).not.toHaveBeenCalled()
+    expect(onAutoplayRefused).not.toHaveBeenCalled()
+    await controller.destroy()
+  })
+
+  it('reports the real media error when a muted attempt fails after an autoplay denial', async () => {
+    const error = new Error('Decoder stopped')
+    const play = vi.fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'))
+      .mockRejectedValueOnce(error)
+    const { video, controller, onError, onAutoplayRefused } = await start({}, undefined, undefined, { play, autoPlay: false })
+    await controller.play()
+    expect(play).toHaveBeenCalledTimes(2)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error)
+    expect(onAutoplayRefused).not.toHaveBeenCalled()
+    expect(video.muted).toBe(false)
+    await controller.destroy()
+  })
+
+  it('ignores a play error from a player that no longer owns the video', async () => {
+    const pending = Promise.withResolvers<void>()
+    const { video, controller, onError } = await start({}, undefined, undefined, { play: () => pending.promise, autoPlay: false })
+    const opening = controller.play()
+    await controller.destroy()
+    pending.reject(new DOMException('Old source', 'NotSupportedError'))
+    await opening
+    expect(onError).not.toHaveBeenCalled()
+    expect(video.muted).toBe(false)
+  })
+
+  it.each(['NotAllowedError', 'NotSupportedError'])('ignores a late %s after a preloaded slide starts playing again', async name => {
+    const first = Promise.withResolvers<void>()
+    const play = vi.fn<() => Promise<void>>().mockReturnValueOnce(first.promise).mockResolvedValue(undefined)
+    const { video, controller, onError, onAutoplayMuted } = await start({}, undefined, undefined, { play, autoPlay: false })
+    const activation = new AbortController()
+    const pending = controller.play(activation.signal)
+    activation.abort()
+    await controller.play()
+    first.reject(new DOMException('Earlier attempt', name))
+    await pending
+    expect(play).toHaveBeenCalledTimes(2)
+    expect(video.muted).toBe(false)
+    expect(onAutoplayMuted).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    await controller.destroy()
+  })
+
   it('mutes the video, invokes onAutoplayMuted, and retries play on VOD NotAllowedError', async () => {
     let calls = 0
     const play = vi.fn(async () => {
