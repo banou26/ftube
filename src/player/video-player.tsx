@@ -501,6 +501,7 @@ const ClipLabel = ({ clip }: { clip: ClipRange }) => {
 
 export type EmbedControllerHandle = {
   player: shaka.Player
+  play: () => Promise<void>
   heights: number[]
   captionTracks: CaptionTrack[]
   selectQuality: (value: 'auto' | number) => void
@@ -1428,7 +1429,7 @@ const VideoPlayer = (
         if (latestLive.desiredPlaying === false && !video.paused) {
           video.pause()
         } else if (latestLive.desiredPlaying === true && video.paused) {
-          void video.play().catch(() => {})
+          void controller.play()
         }
         if (latestLive.quality !== undefined && latestLive.quality !== storedQuality && latestLive.quality !== qualityRef.current) {
           fallbackMaxHeightRef.current = undefined
@@ -1493,6 +1494,7 @@ const VideoPlayer = (
       captions.start(controller, wanted, latestEmbed?.isolateSettings, videoLanguage)
       latestEmbed?.onControllerReady?.({
         player: controller.player,
+        play: controller.play,
         heights: controller.heights,
         captionTracks: controller.captionTracks,
         selectQuality: (value) => applyQualityCbRef.current(value),

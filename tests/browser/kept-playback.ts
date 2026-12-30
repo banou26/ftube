@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import type { PlaybackSession } from '../../src/frame/protocol'
+import type { EngineHookOptions } from './mock-engine'
 
 import { buildVodManifest, byRange } from '../../src/frame/live-manifest'
 import { AUDIO, FILES, VIDEO } from './fixtures/kept-files'
@@ -22,7 +23,7 @@ export const SESSION: PlaybackSession = {
 }
 
 /** Answers every playback with the files of the kept video, for the real Shaka to play. Goes after `installMockPlayback`. */
-export const installKeptPlayback = (page: Page) => installEngineHook(page, ({ session, files }) => {
+export const installKeptPlayback = (page: Page, options?: EngineHookOptions) => installEngineHook(page, ({ session, files }) => {
   const bytes = (base64: string) => Uint8Array.from(atob(base64), char => char.charCodeAt(0)).buffer
   const media = { video: bytes(files.video), audio: bytes(files.audio) }
   return {
@@ -33,4 +34,4 @@ export const installKeptPlayback = (page: Page) => installEngineHook(page, ({ se
       return { track, kind, generation, formatKey: '', mimeType: `${track}/mp4`, elapsedMs: 0, data: media[track].slice(range.start, (range.end ?? Infinity) + 1) }
     },
   }
-}, { session: SESSION, files: FILES })
+}, { session: SESSION, files: FILES }, options)

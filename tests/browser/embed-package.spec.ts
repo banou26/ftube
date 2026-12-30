@@ -113,6 +113,7 @@ export const startShakaPlayback = async (options) => {
     hasDrc: () => false,
     captionTracks: [],
     translationLanguages: [],
+    play: () => video.play(),
     selectQuality: async () => {},
     selectAudio: async () => {},
     selectCaption: async () => {},

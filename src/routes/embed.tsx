@@ -620,7 +620,8 @@ export const EmbedPage = ({ pathname, search, openId = 0, packageBridge, Player,
       if (video.ended || (latestRef.current.queueState.endAt !== undefined && video.currentTime >= latestRef.current.queueState.endAt)) {
         video.currentTime = latestRef.current.queueState.startAt ?? 0
       }
-      void video.play().catch(() => {})
+      if (controllerRef.current) void controllerRef.current.play()
+      else void video.play().catch(() => {})
     }
   }, [])
 
