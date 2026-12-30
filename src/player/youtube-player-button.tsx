@@ -1,9 +1,9 @@
-import type { TargetedMouseEvent } from 'preact'
+import type { TargetedEvent, TargetedMouseEvent } from 'preact'
 
 import { css } from '@emotion/react'
 import { Play } from 'lucide-react'
 import { useSyncExternalStore } from 'preact/compat'
-import { useLayoutEffect, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
@@ -61,20 +61,22 @@ export const YouTubePlayerButton = (props: Props) => {
 
 const PlayerChoice = ({ videoId, startAt, short, className, onOpenChange }: Props) => {
   const signedIn = useSyncExternalStore(subscribeAccount, hasAccount)
-  const [player, setPlayer] = useState<{ src: string, retry?: HTMLButtonElement | null }>()
+  const [src, setSrc] = useState<string>()
+  const retry = useRef<HTMLButtonElement | null>(null)
   useLayoutEffect(() => {
-    if (!player) return
     if (signedIn) {
-      setPlayer(undefined)
-      player.retry?.focus({ preventScroll: true })
+      setSrc(undefined)
+      retry.current?.focus({ preventScroll: true })
+      retry.current = null
       return
     }
+    if (!src) return
     onOpenChange?.(true)
     // A declined frame host can fire load on an empty iframe.
     const blocked = (event: SecurityPolicyViolationEvent) => {
       if (event.disposition !== 'enforce' || event.effectiveDirective !== 'frame-src') return
       if (event.blockedURI !== PLAYER_ORIGIN && !event.blockedURI.startsWith(PLAYER_ORIGIN + '/')) return
-      setPlayer(undefined)
+      setSrc(undefined)
       showToast('YouTube player was blocked.')
     }
     document.addEventListener('securitypolicyviolation', blocked)
@@ -82,7 +84,7 @@ const PlayerChoice = ({ videoId, startAt, short, className, onOpenChange }: Prop
       document.removeEventListener('securitypolicyviolation', blocked)
       onOpenChange?.(false)
     }
-  }, [player, signedIn, onOpenChange])
+  }, [src, signedIn, onOpenChange])
 
   if (signedIn) return null
   return (
@@ -92,6 +94,12 @@ const PlayerChoice = ({ videoId, startAt, short, className, onOpenChange }: Prop
         className={className}
         aria-haspopup='dialog'
         title='Play here using a direct connection to YouTube'
+        onFocus={(event: TargetedEvent<HTMLButtonElement>) => {
+          retry.current = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[data-playback-retry]') ?? null
+        }}
+        onBlur={() => {
+          if (!src && !hasAccount()) retry.current = null
+        }}
         onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
           event.stopPropagation()
           event.currentTarget.focus({ preventScroll: true })
@@ -99,20 +107,19 @@ const PlayerChoice = ({ videoId, startAt, short, className, onOpenChange }: Prop
           url.searchParams.set('autoplay', '1')
           url.searchParams.set('playsinline', '1')
           if (startAt && Number.isFinite(startAt) && startAt >= 1) url.searchParams.set('start', String(Math.floor(startAt)))
-          const retry = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[data-playback-retry]')
-          setPlayer({ src: url.href, retry })
+          setSrc(url.href)
         }}
       >
         <Play size={15} fill='currentColor' aria-hidden='true' />
         Play with YouTube
       </button>
-      {player ? (
-        <Dialog title='YouTube player' wide={!short} withFrame onClose={() => setPlayer(undefined)}>
+      {src ? (
+        <Dialog title='YouTube player' wide={!short} withFrame onClose={() => setSrc(undefined)}>
           <iframe
             css={frameStyle}
             className={short ? 'short' : undefined}
             title='YouTube video player'
-            src={player.src}
+            src={src}
             tabIndex={0}
             referrerPolicy='strict-origin-when-cross-origin'
             allow='autoplay; encrypted-media; picture-in-picture; fullscreen'
