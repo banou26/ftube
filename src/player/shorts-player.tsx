@@ -1306,6 +1306,7 @@ const ShortsPlayer = (
                 <button
                   type='button'
                   className='retry'
+                  data-playback-retry
                   onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
                     event.stopPropagation()
                     restarts.reset()

@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test'
+
 import { PLAYER_ENDPOINT } from '../../src/engine/last-player'
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { installKeptPlayback } from './kept-playback'
@@ -71,36 +73,56 @@ test('a sign-in request on the first media response stops the player and waits f
   await expect(signIn).toHaveCount(0)
 })
 
+const openPrompt = async (page: Page, short: boolean) => {
+  await page.setViewportSize({ width: 390, height: 740 })
+  const requests: URL[] = []
+  await page.context().route('https://www.youtube-nocookie.com/**', route => {
+    requests.push(new URL(route.request().url()))
+    return route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' })
+  })
+  if (short) await setupShortsRoutes(page)
+  else {
+    await hideFknNotice(page)
+    await installMockPlayback(page, { waitsForEngine: true })
+  }
+  const id = short ? 'shortvid001' : 'dockvid0001'
+  const prompt = PLAYBACK_REFUSED + JSON.stringify({ status: 'LOGIN_REQUIRED', title: 'Sign in to watch', signIn: true, manualRetry: true, final: false })
+  await installEngineHook(page, message => ({
+    call: ({ method, args, next }) => {
+      if (method === 'openPlayback') throw new Error(message)
+      return next(...args)
+    },
+  }), prompt)
+  await page.goto(short ? '/shorts?play=1' : '/watch?v=' + id + '&t=37')
+  const player = page.locator(short ? '[data-short-id="shortvid001"]' : '[data-player-root]')
+  const choice = player.getByRole('button', { name: 'Play with YouTube' })
+  await expect(player.getByRole('button', { name: 'Retry', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(choice).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: 'YouTube player' })
+  return { player, choice, id, requests, dialog, frame: dialog.locator('iframe') }
+}
+
+test('a sign-in saved by another tab ends direct playback before a reload or broadcast', async ({ page, context }) => {
+  const { choice, frame } = await openPrompt(page, false)
+  await choice.click()
+  await expect(frame).toBeVisible()
+  const other = await context.newPage()
+  await other.route('**/other-tab', route => route.fulfill({ contentType: 'text/html', body: '<title>Other tab</title>' }))
+  await other.goto('/other-tab')
+  await other.evaluate(() => localStorage.setItem('yt-client:signed-in', '1'))
+  await expect(choice).toHaveCount(0)
+  await expect(frame).toHaveCount(0)
+  await other.evaluate(() => localStorage.removeItem('yt-client:signed-in'))
+  await expect(choice).toBeVisible()
+  await expect(frame).toHaveCount(0)
+  await other.close()
+})
+
 for (const short of [false, true]) {
   test(`a signed-out viewer can play just the selected ${short ? 'Short' : 'video'} with YouTube and return to Retry`, async ({ page, context }) => {
-    await page.setViewportSize({ width: 390, height: 740 })
-    const requests: URL[] = []
-    await context.route('https://www.youtube-nocookie.com/**', route => {
-      requests.push(new URL(route.request().url()))
-      return route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' })
-    })
-    if (short) await setupShortsRoutes(page)
-    else {
-      await hideFknNotice(page)
-      await installMockPlayback(page, { waitsForEngine: true })
-    }
-    const id = short ? 'shortvid001' : 'dockvid0001'
-    const prompt = PLAYBACK_REFUSED + JSON.stringify({ status: 'LOGIN_REQUIRED', title: 'Sign in to watch', signIn: true, manualRetry: true, final: false })
-    await installEngineHook(page, message => ({
-      call: ({ method, args, next }) => {
-        if (method === 'openPlayback') throw new Error(message)
-        return next(...args)
-      },
-    }), prompt)
-    await page.goto(short ? '/shorts?play=1' : '/watch?v=' + id + '&t=37')
-    const player = page.locator(short ? '[data-short-id="shortvid001"]' : '[data-player-root]')
-    const choice = player.getByRole('button', { name: 'Play with YouTube' })
-    await expect(player.getByRole('button', { name: 'Retry', exact: true })).toBeVisible({ timeout: 30_000 })
-    await expect(choice).toBeVisible()
+    const { player, choice, id, requests, dialog, frame } = await openPrompt(page, short)
     expect(requests).toHaveLength(0)
     await choice.press('Space')
-    const dialog = page.getByRole('dialog', { name: 'YouTube player' })
-    const frame = dialog.locator('iframe')
     await expect(frame.contentFrame().getByRole('button', { name: 'Play' })).toBeVisible()
     expect(context.pages()).toHaveLength(1)
     expect(requests).toHaveLength(1)
@@ -131,6 +153,10 @@ for (const short of [false, true]) {
     await close.click()
     await expect(page.locator('iframe[src*="youtube-nocookie.com"]')).toHaveCount(0)
     await expect(choice).toBeFocused()
+  })
+
+  test(`a restored account ends a signed-out ${short ? 'Short' : 'video'} without reopening it later`, async ({ page }) => {
+    const { player, choice, frame } = await openPrompt(page, short)
     // A saved account can be restored after the first signed-out response.
     await choice.click()
     await expect(frame).toBeVisible()
@@ -141,6 +167,7 @@ for (const short of [false, true]) {
     await account(true)
     await expect(choice).toHaveCount(0)
     await expect(frame).toHaveCount(0)
+    await expect(player.getByRole('button', { name: 'Retry', exact: true })).toBeFocused()
     await account(false)
     await expect(choice).toBeVisible()
     await expect(frame).toHaveCount(0)

@@ -283,7 +283,7 @@ export const RefusalScreen = ({ refusal, videoId, offer, onSignIn, onRetry, exte
           ? <button type='button' className={refusal.largeSignIn ? 'refusal-action large' : 'refusal-action'} title='Sign in' onClick={onSignIn}>Sign in</button>
           : undefined}
         {(refusal.manualRetry || login) && onRetry
-          ? <button type='button' className='refusal-action secondary' onClick={onRetry}>Retry</button>
+          ? <button type='button' className='refusal-action secondary' data-playback-retry onClick={onRetry}>Retry</button>
           : undefined}
         {login && onSignIn
           ? (

@@ -7,7 +7,7 @@ import { useLayoutEffect, useState } from 'preact/hooks'
 
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
-import { readSignedIn, subscribeSignedIn, usesAccount } from '../engine/signed-in'
+import { readSignedIn, SIGNED_IN_KEY, subscribeSignedIn, usesAccount } from '../engine/signed-in'
 import { isSandboxHostname } from '../origins'
 import { isMountedPackageBoot } from './embed-package'
 
@@ -40,23 +40,41 @@ type Props = {
 
 const hasAccount = () => readSignedIn() || usesAccount()
 
+// A different tab can save a sign-in while its engine is still waiting to announce it.
+const subscribeAccount = (notify: () => void) => {
+  const stop = subscribeSignedIn(notify)
+  const storage = (event: StorageEvent) => {
+    if (event.key === SIGNED_IN_KEY || event.key === null) notify()
+  }
+  window.addEventListener('storage', storage)
+  return () => {
+    stop()
+    window.removeEventListener('storage', storage)
+  }
+}
+
 /** A direct connection is the viewer's choice for one item. Restoring an account also ends that choice. */
 export const YouTubePlayerButton = (props: Props) => {
-  const signedIn = useSyncExternalStore(subscribeSignedIn, hasAccount)
   if (window.top !== window && (!isSandboxHostname(location.hostname) || isMountedPackageBoot())) return null
-  return signedIn || !/^[\w-]{11}$/.test(props.videoId) ? null : <PlayerChoice key={props.videoId} {...props} />
+  return /^[\w-]{11}$/.test(props.videoId) ? <PlayerChoice key={props.videoId} {...props} /> : null
 }
 
 const PlayerChoice = ({ videoId, startAt, short, className, onOpenChange }: Props) => {
-  const [src, setSrc] = useState<string>()
+  const signedIn = useSyncExternalStore(subscribeAccount, hasAccount)
+  const [player, setPlayer] = useState<{ src: string, retry?: HTMLButtonElement | null }>()
   useLayoutEffect(() => {
-    if (!src) return
+    if (!player) return
+    if (signedIn) {
+      setPlayer(undefined)
+      player.retry?.focus({ preventScroll: true })
+      return
+    }
     onOpenChange?.(true)
     // A declined frame host can fire load on an empty iframe.
     const blocked = (event: SecurityPolicyViolationEvent) => {
       if (event.disposition !== 'enforce' || event.effectiveDirective !== 'frame-src') return
       if (event.blockedURI !== PLAYER_ORIGIN && !event.blockedURI.startsWith(PLAYER_ORIGIN + '/')) return
-      setSrc(undefined)
+      setPlayer(undefined)
       showToast('YouTube player was blocked.')
     }
     document.addEventListener('securitypolicyviolation', blocked)
@@ -64,8 +82,9 @@ const PlayerChoice = ({ videoId, startAt, short, className, onOpenChange }: Prop
       document.removeEventListener('securitypolicyviolation', blocked)
       onOpenChange?.(false)
     }
-  }, [src, onOpenChange])
+  }, [player, signedIn, onOpenChange])
 
+  if (signedIn) return null
   return (
     <>
       <button
@@ -80,19 +99,20 @@ const PlayerChoice = ({ videoId, startAt, short, className, onOpenChange }: Prop
           url.searchParams.set('autoplay', '1')
           url.searchParams.set('playsinline', '1')
           if (startAt && Number.isFinite(startAt) && startAt >= 1) url.searchParams.set('start', String(Math.floor(startAt)))
-          setSrc(url.href)
+          const retry = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[data-playback-retry]')
+          setPlayer({ src: url.href, retry })
         }}
       >
         <Play size={15} fill='currentColor' aria-hidden='true' />
         Play with YouTube
       </button>
-      {src ? (
-        <Dialog title='YouTube player' wide={!short} withFrame onClose={() => setSrc(undefined)}>
+      {player ? (
+        <Dialog title='YouTube player' wide={!short} withFrame onClose={() => setPlayer(undefined)}>
           <iframe
             css={frameStyle}
             className={short ? 'short' : undefined}
             title='YouTube video player'
-            src={src}
+            src={player.src}
             tabIndex={0}
             referrerPolicy='strict-origin-when-cross-origin'
             allow='autoplay; encrypted-media; picture-in-picture; fullscreen'
