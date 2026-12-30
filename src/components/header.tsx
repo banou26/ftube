@@ -12,7 +12,7 @@ import { PAGE_BACKDROP_CHROME_BG } from './page-backdrop'
 import { BrandMark } from './brand-mark'
 import { AccountMenu } from './account-menu'
 import { DownloadsMenu } from './downloads-menu'
-import { ExtensionNotice, useExtensionExposed } from './extension-notice'
+import { ExtensionNotice } from './extension-notice'
 import { HeaderMenu } from './header-menu'
 import { MOBILE_SEARCH_MAX_WIDTH, registerHeaderSearchFocus, setMobileSearchOpen, useMobileSearchOpen } from './mobile-search'
 import { NotificationsMenu } from './notifications-menu'
@@ -694,8 +694,6 @@ const style = css`
 const HeaderAccount = ({ compact }: { compact: boolean }) => {
   const [path] = useLocation()
   const session = useSession()
-  // Reserve space for the bell and avatar only when there could be an account. A first visit can offer Sign in immediately.
-  const mayHaveAccount = useExtensionExposed() || readSignedIn()
   const settingsChord = useSetting('keyboardNavigation') ? chordForRoute('/settings') : undefined
   const [retried, setRetried] = useState(false)
   const retry = session.retry
@@ -714,7 +712,7 @@ const HeaderAccount = ({ compact }: { compact: boolean }) => {
     if (session.ready) checkSignInReturn(session.signedIn)
   }, [session.ready, session.signedIn])
   const retryCheck = !automatic ? retry : undefined
-  const pending = !session.ready && !retryCheck && mayHaveAccount
+  const pending = !session.ready && !retryCheck && readSignedIn()
   const signedIn = session.ready && session.signedIn && !retryCheck
   return (
     <>

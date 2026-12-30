@@ -4,7 +4,7 @@ import type { SourceWatchMeta } from '../../src/sources/types'
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback, rejectFramePlayback } from './mock-playback'
-import { expect, hideFknNotice, test } from './test'
+import { expect, exposeExtension, hideFknNotice, test } from './test'
 
 // The engine's frame document, held: the page then stays where a slow network leaves it for its first seconds (about
 // 15 s on Slow 4G, measured 2026-11-10), with the engine not up and the session unknown.
@@ -87,6 +87,21 @@ test('signed out, the header keeps no places for a bell and an avatar, and its s
   await expect(signIn).toBeVisible()
   await expect(account).toHaveCount(0)
   expect(await readSearchGeometry()).toEqual(before)
+})
+
+test('the extension alone does not hide Sign in while the engine starts', async ({ page }) => {
+  await exposeExtension(page)
+  const release = await holdEngine(page)
+  try {
+    await page.goto('/privacy', { waitUntil: 'domcontentloaded' })
+    const header = page.getByRole('banner')
+    await expect(header.getByRole('link', { name: 'Settings' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('html')).toHaveAttribute('data-fkn-extension', 'true')
+    await expect(page.locator('html')).not.toHaveAttribute('data-engine', 'ready')
+    await expect(header.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  } finally {
+    release()
+  }
 })
 
 test('signed in, the bell and the avatar take the places the header held for them', async ({ page }) => {
