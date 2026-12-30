@@ -466,9 +466,14 @@ test.describe('somebody who asks to join what plays here', () => {
     expect(await paused(video)).toBe(false)
   })
 
-  test('shows in full screen on a phone above the row of buttons, with a long name on two lines', async ({ page }) => {
+  for (const theater of [false, true]) test(`shows in full screen on a phone above the row of buttons${theater ? ' after Fullscreen theater' : ''}, with a long name on two lines`, async ({ page }) => {
     await play(page, 320)
     const player = page.locator('[data-player-root]')
+    if (theater) {
+      await page.keyboard.press('t')
+      await page.keyboard.press('t')
+      await expect(page.locator('main.theater-fullscreen')).toBeVisible()
+    }
     await page.keyboard.press('f')
     await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true)
     await tellMockJoinAsks(page, [{ name: 'mika', displayName: 'Mikaelawilhelminaconstantinopel' }])

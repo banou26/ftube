@@ -75,8 +75,8 @@ const style = css`
   gap: 0.8rem;
   pointer-events: none;
 
-  /* clear of the player's controls, since one with buttons may stay for minutes */
-  html:has(.theater-fullscreen) &,
+  /* Entering native fullscreen keeps the theater class. The measured bar height below takes precedence. */
+  html:where(:has(.theater-fullscreen)) &,
   body > & {
     bottom: 8rem;
   }
