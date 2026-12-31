@@ -10,6 +10,7 @@ const libcurlFetch = vi.fn((_url: string, options: { signal: AbortSignal }) => n
   options.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
 }))
 
+vi.mock('@fkn/lib/dns', () => ({ lookup: async () => undefined }))
 vi.mock('@fkn/lib/net', () => ({ connect: () => ({ on: () => {}, write: () => {}, destroy: () => {} }) }))
 vi.mock('osra', () => ({ expose }))
 vi.mock('libcurl.js', () => ({ libcurl: { load_wasm: async () => {}, set_websocket: () => {}, fetch: libcurlFetch } }))
