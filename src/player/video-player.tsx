@@ -88,7 +88,7 @@ import { endLouder } from './louder'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
 import { MiniplayerControls, MiniplayerCorners } from './miniplayer'
 import { NoConnection, useLineGone } from './no-connection'
-import { subscribeVideoPip } from './pip'
+import { useNativePip } from './use-native-pip'
 import { useFrame } from './player-frame'
 import { RefusalScreen } from './refusal-screen'
 import { MAX_RATE, stepRate } from './rates'
@@ -234,6 +234,63 @@ export const playerStyle = css`
     color: #0f0f0f;
     font: 500 14px/1 system-ui, sans-serif;
     cursor: pointer;
+  }
+
+  .pip-placeholder {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 1.2rem;
+    padding: 2.4rem;
+    background: #0f0f0f;
+    color: #f1f1f1;
+    text-align: center;
+    pointer-events: auto;
+  }
+
+  .pip-placeholder p {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 500;
+  }
+
+  .pip-placeholder button {
+    height: 3.6rem;
+    padding: 0 1.6rem;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 1.8rem;
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    font: inherit;
+    font-size: 1.4rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .pip-placeholder button:hover,
+  .pip-placeholder button:focus-visible {
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  .pip-placeholder.docked-short {
+    align-content: end;
+    padding-bottom: 5.8rem;
+    gap: 0.8rem;
+  }
+
+  .pip-placeholder.compact {
+    padding: 0.6rem;
+    gap: 0.4rem;
+  }
+
+  .pip-placeholder.compact button {
+    height: 2.8rem;
+    padding: 0 1.2rem;
+    font-size: 1.2rem;
   }
 
   .first-play {
@@ -546,10 +603,10 @@ const classifyEmbedError = (error: unknown, refused: PlaybackRefusal | undefined
 const VideoPlayer = (
   {
     videoId, playerParams, list, title, poster, channelName, channelId, channelAvatar, isLiveHint = false, offer, startAt, clip, clipSuspended = false, onExitClip,
-    defaultLoop = false, docked = false, claimed = true, compactDock,
-    isShort = false, onStepShort, canDocumentPip = false, inDocumentPip = false, onToggleDocumentPip,
+    defaultLoop = false, startPaused = false, docked = false, claimed = true, compactDock,
+    isShort = false, onStepShort,
     theater = 'default', onTheater, onMiniplayer, upNext, embed,
-    chapters, heatmap, segments = [], teasers = [], cardsAvatar, ambientMode, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments, commentsHidden = false, videoPool, onVideoElement, togglePlayRef, toggleCaptionRef, seekByRef,
+    chapters, heatmap, segments = [], teasers = [], cardsAvatar, ambientMode, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments, commentsHidden = false, videoPool, onVideoElement, togglePlayRef,
   }: {
     videoId: string
     playerParams?: string
@@ -566,15 +623,13 @@ const VideoPlayer = (
     clipSuspended?: boolean
     onExitClip?: () => void
     defaultLoop?: boolean
+    startPaused?: boolean
     docked?: boolean
     claimed?: boolean
     /** Full-width progress belongs to the compact dock, outside the clipped video thumbnail. */
     compactDock?: HTMLElement | null
     isShort?: boolean
     onStepShort?: (delta: ShortsWheelStep) => void
-    canDocumentPip?: boolean
-    inDocumentPip?: boolean
-    onToggleDocumentPip?: () => void
     theater?: TheaterMode
     onTheater?: () => void
     onMiniplayer?: () => void
@@ -595,8 +650,6 @@ const VideoPlayer = (
     videoPool?: VideoPool
     onVideoElement?: (video: HTMLVideoElement | null) => void
     togglePlayRef?: { current?: () => void }
-    toggleCaptionRef?: { current?: () => void }
-    seekByRef?: { current?: (delta: number) => void }
   },
 ) => {
   const compact = Boolean(compactDock)
@@ -752,6 +805,17 @@ const VideoPlayer = (
     if (!plays) markExplicitPause()
     tellGuest(videoId, plays)
   }, [markExplicitPause, videoId])
+  const nativePip = useNativePip({
+    video: videoElement,
+    enabled: !isChromeless && embed?.allowPip !== false && !soundOnly && !status && !refusal,
+    isShort,
+    adopt: !isEmbed && !isChromeless,
+    registerGlobal: !isEmbed && !isChromeless,
+    onUserPress,
+    isolateSettings,
+  })
+  const inPip = nativePip.inPip
+  const inCompositePip = nativePip.inCompositePip
   // youtube.com's miniplayer has no Time's up: a timer that runs out there says so in a toast
   const sleepTimer = useSleepTimer(() => {
     if (!getSettings().sleepTimerEnabled) return
@@ -861,7 +925,7 @@ const VideoPlayer = (
   }, [videoElement, videoId, isEmbed, isShort])
   // An ineligible part of this pass stays ineligible, even after returning from a clip, dock or repeat.
   const skipCleanup = !removeWatchedLater || !!startAt || !!clip || clipSuspended || repeatActive
-    || isLive || isLiveHint || docked || inDocumentPip || !!status || !!refusal || attempt > 0
+    || isLive || isLiveHint || docked || inPip || !!status || !!refusal || attempt > 0
   useLayoutEffect(() => {
     if (skipCleanup) completion.current?.cancel()
   }, [skipCleanup, videoElement, videoId, isEmbed, isShort])
@@ -1097,10 +1161,8 @@ const VideoPlayer = (
       setNativeView(false)
       return
     }
-    const sync = () => setNativeView(drawsOwnCaptions(videoElement))
-    sync()
-    return subscribeVideoPip(videoElement, sync)
-  }, [videoElement])
+    setNativeView(drawsOwnCaptions(videoElement))
+  }, [videoElement, inPip])
 
   const savedRules = useSetting('sponsorRules')
   const sponsorRules = isEmbed ? {} : savedRules
@@ -1366,7 +1428,7 @@ const VideoPlayer = (
       ownedSession = undefined
       const prePlayEmbed = embedRef.current
       const prePlayLive = prePlayEmbed?.liveControlRef?.current
-      const initialAutoPlay = prePlayLive?.desiredPlaying ?? (before?.paused ? false : prePlayEmbed?.autoPlay ?? true)
+      const initialAutoPlay = prePlayLive?.desiredPlaying ?? (before ? !before.paused : startPaused ? false : prePlayEmbed?.autoPlay ?? true)
       controller = await startShakaPlayback({
         api,
         video,
@@ -1671,16 +1733,9 @@ const VideoPlayer = (
     return () => clearTimeout(idleTimer.current)
   }, [videoId, plays, wake])
 
-  useEffect(() => {
-    if (inDocumentPip) wake()
-  }, [inDocumentPip, wake])
-
-  // the menu is drawn on the fullscreen element or the body, so a switch between the two or into Document PiP would strand it
+  // the menu is drawn on the fullscreen element or the body, so a switch between the two would strand it
   useEffect(() => subscribeFullscreen(closeMenu, videoElement), [closeMenu, videoElement])
   useEffect(() => videoElement && !isEmbed && !docked ? followTurns(videoElement) : undefined, [videoElement, isEmbed, docked])
-  useEffect(() => {
-    closeMenu()
-  }, [inDocumentPip, closeMenu])
 
   const onContextMenu = (event: MouseEvent) => {
     if (longPress.suppressesContextMenu()) {
@@ -1729,7 +1784,7 @@ const VideoPlayer = (
     videoRef,
     videoElement,
     resetKey: videoId,
-    enabled: !isChromeless && !docked && !inDocumentPip && !inParty && !status && !refusal && !menu && !settingsOpen && !songOpen && !grid,
+    enabled: !isChromeless && !docked && !inParty && !status && !refusal && !menu && !settingsOpen && !songOpen && !grid,
     isLive,
     getBehindLiveEdgeSec: () => {
       const currentVideo = videoRef.current
@@ -1747,14 +1802,14 @@ const VideoPlayer = (
 
   const latest = useRef({
     sponsorRules,
-    docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, embedEndAt, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    docked, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, embedEndAt, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed, title, channelName,
     allowFullscreen: embed?.allowFullscreen ?? true,
     onEndReached: embed?.onEndReached,
   })
   latest.current = {
     sponsorRules,
-    docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, embedEndAt, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    docked, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, embedEndAt, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed, title, channelName,
     allowFullscreen: embed?.allowFullscreen ?? true,
     onEndReached: embed?.onEndReached,
@@ -1762,13 +1817,13 @@ const VideoPlayer = (
 
   useEffect(() => {
     const surface = surfaceRef.current
-    if (!surface || (!docked && !inDocumentPip) || !isShort || compact || !onStepShort) return
+    if (!surface || !docked || !isShort || compact || !onStepShort) return
     return bindShortsMiniplayerWheel(surface, {
       onStep: (delta) => latest.current.onStepShort?.(delta),
       shouldIgnore: (event) =>
         event.target instanceof Element && Boolean(event.target.closest('.mini-volume, .scrubber, .shorts-scrubber, [data-shorts-progress]')),
     })
-  }, [docked, inDocumentPip, isShort, compact, Boolean(onStepShort)])
+  }, [docked, isShort, compact, Boolean(onStepShort)])
 
   const syncEmbedLiveAudio = useCallback((next: { volume: number, muted: boolean }) => {
     const live = embedRef.current?.liveControlRef?.current
@@ -1787,11 +1842,10 @@ const VideoPlayer = (
     if (videoRef.current) flash(next.muted ? 'mute' : 'volume', volumeText(videoRef.current))
   }, [wake, flash])
 
-  // Re-run on videoElement or Document PiP transitions so MediaSession ownership is restored cleanly.
   useEffect(() => {
     if (isChromeless) return
     updateMediaSessionMetadata({ videoId, title, artist: channelName })
-  }, [videoElement, inDocumentPip, videoId, title, channelName, isChromeless])
+  }, [videoElement, videoId, title, channelName, isChromeless])
 
   useEffect(() => {
     if (!videoElement || isEmbed) return
@@ -1861,7 +1915,7 @@ const VideoPlayer = (
       for (const event of events) videoElement.removeEventListener(event, sync)
       unbind()
     }
-  }, [videoElement, inDocumentPip, onUserPress, isChromeless])
+  }, [videoElement, onUserPress, isChromeless])
 
   // Must remain declared after bindMediaSession: Preact runs cleanups before effects in declaration order,
   // so track handlers update cleanly without tearing down metadata or playbackState when hasNext/hasPrevious flip.
@@ -1871,7 +1925,7 @@ const VideoPlayer = (
       onPrevious: hasPrevious ? () => latest.current.onPrevious?.() : undefined,
       onNext: hasNext ? () => latest.current.onNext?.() : undefined,
     })
-  }, [videoElement, inDocumentPip, hasNext, hasPrevious, isChromeless])
+  }, [videoElement, hasNext, hasPrevious, isChromeless])
 
   useEffect(() => {
     if (!videoElement || isEmbed || isChromeless) {
@@ -2025,17 +2079,17 @@ const VideoPlayer = (
           return
         // youtube.com's miniplayer has no full screen or theater, and Escape closes it
         case 'f':
-          if (actions.docked || actions.inDocumentPip || !actions.allowFullscreen) return
+          if (actions.docked || !actions.allowFullscreen) return
           handled()
           requestPlayerFullscreen(video)
           return
         case 't':
-          if (actions.docked || actions.inDocumentPip || actions.isEmbed) return
+          if (actions.docked || actions.isEmbed) return
           handled()
           actions.onTheater?.()
           return
         case 'Escape':
-          if (!actions.docked || actions.inDocumentPip) return
+          if (!actions.docked) return
           handled()
           closePlayer()
           return
@@ -2081,7 +2135,6 @@ const VideoPlayer = (
   const { fullPageBackdrop, seamlessSurface } = useWatchAmbientSurface({
     ambientMode: ambientMode !== false,
     docked,
-    inDocumentPip,
     fullscreen: frame?.fullscreen ?? false,
     hasFrame: hasPicture,
     blocked: Boolean(status || refusal),
@@ -2114,16 +2167,6 @@ const VideoPlayer = (
       if (togglePlayRef.current === trigger) togglePlayRef.current = undefined
     }
   }, [togglePlayRef])
-  const captionToggleRef = useRef<() => void>(() => {})
-  captionToggleRef.current = toggleCaption
-  useEffect(() => {
-    if (!toggleCaptionRef) return
-    const trigger = () => captionToggleRef.current()
-    toggleCaptionRef.current = trigger
-    return () => {
-      if (toggleCaptionRef.current === trigger) toggleCaptionRef.current = undefined
-    }
-  }, [toggleCaptionRef])
   const seekWindowByRef = useRef<(delta: number, shown?: number) => void>(() => {})
   seekWindowByRef.current = (delta: number, shown = Math.abs(delta)) => {
     const current = videoRef.current
@@ -2133,14 +2176,6 @@ const VideoPlayer = (
     current.currentTime = clampToWindow(range, current.currentTime + delta)
     flash(delta < 0 ? 'back' : 'forward', String(shown))
   }
-  useEffect(() => {
-    if (!seekByRef) return
-    const trigger = (delta: number) => seekWindowByRef.current(delta)
-    seekByRef.current = trigger
-    return () => {
-      if (seekByRef.current === trigger) seekByRef.current = undefined
-    }
-  }, [seekByRef])
   const latestTouchAt = () => Math.max(lastTouchAtRef.current, lastTouchEndAtRef.current)
   const onSurfaceClick = (event: MouseEvent) => {
     const eventPointerType = 'pointerType' in event && typeof event.pointerType === 'string' ? event.pointerType : ''
@@ -2317,7 +2352,7 @@ const VideoPlayer = (
             video={video}
             enabled={ambientMode !== false}
             fullscreen={frame?.fullscreen ?? false}
-            docked={docked || inDocumentPip}
+            docked={docked || inPip}
             hasFrame={hasPicture}
             blocked={Boolean(status || refusal)}
             fullPage={fullPageBackdrop}
@@ -2360,13 +2395,25 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {/* native picture in picture shows the video alone, and a document one moves the player to another window */}
+      {/* native picture in picture shows the composited mirror while the in-page video stays hidden */}
+      {!isChromeless && inCompositePip
+        ? (
+          <div
+            className={compact ? 'pip-placeholder compact' : docked && isShort ? 'pip-placeholder docked-short' : 'pip-placeholder'}
+            data-pip-placeholder='true'
+            onClick={(event: MouseEvent) => event.stopPropagation()}
+          >
+            {compact ? undefined : <p>Playing in Picture-in-Picture</p>}
+            <button type='button' onClick={nativePip.exit}>{compact ? 'Return' : isShort ? 'Return to Short' : 'Return to video'}</button>
+          </div>
+        )
+        : undefined}
       {!isChromeless && video
         ? (
           <FrameGenOverlay
             video={video}
             videoKey={`${videoId}:${attempt}`}
-            enabled={frameGeneration && !nativeView && !inDocumentPip && !status && !refusal}
+            enabled={frameGeneration && !nativeView && !status && !refusal}
             fps={state.videoFps}
             playbackRate={state.playbackRate}
             controlsVisible={controlsShown && !grid && !docked && !compact}
@@ -2382,7 +2429,7 @@ const VideoPlayer = (
             cueStyle={cueStyle}
             baseSize={captionBaseSize}
             controlsVisible={!isChromeless && controlsShown && !grid}
-            docked={docked || inDocumentPip}
+            docked={docked}
             draggable={!isChromeless}
             persist={!isolateSettings}
             sample={isChromeless ? undefined : sample}
@@ -2400,7 +2447,7 @@ const VideoPlayer = (
             duration={state.duration}
             enabled={timedComments}
             isLive={isLive}
-            docked={docked || inDocumentPip}
+            docked={docked}
             commentsHidden={commentsHidden}
           />
         )
@@ -2448,10 +2495,10 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {!isChromeless && canEndEarly && !docked && !inDocumentPip && !status && !refusal
+      {!isChromeless && canEndEarly && !docked && !status && !refusal
         ? <EndsEarly link={linkElsewhere} className={autoMuted ? 'below' : undefined} />
         : undefined}
-      {!isChromeless && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
+      {!isChromeless && video && autoMuted && !docked && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} persist={!isolateSettings} />
         : undefined}
       {!isChromeless && startsOnPress && state.paused && !compact && !status && !refusal
@@ -2468,13 +2515,13 @@ const VideoPlayer = (
             video={video}
             time={time}
             ended={state.ended}
-            docked={docked || inDocumentPip}
+            docked={docked}
             underCards={teasers.length > 0}
             onOpen={upNext?.onOpen}
           />
         )
         : undefined}
-      {!isChromeless && video && player && !status && !refusal && !docked && !inDocumentPip && annotationsEnabled && teasers.length > 0
+      {!isChromeless && video && player && !status && !refusal && !docked && annotationsEnabled && teasers.length > 0
         ? (
           <InfoCards
             teasers={teasers}
@@ -2491,7 +2538,7 @@ const VideoPlayer = (
         : !isChromeless && upNext && ending === 'suggestions' && upNext.suggestions.length > 0
           ? <EndScreen videos={upNext.suggestions} onOpen={upNext.onOpen} />
           : undefined}
-      {!isChromeless && isShort && ((docked && !compact) || inDocumentPip)
+      {!isChromeless && isShort && docked && !compact
         ? (
           <MiniplayerControls
             video={video && !status && !refusal ? video : undefined}
@@ -2510,15 +2557,13 @@ const VideoPlayer = (
             hasCaptions={captionTracks.length > 0}
             captionEnabled={Boolean(caption)}
             onToggleCaption={toggleCaption}
-            canDocumentPip={canDocumentPip}
-            inDocumentPip={inDocumentPip}
-            onToggleDocumentPip={onToggleDocumentPip}
+            onTogglePip={nativePip.toggle}
             onExpand={onMiniplayer}
             onTogglePlay={compactToggleRef.current}
             onVolumeChange={handleWheelVolume}
           />
         )
-        : !isChromeless && !isShort && ((docked && !compact) || inDocumentPip)
+        : !isChromeless && !isShort && docked && !compact
           ? (
             <MiniplayerCorners
               visible={(active || state.paused || settingsOpen || touchMiniControls) && !grid}
@@ -2533,7 +2578,7 @@ const VideoPlayer = (
             {!isEmbed
               ? <PartyPlayback video={video} videoId={videoId} isLive={isLive} startsOnPress={startsOnPress} onUserPause={markExplicitPause} />
               : undefined}
-            {(isShort && ((docked && !compact) || inDocumentPip)) || (embed && !embed.showControls)
+            {(isShort && docked && !compact) || (embed && !embed.showControls)
               ? undefined
               : (
                 <PlayerControls
@@ -2576,7 +2621,7 @@ const VideoPlayer = (
                   onToggleCaption={toggleCaption}
                   theater={theater}
                   onTheater={() => onTheater?.()}
-                  onPrevious={(isEmbed || (docked && !compact) || inDocumentPip) ? onPrevious : undefined}
+                  onPrevious={(isEmbed || (docked && !compact)) ? onPrevious : undefined}
                   onNext={onNext}
                   autoplay={isEmbed ? undefined : upNext?.autoplay}
                   onAutoplay={isEmbed ? undefined : upNext?.onAutoplay}
@@ -2590,19 +2635,17 @@ const VideoPlayer = (
                   sleepTimer={sleepTimerEnabled ? sleepTimer : undefined}
                   sleepMenu={sleepMenu}
                   docked={docked}
-                  miniplayer={docked && !compact && !inDocumentPip}
-                  inDocumentPip={inDocumentPip}
-                  canDocumentPip={canDocumentPip}
-                  onToggleDocumentPip={onToggleDocumentPip}
+                  miniplayer={docked && !compact}
+                  onTogglePip={nativePip.toggle}
                   allowFullscreen={embed?.allowFullscreen}
                   allowPip={embed?.allowPip}
                   allowTheater={!isEmbed}
-                  onMiniplayer={isEmbed || docked || inDocumentPip || getFullscreenElement() ? undefined : onMiniplayer}
+                  onMiniplayer={isEmbed || docked || getFullscreenElement() ? undefined : onMiniplayer}
                   persist={!isolateSettings}
                   watchHref={embed?.watchHref}
                   clip={clipSuspended ? undefined : activeClip}
                   onFilmstripChange={setFilmstripOpen}
-                  identifySong={!embed && player && !docked && !inDocumentPip && (!state.ended || songOpen) && canListen()
+                  identifySong={!embed && player && !docked && (!state.ended || songOpen) && canListen()
                     ? (side: PlayerBarSide) => <SongNote key={videoId} video={video} placement={side} onOpenChange={setSongOpen} />
                     : undefined}
                   visible={(active || state.paused || touchMiniControls || songOpen) && !grid}
@@ -2617,7 +2660,7 @@ const VideoPlayer = (
           </>
         )
         : undefined}
-      {!isChromeless && video && !status && !refusal && !docked && !inDocumentPip && !grid && !filmstripOpen && displayClip
+      {!isChromeless && video && !status && !refusal && !docked && !grid && !filmstripOpen && displayClip
         ? (
           <div
             className={controlsShown ? 'clip-bar raised' : 'clip-bar'}
@@ -2656,7 +2699,7 @@ const VideoPlayer = (
       )}
       {!isChromeless && frame?.fullscreen && frame.view
         ? <frame.view.FullscreenView shown={active || state.paused || settingsOpen} settings={settingsOpen} />
-        : !isChromeless && !docked && !inDocumentPip && frame?.fullscreenTheater && frame.view
+        : !isChromeless && !docked && frame?.fullscreenTheater && frame.view
           ? <frame.view.FullscreenActions shown={active || state.paused || settingsOpen} settings={settingsOpen} />
           : undefined}
       {!isChromeless && video && statsOpen
@@ -2684,7 +2727,7 @@ const VideoPlayer = (
             title={title}
             loop={repeatActive}
             onLoop={() => applyRepeat(repeatActive ? { mode: 'off' } : { mode: 'simple' })}
-            onMiniplayer={isEmbed || docked || inDocumentPip || getFullscreenElement() ? undefined : onMiniplayer}
+            onMiniplayer={isEmbed || docked || getFullscreenElement() ? undefined : onMiniplayer}
             onStats={() => setStatsOpen(open => !open)}
             onCopied={flash}
           />

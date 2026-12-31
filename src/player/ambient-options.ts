@@ -43,7 +43,6 @@ export const resolveWatchAmbientSurface = ({
   ambientMode,
   ambientArea,
   docked,
-  inDocumentPip,
   fullscreen,
   reducedMotion,
   scrollSuppressed = false,
@@ -53,14 +52,13 @@ export const resolveWatchAmbientSurface = ({
   ambientMode: boolean
   ambientArea: AmbientArea
   docked: boolean
-  inDocumentPip: boolean
   fullscreen: boolean
   reducedMotion: boolean
   scrollSuppressed?: boolean
   hasFrame: boolean
   blocked: boolean
 }): WatchAmbientSurfaceState => {
-  const fullPageBackdrop = ambientMode && ambientArea === 'full-page' && !docked && !inDocumentPip && !fullscreen && !reducedMotion
+  const fullPageBackdrop = ambientMode && ambientArea === 'full-page' && !docked && !fullscreen && !reducedMotion
   return {
     fullPageBackdrop,
     seamlessSurface: fullPageBackdrop && !scrollSuppressed && hasFrame && !blocked,

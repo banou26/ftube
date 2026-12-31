@@ -5,7 +5,8 @@ import type { TheaterMode } from './theater'
 import { useEffect, useState } from 'preact/hooks'
 
 import { sameClipRange } from './clips'
-import { isVideoInPip } from './pip'
+import { exitDirectVideoPip, isVideoInPip } from './pip'
+import { exitCompositePip, isAnyCompositePipActive } from './pip-composite'
 import { clearQueue } from './queue'
 
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
@@ -54,14 +55,14 @@ export type PlayerSession = {
   panel?: VideoPanel
   // true while the live/video element is paused or ended so overlays suppress stale live chat
   paused: boolean
+  // true when a newly opened session should start paused (for example a paused Short docked in composite PiP)
+  startPaused?: boolean
   // Persists between consecutive videos, so a background playlist keeps its startup timeout.
   hasPlayed: boolean
   // active shared clip range when opened from `/watch?...&start=...&end=...`
   clip?: ClipRange
   // temporarily suspends Clip playback enforcement while the Share/Download dialog previews a clip range
   clipSuspended?: boolean
-  // true while the player host lives inside a Document Picture-in-Picture window
-  inDocumentPip: boolean
 }
 
 export type VideoPanel = 'chapters' | 'transcript'
@@ -73,7 +74,6 @@ let session: PlayerSession = {
   chapter: -1,
   paused: false,
   hasPlayed: false,
-  inDocumentPip: false,
 }
 const listeners = new Set<() => void>()
 
@@ -97,7 +97,7 @@ const update = (next: Partial<PlayerSession>) => {
  * whenever the page re-rendered for an unrelated reason.
  */
 export const openPlayer = (
-  { videoId, startAt, clip, title, poster, channelName, kind, shortsFeed, list, index, playerParams }: {
+  { videoId, startAt, clip, title, poster, channelName, kind, shortsFeed, list, index, playerParams, startPaused }: {
     videoId: string
     startAt?: number
     clip?: ClipRange
@@ -109,6 +109,7 @@ export const openPlayer = (
     list?: string
     index?: number
     playerParams?: string
+    startPaused?: boolean
   },
 ) => {
   const nextKind = kind ?? 'video'
@@ -153,7 +154,8 @@ export const openPlayer = (
     playingHeight: undefined,
     storyboards: undefined,
     panel: undefined,
-    paused: false,
+    paused: Boolean(startPaused),
+    startPaused: Boolean(startPaused),
   })
 }
 
@@ -200,8 +202,8 @@ const CLOSED_PLAYER_SESSION = {
   storyboards: undefined,
   panel: undefined,
   paused: false,
+  startPaused: false,
   hasPlayed: false,
-  inDocumentPip: false,
 }
 
 // the ONLY thing that closes the frame's SABR session: route unmount deliberately does not
@@ -212,6 +214,7 @@ const CLOSED_PLAYER_SESSION = {
  * unmount deliberately does not, which is the whole point of the dock.
  */
 export const closePlayer = () => {
+  exitNativePip()
   clearQueue()
   update(CLOSED_PLAYER_SESSION)
 }
@@ -266,7 +269,6 @@ export const usePlayerSession = () => {
 // MOVED with appendChild, never createPortal: a container change remounts a FRESH <video> and loses the MediaSource
 let host: HTMLDivElement | undefined
 let dock: HTMLElement | undefined
-let claimedSlot: HTMLElement | undefined
 
 const ensureHost = () => {
   host ??= Object.assign(document.createElement('div'), { className: 'player-host' })
@@ -275,11 +277,7 @@ const ensureHost = () => {
 
 export const registerPlayerDock = (element: HTMLElement | null) => {
   dock = element ?? undefined
-  if (dock && host && host.parentElement === null && !session.inDocumentPip) dock.append(host)
-}
-
-export const setDocumentPipActive = (inDocumentPip: boolean) => {
-  if (inDocumentPip !== session.inDocumentPip) update({ inDocumentPip })
+  if (dock && host && host.parentElement === null) dock.append(host)
 }
 
 /** True when `pathname` is a dedicated player route (/watch, /shorts/*, or /live/*). */
@@ -290,7 +288,7 @@ export const isPlayerDestination = (pathname: string): boolean =>
   || pathname.startsWith('/live/')
 
 const isActiveInPip = (): boolean => {
-  if (session.inDocumentPip) return true
+  if (isAnyCompositePipActive()) return true
   const video = host?.querySelector('video')
   return Boolean(video && isVideoInPip(video, video.ownerDocument))
 }
@@ -300,18 +298,14 @@ const isActiveInPip = (): boolean => {
  *
  * Called from a ref callback, so it runs with the element on mount and with
  * null on unmount, which is exactly the claim/release pair the dock needs.
- * While Document PiP is active, claim changes update tracking without yanking
- * the host out of the active PiP window. When close-on-navigation is enabled
- * and leaving to a non-player route without an explicit miniplayer toggle or
- * active PiP, close the session in the same update so no miniplayer flashes.
+ * When close-on-navigation is enabled and leaving to a non-player route without
+ * an explicit miniplayer toggle or active PiP, close the session in the same
+ * update so no miniplayer flashes.
  */
 export const claimPlayer = (slot: HTMLElement | null) => {
-  claimedSlot = slot ?? undefined
   const element = ensureHost()
-  if (!session.inDocumentPip) {
-    const target = slot ?? dock
-    if (target && element.parentElement !== target) target.append(element)
-  }
+  const target = slot ?? dock
+  if (target && element.parentElement !== target) target.append(element)
   if (!slot && getSettings().logoClosesMiniplayer && !explicitDockAllowed && session.videoId) {
     const dest = typeof window !== 'undefined' ? window.location.pathname : ''
     const keepingWatchOrLive = dest === '/watch' || dest.startsWith('/watch/') || dest.startsWith('/live/')
@@ -324,13 +318,6 @@ export const claimPlayer = (slot: HTMLElement | null) => {
   if (session.claimed !== Boolean(slot)) update({ claimed: Boolean(slot) })
 }
 
-/** Moves the player host back to its claimed Watch slot or dock when closing Document PiP. */
-export const returnPlayerFromPip = () => {
-  const element = ensureHost()
-  const target = session.claimed ? (claimedSlot ?? dock) : dock
-  if (target && element.parentElement !== target) target.append(element)
-}
-
 export const playerHost = ensureHost
 
 let dockBlocked = false
@@ -341,14 +328,13 @@ let explicitDockSeq = 0
 /**
  * Closes the in-page miniplayer as its Close button does, for an interaction that navigates. Until the task
  * ends canDockOnLeave() is false: the Shorts route docks a playing Short while it unmounts, in Preact's render
- * microtask after the click handler returns. A video in a Document or native picture-in-picture window is not in the
- * page and keeps playing.
+ * microtask after the click handler returns. A video in native picture-in-picture keeps playing.
  */
 export const closeInPageMiniplayer = () => {
-  // Only the host's video outlives the page. A Short Safari put in native picture in picture is its slide's own
-  // element and leaves with the Shorts page, so it does not keep the dock open.
+  // Composite PiP hands over cleanly to the dock across navigation. A Short Safari put in direct native
+  // picture in picture is its slide's own element and leaves with the Shorts page, so it does not keep the dock open.
   const video = host?.querySelector('video')
-  if (session.inDocumentPip || (video && isVideoInPip(video, video.ownerDocument))) return
+  if (isAnyCompositePipActive() || (video && isVideoInPip(video, video.ownerDocument))) return
   if (session.videoId) closePlayer()
   dockBlocked = true
   const seq = ++dockBlockSeq
@@ -399,49 +385,43 @@ export const shouldCloseMiniplayerForAnchor = (
   return true
 }
 
-export type DocumentPipController = {
+export type NativePipController = {
   request: () => Promise<boolean> | boolean
   exit: () => void
-  syncStyles: () => void
+  isActive: () => boolean
+  hasPicture: () => boolean
 }
 
-let documentPipController: DocumentPipController | undefined
+const nativePipControllers: NativePipController[] = []
 
-export const registerDocumentPipController = (controller: DocumentPipController | null) => {
-  documentPipController = controller ?? undefined
+const activeNativePipController = (): NativePipController | undefined =>
+  nativePipControllers.at(-1)
+
+export const registerNativePipController = (controller: NativePipController): (() => void) => {
+  nativePipControllers.push(controller)
+  return () => {
+    const index = nativePipControllers.indexOf(controller)
+    if (index >= 0) nativePipControllers.splice(index, 1)
+  }
 }
 
-export const requestDocumentPip = () => documentPipController?.request() ?? false
+export const requestNativePip = (): Promise<boolean> | boolean =>
+  activeNativePipController()?.request() ?? false
 
-export const exitDocumentPip = () => {
-  documentPipController?.exit()
+export const exitNativePip = (): void => {
+  activeNativePipController()?.exit()
+  exitCompositePip()
+  exitDirectVideoPip()
 }
 
-/**
- * Copies the page's styles into the open Document PiP window now, for a node just drawn there. Production Emotion
- * adds a rule with insertRule, which changes no DOM, so only the window's 250 ms poll would bring it otherwise.
- */
-export const syncDocumentPipStyles = () => {
-  documentPipController?.syncStyles()
+export const isNativePipActive = (): boolean => {
+  if (isAnyCompositePipActive()) return true
+  if (typeof document !== 'undefined' && document.pictureInPictureElement) return true
+  return activeNativePipController()?.isActive() ?? false
 }
 
-export type ShortsPipReturnPayload = {
-  videoId: string
-  startAt: number
-  playing: boolean
-  feed?: DockedShortsFeed
-}
-
-let shortsPipReturnHandler: ((payload: ShortsPipReturnPayload) => void) | undefined
-
-export const registerShortsPipReturnHandler = (handler: ((payload: ShortsPipReturnPayload) => void) | null) => {
-  shortsPipReturnHandler = handler ?? undefined
-}
-
-export const hasShortsPipReturnHandler = () => Boolean(shortsPipReturnHandler)
-
-export const invokeShortsPipReturn = (payload: ShortsPipReturnPayload): boolean => {
-  if (!shortsPipReturnHandler) return false
-  shortsPipReturnHandler(payload)
-  return true
+export const hasActivePipPicture = (): boolean => {
+  const controller = activeNativePipController()
+  if (controller) return controller.hasPicture()
+  return Boolean(session.playingHeight)
 }

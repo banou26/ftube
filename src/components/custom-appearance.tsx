@@ -1612,7 +1612,6 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     reducedMotion,
     fullscreen: false,
     docked: false,
-    inDocumentPip: false,
     hasFrame: true,
     blocked: false,
     scrollSuppressed: false,

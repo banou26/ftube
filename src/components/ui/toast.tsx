@@ -1,9 +1,8 @@
 import { css } from '@emotion/react'
 import { createPortal } from 'preact/compat'
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 
 import { getFullscreenElement, subscribeFullscreen } from '../../player/fullscreen'
-import { playerHost, syncDocumentPipStyles, usePlayerSession } from '../../player/session'
 
 export type ToastAction = { label: string, onAction: () => void }
 
@@ -158,29 +157,16 @@ export const Toasts = () => {
   const [items, setItems] = useState(toasts)
   // drawn on the full screen element while there is one, since nothing outside it shows
   const [fullscreen, setFullscreen] = useState(() => getFullscreenElement())
-  const [hidden, setHidden] = useState(() => document.hidden)
-  const { inDocumentPip } = usePlayerSession()
   useEffect(() => {
     listeners.add(setItems)
     setItems(toasts)
     const onFullscreen = () => setFullscreen(getFullscreenElement())
     const unsubscribe = subscribeFullscreen(onFullscreen)
-    const onVisibility = () => setHidden(document.hidden)
-    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       listeners.delete(setItems)
       unsubscribe()
-      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [])
-
-  // a toast on the page behind the Document PiP window goes unseen while that window has the focus, or the page is hidden
-  const pipDocument = inDocumentPip ? playerHost().ownerDocument : undefined
-  const inPip = items.length > 0 && !fullscreen && pipDocument !== undefined && pipDocument !== document && (hidden || pipDocument.hasFocus())
-  // after the portal drew it, before the window paints it unstyled
-  useLayoutEffect(() => {
-    if (inPip) syncDocumentPipStyles()
-  }, [inPip, items])
 
   if (items.length === 0) return null
 
@@ -207,8 +193,7 @@ export const Toasts = () => {
       ))}
     </div>
   )
-  if (fullscreen) return createPortal(list, fullscreen)
-  return inPip ? createPortal(list, pipDocument.body) : list
+  return fullscreen ? createPortal(list, fullscreen) : list
 }
 
 export default Toasts

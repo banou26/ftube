@@ -166,7 +166,6 @@ export const resolveWatchBackdropLayers = ({
   reducedMotion = false,
   fullscreen = false,
   docked = false,
-  inDocumentPip = false,
   hasFrame = true,
   blocked = false,
   scrollSuppressed = false,
@@ -178,7 +177,6 @@ export const resolveWatchBackdropLayers = ({
   reducedMotion?: boolean
   fullscreen?: boolean
   docked?: boolean
-  inDocumentPip?: boolean
   hasFrame?: boolean
   blocked?: boolean
   scrollSuppressed?: boolean
@@ -189,7 +187,6 @@ export const resolveWatchBackdropLayers = ({
     ambientMode,
     ambientArea,
     docked,
-    inDocumentPip,
     fullscreen,
     reducedMotion,
     scrollSuppressed,

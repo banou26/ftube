@@ -579,7 +579,6 @@ export const mountWatchHeaderSeamHarness = (options: {
     const { fullPageBackdrop, seamlessSurface } = useWatchAmbientSurface({
       ambientMode,
       docked: false,
-      inDocumentPip: false,
       fullscreen: false,
       hasFrame: effectiveHasFrame,
       blocked,

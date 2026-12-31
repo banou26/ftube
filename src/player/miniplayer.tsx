@@ -27,6 +27,7 @@ import { VolumeControl } from './volume-control'
 const style = css`
   position: absolute;
   inset: 0;
+  z-index: 2;
   color: #ffffff;
   opacity: 0;
   transition: opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1) 0.1s;
@@ -461,18 +462,13 @@ let shareCode: Promise<ShareModule> | undefined
  * The Shorts miniplayer's Like and Share, for the video its frame shows. Share's sheet opens in the button's window. A
  * touch on them while the controls are not drawn only reveals the controls, as a tap on the dock's video does.
  */
-const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, revealed: boolean }) => {
+const ShortActions = ({ revealed }: { revealed: boolean }) => {
   const details = useFrame()?.details
   const { rate, rating, presses, burst } = useRateVideo(details?.videoId ?? '', details?.likeStatus)
   const quickShare = useQuickShare(details ? shortsLink(FTUBE_ORIGIN, details.videoId) : '')
   const [sheet, setSheet] = useState<{ Sheet: ShareModule['ShareDialog'], body: HTMLElement }>()
   // set at the button's own pointerdown, which runs before the dock's handler reveals the controls for that touch
   const touchPress = useRef({ hidden: false, at: 0 })
-
-  // the sheet is drawn in the window the button was in, so a move into or out of Document PiP would strand it
-  useEffect(() => {
-    setSheet(undefined)
-  }, [inDocumentPip])
 
   if (!details) return null
   const liked = details.likeStatus === 'LIKE'
@@ -556,7 +552,7 @@ const ExpandIcon = () => (
   </svg>
 )
 
-/** Top-corner Expand and Close controls for standard-video Miniplayer and Document PiP windows. */
+/** Top-corner Expand and Close controls for standard-video Miniplayer windows. */
 export const MiniplayerCorners = ({
   visible = false,
   revealed = false,
@@ -601,9 +597,7 @@ export const MiniplayerControls = ({
   hasCaptions = false,
   captionEnabled = false,
   onToggleCaption,
-  canDocumentPip = false,
-  inDocumentPip = false,
-  onToggleDocumentPip,
+  onTogglePip,
   onExpand,
   onVolumeChange,
   onTogglePlay,
@@ -624,9 +618,7 @@ export const MiniplayerControls = ({
   hasCaptions?: boolean
   captionEnabled?: boolean
   onToggleCaption?: () => void
-  canDocumentPip?: boolean
-  inDocumentPip?: boolean
-  onToggleDocumentPip?: () => void
+  onTogglePip?: () => void
   onExpand?: () => void
   onVolumeChange?: (next: { volume: number, muted: boolean }) => void
   onTogglePlay: () => void
@@ -781,11 +773,11 @@ export const MiniplayerControls = ({
     }
   }
 
-  const pipAvailable = canDocumentPip || (video !== undefined && nativePipSupported)
-  const pipActive = canDocumentPip ? inDocumentPip : nativePip
+  const pipAvailable = video !== undefined && nativePipSupported
+  const pipActive = nativePip
   const togglePip = () => {
-    if (canDocumentPip && onToggleDocumentPip) {
-      onToggleDocumentPip()
+    if (onTogglePip) {
+      onTogglePip()
       return
     }
     if (video && nativePipSupported) void toggleVideoPip(video)
@@ -812,7 +804,7 @@ export const MiniplayerControls = ({
         <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' title='Expand (i)' onClick={onExpand}>
           <ExpandIcon />
         </button>
-        {isShort ? <ShortActions inDocumentPip={inDocumentPip} revealed={revealed} /> : undefined}
+        {isShort ? <ShortActions revealed={revealed} /> : undefined}
         {isShort
           ? (
             <div className='top-actions'>

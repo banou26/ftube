@@ -1,5 +1,5 @@
-import { isDocumentPipSupported } from './document-pip'
-import { exitDocumentPip, getPlayerSession, requestDocumentPip } from './session'
+import { canRequestNativePip } from './pip'
+import { exitNativePip, hasActivePipPicture, isNativePipActive, requestNativePip } from './session'
 
 const answer = (handler: (() => void) | null) => {
   try {
@@ -11,25 +11,24 @@ const answer = (handler: (() => void) | null) => {
 }
 
 let asks: boolean | undefined
-/** Whether this browser asks a page for its small window, as Chrome and Edge do once the tab of a playing video is left. */
-export const asksForPip = () => asks ??= isDocumentPipSupported() && answer(null)
+/** Whether this browser asks a page for picture in picture, as Chrome and Edge do once the tab of a playing video is left. */
+export const asksForPip = () => asks ??= canRequestNativePip() && answer(null)
 
-/** Opens the small window when the browser asks for it, and closes it once the person is back at the tab they left. */
+/** Opens native picture in picture when the browser asks for it, and closes it once the person is back at the tab they left. */
 export const startPipOnLeave = () => {
   if (!asksForPip()) return
   let left = false
   const back = () => {
     if (!left) return
     left = false
-    exitDocumentPip()
+    exitNativePip()
   }
   answer(() => {
-    const { inDocumentPip, playingHeight } = getPlayerSession()
-    // no height is no picture, as for a sound that plays alone
-    if (inDocumentPip || !playingHeight) return
+    // no picture means sound alone
+    if (isNativePipActive() || !hasActivePipPicture()) return
     // the browser's own media controls ask too, and then the tab may be in view
     left = document.hidden
-    void requestDocumentPip()
+    void requestNativePip()
   })
   document.addEventListener('visibilitychange', back)
   return () => {

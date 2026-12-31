@@ -234,14 +234,12 @@ export const useFullPageAmbientActive = (
 export const useWatchAmbientSurface = ({
   ambientMode,
   docked,
-  inDocumentPip,
   fullscreen,
   hasFrame,
   blocked,
 }: {
   ambientMode: boolean
   docked: boolean
-  inDocumentPip: boolean
   fullscreen: boolean
   hasFrame: boolean
   blocked: boolean
@@ -249,13 +247,12 @@ export const useWatchAmbientSurface = ({
   const ambientArea = useSetting('ambientArea')
   const reducedMotion = useReducedMotion()
   const scrollSuppressed = useWatchAmbientScrollSuppressed(
-    ambientMode && ambientArea === 'full-page' && !docked && !inDocumentPip && !fullscreen && !reducedMotion,
+    ambientMode && ambientArea === 'full-page' && !docked && !fullscreen && !reducedMotion,
   )
   return resolveWatchAmbientSurface({
     ambientMode,
     ambientArea,
     docked,
-    inDocumentPip,
     fullscreen,
     reducedMotion,
     scrollSuppressed,

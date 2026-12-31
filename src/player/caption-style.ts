@@ -31,6 +31,9 @@ const COLORS: Record<string, string> = {
   Black: '8, 8, 8',
 }
 
+/** RGB channel triples mapped by Subtitles Options color name for canvas cue rendering. */
+export const CAPTION_COLORS: Readonly<Record<string, string>> = COLORS
+
 const EDGES = ['None', 'Drop Shadow', 'Raised', 'Depressed', 'Outline']
 
 // `for (; from <= to; from += step)` as youtube.com writes it, so the float steps give the same count
@@ -92,4 +95,19 @@ export const captionDeclarations = (look: CaptionLook, base: number) => {
     `background-color: rgba(${COLORS[look.captionBackground]}, ${look.captionBackgroundOpacity})`,
     `text-shadow: ${shadows.length > 0 ? shadows.join(', ') : 'none'}`,
   ].join('; ')
+}
+
+/** Style values derived from `captionDeclarations` inputs for drawing WebVTT cues onto a 2D canvas. */
+export const captionCanvasStyle = (look: CaptionLook, base: number) => {
+  const alpha = look.captionOpacity
+  return {
+    fontSizePx: base * (look.captionSize / 100),
+    fontFamily: FONTS[look.captionFont] ?? FONTS['Proportional Sans-Serif']!,
+    textColor: `rgba(${COLORS[look.captionColor] ?? COLORS.White}, ${alpha})`,
+    backgroundColor: `rgba(${COLORS[look.captionBackground] ?? COLORS.Black}, ${look.captionBackgroundOpacity})`,
+    edge: look.captionEdge,
+    edgeDark: `rgba(34, 34, 34, ${alpha})`,
+    edgeLight: `rgba(204, 204, 204, ${alpha})`,
+    edgeUnit: Math.max(base, 1) / 32,
+  }
 }

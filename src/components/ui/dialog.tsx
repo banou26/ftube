@@ -7,7 +7,6 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { KB_CARD_ATTR, restoreFocusToCardStop } from '../../navigation/spatial'
 import { getFullscreenElement } from '../../player/fullscreen'
-import { syncDocumentPipStyles } from '../../player/session'
 import { useBackCloses } from './back-closes'
 
 const style = css`
@@ -148,10 +147,7 @@ const DialogWindow = ({ title, onClose, onEscape = onClose, children, wide = fal
   // a layout effect, so Escape and the focus trap are live before the dialog first paints
   useLayoutEffect(() => {
     const panel = panelRef.current
-    // the Document PiP window's for a dialog opened there
     const doc = panel?.ownerDocument ?? document
-    // its rules went into the page's sheet: copied over now, they are there before the focus below lays the panel out
-    if (doc !== document) syncDocumentPipStyles()
     const previous = doc.activeElement as HTMLElement | null
     // Not `first?.focus() ?? panel?.focus()`: focus() returns undefined, so `??` always evaluated its right side too
     const first = panel?.querySelector<HTMLElement>(FOCUSABLE)

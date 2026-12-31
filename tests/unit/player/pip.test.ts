@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 
-import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from '../../../src/player/pip'
+import {
+  canRequestNativePip,
+  isDirectVideoInPip,
+  isPipSupported,
+  isVideoInPip,
+  subscribeVideoPip,
+  toggleVideoPip,
+} from '../../../src/player/pip'
 
 const makeTarget = () => {
   const listeners = new Map<string, Set<EventListener>>()
@@ -162,5 +169,30 @@ describe('player picture-in-picture helpers', () => {
 
     await toggleVideoPip(video, doc as unknown as Document)
     expect(requestPictureInPicture).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports W3C native PiP availability and direct element membership', () => {
+    const prevVideo = globalThis.HTMLVideoElement
+    try {
+      class FakeVideo {
+        requestPictureInPicture () {
+          return Promise.resolve({})
+        }
+      }
+      vi.stubGlobal('HTMLVideoElement', FakeVideo)
+      const video = new FakeVideo() as unknown as HTMLVideoElement
+      const doc = {
+        pictureInPictureEnabled: true,
+        pictureInPictureElement: null as Element | null,
+      } as unknown as Document
+      expect(canRequestNativePip(doc)).toBe(true)
+      expect(isDirectVideoInPip(video, doc)).toBe(false)
+      ;(doc as unknown as { pictureInPictureElement: Element }).pictureInPictureElement = video
+      expect(isDirectVideoInPip(video, doc)).toBe(true)
+      expect(isVideoInPip(video, doc)).toBe(true)
+      expect(canRequestNativePip({ pictureInPictureEnabled: false } as unknown as Document)).toBe(false)
+    } finally {
+      vi.stubGlobal('HTMLVideoElement', prevVideo)
+    }
   })
 })

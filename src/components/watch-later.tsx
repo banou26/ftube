@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { useClient } from 'urql'
 import { useSearch } from 'wouter'
 
-import { getPlayerSession } from '../player/session'
+import { getPlayerSession, isNativePipActive } from '../player/session'
 import { registerWatchLater, watchLaterMembership } from '../player/watch-later'
 import { isOwnPlaylist, usePlaylistChanges } from '../playlists/store'
 import { useSession } from '../session'
@@ -75,7 +75,7 @@ const LoadedButton = ({ store, videoId, compact }: Props & { store: Store }) => 
 
   useLayoutEffect(() => registerWatchLater(videoId, () => {
     const session = getPlayerSession()
-    if (!getSettings().removeWatchedLater || !store.current() || !session.claimed || session.inDocumentPip) return
+    if (!getSettings().removeWatchedLater || !store.current() || !session.claimed || isNativePipActive()) return
     if (session.videoId !== videoId || session.kind !== 'video' || session.clip || session.clipSuspended) return
     if (list !== null && list !== WATCH_LATER_ID) return
     if ((session.list ?? null) !== list || (index !== undefined && session.index !== index - 1)) return

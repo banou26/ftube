@@ -244,9 +244,7 @@ const style = css`
 
   &.visible,
   [data-player-root]:hover &[data-miniplayer='true'],
-  [data-player-root]:hover &[data-pip-controls='true'],
-  [data-player-root]:has(:focus-visible) &[data-miniplayer='true'],
-  [data-player-root]:has(:focus-visible) &[data-pip-controls='true'] {
+  [data-player-root]:has(:focus-visible) &[data-miniplayer='true'] {
     opacity: 1;
     pointer-events: auto;
     --glide: 250ms;
@@ -929,12 +927,6 @@ const style = css`
     min-width: min(22rem, calc(100vw - 3.2rem));
   }
 
-  &[data-pip-controls='true'] .settings-menu {
-    min-width: min(26rem, calc(100cqi - 1.6rem));
-    max-width: calc(100cqi - 1.6rem);
-    max-height: min(41.3rem, (100vh - 7rem) * 0.82);
-  }
-
   .settings-menu-header {
     padding: 0 0.8rem 0.4rem;
     margin-bottom: 0.3rem;
@@ -1299,7 +1291,7 @@ const style = css`
   }
 
   @container player (max-width: 374px) {
-    &:not([data-miniplayer='true']):not([data-pip-controls='true']) .bar:not(.extended) .pip {
+    &:not([data-miniplayer='true']) .bar:not(.extended) .pip {
       display: none;
     }
   }
@@ -1474,9 +1466,7 @@ const style = css`
   }
 
   &[data-miniplayer='true'] .control.group.prev,
-  &[data-miniplayer='true'] .control.group.next,
-  &[data-pip-controls='true'] .control.group.prev,
-  &[data-pip-controls='true'] .control.group.next {
+  &[data-miniplayer='true'] .control.group.next {
     flex: none;
     width: 4rem;
     min-width: 4rem;
@@ -1486,16 +1476,12 @@ const style = css`
   }
 
   &[data-miniplayer='true'] .control.group.prev svg,
-  &[data-miniplayer='true'] .control.group.next svg,
-  &[data-pip-controls='true'] .control.group.prev svg,
-  &[data-pip-controls='true'] .control.group.next svg {
+  &[data-miniplayer='true'] .control.group.next svg {
     filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
   }
 
   &[data-miniplayer='true'] .control.group.prev::after,
-  &[data-miniplayer='true'] .control.group.next::after,
-  &[data-pip-controls='true'] .control.group.prev::after,
-  &[data-pip-controls='true'] .control.group.next::after {
+  &[data-miniplayer='true'] .control.group.next::after {
     background: rgba(255, 255, 255, 0.16);
   }
 `
@@ -1676,11 +1662,8 @@ type ControlsProps = {
   docked?: boolean
   /** Renders standard-video controls inside the in-page Miniplayer (hides Theater/Full screen). */
   miniplayer?: boolean
-  /** Renders standard-video controls inside a Document PiP window. */
-  inDocumentPip?: boolean
-  /** Enables Document PiP when clicking the PiP toggle instead of native video PiP. */
-  canDocumentPip?: boolean
-  onToggleDocumentPip?: () => void
+  /** Overrides PiP button action (used for composite native Video PiP). */
+  onTogglePip?: () => void
   /** Hides or exposes fullscreen, PiP, and theater buttons (used by embed mode). */
   allowFullscreen?: boolean
   allowPip?: boolean
@@ -1708,7 +1691,7 @@ export const PlayerControls = (
     ambientMode = true, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
     theater, onTheater, onMiniplayer, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu, identifySong,
-    sleepTimer, sleepMenu = 0, repeat = DEFAULT_REPEAT_OFF, onRepeat, docked = false, miniplayer = false, inDocumentPip = false, canDocumentPip = false, onToggleDocumentPip,
+    sleepTimer, sleepMenu = 0, repeat = DEFAULT_REPEAT_OFF, onRepeat, docked = false, miniplayer = false, onTogglePip,
     allowFullscreen = true, allowPip = true, allowTheater = true, persist = true, watchHref,
     clip, onFilmstripChange, onTogglePlay, onWheelVolumeChange, onVolumeChange, onPlaybackRateChange, liveActivity,
   }: ControlsProps,
@@ -1800,7 +1783,7 @@ export const PlayerControls = (
     }
   }, [video])
 
-  const mobileSheet = shouldUseMobileSettingsSheet({ viewportWidth, inDocumentPip, miniplayer })
+  const mobileSheet = shouldUseMobileSettingsSheet({ viewportWidth, miniplayer })
   const compactRepeatBar = (playerWidth !== undefined ? playerWidth <= 600 : viewportWidth <= 600) || mobileSheet
   const closeMenu = useCallback(() => setPopup(undefined), [])
   const closeRepeatMenu = useCallback(() => setRepeatMenuOpen(false), [])
@@ -2313,12 +2296,12 @@ export const PlayerControls = (
     void togglePlayerFullscreen(video.closest('[data-player-root]') ?? null, video).catch(() => {})
   }
 
-  const pipAvailable = allowPip && (canDocumentPip || (pipSupported && !soundOnly))
-  const pipActive = canDocumentPip ? inDocumentPip : pip
+  const pipAvailable = allowPip && pipSupported && !soundOnly
+  const pipActive = pip
 
   const togglePip = () => {
-    if (canDocumentPip && onToggleDocumentPip) {
-      onToggleDocumentPip()
+    if (onTogglePip) {
+      onTogglePip()
       return
     }
     void toggleVideoPip(video)
@@ -2382,7 +2365,7 @@ export const PlayerControls = (
     timedComments: { selected: timedComments, change: !isLive ? onTimedComments : undefined },
     stickyOnScroll: {
       selected: settings.stickyOnScroll,
-      change: persist && allowTheater && !docked && !miniplayer && !inDocumentPip
+      change: persist && allowTheater && !docked && !miniplayer
         ? () => updateSettings({ stickyOnScroll: !settings.stickyOnScroll }) : undefined,
     },
     frameGeneration: {
@@ -3497,7 +3480,7 @@ export const PlayerControls = (
           </div>
         )
       case 'miniplayer':
-        if (!onMiniplayer || !allowTheater || docked || miniplayer || inDocumentPip || fullscreen) return undefined
+        if (!onMiniplayer || !allowTheater || docked || miniplayer || fullscreen) return undefined
         return (
           <button
             key={id}
@@ -3522,7 +3505,7 @@ export const PlayerControls = (
               data-control-id={id}
               aria-label={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
               aria-pressed={pipActive}
-              title={pipActive ? 'Exit browser picture in picture' : 'Browser picture in picture'}
+              title={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
               onClick={togglePip}
             >
               <PictureInPicture2 size={24} strokeWidth={1.8} />
@@ -3530,7 +3513,7 @@ export const PlayerControls = (
           )
           : undefined
       case 'theater':
-        if (!allowTheater || miniplayer || inDocumentPip) return undefined
+        if (!allowTheater || miniplayer) return undefined
         return (
           <button
             key={id}
@@ -3564,7 +3547,7 @@ export const PlayerControls = (
           </button>
         )
       case 'fullscreen':
-        if (!allowFullscreen || miniplayer || inDocumentPip) return undefined
+        if (!allowFullscreen || miniplayer) return undefined
         return (
           <button
             key={id}
@@ -3649,8 +3632,8 @@ export const PlayerControls = (
       })()
     : rightWithBrand
   const heatmapGeometry = useMemo(
-    () => (!docked && !inDocumentPip && !isLive && settings.showMostReplayed && duration > 0 ? buildHeatmapGeometry(heatmap, duration) : undefined),
-    [docked, inDocumentPip, isLive, settings.showMostReplayed, duration, heatmap],
+    () => (!docked && !isLive && settings.showMostReplayed && duration > 0 ? buildHeatmapGeometry(heatmap, duration) : undefined),
+    [docked, isLive, settings.showMostReplayed, duration, heatmap],
   )
   const showHeatmap = Boolean(heatmapGeometry && !filmstrip && (scrubbing || (visible && desktopHover)))
 
@@ -3683,7 +3666,6 @@ export const PlayerControls = (
       ref={controlsRef}
       css={style}
       data-miniplayer={miniplayer ? 'true' : undefined}
-      data-pip-controls={inDocumentPip ? 'true' : undefined}
       className={[visible || scrubbing || menuOpen || repeatMenuOpen || filmstrip ? 'visible' : '', filmstrip ? 'filmstrip-active' : ''].filter(Boolean).join(' ') || undefined}
       style={{
         '--player-height': `${video.clientHeight}px`,

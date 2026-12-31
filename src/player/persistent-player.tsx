@@ -1,4 +1,3 @@
-import type { DocumentPipHandle, DocumentPipKind } from './document-pip'
 import type { MiniplayerAspect, MiniplayerRect, MiniplayerResizeEdge } from './miniplayer-size'
 import type { ShortsWheelStep } from './shorts-miniplayer-wheel'
 import type { UpNext } from './up-next'
@@ -18,8 +17,7 @@ import { party } from '../party'
 import { useFollowing, useGuest } from '../party/use-party'
 import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { isAllowedWithHideShorts } from '../shorts-filter'
-import { isSpaceTarget, isTypingTarget } from './controls'
-import { isDocumentPipSupported, openDocumentPipWindow } from './document-pip'
+import { isVideoInPip, subscribeVideoPip } from './pip'
 import {
   clampMiniplayerWidth,
   draggedMiniplayerWidth,
@@ -38,8 +36,8 @@ import {
   subscribeFknInsetTop,
 } from './miniplayer-size'
 import {
-  allowNextMiniplayerDock, closePlayer, exitClipMode, getPlayerSession, hasShortsPipReturnHandler, invokeShortsPipReturn,
-  openPlayer, playerHost, registerDocumentPipController, registerPlayerDock, returnPlayerFromPip, setDocumentPipActive,
+  allowNextMiniplayerDock, closePlayer, exitClipMode, getPlayerSession,
+  openPlayer, playerHost, registerPlayerDock,
   setTheater, updateShortsFeed, usePlayerSession,
 } from './session'
 import { nextTheaterMode } from './theater'
@@ -59,7 +57,6 @@ import { hasNextInQueue, markPlayed, nextQueueIndex, pickAutoplay, previousQueue
 import { NO_QUEUE, nextInQueueIndex, previousInQueueIndex, syncQueueVideo, useQueue } from './queue'
 import { createVideoPool } from './video-pool'
 import VideoPlayer from './video-player'
-import { toggleVideoMute } from './volume'
 import { conversationOf, descriptionOf, WATCH_META_QUERY } from './watch-query'
 
 const style = css`
@@ -558,24 +555,24 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
   const stopDragRef = useRef<(() => void) | undefined>(undefined)
   const [videoPool] = useState(createVideoPool)
   const [ambientVideo, setAmbientVideo] = useState<HTMLVideoElement | null>(null)
-  const ambientVideoRef = useRef<HTMLVideoElement | null>(null)
-  ambientVideoRef.current = ambientVideo
   const [fullscreen, setFullscreen] = useState(false)
+  const [inPip, setInPip] = useState(false)
   const isShort = session.kind === 'short'
   const aspect: MiniplayerAspect = docked && isShort ? 'vertical' : 'landscape'
-  const canDocumentPip = isDocumentPipSupported()
-  const [inDocumentPip, setInDocumentPip] = useState(false)
-  const pipHandleRef = useRef<DocumentPipHandle | undefined>(undefined)
-  const pipOpeningRef = useRef(false)
-  const activePipKindRef = useRef<DocumentPipKind>(isShort ? 'short' : 'video')
   const mobileSearchOpen = useMobileSearchOpen()
-  const compact = !inDocumentPip && shouldCollapseMiniplayer({ docked, phone, isShort, viewportWidth: viewport.width, mobileSearchOpen })
+  const compact = shouldCollapseMiniplayer({ docked, phone, isShort, viewportWidth: viewport.width, mobileSearchOpen })
   const togglePlayRef = useRef<(() => void) | undefined>(undefined)
-  const toggleCaptionRef = useRef<(() => void) | undefined>(undefined)
-  const seekByRef = useRef<((delta: number) => void) | undefined>(undefined)
-  const onNextRef = useRef<(() => void) | undefined>(undefined)
-  const onPreviousRef = useRef<(() => void) | undefined>(undefined)
   const [videoPaused, setVideoPaused] = useState(() => Boolean(session.paused))
+
+  useEffect(() => {
+    if (!ambientVideo) {
+      setInPip(false)
+      return
+    }
+    const sync = () => setInPip(isVideoInPip(ambientVideo, ambientVideo.ownerDocument))
+    sync()
+    return subscribeVideoPip(ambientVideo, sync)
+  }, [ambientVideo])
 
   useEffect(() => {
     if (!ambientVideo) {
@@ -1123,9 +1120,7 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
   const stepShort = useCallback((delta: ShortsWheelStep) => {
     const target = shortsItems[shortIndex + delta]
     if (!target) return
-    const activeEl = typeof document !== 'undefined' ? document.activeElement : null
-    const pipActiveEl = pipHandleRef.current?.window.document.activeElement
-    const focused = pipActiveEl ?? activeEl
+    const focused = typeof document !== 'undefined' ? document.activeElement : null
     if (focused instanceof Element && focused.matches(':focus-visible')) {
       if (focused.closest('.short-prev')) focusAfterStepRef.current = 'prev'
       else if (focused.closest('.short-next')) focusAfterStepRef.current = 'next'
@@ -1139,7 +1134,6 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
       kind: 'short',
       shortsFeed: getPlayerSession().shortsFeed,
     })
-    pipHandleRef.current?.syncStyles()
   }, [shortsItems, shortIndex])
   const stepShortRef = useRef(stepShort)
   stepShortRef.current = stepShort
@@ -1160,251 +1154,17 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
     target?.focus({ preventScroll: true })
   }, [session.videoId])
 
-  const restoreHostFromPipWithResume = useCallback(() => {
-    setDocumentPipActive(false)
-    const currentVideo = ambientVideoRef.current
-    const shouldResume = Boolean(currentVideo && !currentVideo.paused && !currentVideo.ended)
-    returnPlayerFromPip()
-    if (shouldResume && currentVideo?.paused) void currentVideo.play().catch(() => {})
-  }, [])
-
-  const completePipReturn = useCallback(() => {
-    const current = getPlayerSession()
-    const onShortsRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/shorts/')
-    if (current.kind === 'short' && onShortsRoute && hasShortsPipReturnHandler()) {
-      const currentVideo = ambientVideoRef.current
-      const payload = {
-        videoId: current.videoId ?? '',
-        startAt: currentVideo?.currentTime ?? current.startAt ?? 0,
-        playing: Boolean(currentVideo && !currentVideo.paused && !currentVideo.ended),
-        feed: current.shortsFeed,
-      }
-      closePlayer()
-      returnPlayerFromPip()
-      if (payload.videoId) invokeShortsPipReturn(payload)
-      return
-    }
-    restoreHostFromPipWithResume()
-  }, [restoreHostFromPipWithResume])
-
-  const closeDocumentPip = useCallback(() => {
-    pipOpeningRef.current = false
-    const handle = pipHandleRef.current
-    pipHandleRef.current = undefined
-    setInDocumentPip(false)
-    if (handle) {
-      handle.close()
-      return
-    }
-    completePipReturn()
-  }, [completePipReturn])
-
   const toggleMiniplayer = () => {
     const current = getPlayerSession()
     const targetHref = playerHref(current)
     if (!targetHref) return
-    if (pipHandleRef.current) {
-      const onShortsRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/shorts/')
-      closeDocumentPip()
-      window.focus()
-      if (current.claimed || (current.kind === 'short' && onShortsRoute && hasShortsPipReturnHandler())) return
-      setMobileSearchOpen(false)
-      navigate(targetHref)
-      return
-    }
     setMobileSearchOpen(false)
     if (current.claimed) allowNextMiniplayerDock()
     navigate(current.claimed ? lastPage.current : targetHref)
   }
-  const toggleMiniplayerRef = useRef(toggleMiniplayer)
-  toggleMiniplayerRef.current = toggleMiniplayer
-
-  const handlePipKeyDown = useCallback((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isTypingTarget(event.target)) return
-    // duck typed: an element of the PiP document is no instance of the opener's Element
-    if ((event.target as Element | null)?.closest?.('[role="dialog"]')) return
-    if (event.ctrlKey || event.metaKey || event.altKey) return
-    const key = event.key
-    const current = getPlayerSession()
-    if (current.kind === 'short') {
-      switch (key) {
-        case 'ArrowDown':
-          event.preventDefault()
-          stepShortRef.current(1)
-          return
-        case 'ArrowUp':
-          event.preventDefault()
-          stepShortRef.current(-1)
-          return
-        case ' ':
-          if (isSpaceTarget(event.target)) return
-          // falls through
-        case 'k':
-          event.preventDefault()
-          togglePlayRef.current?.()
-          return
-        case 'm':
-          if (ambientVideoRef.current) {
-            event.preventDefault()
-            updateSettings(toggleVideoMute(ambientVideoRef.current))
-          }
-          return
-        case 'c':
-          event.preventDefault()
-          toggleCaptionRef.current?.()
-          return
-        case 'i':
-          event.preventDefault()
-          toggleMiniplayerRef.current()
-          return
-        case 'Escape':
-          event.preventDefault()
-          closeDocumentPip()
-          return
-      }
-      return
-    }
-    switch (key) {
-      case ' ':
-        if (isSpaceTarget(event.target)) return
-        // falls through
-      case 'k':
-        event.preventDefault()
-        togglePlayRef.current?.()
-        return
-      case 'ArrowLeft':
-        event.preventDefault()
-        seekByRef.current?.(-5)
-        return
-      case 'ArrowRight':
-        event.preventDefault()
-        seekByRef.current?.(5)
-        return
-      case 'j':
-        event.preventDefault()
-        seekByRef.current?.(-10)
-        return
-      case 'l':
-        event.preventDefault()
-        seekByRef.current?.(10)
-        return
-      case 'm':
-        if (ambientVideoRef.current) {
-          event.preventDefault()
-          updateSettings(toggleVideoMute(ambientVideoRef.current))
-        }
-        return
-      case 'c':
-        event.preventDefault()
-        toggleCaptionRef.current?.()
-        return
-      case 'p':
-      case 'P':
-        if (!event.shiftKey || !onPreviousRef.current) return
-        event.preventDefault()
-        onPreviousRef.current()
-        return
-      case 'n':
-      case 'N':
-        if (!event.shiftKey || !onNextRef.current) return
-        event.preventDefault()
-        onNextRef.current()
-        return
-      case 'i':
-        event.preventDefault()
-        toggleMiniplayerRef.current()
-        return
-      case 'Escape':
-        event.preventDefault()
-        closeDocumentPip()
-    }
-  }, [closeDocumentPip])
-
-  const toggleDocumentPip = useCallback(async (): Promise<boolean> => {
-    if (pipHandleRef.current) {
-      closeDocumentPip()
-      return true
-    }
-    const current = getPlayerSession()
-    if (!canDocumentPip || !current.videoId || pipOpeningRef.current) return false
-    pipOpeningRef.current = true
-    const initialKind: DocumentPipKind = current.kind === 'short' ? 'short' : 'video'
-    activePipKindRef.current = initialKind
-    try {
-      const handle = await openDocumentPipWindow({
-        host: playerHost(),
-        kind: initialKind,
-        title: watch?.id === current.videoId && activeTitle
-          ? activeTitle
-          : (current.title ?? (initialKind === 'short' ? 'FTube Shorts' : 'FTube')),
-        onClose: () => {
-          pipHandleRef.current = undefined
-          setInDocumentPip(false)
-          completePipReturn()
-        },
-        onKeyDown: handlePipKeyDown,
-      })
-      if (!handle) {
-        setDocumentPipActive(false)
-        return false
-      }
-      const latest = getPlayerSession()
-      if (!latest.videoId || !pipOpeningRef.current) {
-        handle.close()
-        return false
-      }
-      const nextKind: DocumentPipKind = latest.kind === 'short' ? 'short' : 'video'
-      activePipKindRef.current = nextKind
-      handle.setKind(nextKind)
-      pipHandleRef.current = handle
-      setInDocumentPip(true)
-      setDocumentPipActive(true)
-      return true
-    } finally {
-      pipOpeningRef.current = false
-    }
-  }, [canDocumentPip, closeDocumentPip, completePipReturn, handlePipKeyDown, watch?.id, activeTitle])
-
-  const toggleDocumentPipRef = useRef(toggleDocumentPip)
-  toggleDocumentPipRef.current = toggleDocumentPip
-  const closeDocumentPipRef = useRef(closeDocumentPip)
-  closeDocumentPipRef.current = closeDocumentPip
-
-  useEffect(() => {
-    registerDocumentPipController({
-      request: () => toggleDocumentPipRef.current(),
-      exit: () => closeDocumentPipRef.current(),
-      syncStyles: () => pipHandleRef.current?.syncStyles(),
-    })
-    return () => registerDocumentPipController(null)
-  }, [])
 
   const pipOnLeave = useSetting('pipOnLeave')
   useEffect(() => pipOnLeave ? startPipOnLeave() : undefined, [pipOnLeave])
-
-  useEffect(() => {
-    if (!session.videoId && (pipHandleRef.current || pipOpeningRef.current)) closeDocumentPip()
-  }, [session.videoId, closeDocumentPip])
-
-  useLayoutEffect(() => {
-    const handle = pipHandleRef.current
-    if (!inDocumentPip || !handle) return
-    const nextKind: DocumentPipKind = isShort ? 'short' : 'video'
-    if (activePipKindRef.current !== nextKind) {
-      activePipKindRef.current = nextKind
-      handle.setKind(nextKind)
-    }
-    handle.window.document.title = activeTitle ?? (isShort ? 'FTube Shorts' : 'FTube')
-    handle.syncStyles()
-  }, [inDocumentPip, isShort, activeTitle, session.videoId])
-
-  useEffect(() => () => {
-    pipOpeningRef.current = false
-    setDocumentPipActive(false)
-    pipHandleRef.current?.close()
-    pipHandleRef.current = undefined
-    returnPlayerFromPip()
-  }, [])
 
   const next = count > 1 || pick
     ? () => {
@@ -1428,15 +1188,13 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
         if (target) open(target)
       }
       : undefined
-  onNextRef.current = next
-  onPreviousRef.current = previous
 
   return (
     <>
       <aside
         ref={asideRef}
         css={style}
-        className={[(!docked || inDocumentPip) && 'hidden', compact && 'compact', drag && 'resizing', dragMove && 'moving'].filter(Boolean).join(' ') || undefined}
+        className={[!docked && 'hidden', compact && 'compact', drag && 'resizing', dragMove && 'moving'].filter(Boolean).join(' ') || undefined}
         data-miniplayer-aspect={docked ? aspect : undefined}
         data-collapsed={compact ? 'true' : undefined}
         data-resize-edge={drag?.edge}
@@ -1452,7 +1210,7 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
             : { width: `${renderedWidth}px` }
           : undefined}
         aria-label='Miniplayer'
-        aria-hidden={!docked || inDocumentPip}
+        aria-hidden={!docked}
         onPointerDown={startMoveDrag}
       >
         <div className='dock-slot' ref={registerPlayerDock} />
@@ -1629,11 +1387,11 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
                 video={ambientVideo}
                 enabled={ambientMode}
                 fullscreen={fullscreen}
-                docked={docked || inDocumentPip}
+                docked={docked || inPip}
               />
               <PlayerFrame
                 aspect={aspect}
-                fullscreenTheater={session.theater === 'fullscreen' && !docked && !inDocumentPip && !isShort}
+                fullscreenTheater={session.theater === 'fullscreen' && !docked && !isShort}
                 onFullscreenChange={setFullscreen}
                 details={{
                   videoId: session.videoId,
@@ -1672,14 +1430,12 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
                   clipSuspended={Boolean(session.clipSuspended)}
                   onExitClip={exitClipMode}
                   defaultLoop={isShort ? (!shortsAutoplay || !hasNextShort) : false}
+                  startPaused={Boolean(session.startPaused)}
                   docked={docked}
                   claimed={Boolean(session.claimed)}
                   compactDock={compact ? asideRef.current : undefined}
                   isShort={isShort}
-                  onStepShort={isShort && (docked || inDocumentPip) ? (delta: ShortsWheelStep) => stepShortRef.current(delta) : undefined}
-                  canDocumentPip={canDocumentPip}
-                  inDocumentPip={inDocumentPip}
-                  onToggleDocumentPip={canDocumentPip ? () => { void toggleDocumentPip() } : undefined}
+                  onStepShort={isShort && docked ? (delta: ShortsWheelStep) => stepShortRef.current(delta) : undefined}
                   theater={session.theater}
                   onTheater={() => setTheater(nextTheaterMode(session.theater))}
                   onMiniplayer={toggleMiniplayer}
@@ -1693,8 +1449,6 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
                   videoPool={videoPool}
                   onVideoElement={setAmbientVideo}
                   togglePlayRef={togglePlayRef}
-                  toggleCaptionRef={toggleCaptionRef}
-                  seekByRef={seekByRef}
                   chapters={effectiveChapters}
                   heatmap={watch?.heatmap}
                   segments={segments}

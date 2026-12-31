@@ -118,7 +118,7 @@ const strangerTest = test.extend<object, object>({
   }, { scope: 'worker' }],
 })
 
-strangerTest('in the small window sound goes on through a pause, a turn of the wheel and the next video, before anybody pressed anything there', async ({ page }) => {
+strangerTest('native picture in picture keeps sound playing through pause, wheel volume and the next video without opening Document PiP', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
   await page.unroute('**/src/player/shaka.ts*')
@@ -131,52 +131,70 @@ strangerTest('in the small window sound goes on through a pause, a turn of the w
       return { ...await next(...args) as object, title: items[currentIndex]!.title, playlist: { id: 'PLsongs', title: 'Songs', currentIndex, items } }
     },
   }))
+  await page.addInitScript(() => {
+    if (window.top !== window) return
+    const calls: unknown[] = []
+    ;(window as unknown as { __docPipCalls?: unknown[] }).__docPipCalls = calls
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      configurable: true,
+      value: Object.assign(new EventTarget(), {
+        requestWindow: async (options?: unknown) => {
+          calls.push(options)
+          throw new Error('documentPictureInPicture.requestWindow must not be called')
+        },
+      }),
+    })
+  })
   await page.goto('/watch?v=dockvid0001&list=PLsongs&index=1')
   await waitForGestureFreePlayback(page)
   await page.getByRole('button', { name: 'Tap for sound' }).click()
   await page.locator('[data-player-root]').hover()
-  const button = (await page.getByRole('button', { name: 'Picture in picture', exact: true }).boundingBox())!
+  await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
 
-  // from here on the page tells by itself, since each look of Playwright's own counts as a press, in the window as well
-  const cdp = await page.context().newCDPSession(page)
-  const story = async () => {
-    const pip = Reflect.get(window, 'documentPictureInPicture') as EventTarget & { window: Window }
-    const small = () => pip.window.document
-    const video = () => small().querySelector('video')!
-    const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms) })
-    const told: object[] = []
-    const tell = async (what: string) => {
-      await wait(500)
-      const { paused, muted, volume } = video()
-      told.push({ what, paused, muted, volume, pressed: pip.window.navigator.userActivation.hasBeenActive })
-    }
-    await new Promise((resolve) => { pip.addEventListener('enter', resolve) })
-    await wait(500)
-    await tell('opened')
-    video().pause()
-    await wait(200)
-    void video().play().catch(() => {})
-    await tell('a pause')
-    small().querySelector('[data-control-id="volume"]')!.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
-    await tell('a turn of the wheel')
-    const first = video()
-    first.currentTime = first.duration - 0.5
-    for (let i = 0; i < 300; i++) {
-      if (small().title === 'Song dockvid0002' && video()?.currentTime > 0.2) break
-      await wait(100)
-    }
-    await tell('the next video')
-    told.push({ title: small().title, detached: !first.isConnected, overrides: ['play', 'muted', 'volume'].filter(key => Object.hasOwn(first, key)) })
-    return told
-  }
-  const told = cdp.send('Runtime.evaluate', { expression: `(${story.toString()})()`, awaitPromise: true, returnByValue: true, userGesture: false })
-  await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2)
-  const heard = { paused: false, muted: false, pressed: false }
-  expect((await told).result.value).toEqual([
-    { what: 'opened', ...heard, volume: 1 },
-    { what: 'a pause', ...heard, volume: 1 },
-    { what: 'a turn of the wheel', ...heard, volume: 0.95 },
-    { what: 'the next video', ...heard, volume: 0.95 },
-    { title: 'Song dockvid0002', detached: true, overrides: [] },
-  ])
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
+  expect(await page.evaluate(() => (window as unknown as { __docPipCalls: unknown[] }).__docPipCalls)).toEqual([])
+  await page.evaluate(() => {
+    ;(window as unknown as { __mirrorRef?: Element }).__mirrorRef = document.pictureInPictureElement ?? undefined
+  })
+
+  const video = page.locator('.player-slot video')
+  await expect(video).toHaveCSS('visibility', 'hidden')
+  const state = () => video.evaluate(el => {
+    const media = el as HTMLVideoElement
+    return { paused: media.paused, muted: media.muted, volume: media.volume }
+  })
+  expect(await state()).toEqual({ paused: false, muted: false, volume: 1 })
+
+  // Pause and resume on the real video while native PiP stays open.
+  await video.evaluate(el => {
+    const media = el as HTMLVideoElement
+    media.pause()
+    void media.play().catch(() => {})
+  })
+  await expect.poll(state).toEqual({ paused: false, muted: false, volume: 1 })
+
+  // Volume wheel change on the page player keeps playback running unmuted.
+  await page.locator('[data-player-root]').hover()
+  await page.locator('[data-control-id="volume"]').evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    el.dispatchEvent(new WheelEvent('wheel', {
+      deltaY: 120,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      bubbles: true,
+      cancelable: true,
+    }))
+  })
+  await expect.poll(state).toEqual({ paused: false, muted: false, volume: 0.95 })
+
+  // Advancing to Song dockvid0002 keeps the exact same native PiP mirror open and unmuted.
+  await video.evaluate(el => {
+    const media = el as HTMLVideoElement
+    media.currentTime = media.duration - 0.5
+  })
+  await expect(page).toHaveURL(/v=dockvid0002/, { timeout: 30_000 })
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 30_000 }).toBeGreaterThan(0.2)
+  expect(await state()).toEqual({ paused: false, muted: false, volume: 0.95 })
+  expect(await page.evaluate(() => document.pictureInPictureElement === (window as unknown as { __mirrorRef?: Element }).__mirrorRef)).toBe(true)
+  expect(await page.evaluate(() => (window as unknown as { __docPipCalls: unknown[] }).__docPipCalls)).toEqual([])
 })

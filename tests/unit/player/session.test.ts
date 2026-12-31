@@ -231,53 +231,39 @@ describe('player session theater persistence and sync', () => {
       createElement: () => createMockNode('host'),
     })
 
-    const sessionMod = await load() as Awaited<ReturnType<typeof load>> & {
-      setDocumentPipActive?: (active: boolean) => void
-      returnPlayerFromPip?: () => void
-    }
     const {
-      getPlayerSession, openPlayer, closePlayer, registerPlayerDock, claimPlayer, playerHost,
-      setDocumentPipActive, returnPlayerFromPip,
-    } = sessionMod
+      getPlayerSession, openPlayer, closePlayer,
+      registerNativePipController, requestNativePip, exitNativePip, isNativePipActive, hasActivePipPicture,
+    } = await load()
 
-    expect(typeof setDocumentPipActive).toBe('function')
-    expect(typeof returnPlayerFromPip).toBe('function')
+    let active = false
+    const request = vi.fn(() => { active = true; return true })
+    const exit = vi.fn(() => { active = false })
+    const unregister = registerNativePipController({
+      request,
+      exit,
+      isActive: () => active,
+      hasPicture: () => true,
+    })
 
-    const dockEl = createMockNode('dock') as unknown as HTMLElement
-    const watchSlotEl = createMockNode('watch-slot') as unknown as HTMLElement
-    const pipStageEl = createMockNode('pip-stage') as unknown as HTMLElement
-
-    registerPlayerDock(dockEl)
     openPlayer({ videoId: 'v-pip', title: 'PiP Video' })
-    const host = playerHost() as unknown as { parentElement: unknown }
-    pipStageEl.append(host as unknown as Node)
-
-    setDocumentPipActive!(true)
-    expect(getPlayerSession().inDocumentPip).toBe(true)
-
-    // Navigating to /watch while Document PiP is open records claimed slot without pulling host out of PiP.
-    claimPlayer(watchSlotEl)
-    expect(getPlayerSession().claimed).toBe(true)
-    expect(host.parentElement).toBe(pipStageEl)
-
-    // Exiting Document PiP while claimed on Watch returns host directly to the claimed watchSlot.
-    setDocumentPipActive!(false)
-    returnPlayerFromPip!()
-    expect(host.parentElement).toBe(watchSlotEl)
-
-    // Entering Document PiP from Watch then leaving Watch (claimPlayer(null)) still keeps host in PiP until exit, then docks.
-    pipStageEl.append(host as unknown as Node)
-    setDocumentPipActive!(true)
-    claimPlayer(null)
-    expect(getPlayerSession().claimed).toBe(false)
-    expect(host.parentElement).toBe(pipStageEl)
-
-    setDocumentPipActive!(false)
-    returnPlayerFromPip!()
-    expect(host.parentElement).toBe(dockEl)
+    expect(hasActivePipPicture()).toBe(true)
+    expect(requestNativePip()).toBe(true)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(isNativePipActive()).toBe(true)
 
     closePlayer()
-    expect((getPlayerSession() as { inDocumentPip?: boolean }).inDocumentPip).toBe(false)
+    expect(exit).toHaveBeenCalledTimes(1)
+    expect(isNativePipActive()).toBe(false)
+
+    active = true
+    exitNativePip()
+    expect(exit).toHaveBeenCalledTimes(2)
+    expect(isNativePipActive()).toBe(false)
+
+    unregister()
+    expect(requestNativePip()).toBe(false)
+    expect(getPlayerSession().videoId).toBeUndefined()
   })
 })
 
@@ -314,19 +300,24 @@ describe('closing the in-page miniplayer from the FTube logo', () => {
     expect(canDockOnLeave()).toBe(true)
   })
 
-  it('keeps a video playing in Document picture in picture', async () => {
+  it('keeps a video playing in composite native picture in picture', async () => {
     vi.useFakeTimers()
-    const { getPlayerSession, openPlayer, setDocumentPipActive, closeInPageMiniplayer, canDockOnLeave } = await load()
-    openPlayer({ videoId: 'dockvid0001', title: 'Docked video' })
-    setDocumentPipActive(true)
+    const { getPlayerSession, openPlayer, closeInPageMiniplayer, canDockOnLeave } = await load()
+    const pipComposite = await import('../../../src/player/pip-composite')
+    const spy = vi.spyOn(pipComposite, 'isAnyCompositePipActive').mockReturnValue(true)
+    try {
+      openPlayer({ videoId: 'dockvid0001', title: 'Docked video' })
 
-    closeInPageMiniplayer()
-    expect(getPlayerSession()).toMatchObject({ videoId: 'dockvid0001', inDocumentPip: true })
-    expect(canDockOnLeave()).toBe(true)
+      closeInPageMiniplayer()
+      expect(getPlayerSession()).toMatchObject({ videoId: 'dockvid0001' })
+      expect(canDockOnLeave()).toBe(true)
 
-    setDocumentPipActive(false)
-    closeInPageMiniplayer()
-    expect(getPlayerSession().videoId).toBeUndefined()
+      spy.mockReturnValue(false)
+      closeInPageMiniplayer()
+      expect(getPlayerSession().videoId).toBeUndefined()
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   // Safari has no Document PiP, so a Short goes to native picture in picture in its own element, outside the host:
@@ -411,5 +402,18 @@ describe('closing the in-page miniplayer from the FTube logo', () => {
     expect(shouldCloseMiniplayerForAnchor(makeAnchor('/channel/UCone', { inDock: true }), current)).toBe(false)
     expect(shouldCloseMiniplayerForAnchor(makeAnchor('/results?search_query=cats', { noNav: true }), current)).toBe(false)
     expect(shouldCloseMiniplayerForAnchor(makeAnchor('/#top'), current)).toBe(false)
+  })
+
+  it('stores startPaused and paused when docking a paused Short and resets them on next open or close', async () => {
+    const { getPlayerSession, openPlayer, closePlayer } = await load()
+    openPlayer({ videoId: 'short-paused', kind: 'short', startPaused: true })
+    expect(getPlayerSession()).toMatchObject({ videoId: 'short-paused', paused: true, startPaused: true })
+
+    openPlayer({ videoId: 'short-playing', kind: 'short' })
+    expect(getPlayerSession()).toMatchObject({ videoId: 'short-playing', paused: false, startPaused: false })
+
+    openPlayer({ videoId: 'short-paused-2', kind: 'short', startPaused: true })
+    closePlayer()
+    expect(getPlayerSession()).toMatchObject({ videoId: undefined, paused: false, startPaused: false })
   })
 })

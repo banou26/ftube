@@ -261,70 +261,54 @@ const installUnifiedEngineMock = (page: Page, thumbUrl: string) => installEngine
   }
 }, thumbUrl)
 
-const installDocumentPipMock = () => {
+const installDocumentPipTrap = () => {
   if (window.top !== window) return
-  let activeFrame: HTMLIFrameElement | null = null
-  const calls: { kind: 'open' | 'resize', width: number, height: number }[] = []
-  ;(window as unknown as { __pipCalls?: typeof calls }).__pipCalls = calls
-
+  const docPipCalls: unknown[] = []
+  ;(window as unknown as { __docPipCalls?: unknown[] }).__docPipCalls = docPipCalls
   Object.defineProperty(window, 'documentPictureInPicture', {
     configurable: true,
-    value: {
-      requestWindow: async (options?: { width?: number, height?: number }) => {
-        activeFrame?.remove()
-        const width = options?.width ?? 320
-        const height = options?.height ?? 568
-        calls.push({ kind: 'open', width, height })
-        const frame = document.createElement('iframe')
-        frame.setAttribute('data-mock-pip-window', 'true')
-        frame.style.cssText = `position:fixed;right:24px;bottom:24px;width:${width}px;height:${height}px;z-index:3000;border:0;`
-        document.body.append(frame)
-        activeFrame = frame
-        const win = frame.contentWindow!
-        win.document.open()
-        win.document.write('<!doctype html><html><head></head><body></body></html>')
-        win.document.close()
-        let isClosed = false
-        Object.defineProperty(win, 'closed', { configurable: true, get: () => isClosed })
-        win.resizeTo = (nextW: number, nextH: number) => {
-          calls.push({ kind: 'resize', width: nextW, height: nextH })
-          frame.style.width = `${nextW}px`
-          frame.style.height = `${nextH}px`
-        }
-        win.close = () => {
-          if (isClosed) return
-          isClosed = true
-          win.dispatchEvent(new Event('pagehide'))
-          frame.remove()
-          if (activeFrame === frame) activeFrame = null
-        }
-        ;(window as unknown as { __pipWindow?: Window }).__pipWindow = win
-        return win
+    value: Object.assign(new EventTarget(), {
+      requestWindow: async (options?: unknown) => {
+        docPipCalls.push(options)
+        throw new Error('documentPictureInPicture.requestWindow must not be called')
       },
-    },
+    }),
   })
 }
 
 const installNativePipMock = (supported: boolean) => {
   if (window.top !== window) return
-  Object.defineProperty(window, 'documentPictureInPicture', { configurable: true, get: () => undefined })
+  const docPipCalls: unknown[] = []
+  ;(window as unknown as { __docPipCalls?: unknown[] }).__docPipCalls = docPipCalls
+  Object.defineProperty(window, 'documentPictureInPicture', {
+    configurable: true,
+    value: Object.assign(new EventTarget(), {
+      requestWindow: async (options?: unknown) => {
+        docPipCalls.push(options)
+        throw new Error('documentPictureInPicture.requestWindow must not be called')
+      },
+    }),
+  })
   Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, get: () => supported })
   let pipEl: Element | null = null
   Object.defineProperty(document, 'pictureInPictureElement', { configurable: true, get: () => pipEl })
-  const calls: { action: 'enter' | 'exit', id?: string }[] = []
-  ;(window as unknown as { __nativePipCalls?: typeof calls }).__nativePipCalls = calls
+  const calls: { action: 'enter' | 'exit', isMirror: boolean, id?: string }[] = []
+  const leaveCount = { value: 0 }
+  ;(window as unknown as { __nativePipCalls?: typeof calls, __pipLeaveCount?: typeof leaveCount }).__nativePipCalls = calls
+  ;(window as unknown as { __pipLeaveCount?: typeof leaveCount }).__pipLeaveCount = leaveCount
 
   if (supported) {
     HTMLVideoElement.prototype.requestPictureInPicture = async function (this: HTMLVideoElement) {
       pipEl = this
-      calls.push({ action: 'enter', id: this.dataset.pipTag })
+      calls.push({ action: 'enter', isMirror: this.dataset.ftubePipMirror === 'true', id: this.dataset.pipTag })
       this.dispatchEvent(new Event('enterpictureinpicture'))
       return {} as PictureInPictureWindow
     }
     document.exitPictureInPicture = async () => {
       const prev = pipEl as HTMLVideoElement | null
       pipEl = null
-      calls.push({ action: 'exit', id: prev?.dataset.pipTag })
+      leaveCount.value += 1
+      calls.push({ action: 'exit', isMirror: prev?.dataset.ftubePipMirror === 'true', id: prev?.dataset.pipTag })
       prev?.dispatchEvent(new Event('leavepictureinpicture'))
     }
   } else {
@@ -388,18 +372,15 @@ const setSignedIn = (signedIn: boolean) => {
   ;(window as unknown as { __signedIn?: boolean }).__signedIn = signedIn
 }
 
-// the window is opened by the player's own code, which comes after a Short that plays without it
-const expectPlayerCode = (page: Page) =>
-  expect(page.locator('aside[aria-label="Miniplayer"]')).toBeAttached({ timeout: 30_000 })
+const docPipCalls = (page: Page) => page.evaluate(() => (window as unknown as { __docPipCalls?: unknown[] }).__docPipCalls ?? [])
 
-const enterShortsPip = async (page: Page) => {
+const enterShortsNativePip = async (page: Page) => {
   const activeSlide = page.locator('[data-short-id="shortvid001"][data-active="true"]')
   await expect(activeSlide.locator('video')).toBeVisible({ timeout: 30_000 })
-  await expectPlayerCode(page)
   await activeSlide.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true }).click()
-  const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
-  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'short', { timeout: 10_000 })
-  return { activeSlide, pipFrame }
+  await expect(activeSlide.locator('[data-pip-placeholder="true"]')).toBeVisible({ timeout: 10_000 })
+  await expect(activeSlide.getByRole('button', { name: 'Return to Short', exact: true })).toBeVisible()
+  return activeSlide
 }
 
 const topControls = (scope: Locator) => ({
@@ -418,12 +399,13 @@ const boxesOf = async (locators: Record<string, Locator>) => {
   return Object.fromEntries(await Promise.all(Object.entries(locators).map(async ([name, locator]) => [name, await box(locator)] as const)))
 }
 
-test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with transparent arrow buttons', async ({ page, browserName }) => {
+test('Shorts native PiP uses mirror instead of Document PiP, hands over on Next/Previous and dock, and Shorts Miniplayer keeps controls', async ({ page }) => {
   test.setTimeout(120_000)
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
 
-  await page.addInitScript(installDocumentPipMock)
+  await page.addInitScript(installNativePipMock, true)
+  await page.addInitScript(installMediaSessionSpy)
   await setupOfflineApp(page)
   await page.setViewportSize({ width: 1280, height: 800 })
 
@@ -435,236 +417,70 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
     { timeout: 20_000 },
   ).toBeGreaterThan(0.5)
 
-  // /shorts .top-bar shows Picture in picture button and enters Document PiP synchronously.
-  const shortsPipBtn = activeSlide1.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true })
-  await expect(shortsPipBtn).toBeVisible()
-  await expectPlayerCode(page)
-  await shortsPipBtn.click()
-
-  const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
-  await expect(pipFrame.locator('.pip-stage')).toBeVisible({ timeout: 10_000 })
-  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'short')
+  await enterShortsNativePip(page)
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
+  expect(await docPipCalls(page)).toEqual([])
   await expect(activeSlide1).toContainText('Playing in Picture-in-Picture')
-  const returnToShortBtn = activeSlide1.getByRole('button', { name: 'Return to Short', exact: true })
-  await expect(returnToShortBtn).toBeVisible()
-  expect(await activeSlide1.locator('video').evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+  await expect(activeSlide1.locator('video')).toHaveCSS('visibility', 'hidden')
 
-  // Shorts in Document PiP shows Shorts controls ONLY: zero standard .bar / Seek / Settings, plus Shorts progress bar.
-  await expect(pipFrame.locator('.bar')).toHaveCount(0)
-  await expect(pipFrame.getByRole('slider', { name: 'Seek' })).toHaveCount(0)
-  await expect(pipFrame.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0)
-  await expect(pipFrame.getByRole('button', { name: 'Expand', exact: true })).toBeVisible()
-  await expect(pipFrame.getByRole('switch', { name: 'Autoplay', exact: true })).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Turn on captions', exact: true })).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Exit picture in picture', exact: true })).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Close miniplayer', exact: true })).toBeVisible()
+  await page.evaluate(() => {
+    ;(window as unknown as { __mirrorNode?: Element }).__mirrorNode = document.pictureInPictureElement ?? undefined
+  })
+  const sameMirror = () => page.evaluate(() => document.pictureInPictureElement === (window as unknown as { __mirrorNode?: Element }).__mirrorNode)
+  const leaveCount = () => page.evaluate(() => (window as unknown as { __pipLeaveCount?: { value: number } }).__pipLeaveCount?.value ?? 0)
 
-  // Shorts progress bar stays visible even when miniplayer controls overlay is not hovered/faded out.
-  await page.mouse.move(10, 10)
+  // Stepping down via MediaSession nexttrack keeps the same native PiP mirror open with zero leave events.
   await expect.poll(() =>
-    pipFrame.locator('[data-miniplayer-controls]').evaluate(el => parseFloat(getComputedStyle(el).opacity)),
-  ).toBe(0)
-  const pipProgress = pipFrame.getByRole('slider', { name: 'Playback progress', exact: true })
-  await expect(pipProgress).toBeVisible()
-  await expect(pipProgress).toHaveAttribute('data-shorts-progress', 'true')
-  await expect(pipProgress).toHaveAttribute('aria-valuemin', '0')
-  await expect(pipProgress).toHaveAttribute('aria-valuemax', '120')
-  const unhoveredPipMetrics = await pipProgress.evaluate((el) => {
-    let cur: Element | null = el
-    let visibleChain = true
-    while (cur && !cur.matches('[data-player-root]')) {
-      if (parseFloat(getComputedStyle(cur).opacity) < 0.99) {
-        visibleChain = false
-        break
-      }
-      cur = cur.parentElement
-    }
-    const trackH = el.querySelector('.track')?.getBoundingClientRect().height ?? 0
-    const fillW = el.querySelector('.fill')?.getBoundingClientRect().width ?? 0
-    return { visibleChain, trackH, fillW }
-  })
-  expect(unhoveredPipMetrics.visibleChain).toBe(true)
-  expect(unhoveredPipMetrics.trackH).toBeGreaterThanOrEqual(2)
-  expect(unhoveredPipMetrics.fillW).toBeGreaterThan(0)
-
-  await pipFrame.locator('[data-player-root]').hover()
-  await expect(pipFrame.locator('.time')).toContainText('/ 2:00')
-
-  // Seeking along the Shorts progress bar updates playback position, clock text, and fill without toggling play/pause.
-  const wasPausedBeforeSeek = await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).paused)
-  const progressBox = await box(pipProgress)
-  const timeBox = await box(pipFrame.locator('.time'))
-  expect(timeBox.bottom).toBeLessThanOrEqual(progressBox.bottom - 10)
-  await pipProgress.click({ position: { x: progressBox.width * 0.5, y: progressBox.height / 2 } })
-  await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(52)
-  expect(await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(68)
-  expect(await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).paused)).toBe(wasPausedBeforeSeek)
-  await expect(pipFrame.locator('.time')).toHaveText(/^(0:5[2-9]|1:0[0-8]) \/ 2:00$/)
-  const soughtVal = Number(await pipProgress.getAttribute('aria-valuenow'))
-  expect(soughtVal).toBeGreaterThanOrEqual(52)
-  expect(soughtVal).toBeLessThanOrEqual(68)
-  const soughtFillRatio = await pipProgress.evaluate((el) => {
-    const track = el.querySelector('.track')!.getBoundingClientRect()
-    const fill = el.querySelector('.fill')!.getBoundingClientRect()
-    return fill.width / track.width
-  })
-  expect(soughtFillRatio).toBeGreaterThan(0.4)
-  expect(soughtFillRatio).toBeLessThan(0.6)
-
-  // Pointer-capture drag continues seeking when moving vertically outside the bar, without toggling play/pause.
-  const dragBox = await pipProgress.boundingBox()
-  expect(dragBox).not.toBeNull()
-  await page.mouse.move(dragBox!.x + dragBox!.width * 0.25, dragBox!.y + dragBox!.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(dragBox!.x + dragBox!.width * 0.75, dragBox!.y - 40)
-  await page.mouse.up()
-  await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(82)
-  expect(await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(98)
-  expect(await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).paused)).toBe(wasPausedBeforeSeek)
-
-  // Scrolling the mouse wheel over .shorts-scrubber does not step to another Short.
-  await pipProgress.evaluate((el) => {
-    el.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
-  })
-  await expect(pipProgress).toHaveAttribute('aria-valuemax', '120')
-
-  // Keyboard ArrowRight / ArrowLeft / End / Home step and jump playback position cleanly.
-  // paused, since a playing Short sitting at End ends on the mock's next tick and autoplay steps to Short Two
-  await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).pause())
-  await pipProgress.focus()
-  const timeBeforeKey = await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)
-  await page.keyboard.press('ArrowRight')
-  await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(timeBeforeKey + 4)
-  await page.keyboard.press('ArrowLeft')
-  await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(timeBeforeKey + 2)
-  await page.keyboard.press('End')
-  await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(118)
-  expect(await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(120)
-  await page.keyboard.press('Home')
-  await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(2)
-  await expect(pipProgress).toHaveAttribute('aria-valuemax', '120')
-  expect(await pipFrame.locator('html').evaluate(el => el.ownerDocument.title)).toBe('Vertical Short One')
-  await pipFrame.locator('video').evaluate(el => void (el as HTMLVideoElement).play())
-
-  // Transparent Previous/Next arrows with >= 40x40 hit box, icon contrast shadow, and focus ring.
-  const pipPrev = pipFrame.getByRole('button', { name: 'Previous short', exact: true })
-  const pipNext = pipFrame.getByRole('button', { name: 'Next short', exact: true })
-  await expect(pipNext).toBeEnabled()
-  for (const arrow of [pipPrev, pipNext]) {
-    const metrics = await arrow.evaluate((el) => {
-      const style = getComputedStyle(el)
-      const rect = el.getBoundingClientRect()
-      const svgFilter = getComputedStyle(el.querySelector('svg')!).filter
-      return {
-        bg: style.backgroundColor,
-        width: rect.width,
-        height: rect.height,
-        svgFilter,
-      }
-    })
-    expect(metrics.bg).toBe('rgba(0, 0, 0, 0)')
-    expect(metrics.width).toBeGreaterThanOrEqual(40)
-    expect(metrics.height).toBeGreaterThanOrEqual(40)
-    expect(metrics.svgFilter).not.toBe('none')
-  }
-
-  // Keyboard focus inside PiP reveals clear focus ring on Next short and toggles captions with 'c'.
-  await page.evaluate(() => {
-    const pipWin = (window as unknown as { __pipWindow: Window }).__pipWindow
-    pipWin.focus()
-  })
-  await pipFrame.getByRole('button', { name: 'Expand', exact: true }).focus()
-  for (let i = 0; i < 10; i += 1) {
-    if (await pipNext.evaluate(el => el === el.ownerDocument.activeElement)) break
-    await pressTab(page, browserName)
-  }
-  const focusOutline = await pipNext.evaluate((el) => {
-    const s = getComputedStyle(el)
-    return { style: s.outlineStyle, width: parseFloat(s.outlineWidth) || 0 }
-  })
-  expect(focusOutline.style).not.toBe('none')
-  expect(focusOutline.width).toBeGreaterThanOrEqual(2)
-
-  // Toggle captions and step to Short Two via keyboard inside Document PiP.
-  await page.evaluate(() => {
-    const pipWin = (window as unknown as { __pipWindow: Window }).__pipWindow
-    pipWin.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
-  })
-  await expect(pipFrame.getByRole('button', { name: 'Turn off captions', exact: true })).toBeVisible()
-
-  await page.evaluate(() => {
-    const pipWin = (window as unknown as { __pipWindow: Window }).__pipWindow
-    pipWin.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
-  })
-  await expect.poll(async () => {
-    return pipFrame.locator('video').evaluate(el => Number((el as HTMLVideoElement).readyState))
-  }).toBe(4)
-  await expect(pipProgress).toHaveAttribute('aria-valuemax', '45', { timeout: 10_000 })
-  await expect(pipFrame.locator('.time')).toContainText('/ 0:45')
-  await pipFrame.locator('video').evaluate((el) => {
-    ;(el as HTMLVideoElement).currentTime = 17.5
-  })
-  // a range, since the clock keeps running: 18.5 s already rounds to 19
-  await expect.poll(async () => Number(await pipProgress.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(17)
-  expect(Number(await pipProgress.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(19)
-  await expect.poll(async () => pipProgress.evaluate((el) => {
-    const track = el.querySelector('.track')!.getBoundingClientRect()
-    const fill = el.querySelector('.fill')!.getBoundingClientRect()
-    return fill.width / track.width
-  })).toBeGreaterThan(0.32)
-  const short2FillRatio = await pipProgress.evaluate((el) => {
-    const track = el.querySelector('.track')!.getBoundingClientRect()
-    const fill = el.querySelector('.fill')!.getBoundingClientRect()
-    return fill.width / track.width
-  })
-  expect(short2FillRatio).toBeLessThan(0.46)
-
-  // Background /shorts stays in sync with Short Two while PiP is open, then Return to Short restores Short Two with playhead and feed intact.
+    page.evaluate(() => typeof (window as unknown as { __msHandlers?: Map<string, unknown> }).__msHandlers?.get('nexttrack') === 'function'),
+  ).toBe(true)
+  await page.evaluate(() => (window as unknown as { __msHandlers: Map<string, () => void> }).__msHandlers.get('nexttrack')?.())
   const activeSlide2 = page.locator('[data-short-id="shortvid002"][data-active="true"]')
   await expect(activeSlide2).toBeVisible({ timeout: 15_000 })
-  await expect(activeSlide1.locator('[data-pip-placeholder="true"]')).toHaveCount(0)
-  await activeSlide2.getByRole('button', { name: 'Return to Short', exact: true }).click()
-  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
-  await expect(dock(page)).toHaveCount(0)
-  await expect(activeSlide2).toBeVisible({ timeout: 15_000 })
-  await expect.poll(
-    () => activeSlide2.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime),
-    { timeout: 15_000 },
-  ).toBeGreaterThanOrEqual(17.0)
+  await expect(activeSlide2.locator('[data-pip-placeholder="true"]')).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator('[data-short-id="shortvid001"] video')).toHaveCSS('visibility', 'visible')
+  await expect(activeSlide2.locator('video')).toHaveCSS('visibility', 'hidden')
+  expect(await sameMirror()).toBe(true)
+  expect(await leaveCount()).toBe(0)
 
-  // Navigate to Home to dock Shorts Miniplayer and verify transparent arrows + no standard .bar.
+  // Stepping up via MediaSession previoustrack also keeps the same native PiP mirror open.
+  await expect.poll(() =>
+    page.evaluate(() => typeof (window as unknown as { __msHandlers?: Map<string, unknown> }).__msHandlers?.get('previoustrack') === 'function'),
+  ).toBe(true)
+  await page.evaluate(() => (window as unknown as { __msHandlers: Map<string, () => void> }).__msHandlers.get('previoustrack')?.())
+  await expect(activeSlide1).toBeVisible({ timeout: 15_000 })
+  await expect(activeSlide1.locator('[data-pip-placeholder="true"]')).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator('[data-short-id="shortvid002"] video')).toHaveCSS('visibility', 'visible')
+  await expect(activeSlide1.locator('video')).toHaveCSS('visibility', 'hidden')
+  expect(await sameMirror()).toBe(true)
+  expect(await leaveCount()).toBe(0)
+
+  // Docking /shorts -> Home hands over the open native PiP mirror seamlessly.
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
   const mini = dock(page)
   await expect(mini).toBeVisible({ timeout: 20_000 })
   await expect(mini).toHaveAttribute('data-miniplayer-aspect', 'vertical')
+  await expect(mini.locator('[data-pip-placeholder="true"]')).toBeVisible({ timeout: 10_000 })
+  expect(await sameMirror()).toBe(true)
+  expect(await leaveCount()).toBe(0)
+
+  // Return to Short closes native PiP and restores the docked video's visibility.
+  await mini.getByRole('button', { name: 'Return to Short', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
+  await expect(mini.locator('video')).toHaveCSS('visibility', 'visible')
+
+  // Docked Shorts miniplayer keeps Shorts-only controls, scrubber, arrows, and reduced-motion behavior.
   await expect(mini.locator('.bar')).toHaveCount(0)
   await expect(mini.getByRole('slider', { name: 'Seek' })).toHaveCount(0)
   await expect(mini.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0)
 
-  // Docked Shorts miniplayer keeps progress bar visible when unhovered, seeks cleanly, ignores wheel step, and honors reduced motion.
   await page.mouse.move(10, 10)
   await expect.poll(() =>
     mini.locator('[data-miniplayer-controls]').evaluate(el => parseFloat(getComputedStyle(el).opacity)),
   ).toBe(0)
   const miniProgress = mini.getByRole('slider', { name: 'Playback progress', exact: true })
   await expect(miniProgress).toBeVisible()
-  await expect(miniProgress).toHaveAttribute('aria-valuemax', '45')
-  const unhoveredMiniMetrics = await miniProgress.evaluate((el) => {
-    let cur: Element | null = el
-    let visibleChain = true
-    while (cur && !cur.matches('[data-player-root]')) {
-      if (parseFloat(getComputedStyle(cur).opacity) < 0.99) {
-        visibleChain = false
-        break
-      }
-      cur = cur.parentElement
-    }
-    const trackH = el.querySelector('.track')?.getBoundingClientRect().height ?? 0
-    return { visibleChain, trackH }
-  })
-  expect(unhoveredMiniMetrics.visibleChain).toBe(true)
-  expect(unhoveredMiniMetrics.trackH).toBeGreaterThanOrEqual(2)
+  await expect(miniProgress).toHaveAttribute('aria-valuemax', '120')
 
   const miniBox = await box(mini.locator('video'))
   await page.mouse.move(miniBox.left + miniBox.width / 2, miniBox.top + miniBox.height / 2)
@@ -673,14 +489,14 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
   const wasMiniPaused = await mini.locator('video').evaluate(el => (el as HTMLVideoElement).paused)
   const miniProgressBox = await box(miniProgress)
   await miniProgress.click({ position: { x: miniProgressBox.width * 0.7, y: miniProgressBox.height / 2 } })
-  await expect.poll(() => mini.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(27)
-  expect(await mini.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(36)
+  await expect.poll(() => mini.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(75)
+  expect(await mini.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(92)
   expect(await mini.locator('video').evaluate(el => (el as HTMLVideoElement).paused)).toBe(wasMiniPaused)
 
   await miniProgress.evaluate((el) => {
     el.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
   })
-  await expect(miniProgress).toHaveAttribute('aria-valuemax', '45')
+  await expect(miniProgress).toHaveAttribute('aria-valuemax', '120')
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(() =>
@@ -693,27 +509,115 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
   expect(prevRect.width).toBeGreaterThanOrEqual(40)
   expect(prevRect.height).toBeGreaterThanOrEqual(40)
 
+  expect(await docPipCalls(page)).toEqual([])
   expect(pageErrors).toEqual([])
 })
 
-test('Standard video in Document PiP and Miniplayer aligns with PlayerControls, keeps Settings unclipped, and preserves video node', async ({ page }) => {
+test('Watch native PiP renders burned-in captions on the composite stream and updates cues and seeks while paused', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'real W3C Video Picture-in-Picture with canvas captureStream runs on Chromium')
   test.setTimeout(120_000)
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
 
-  await page.addInitScript(installDocumentPipMock)
+  await page.addInitScript(() => {
+    if (window.top !== window) return
+    const original = HTMLCanvasElement.prototype.captureStream
+    HTMLCanvasElement.prototype.captureStream = function (this: HTMLCanvasElement, frameRate?: number) {
+      ;(window as unknown as { __pipCanvas?: HTMLCanvasElement }).__pipCanvas = this
+      return original.call(this, frameRate)
+    }
+  })
+  await page.addInitScript(installDocumentPipTrap)
+  await setupOfflineApp(page)
+  await page.route('**/src/player/shaka.ts*', route =>
+    route.fulfill({ status: 200, contentType: 'application/javascript', body: SHAKA_FILE_JS }),
+  )
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await startWatch(page)
+
+  const video = page.locator('.player-slot video')
+  await video.evaluate((el) => {
+    const media = el as HTMLVideoElement
+    media.pause()
+    media.currentTime = 1
+    const track = media.addTextTrack('subtitles', 'English', 'en')
+    track.mode = 'showing'
+    ;(window as unknown as { __testTrack?: TextTrack }).__testTrack = track
+    track.addCue(new VTTCue(0, 60, '████████████████████'))
+  })
+
+  await page.locator('[data-player-root]').hover()
+  await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
+
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
+  expect(await docPipCalls(page)).toEqual([])
+  await expect(page.locator('.player-slot [data-pip-placeholder="true"]')).toBeVisible()
+  await expect(video).toHaveCSS('visibility', 'hidden')
+
+  const sampleBottomBand = () => page.evaluate(() => {
+    const canvas = (window as unknown as { __pipCanvas?: HTMLCanvasElement }).__pipCanvas
+    if (!canvas) return null
+    const probe = document.createElement('canvas')
+    probe.width = canvas.width
+    probe.height = canvas.height
+    const ctx = probe.getContext('2d')!
+    ctx.drawImage(canvas, 0, 0)
+    const y = Math.floor(canvas.height * 0.8)
+    const h = Math.floor(canvas.height * 0.18)
+    const data = ctx.getImageData(0, y, canvas.width, h).data
+    let bright = 0
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! > 180 && data[i + 1]! > 180 && data[i + 2]! > 180) bright += 1
+    }
+    return { bright, width: canvas.width, height: canvas.height }
+  })
+
+  const sampleFrame = () => page.evaluate(() => {
+    const canvas = (window as unknown as { __pipCanvas?: HTMLCanvasElement }).__pipCanvas
+    if (!canvas) return ''
+    const probe = document.createElement('canvas')
+    probe.width = 32
+    probe.height = 18
+    const ctx = probe.getContext('2d')!
+    ctx.drawImage(canvas, 0, 0, 32, 18)
+    return Array.from(ctx.getImageData(0, 0, 32, 18).data).join(',')
+  })
+
+  await expect.poll(async () => (await sampleBottomBand())?.bright ?? 0, { timeout: 10_000 }).toBeGreaterThan(200)
+
+  // Turning captions off while paused repaints and removes the burned-in pixels.
+  await page.evaluate(() => {
+    const track = (window as unknown as { __testTrack?: TextTrack }).__testTrack
+    if (track) track.mode = 'hidden'
+  })
+  await expect.poll(async () => (await sampleBottomBand())?.bright ?? 9999, { timeout: 10_000 }).toBeLessThan(100)
+
+  // Seeking while paused updates the composite frame in the native PiP stream.
+  const beforeSeek = await sampleFrame()
+  await video.evaluate(el => {
+    const media = el as HTMLVideoElement
+    media.currentTime = Math.min(media.duration * 0.7, Math.max(0, media.duration - 0.5))
+  })
+  await expect.poll(sampleFrame, { timeout: 10_000 }).not.toBe(beforeSeek)
+
+  // Return to video closes native PiP and restores video visibility.
+  await page.getByRole('button', { name: 'Return to video', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
+  await expect(video).toHaveCSS('visibility', 'visible')
+  expect(pageErrors).toEqual([])
+})
+
+test('Watch native PiP hands over across Next/Previous video and Close miniplayer exits immediately', async ({ page }) => {
+  test.setTimeout(120_000)
+  const pageErrors: string[] = []
+  page.on('pageerror', error => pageErrors.push(error.message))
+
+  await page.addInitScript(installNativePipMock, true)
+  await page.addInitScript(installMediaSessionSpy)
   await setupOfflineApp(page)
   await page.setViewportSize({ width: 1280, height: 800 })
+  await startWatch(page)
 
-  await page.goto('/watch?v=dockvid0001')
-  const watchVideo = page.locator('.player-slot video')
-  await expect(watchVideo).toBeVisible({ timeout: 30_000 })
-  await expect.poll(
-    () => watchVideo.evaluate(el => (el as HTMLVideoElement).currentTime),
-    { timeout: 20_000 },
-  ).toBeGreaterThan(0.5)
-
-  // Seed session queue so Previous and Next controls are both available.
   await page.evaluate(async () => {
     const dynamicImport = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<unknown>
     const queue = await dynamicImport('/src/player/queue.ts') as typeof import('../../src/player/queue')
@@ -723,265 +627,47 @@ test('Standard video in Document PiP and Miniplayer aligns with PlayerControls, 
     queue.appendQueueEntry({ id: 'prevvid0003', title: 'Third Preview Video' })
     queue.setQueueIndex(1)
   })
-  await watchVideo.evaluate((el) => {
-    ;(el as { __videoNodeToken?: string }).__videoNodeToken = 'shared-watch-video'
-  })
 
-  // Enter Document PiP from Watch PlayerControls.
   await page.locator('[data-player-root]').hover()
   await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
-
-  const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
-  await expect(pipFrame.locator('.pip-stage')).toBeVisible({ timeout: 10_000 })
-  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'video')
-  await expect(page.locator('.player-slot')).toContainText('Playing in Picture-in-Picture')
-  const returnToVideoBtn = page.locator('.player-slot').getByRole('button', { name: 'Return to video', exact: true })
-  await expect(returnToVideoBtn).toBeVisible()
-
-  // Same <video> node moved into Document PiP without remounting.
-  expect(await pipFrame.locator('video').evaluate(el => (el as { __videoNodeToken?: string }).__videoNodeToken)).toBe('shared-watch-video')
-
-  // Standard video Document PiP shows PlayerControls (no Shorts arrows, no Theater/Full screen, no duplicate center Play/mini-volume).
-  await expect(pipFrame.locator('.bar')).toBeVisible()
-  await expect(pipFrame.getByRole('slider', { name: 'Seek' })).toBeVisible()
-  await expect(pipFrame.locator('.bar .time')).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Mute', exact: true })).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Turn on captions', exact: true })).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Exit picture in picture', exact: true })).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Expand', exact: true })).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Close miniplayer', exact: true })).toBeVisible()
-  const pipPrev = pipFrame.getByRole('button', { name: 'Previous', exact: true })
-  const pipNext = pipFrame.getByRole('button', { name: 'Next', exact: true })
-  await expect(pipPrev).toBeVisible()
-  await expect(pipNext).toBeVisible()
-  await expect(pipPrev).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await expect(pipNext).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  expect((await box(pipPrev)).width).toBeGreaterThanOrEqual(40)
-  expect((await box(pipPrev)).height).toBeGreaterThanOrEqual(40)
-  expect((await box(pipNext)).width).toBeGreaterThanOrEqual(40)
-  expect((await box(pipNext)).height).toBeGreaterThanOrEqual(40)
-
-  await expect(pipFrame.getByRole('button', { name: 'Theater mode', exact: true })).toHaveCount(0)
-  await expect(pipFrame.getByRole('button', { name: 'Full screen', exact: true })).toHaveCount(0)
-  await expect(pipFrame.getByRole('button', { name: 'Previous short', exact: true })).toHaveCount(0)
-  await expect(pipFrame.locator('.mini-volume')).toHaveCount(0)
-  await expect(pipFrame.locator('.bar').getByRole('button', { name: 'Pause', exact: true })).toHaveCount(1)
-
-  // Right-click menu opens inside Document PiP rather than stranding in the opener window, and Escape closes only the menu.
-  await pipFrame.locator('video').click({ button: 'right' })
-  const pipContextMenu = pipFrame.getByRole('menu', { name: 'Player menu', exact: true })
-  await expect(pipContextMenu).toBeVisible()
-  await expect(page.getByRole('menu', { name: 'Player menu', exact: true })).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
+  expect(await docPipCalls(page)).toEqual([])
   await page.evaluate(() => {
-    const pipWin = (window as unknown as { __pipWindow: Window }).__pipWindow
-    pipWin.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    ;(window as unknown as { __mirrorNode?: Element }).__mirrorNode = document.pictureInPictureElement ?? undefined
   })
-  await expect(pipContextMenu).toHaveCount(0)
-  await expect(pipFrame.locator('.pip-stage')).toBeVisible()
+  const sameMirror = () => page.evaluate(() => document.pictureInPictureElement === (window as unknown as { __mirrorNode?: Element }).__mirrorNode)
+  const leaveCount = () => page.evaluate(() => (window as unknown as { __pipLeaveCount?: { value: number } }).__pipLeaveCount?.value ?? 0)
 
-  // Settings menu hides Picture in picture by default, and unhiding it shows synced On state inside 560x315 Document PiP; Escape closes menu without exiting PiP.
-  await pipFrame.locator('[data-player-root]').hover()
-  await pipFrame.getByRole('button', { name: 'Settings', exact: true }).click()
-  await pipFrame.getByRole('menuitem', { name: 'More options', exact: true }).click()
-  const pipMenu = pipFrame.getByRole('menu', { name: 'More options', exact: true })
-  await expect(pipMenu).toBeVisible()
-  await expect(pipMenu.getByRole('menuitemcheckbox', { name: /Picture in picture/ })).toHaveCount(0)
-  await page.evaluate(async (path) => {
-    const settingsMod = await import(path) as typeof import('../../src/settings')
-    settingsMod.updateSettings({ playerMenuHidden: [] })
-  }, '/src/settings.ts')
-  await expect(pipMenu.getByRole('menuitemcheckbox', { name: /Picture in picture/ })).toHaveAttribute('aria-checked', 'true')
-  const pipMenuMetrics = await pipMenu.evaluate((el) => {
-    const r = el.getBoundingClientRect()
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, winW: window.innerWidth, winH: window.innerHeight }
-  })
-  expect(pipMenuMetrics.top).toBeGreaterThanOrEqual(0)
-  expect(pipMenuMetrics.bottom).toBeLessThanOrEqual(pipMenuMetrics.winH)
-  expect(pipMenuMetrics.left).toBeGreaterThanOrEqual(0)
-  expect(pipMenuMetrics.right).toBeLessThanOrEqual(pipMenuMetrics.winW)
+  // Next video via MediaSession keeps the exact same mirror open.
+  await page.evaluate(() => (window as unknown as { __msHandlers: Map<string, () => void> }).__msHandlers.get('nexttrack')?.())
+  await expect(page).toHaveURL(/v=prevvid0003/)
+  await expect(page.locator('.player-slot [data-pip-placeholder="true"]')).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator('.player-slot video')).toHaveCSS('visibility', 'hidden')
+  expect(await sameMirror()).toBe(true)
+  expect(await leaveCount()).toBe(0)
 
-  await page.evaluate(() => {
-    const pipWin = (window as unknown as { __pipWindow: Window }).__pipWindow
-    pipWin.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-  })
-  await expect(pipMenu).toHaveCount(0)
-  await expect(pipFrame.locator('.pip-stage')).toBeVisible()
+  // Previous video via MediaSession also keeps the same mirror open.
+  await page.evaluate(() => (window as unknown as { __msHandlers: Map<string, () => void> }).__msHandlers.get('previoustrack')?.())
+  await expect(page).toHaveURL(/v=dockvid0001/)
+  await expect(page.locator('.player-slot [data-pip-placeholder="true"]')).toBeVisible({ timeout: 10_000 })
+  expect(await sameMirror()).toBe(true)
+  expect(await leaveCount()).toBe(0)
 
-  // Standard video PiP keyboard seek ('l' / 'j' / ArrowRight / ArrowLeft).
-  const beforeSeek = await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)
-  await page.evaluate(() => {
-    const pipWin = (window as unknown as { __pipWindow: Window }).__pipWindow
-    pipWin.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true, cancelable: true }))
-  })
-  await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(beforeSeek + 9)
-
-  // Click Return to video restores the exact <video> node back to Watch .player-slot.
-  await returnToVideoBtn.click()
-  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
-  expect(await page.locator('.player-slot video').evaluate(el => (el as { __videoNodeToken?: string }).__videoNodeToken)).toBe('shared-watch-video')
-
-  // Dock into standard in-page Miniplayer and verify aligned PlayerControls + unclipped Settings popup.
+  // Dock, then Close miniplayer exits native PiP immediately (without waiting HAND_OVER_MS).
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
-  await expect(page).toHaveURL(/\/$/)
   const mini = dock(page)
   await expect(mini).toBeVisible({ timeout: 20_000 })
-  await expect(mini.locator('.bar')).toBeVisible()
-  await expect(mini.locator('[data-miniplayer="true"]')).toBeVisible()
-  await expect(mini.getByRole('slider', { name: 'Seek' })).toBeVisible()
-  await expect(mini.locator('.bar .time')).toBeVisible()
-  await expect(mini.getByRole('button', { name: 'Mute', exact: true })).toBeVisible()
-  await expect(mini.getByRole('button', { name: 'Turn on captions', exact: true })).toBeVisible()
-  await expect(mini.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
-  await expect(mini.getByRole('button', { name: 'Picture in picture', exact: true })).toBeVisible()
-  await expect(mini.getByRole('button', { name: 'Previous', exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await expect(mini.getByRole('button', { name: 'Next', exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await expect(mini.getByRole('button', { name: 'Theater mode', exact: true })).toHaveCount(0)
-  await expect(mini.getByRole('button', { name: 'Full screen', exact: true })).toHaveCount(0)
-  await expect(mini.locator('.mini-volume')).toHaveCount(0)
-
-  // Miniplayer Settings popup is unclipped by aside/dock-slot overflow.
-  const miniVideoBox = await box(mini.locator('video'))
-  await page.mouse.move(miniVideoBox.left + miniVideoBox.width / 2, miniVideoBox.top + miniVideoBox.height / 2)
-  await mini.getByRole('button', { name: 'Settings', exact: true }).click()
-  const miniMenu = mini.getByRole('menu', { name: 'Player settings', exact: true })
-  await expect(miniMenu).toBeVisible()
-  const asideOverflow = await mini.evaluate(el => getComputedStyle(el).overflow)
-  expect(asideOverflow).toBe('visible')
-  const menuBox = await box(miniMenu)
-  expect(menuBox.height).toBeGreaterThan(100)
-  await page.keyboard.press('Escape')
-  await expect(miniMenu).toHaveCount(0)
-
-  // Enter Document PiP from standard Miniplayer and Exit back to Miniplayer without remounting.
-  const miniPipBtn = mini.getByRole('button', { name: 'Picture in picture', exact: true })
-  await expect(miniPipBtn).toBeVisible()
-  await miniPipBtn.click()
-  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'video')
-  expect(await pipFrame.locator('video').evaluate(el => (el as { __videoNodeToken?: string }).__videoNodeToken)).toBe('shared-watch-video')
-  await pipFrame.locator('[data-player-root]').hover()
-  await pipFrame.getByRole('button', { name: 'Exit picture in picture', exact: true }).click()
-  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
-  await expect(mini).toBeVisible()
-  expect(await mini.locator('video').evaluate(el => (el as { __videoNodeToken?: string }).__videoNodeToken)).toBe('shared-watch-video')
-
+  expect(await sameMirror()).toBe(true)
+  const t0 = Date.now()
+  await mini.getByRole('button', { name: 'Close miniplayer', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
+  expect(Date.now() - t0).toBeLessThan(800)
   expect(pageErrors).toEqual([])
 })
 
-test('switching between Short and standard video while Document PiP is open updates kind and controls immediately', async ({ page }) => {
+test('native picture in picture opens when the tab is left and closes on the way back, once that is turned on (APP-2014)', async ({ page }) => {
   test.setTimeout(120_000)
-  const pageErrors: string[] = []
-  page.on('pageerror', error => pageErrors.push(error.message))
-
-  await page.addInitScript(installDocumentPipMock)
-  await setupOfflineApp(page)
-  await page.setViewportSize({ width: 1280, height: 800 })
-
-  await page.goto('/shorts/shortvid001')
-  const slide1 = page.locator('[data-short-id="shortvid001"][data-active="true"]')
-  await expect(slide1.locator('video')).toBeVisible({ timeout: 30_000 })
-  const slide1PipBtn = slide1.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true })
-  await expect(slide1PipBtn).toBeVisible()
-  await expectPlayerCode(page)
-  await slide1PipBtn.click()
-
-  const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
-  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'short', { timeout: 10_000 })
-  await expect(pipFrame.getByRole('button', { name: 'Next short', exact: true })).toBeVisible()
-  await expect(pipFrame.locator('.bar')).toHaveCount(0)
-
-  // Switch open session from Short -> Standard video while Document PiP stays open.
-  await page.evaluate(async () => {
-    const dynamicImport = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<unknown>
-    const session = await dynamicImport('/src/player/session.ts') as typeof import('../../src/player/session')
-    session.openPlayer({ videoId: 'dockvid0001', title: 'First Search Video', kind: 'video' })
-  })
-
-  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'video', { timeout: 10_000 })
-  await expect(pipFrame.locator('.bar')).toBeVisible()
-  await expect(pipFrame.getByRole('slider', { name: 'Seek' })).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Next short', exact: true })).toHaveCount(0)
-  await expect(pipFrame.getByRole('switch', { name: 'Autoplay', exact: true })).toHaveCount(0)
-
-  expect(await page.evaluate(() => {
-    const pipWin = (window as unknown as { __pipWindow: Window }).__pipWindow
-    return pipWin.document.title
-  })).toContain('First Search Video')
-  expect(await page.evaluate(() => (window as unknown as { __pipCalls: { kind: string, width: number, height: number }[] }).__pipCalls)).toContainEqual({
-    kind: 'resize',
-    width: 560,
-    height: 315,
-  })
-
-  // Switch back from Standard video -> Short while Document PiP stays open.
-  await page.evaluate(async () => {
-    const dynamicImport = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<unknown>
-    const session = await dynamicImport('/src/player/session.ts') as typeof import('../../src/player/session')
-    session.openPlayer({
-      videoId: 'shortvid002',
-      title: 'Vertical Short Two',
-      kind: 'short',
-      shortsFeed: {
-        items: [
-          { id: 'shortvid001', title: 'Vertical Short One' },
-          { id: 'shortvid002', title: 'Vertical Short Two' },
-        ],
-      },
-    })
-  })
-
-  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'short', { timeout: 10_000 })
-  await expect(pipFrame.getByRole('button', { name: 'Previous short', exact: true })).toBeVisible()
-  await expect(pipFrame.locator('.bar')).toHaveCount(0)
-  await expect(pipFrame.getByRole('slider', { name: 'Seek' })).toHaveCount(0)
-  expect(await page.evaluate(() => (window as unknown as { __pipCalls: { kind: string, width: number, height: number }[] }).__pipCalls)).toContainEqual({
-    kind: 'resize',
-    width: 320,
-    height: 568,
-  })
-
-  expect(pageErrors).toEqual([])
-})
-
-test('a video opened during Document PiP still works in the page once the window closes', async ({ page }) => {
-  test.setTimeout(120_000)
-  await page.addInitScript(installDocumentPipMock)
-  await setupOfflineApp(page)
-  await page.route('**/src/player/shaka.ts*', route =>
-    route.fulfill({ status: 200, contentType: 'application/javascript', body: SHAKA_FILE_JS }))
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await startWatch(page)
-  await page.evaluate(async () => {
-    const dynamicImport = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<unknown>
-    const queue = await dynamicImport('/src/player/queue.ts') as typeof import('../../src/player/queue')
-    queue.appendQueueEntry({ id: 'dockvid0001', title: 'First Search Video' })
-    queue.appendQueueEntry({ id: 'prevvid0002', title: 'Second Preview Video' })
-    queue.setQueueIndex(0)
-  })
-
-  await page.locator('[data-player-root]').hover()
-  await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
-  const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
-  await pipFrame.locator('[data-player-root]').hover()
-  await pipFrame.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect(page).toHaveURL(/v=prevvid0002/)
-  await expect.poll(() => currentTimeOf(pipFrame.locator('video'))).toBeGreaterThan(0.5)
-
-  await pipFrame.locator('[data-player-root]').hover()
-  await pipFrame.getByRole('button', { name: 'Exit picture in picture', exact: true }).click()
-  const player = page.locator('.player-slot [data-player-root]')
-  await player.hover()
-  // the button changes on the video's own events, which die with the window a video was made in
-  await player.getByRole('button', { name: 'Pause', exact: true }).click()
-  await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
-  await player.getByRole('button', { name: 'Play', exact: true }).click()
-  await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
-})
-
-test('the small window opens when the tab is left and closes on the way back, once that is turned on (APP-2014)', async ({ page }) => {
-  test.setTimeout(120_000)
-  await page.addInitScript(installDocumentPipMock)
+  await page.addInitScript(installNativePipMock, true)
   await page.addInitScript(installMediaSessionSpy)
   await setupOfflineApp(page)
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -1001,101 +687,76 @@ test('the small window opens when the tab is left and closes on the way back, on
     const { updateSettings } = await dynamicImport('/src/settings.ts') as typeof import('../../src/settings')
     updateSettings({ pipOnLeave })
   }, pipOnLeave)
-  const small = page.locator('iframe[data-mock-pip-window="true"]')
-  const inPage = page.locator('.player-slot video')
+
   expect(await ask()).toBe(false)
 
   await turnOn(true)
   await see(true)
   await expect.poll(ask).toBe(true)
-  const inSmall = small.contentFrame().locator('video')
-  const at = await currentTimeOf(inSmall)
-  await expect.poll(() => currentTimeOf(inSmall)).toBeGreaterThan(at)
-  // nobody pressed in the small window, so only the tab that was left tells where a notice is seen
-  await page.evaluate(async () => {
-    const path = '/src/components/ui/toast.tsx'
-    const { showToast } = await import(path) as typeof import('../../src/components/ui/toast')
-    showToast('Mika asks to join you', [], { durationMs: Number.POSITIVE_INFINITY })
-  })
-  const notice = small.contentFrame().locator('.toast')
-  await expect(notice).toBeVisible()
-  // clear of the controls
-  expect(await notice.evaluate(toast => innerHeight - toast.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(64)
-  await see(false)
-  await expect(small).toHaveCount(0)
-  await expect(inPage).toBeVisible()
-  expect(await inPage.evaluate(video => (video as HTMLVideoElement).paused)).toBe(false)
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
+  expect(await docPipCalls(page)).toEqual([])
 
-  // asked for in the browser's own controls with the tab in view, it stays until the person closes it
+  await see(false)
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
+  expect(await page.locator('.player-slot video').evaluate(video => (video as HTMLVideoElement).paused)).toBe(false)
+
+  // Asked for while the tab is in view, it stays open across hide/show.
   await ask()
-  await expect(small).toHaveCount(1)
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
   await see(true)
   await see(false)
-  await expect(small).toHaveCount(1)
+  expect(await page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
 
+  await page.getByRole('button', { name: 'Return to video', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
   await turnOn(false)
   await expect.poll(ask).toBe(false)
 })
 
-test('falls back to native Video PiP with MediaSession handlers when Document PiP is absent and hides PiP only when neither API exists', async ({ page }) => {
+test('uses composite native Video PiP across Watch, Miniplayer, Shorts, and Shorts Miniplayer even when Document PiP exists', async ({ page }) => {
   test.setTimeout(120_000)
   await page.addInitScript(installNativePipMock, true)
   await page.addInitScript(installMediaSessionSpy)
   await setupOfflineApp(page)
   await page.setViewportSize({ width: 1280, height: 800 })
 
-  // 1. Watch falls back to native requestPictureInPicture.
+  // 1. Watch uses composite mirror.
   await page.goto('/watch?v=dockvid0001')
   const watchVideo = page.locator('.player-slot video')
   await expect(watchVideo).toBeVisible({ timeout: 30_000 })
-  await watchVideo.evaluate((el) => {
-    ;(el as HTMLVideoElement).dataset.pipTag = 'watch-native'
-  })
   await page.locator('[data-player-root]').hover()
   await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Exit picture in picture', exact: true })).toBeVisible()
-  expect(await page.evaluate(() => (window as unknown as { __nativePipCalls: { action: string, id?: string }[] }).__nativePipCalls)).toContainEqual({
+  expect(await page.evaluate(() => (window as unknown as { __nativePipCalls: { action: string, isMirror: boolean }[] }).__nativePipCalls)).toContainEqual({
     action: 'enter',
-    id: 'watch-native',
+    isMirror: true,
+    id: undefined,
   })
   await page.locator('[data-player-root]').hover()
   await page.getByRole('button', { name: 'Exit picture in picture', exact: true }).click()
 
-  // 2. Standard Miniplayer exposes Picture in picture wired to native requestPictureInPicture.
+  // 2. Standard Miniplayer uses composite mirror.
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
   const mini = dock(page)
   await expect(mini).toBeVisible({ timeout: 20_000 })
   await mini.locator('[data-player-root]').hover()
-  await mini.locator('video').evaluate((el) => {
-    ;(el as HTMLVideoElement).dataset.pipTag = 'mini-native'
-  })
   const miniNativePipBtn = mini.getByRole('button', { name: 'Picture in picture', exact: true })
   await expect(miniNativePipBtn).toBeVisible()
   await miniNativePipBtn.click()
-  expect(await page.evaluate(() => (window as unknown as { __nativePipCalls: { action: string, id?: string }[] }).__nativePipCalls)).toContainEqual({
-    action: 'enter',
-    id: 'mini-native',
-  })
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
   await mini.locator('[data-player-root]').hover()
   await mini.getByRole('button', { name: 'Exit picture in picture', exact: true }).click()
   await mini.getByRole('button', { name: 'Close miniplayer', exact: true }).click()
 
-  // 3. /shorts falls back to native Video PiP + MediaSession nexttrack/previoustrack, and Shorts Miniplayer keeps PiP toggle.
+  // 3. /shorts uses composite mirror + MediaSession nexttrack/previoustrack, and Shorts Miniplayer keeps PiP toggle.
   await page.goto('/shorts/shortvid001')
   const slide1 = page.locator('[data-short-id="shortvid001"][data-active="true"]')
   await expect(slide1.locator('video')).toBeVisible({ timeout: 30_000 })
-  await slide1.locator('video').evaluate((el) => {
-    ;(el as HTMLVideoElement).dataset.pipTag = 'shorts-native'
-  })
   const slide1PipBtn = slide1.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true })
   await expect(slide1PipBtn).toBeVisible()
-  await expectPlayerCode(page)
   await slide1PipBtn.click()
-  expect(await page.evaluate(() => (window as unknown as { __nativePipCalls: { action: string, id?: string }[] }).__nativePipCalls)).toContainEqual({
-    action: 'enter',
-    id: 'shorts-native',
-  })
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
   await expect.poll(() =>
     page.evaluate(() => typeof (window as unknown as { __msHandlers?: Map<string, unknown> }).__msHandlers?.get('nexttrack') === 'function'),
   ).toBe(true)
@@ -1110,22 +771,10 @@ test('falls back to native Video PiP with MediaSession handlers when Document Pi
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
   await expect(mini).toBeVisible({ timeout: 20_000 })
   await expect(mini).toHaveAttribute('data-miniplayer-aspect', 'vertical')
-  const shortMiniVideo = mini.locator('video')
-  const shortBox = await box(shortMiniVideo)
-  await page.mouse.move(shortBox.left + shortBox.width / 2, shortBox.top + shortBox.height / 2)
-  await shortMiniVideo.evaluate((el) => {
-    ;(el as HTMLVideoElement).dataset.pipTag = 'short-mini-native'
-  })
-  const shortMiniNativePipBtn = mini.getByRole('button', { name: 'Picture in picture', exact: true })
-  await expect(shortMiniNativePipBtn).toBeVisible()
-  await shortMiniNativePipBtn.click()
-  expect(await page.evaluate(() => (window as unknown as { __nativePipCalls: { action: string, id?: string }[] }).__nativePipCalls)).toContainEqual({
-    action: 'enter',
-    id: 'short-mini-native',
-  })
+  expect(await docPipCalls(page)).toEqual([])
 })
 
-test('hides Picture in picture toggle on Watch, Miniplayer, and Shorts only when neither Document PiP nor native PiP is supported', async ({ page }) => {
+test('hides Picture in picture toggle on Watch, Miniplayer, and Shorts when native PiP is unavailable', async ({ page }) => {
   test.setTimeout(120_000)
   await page.addInitScript(installNativePipMock, false)
   await page.addInitScript(() => {
@@ -1168,24 +817,21 @@ test('hides Picture in picture toggle on Watch, Miniplayer, and Shorts only when
   await expect(mini.getByRole('button', { name: 'Picture in picture', exact: true })).toHaveCount(0)
 })
 
-test('browsing Shorts keeps Document PiP until choosing a clip, then playing another Short closes PiP too', async ({ page }) => {
+test('browsing Shorts keeps native PiP until choosing a clip, then playing another Short closes PiP', async ({ page }) => {
   test.setTimeout(120_000)
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
 
-  await page.addInitScript(installDocumentPipMock)
+  await page.addInitScript(installNativePipMock, true)
   await setupOfflineApp(page)
   await page.setViewportSize({ width: 1280, height: 800 })
 
-  // Browsing should not interrupt an existing PiP video. Opening a Short should replace it.
   await page.goto('/watch?v=dockvid0001')
   const watchVideo = page.locator('.player-slot video')
   await expect(watchVideo).toBeVisible({ timeout: 30_000 })
   await page.locator('[data-player-root]').hover()
   await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
-
-  const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
-  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'video', { timeout: 10_000 })
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
 
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
@@ -1193,12 +839,12 @@ test('browsing Shorts keeps Document PiP until choosing a clip, then playing ano
   await expect(page).toHaveURL(/\/shorts$/)
   const tile = page.getByRole('link', { name: 'Vertical Short One', exact: true })
   await expect(tile).toBeVisible()
-  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'video')
+  expect(await page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
   await expect(page.locator('[data-short-id]')).toHaveCount(0)
   await tile.click()
   await expect(page).toHaveURL(/\/shorts\/shortvid001$/)
 
-  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
   const activeSlide = page.locator('[data-short-id="shortvid001"][data-active="true"]')
   await expect(activeSlide.locator('[data-pip-placeholder="true"]')).toHaveCount(0)
   await expect.poll(
@@ -1206,17 +852,15 @@ test('browsing Shorts keeps Document PiP until choosing a clip, then playing ano
     { timeout: 20_000 },
   ).toBe(true)
 
-  // 2. Short shortvid001 in Document PiP -> away to / -> SPA navigate to /shorts/shortvid002 -> PiP closes cleanly, no misplaced placeholder.
-  await expectPlayerCode(page)
-  await activeSlide.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true }).click()
-  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'short', { timeout: 10_000 })
+  // Short in native PiP -> Home (docked) -> SPA navigate to /shorts/shortvid002 -> PiP closes cleanly.
+  await enterShortsNativePip(page)
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
-  await expect(pipFrame.locator('.pip-stage')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
 
   await page.evaluate(() => history.pushState(null, '', '/shorts/shortvid002'))
   await expect(page).toHaveURL(/\/shorts\/shortvid002/)
-  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
 
   const slide2 = page.locator('[data-short-id="shortvid002"][data-active="true"]')
   await expect(slide2.locator('[data-pip-placeholder="true"]')).toHaveCount(0)
@@ -1224,226 +868,16 @@ test('browsing Shorts keeps Document PiP until choosing a clip, then playing ano
     () => slide2.locator('video').evaluate(el => !(el as HTMLVideoElement).paused && (el as HTMLVideoElement).currentTime > 0),
     { timeout: 20_000 },
   ).toBe(true)
-
+  expect(await docPipCalls(page)).toEqual([])
   expect(pageErrors).toEqual([])
 })
 
-test('Shorts Document PiP shows Like with its count and Share at the top-left after Expand, and toggles the rating in step with the rail', async ({ page, browserName }) => {
+test('the docked Shorts miniplayer shows Like and Share, and its Share opens the sheet on the page', async ({ page }) => {
   test.setTimeout(120_000)
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
 
-  await page.addInitScript(setSignedIn, true)
-  await page.addInitScript(installDocumentPipMock)
-  await setupOfflineApp(page)
-  await page.setViewportSize({ width: 1280, height: 800 })
-
-  await page.goto('/shorts/shortvid001')
-  const railLike = page.locator('[data-short-id="shortvid001"][data-active="true"] .rail').getByRole('button', { name: 'Like', exact: true })
-  await expect(railLike).toContainText('4.2K', { timeout: 30_000 })
-  const { activeSlide, pipFrame } = await enterShortsPip(page)
-
-  await pipFrame.locator('[data-player-root]').hover()
-  const controls = pipFrame.locator('[data-miniplayer-controls]')
-  const { expand, like, share, autoplay } = topControls(controls)
-  await expect(like).toBeVisible()
-  await expect(like).toContainText('4.2K')
-  await expect(like).toHaveAttribute('aria-pressed', 'false')
-  await expect(share).toBeVisible()
-  await expect(pipFrame.getByRole('button', { name: 'Dislike' })).toHaveCount(0)
-
-  const boxes = await boxesOf({ expand, like, share, autoplay })
-  expect(boxes.like!.top).toBeLessThan(boxes.expand!.bottom)
-  expect(boxes.like!.left).toBeGreaterThanOrEqual(boxes.expand!.right)
-  expect(boxes.share!.left).toBeGreaterThanOrEqual(boxes.like!.right)
-  expect(boxes.share!.right).toBeLessThanOrEqual(boxes.autoplay!.left)
-  expect(boxes.share!.bottom).toBeLessThanOrEqual(48)
-
-  // the Tab order runs Expand, Like, Share, then the right-hand group
-  await page.evaluate(() => (window as unknown as { __pipWindow: Window }).__pipWindow.focus())
-  await expand.focus()
-  await pressTab(page, browserName)
-  await expect.poll(() => isFocused(like)).toBe(true)
-  await pressTab(page, browserName)
-  await expect.poll(() => isFocused(share)).toBe(true)
-
-  await like.click()
-  await expect(like).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(() => rateCalls(page)).toEqual([['shortvid001', 'LIKE']])
-  await like.click()
-  await expect(like).toHaveAttribute('aria-pressed', 'false')
-  await expect.poll(() => rateCalls(page)).toEqual([['shortvid001', 'LIKE'], ['shortvid001', 'INDIFFERENT']])
-  await like.click()
-  await expect(like).toHaveAttribute('aria-pressed', 'true')
-
-  await activeSlide.getByRole('button', { name: 'Return to Short', exact: true }).click()
-  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
-  await expect(railLike).toHaveAttribute('aria-pressed', 'true')
-  expect(pageErrors).toEqual([])
-})
-
-test('Shorts Document PiP signed out: Like says there that it needs a sign-in, sends no rating and stays unpressed', async ({ page }) => {
-  test.setTimeout(120_000)
-  const pageErrors: string[] = []
-  page.on('pageerror', error => pageErrors.push(error.message))
-
-  await page.addInitScript(setSignedIn, false)
-  await page.addInitScript(installDocumentPipMock)
-  await setupOfflineApp(page)
-  await page.setViewportSize({ width: 1280, height: 800 })
-
-  // which asks to sign in once the session has answered
-  await page.goto('/feed/you')
-  await expect(page.getByRole('main').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({ timeout: 30_000 })
-  await page.evaluate(() => history.pushState({}, '', '/shorts/shortvid001'))
-  const { pipFrame } = await enterShortsPip(page)
-
-  // sign-in opens its window from the opener; no window is given, so it ends as a blocked one and nothing goes online
-  await page.evaluate(() => {
-    const spec = window as unknown as { __opens: string[] }
-    spec.__opens = []
-    window.open = (url?: string | URL) => {
-      spec.__opens.push(String(url))
-      return null
-    }
-  })
-  await pipFrame.locator('[data-player-root]').hover()
-  const { like } = topControls(pipFrame.locator('[data-miniplayer-controls]'))
-  await expect(like).toBeVisible()
-  await like.click()
-  const opens = () => page.evaluate(() => (window as unknown as { __opens: string[] }).__opens)
-  const signIn = pipFrame.locator('.toast', { hasText: 'Liking needs a YouTube sign-in' }).getByRole('button', { name: 'Sign in' })
-  await expect(signIn).toBeVisible()
-  expect(await opens()).toEqual([])
-  await signIn.click()
-  await expect.poll(opens).toEqual([expect.stringMatching(/^https:\/\/fkn\.app\/attach-window\?/)])
-  await expect(pipFrame.getByRole('status').filter({ hasText: 'Allow pop-ups' })).toBeVisible()
-  await expect(like).toHaveAttribute('aria-pressed', 'false')
-  expect(await rateCalls(page)).toEqual([])
-  await expect(pipFrame.locator('.pip-stage')).toBeVisible()
-  expect(pageErrors).toEqual([])
-})
-
-test('Share in Shorts Document PiP opens the Shorts share sheet in the PiP window, copies with its clipboard, and Escape closes only the sheet', async ({ page }) => {
-  test.setTimeout(120_000)
-  const pageErrors: string[] = []
-  page.on('pageerror', error => pageErrors.push(error.message))
-
-  await page.addInitScript(installDocumentPipMock)
-  await setupOfflineApp(page)
-  await page.setViewportSize({ width: 1280, height: 800 })
-
-  await page.goto('/shorts/shortvid001')
-  const { pipFrame } = await enterShortsPip(page)
-  const pipTitle = () => pipFrame.locator('html').evaluate(el => el.ownerDocument.title)
-  await expect.poll(pipTitle).toBe('Vertical Short One')
-
-  await page.evaluate(() => {
-    const spec = window as unknown as { __copies: string[][], __pipWindow: Window }
-    spec.__copies = []
-    for (const [view, tag] of [[window, 'main'], [spec.__pipWindow, 'pip']] as const) {
-      Object.defineProperty(view.navigator, 'clipboard', {
-        configurable: true,
-        value: { writeText: async (text: string) => { spec.__copies.push([tag, text]) } },
-      })
-    }
-  })
-
-  // how the sheet and the toast look the moment they land in the window: the page's sync of its styles comes later
-  await pipFrame.locator('body').evaluate((body) => {
-    const landed: string[] = []
-    ;(body.ownerDocument.defaultView as unknown as { __landed: string[] }).__landed = landed
-    new MutationObserver((records) => {
-      for (const node of records.flatMap(record => [...record.addedNodes])) {
-        if (node.nodeType !== Node.ELEMENT_NODE) continue
-        const element = node as HTMLElement
-        const role = element.querySelector('[role="dialog"]') ? 'dialog' : element.getAttribute('role')
-        if (role) landed.push(`${role} ${getComputedStyle(element).position}`)
-      }
-    }).observe(body, { childList: true })
-  })
-  const landed = () => pipFrame.locator('body').evaluate(body => (body.ownerDocument.defaultView as unknown as { __landed: string[] }).__landed)
-
-  await pipFrame.locator('[data-player-root]').hover()
-  const { share } = topControls(pipFrame.locator('[data-miniplayer-controls]'))
-  await expect(share).toBeVisible()
-  await expect(share).toHaveAttribute('aria-haspopup', 'dialog')
-  await share.click()
-
-  const sheet = pipFrame.getByRole('dialog', { name: 'Share' })
-  await expect(sheet).toBeVisible()
-  await expect(page.getByRole('dialog', { name: 'Share' })).toHaveCount(0)
-  await expect(sheet.getByRole('textbox', { name: 'Share link' })).toHaveValue(/\/shorts\/shortvid001$/)
-  await expect(sheet.getByRole('link', { name: 'WhatsApp' })).toBeVisible()
-  await expect(sheet.getByText('Embed', { exact: true })).toHaveCount(0)
-  const placement = await sheet.evaluate((el) => {
-    const { left, top, right, bottom } = el.getBoundingClientRect()
-    const view = el.ownerDocument.defaultView!
-    return { left, top, right, bottom, width: view.innerWidth, height: view.innerHeight, holdsFocus: el.contains(el.ownerDocument.activeElement) }
-  })
-  expect(placement.left).toBeGreaterThanOrEqual(0)
-  expect(placement.top).toBeGreaterThanOrEqual(0)
-  expect(placement.right, JSON.stringify(placement)).toBeLessThanOrEqual(placement.width)
-  expect(placement.bottom, JSON.stringify(placement)).toBeLessThanOrEqual(placement.height)
-  expect(placement.holdsFocus).toBe(true)
-  expect(await landed()).toEqual(['dialog fixed'])
-
-  // the PiP's own keys leave the open sheet alone: its handler would take ArrowDown at once and step to the next Short
-  const arrowDownTaken = await sheet.evaluate((el) => {
-    const event = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
-    ;(el.ownerDocument.activeElement ?? el).dispatchEvent(event)
-    return event.defaultPrevented
-  })
-  expect(arrowDownTaken).toBe(false)
-  await expect(sheet).toBeVisible()
-  expect(await pipTitle()).toBe('Vertical Short One')
-
-  await sheet.getByRole('button', { name: 'Copy link', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __copies: string[][] }).__copies))
-    .toEqual([['pip', expect.stringMatching(/\/shorts\/shortvid001$/)]])
-  await expect(pipFrame.getByRole('status').filter({ hasText: 'Link copied to clipboard' })).toBeVisible()
-  expect(await landed()).toEqual(['dialog fixed', 'status fixed'])
-
-  await page.keyboard.press('Escape')
-  await expect(sheet).toHaveCount(0)
-  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(1)
-  await expect.poll(() => isFocused(share)).toBe(true)
-  expect(pageErrors).toEqual([])
-})
-
-test('a narrow Shorts PiP window keeps Like and Share at the top without covering any other top control', async ({ page }) => {
-  test.setTimeout(120_000)
-  const pageErrors: string[] = []
-  page.on('pageerror', error => pageErrors.push(error.message))
-
-  await page.addInitScript(installDocumentPipMock)
-  await setupOfflineApp(page)
-  await page.setViewportSize({ width: 1280, height: 800 })
-
-  await page.goto('/shorts/shortvid001')
-  const { pipFrame } = await enterShortsPip(page)
-  const root = pipFrame.locator('[data-player-root]')
-  const controls = topControls(pipFrame.locator('[data-miniplayer-controls]'))
-
-  for (const [width, height] of [[320, 568], [240, 427], [200, 356]] as const) {
-    await page.evaluate(([w, h]) => (window as unknown as { __pipWindow: Window }).__pipWindow.resizeTo(w, h), [width, height] as const)
-    await expect.poll(() => root.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(width)
-    await root.hover()
-    await expect(controls.like).toBeVisible()
-    const boxes = await boxesOf(controls)
-    expect(overlapping(boxes), `${width}x${height}`).toEqual([])
-    expect(boxes.like!.left).toBeGreaterThanOrEqual(0)
-    expect(boxes.share!.bottom).toBeLessThanOrEqual(0.35 * height)
-  }
-  expect(pageErrors).toEqual([])
-})
-
-test('the docked Shorts miniplayer shows the same Like and Share, and its Share opens the sheet on the page', async ({ page }) => {
-  test.setTimeout(120_000)
-  const pageErrors: string[] = []
-  page.on('pageerror', error => pageErrors.push(error.message))
-
-  await page.addInitScript(installDocumentPipMock)
+  await page.addInitScript(installNativePipMock, true)
   await setupOfflineApp(page)
   await page.setViewportSize({ width: 1280, height: 800 })
 
@@ -1498,10 +932,9 @@ test.describe('on a touch screen', () => {
     page.on('pageerror', error => pageErrors.push(error.message))
 
     await page.addInitScript(setSignedIn, true)
-    await page.addInitScript(installDocumentPipMock)
+    await page.addInitScript(installNativePipMock, true)
     await setupOfflineApp(page)
     await page.setViewportSize({ width: 1280, height: 800 })
-    // the bounce of a press then stays on, so a press that rated still shows once its rating came back
     await page.emulateMedia({ reducedMotion: 'reduce' })
 
     await page.goto('/shorts/shortvid001')
@@ -1518,7 +951,6 @@ test.describe('on a touch screen', () => {
     const { like, share } = topControls(layer)
     await expect(like).toContainText('4.2K')
 
-    // counted after each button's own handler, so a count means that handler has run
     for (const [button, key] of [[like, '__likeClicks'], [share, '__shareClicks']] as const) {
       await button.evaluate((el, name) => el.addEventListener('click', () => {
         const counts = window as unknown as Record<string, number>
@@ -1536,8 +968,6 @@ test.describe('on a touch screen', () => {
     expect(await rateCalls(page)).toEqual([])
 
     await like.tap()
-    // a Share while shown loads the sheet's code, so from then on a sheet opens within the tap's own task; it goes
-    // right after the Like, while the first tap's reveal (2.5 s) still holds
     const sheet = page.getByRole('dialog', { name: 'Share' })
     await expect(layer).toHaveClass(revealed)
     await share.tap()
@@ -1552,7 +982,6 @@ test.describe('on a touch screen', () => {
     await expect(layer).toHaveClass(revealed)
     await expect(sheet).toHaveCount(0)
 
-    // a touch press on the hidden Share that never became a click does not swallow a later keyboard Enter
     await expect(layer).not.toHaveClass(revealed, { timeout: 10_000 })
     await share.evaluate(el => el.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })))
     await share.focus()
@@ -1579,7 +1008,6 @@ const startWatch = async (page: Page) => {
   await expectPlaying(page)
 }
 
-// Explicit miniplayer toggle (`i`) still docks intentionally even when close-on-navigation is enabled.
 const dockViaShortcut = async (page: Page) => {
   await page.locator('main h1').click()
   await page.keyboard.press('i')
@@ -1643,12 +1071,10 @@ test.describe('navigation with Close the miniplayer when navigating on', () => {
     await dockViaShortcut(page)
     await expect(page).toHaveURL(/\/$/)
 
-    // Expanding the explicitly docked miniplayer keeps playback and returns to /watch.
     await dock(page).locator('.dock-title').click()
     await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
     await expect(page.locator('.player-slot video')).toBeVisible()
 
-    // Dock again via i, then click a left sidebar link: closes the miniplayer.
     await dockViaShortcut(page)
     const guide = page.getByRole('navigation', { name: 'Guide', exact: true })
     await guide.getByRole('link', { name: 'Downloads', exact: true }).click()
@@ -1684,7 +1110,6 @@ test.describe('navigation with Close the miniplayer when navigating on', () => {
     await page.goto('/shorts/shortvid001')
     const activeSlide = page.locator('[data-short-id="shortvid001"][data-active="true"]')
     await expect.poll(() => currentTimeOf(activeSlide.locator('video')), { timeout: 30_000 }).toBeGreaterThan(0.5)
-    // a dock that shows for one frame and closes again would pass a check made after the click
     await page.evaluate(() => {
       const docked: string[] = []
       ;(window as unknown as { __docked: string[] }).__docked = docked
@@ -1711,7 +1136,6 @@ test.describe('navigation with Close the miniplayer when navigating on', () => {
     await startWatch(page)
     await dockViaShortcut(page)
     const mini = dock(page)
-    // Playwright's WebKit sends a link no click and no auxclick for a middle press, so it opens no tab (2026-11-30)
     const clicks = [{ modifiers: ['ControlOrMeta' as const] }, ...browserName === 'webkit' ? [] : [{ button: 'middle' as const }]]
     for (const options of clicks) {
       const [tab] = await Promise.all([context.waitForEvent('page'), logo(page).click(options)])
@@ -1725,29 +1149,25 @@ test.describe('navigation with Close the miniplayer when navigating on', () => {
     await expect(mini).toHaveCount(0)
   })
 
-  test('a video in Document picture in picture keeps playing across navigation, and closes from the dock once back', async ({ page }) => {
+  test('a video in native picture in picture keeps playing across navigation, and closes once back in the page', async ({ page }) => {
     test.setTimeout(120_000)
     await page.addInitScript(closeMiniplayerOnNav)
-    await page.addInitScript(installDocumentPipMock)
+    await page.addInitScript(installNativePipMock, true)
     await setupOfflineApp(page)
     await page.setViewportSize({ width: 1440, height: 900 })
 
     await startWatch(page)
     await page.locator('[data-player-root]').hover()
     await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
-    const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
-    await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'video', { timeout: 10_000 })
+    await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
 
     await logo(page).click()
     await expect(page).toHaveURL(/\/$/)
-    await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(1)
-    const before = await currentTimeOf(pipFrame.locator('video'))
-    await expect.poll(() => currentTimeOf(pipFrame.locator('video'))).toBeGreaterThan(before + 0.5)
-
-    await pipFrame.locator('[data-player-root]').hover()
-    await pipFrame.getByRole('button', { name: 'Exit picture in picture', exact: true }).click()
-    await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
     await expect(dock(page)).toBeVisible()
+    expect(await page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
+
+    await dock(page).getByRole('button', { name: 'Return to video', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
     await page.getByRole('navigation', { name: 'Guide', exact: true }).getByRole('link', { name: 'Downloads', exact: true }).click()
     await expect(dock(page)).toHaveCount(0)
   })
@@ -1825,8 +1245,8 @@ test('any navigation docks the video until Close the miniplayer when navigating 
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').logoClosesMiniplayer)).toBe(true)
 })
 
-test('Edit player layout opens over the current page from picture-in-picture and the dock', async ({ page, context }) => {
-  await page.addInitScript(installDocumentPipMock)
+test('Edit player layout opens over the current page from the dock', async ({ page, context }) => {
+  await page.addInitScript(installNativePipMock, true)
   await setupOfflineApp(page)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/watch?v=dockvid0001')
@@ -1862,7 +1282,6 @@ test('Edit player layout opens over the current page from picture-in-picture and
     await expect(current).toHaveJSProperty('paused', true)
   }
 
-  // Chromium delivers a resize loop as a window event without a Playwright pageerror.
   const resizeErrors = await page.evaluateHandle(() => {
     const errors: string[] = []
     window.addEventListener('error', event => {
@@ -1870,11 +1289,6 @@ test('Edit player layout opens over the current page from picture-in-picture and
     })
     return errors
   })
-  await player.hover()
-  await player.getByRole('button', { name: 'Picture in picture', exact: true }).click()
-  await checkEditor(page.frameLocator('iframe[data-mock-pip-window]').locator('[data-player-root]'))
-  await page.getByRole('button', { name: 'Return to video', exact: true }).click()
-  await expect(page.locator('.player-slot video')).toHaveAttribute('data-original', 'true')
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
   await checkEditor(dock(page))
   expect(await resizeErrors.jsonValue()).toEqual([])

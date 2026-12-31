@@ -508,43 +508,37 @@ test('hides the Picture in picture trigger when neither Document PiP nor native 
   await expect(mini.getByRole('button', { name: 'Picture in picture', exact: true })).toHaveCount(0)
 })
 
-test('enters Document PiP with controls, wheel nav, auto-advance, clean Exit back to dock, and Expand preserving feed and playhead', async ({ page }) => {
+test('enters native Video PiP from docked Shorts miniplayer, survives Next Short and auto-advance, exits to dock, and Expand preserves feed and playhead', async ({ page }) => {
   test.setTimeout(120_000)
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
 
-  // Stub Document Picture-in-Picture with a same-origin iframe contentWindow so both headless Chromium and WebKit exercise the real DOM transfer and style mirroring path.
   await page.addInitScript(() => {
     if (window.top !== window) return
-    let activeFrame: HTMLIFrameElement | null = null
+    const docPipCalls: unknown[] = []
+    ;(window as unknown as { __docPipCalls?: unknown[] }).__docPipCalls = docPipCalls
     Object.defineProperty(window, 'documentPictureInPicture', {
       configurable: true,
-      value: {
-        requestWindow: async () => {
-          activeFrame?.remove()
-          const frame = document.createElement('iframe')
-          frame.setAttribute('data-mock-pip-window', 'true')
-          frame.style.cssText = 'position:fixed;right:24px;bottom:24px;width:320px;height:568px;z-index:3000;border:0;'
-          document.body.append(frame)
-          activeFrame = frame
-          const win = frame.contentWindow!
-          win.document.open()
-          win.document.write('<!doctype html><html><head></head><body></body></html>')
-          win.document.close()
-          let isClosed = false
-          Object.defineProperty(win, 'closed', { configurable: true, get: () => isClosed })
-          win.close = () => {
-            if (isClosed) return
-            isClosed = true
-            win.dispatchEvent(new Event('pagehide'))
-            frame.remove()
-            if (activeFrame === frame) activeFrame = null
-          }
-          ;(window as unknown as { __pipWindow?: Window }).__pipWindow = win
-          return win
+      value: Object.assign(new EventTarget(), {
+        requestWindow: async (options?: unknown) => {
+          docPipCalls.push(options)
+          throw new Error('documentPictureInPicture.requestWindow must not be called')
         },
-      },
+      }),
     })
+    Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, get: () => true })
+    let pipEl: Element | null = null
+    Object.defineProperty(document, 'pictureInPictureElement', { configurable: true, get: () => pipEl })
+    HTMLVideoElement.prototype.requestPictureInPicture = async function (this: HTMLVideoElement) {
+      pipEl = this
+      this.dispatchEvent(new Event('enterpictureinpicture'))
+      return {} as PictureInPictureWindow
+    }
+    document.exitPictureInPicture = async () => {
+      const prev = pipEl as HTMLVideoElement | null
+      pipEl = null
+      prev?.dispatchEvent(new Event('leavepictureinpicture'))
+    }
   })
   await setupShortsRoutes(page)
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -554,87 +548,72 @@ test('enters Document PiP with controls, wheel nav, auto-advance, clean Exit bac
   const videoBox = await box(mini.locator('video'))
   await page.mouse.move(videoBox.left + videoBox.width / 2, videoBox.top + videoBox.height / 2)
 
-  // Tag the live <video> node to prove entering Document PiP moves without remounting.
-  await mini.locator('video').evaluate((el) => {
-    ;(el as { __pipToken?: string }).__pipToken = 'enter-pip-node'
-  })
-
   const pipBtn = mini.getByRole('button', { name: 'Picture in picture', exact: true })
   await expect(pipBtn).toBeVisible()
   await pipBtn.click()
 
-  const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
-  await expect(pipFrame.locator('.pip-stage')).toBeVisible({ timeout: 10_000 })
-  await expect(miniAside).toHaveAttribute('aria-hidden', 'true')
-  await expect(pipFrame.locator('video')).toBeVisible()
-  expect(await pipFrame.locator('video').evaluate(el => (el as { __pipToken?: string }).__pipToken)).toBe('enter-pip-node')
-  expect(await page.evaluate(() => {
-    const pipWin = (window as unknown as { __pipWindow: Window }).__pipWindow
-    return pipWin.document.head.querySelectorAll('style, link[rel="stylesheet"]').length > 1
-  })).toBe(true)
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
+  expect(await page.evaluate(() => (window as unknown as { __docPipCalls: unknown[] }).__docPipCalls)).toEqual([])
+  await expect(miniAside).toHaveAttribute('aria-hidden', 'false')
+  await expect(mini.locator('[data-pip-placeholder="true"]')).toBeVisible()
+  await expect(mini.locator('video')).toHaveCSS('visibility', 'hidden')
 
-  // Inside Document PiP: Next short button works.
-  await pipFrame.getByRole('button', { name: 'Next short', exact: true }).click()
+  // Remember the mirror node so we prove Next short and auto-advance reuse it seamlessly.
+  await page.evaluate(() => {
+    const el = document.pictureInPictureElement as HTMLElement
+    ;(window as unknown as { __mirrorEl?: Element }).__mirrorEl = el
+  })
+
+  // Hover miniplayer and click Next short: mirror stays open.
+  await page.mouse.move(videoBox.left + videoBox.width / 2, videoBox.top + videoBox.height / 2)
+  await mini.getByRole('button', { name: 'Next short', exact: true }).click()
   await expect.poll(
     () => page.locator('.dock-title').textContent(),
     { timeout: 10_000 },
   ).toBe('Vertical Short Two')
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement === (window as unknown as { __mirrorEl?: Element }).__mirrorEl)).toBe(true)
 
-  // Wheel scroll up inside Document PiP moves back to Short One.
-  await page.evaluate(() => {
-    const pipWin = (window as unknown as { __pipWindow: Window }).__pipWindow
-    const surface = pipWin.document.querySelector('[data-player-surface]')!
-    surface.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -80 }))
-  })
+  // Ended auto-advance keeps the same native PiP mirror open on Short Three (or loops back to Short One).
+  await page.mouse.move(videoBox.left + videoBox.width / 2, videoBox.top + videoBox.height / 2)
+  await mini.getByRole('button', { name: 'Previous short', exact: true }).click()
   await expect.poll(
     () => page.locator('.dock-title').textContent(),
     { timeout: 10_000 },
   ).toBe('Vertical Short One')
-
-  // Autoplay toggle + ended auto-advance inside Document PiP.
-  await expect(pipFrame.getByRole('switch', { name: 'Autoplay', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await expect(mini.getByRole('switch', { name: 'Autoplay', exact: true })).toHaveAttribute('aria-checked', 'true')
   await expect.poll(
-    () => pipFrame.locator('video').evaluate(el => ({
+    () => mini.locator('video').evaluate(el => ({
       readyState: (el as HTMLVideoElement).readyState,
       paused: (el as HTMLVideoElement).paused,
     })),
     { timeout: 10_000 },
   ).toEqual({ readyState: 4, paused: false })
-  await pipFrame.locator('video').evaluate((el) => {
+  await mini.locator('video').evaluate((el) => {
     ;(el as HTMLVideoElement).currentTime = 179.85
   })
   await expect.poll(
     () => page.locator('.dock-title').textContent(),
     { timeout: 10_000 },
   ).toBe('Vertical Short Two')
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement === (window as unknown as { __mirrorEl?: Element }).__mirrorEl)).toBe(true)
 
-  // Tag Short Two's <video> node before exiting PiP to prove exiting PiP moves back to the dock without remounting.
-  await pipFrame.locator('video').evaluate((el) => {
-    ;(el as { __exitPipToken?: string }).__exitPipToken = 'exit-pip-node'
-  })
-
-  // Exit Document PiP returns the video cleanly to the in-page dock without remounting.
-  await pipFrame.getByRole('button', { name: 'Exit picture in picture', exact: true }).click()
-  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
+  // Exit native PiP via Return to Short restores the dock video cleanly.
+  await mini.getByRole('button', { name: 'Return to Short', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
   await expect(mini).toBeVisible()
-  await expect(miniAside).toHaveAttribute('aria-hidden', 'false')
-  expect(await mini.locator('video').evaluate(el => (el as { __exitPipToken?: string }).__exitPipToken)).toBe('exit-pip-node')
+  await expect(mini.locator('video')).toHaveCSS('visibility', 'visible')
   expect(await mini.locator('video').evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 
-  // Re-enter Document PiP, advance time, and click Expand -> closes PiP and restores /shorts/shortvid002 + playhead + feed.
+  // Re-enter native PiP, advance time, and click Expand -> closes PiP and restores /shorts/shortvid002 + playhead + feed.
   await page.mouse.move(videoBox.left + videoBox.width / 2, videoBox.top + videoBox.height / 2)
   await mini.getByRole('button', { name: 'Picture in picture', exact: true }).click()
-  await expect(pipFrame.locator('video')).toBeVisible({ timeout: 10_000 })
-  await expect.poll(
-    () => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).readyState),
-    { timeout: 10_000 },
-  ).toBe(4)
-  await pipFrame.locator('video').evaluate((el) => {
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.getAttribute('data-ftube-pip-mirror'))).toBe('true')
+  await mini.locator('video').evaluate((el) => {
     ;(el as HTMLVideoElement).currentTime = 22.0
   })
-  await pipFrame.getByRole('button', { name: 'Expand', exact: true }).click()
+  await page.mouse.move(videoBox.left + videoBox.width / 2, videoBox.top + videoBox.height / 2)
+  await mini.getByRole('button', { name: 'Expand', exact: true }).click()
 
-  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
   await expect(page).toHaveURL(/\/shorts\/shortvid002$/)
   await expect(mini).toHaveCount(0)
   const expandedVideo = page.locator('[data-short-id="shortvid002"][data-active="true"] video')

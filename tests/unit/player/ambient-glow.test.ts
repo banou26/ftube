@@ -71,7 +71,6 @@ describe('ambientBarOpacity', () => {
       ambientMode: true,
       ambientArea: 'full-page' as const,
       docked: false,
-      inDocumentPip: false,
       fullscreen: false,
       reducedMotion: false,
       hasFrame: true,
@@ -85,7 +84,6 @@ describe('ambientBarOpacity', () => {
     expect(resolveWatchAmbientSurface({ ...base, ambientMode: false })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
     expect(resolveWatchAmbientSurface({ ...base, fullscreen: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
     expect(resolveWatchAmbientSurface({ ...base, docked: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
-    expect(resolveWatchAmbientSurface({ ...base, inDocumentPip: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
     expect(resolveWatchAmbientSurface({ ...base, scrollSuppressed: true })).toEqual({ fullPageBackdrop: true, seamlessSurface: false })
   })
 

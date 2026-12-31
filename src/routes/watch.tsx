@@ -69,7 +69,7 @@ import { watchLink } from '../player/links'
 import { prefetchPlayback } from '../player/prefetch'
 import { useQueue } from '../player/queue'
 import {
-  claimPlayer, closePlayer, exitDocumentPip, getPlayerSession, openPlayer, setPanel, setPlayerClip, usePlayerSession,
+  claimPlayer, closePlayer, getPlayerSession, openPlayer, setPanel, setPlayerClip, usePlayerSession,
 } from '../player/session'
 import { isTheaterActive } from '../player/theater'
 import { onStartupMilestone, startupTiming } from '../perf'
@@ -133,46 +133,6 @@ const style = css`
     position: relative;
     display: block;
     width: 100%;
-  }
-
-  .player-slot > .pip-placeholder {
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 1.2rem;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    max-height: calc(100vh - 4.4rem - var(--header-bottom));
-    padding: 2.4rem;
-    border-radius: 1.2rem;
-    background: #0f0f0f;
-    color: #f1f1f1;
-    text-align: center;
-  }
-
-  .player-slot > .pip-placeholder p {
-    margin: 0;
-    font-size: 1.5rem;
-    font-weight: 500;
-  }
-
-  .player-slot > .pip-placeholder button {
-    height: 3.6rem;
-    padding: 0 1.6rem;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 1.8rem;
-    background: rgba(255, 255, 255, 0.1);
-    color: #ffffff;
-    font: inherit;
-    font-size: 1.4rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .player-slot > .pip-placeholder button:hover,
-  .player-slot > .pip-placeholder button:focus-visible {
-    background: rgba(255, 255, 255, 0.2);
   }
 
   .primary {
@@ -1306,7 +1266,6 @@ const WatchPage = () => {
     ambientMode,
     ambientArea,
     fullscreen: theater === 'fullscreen',
-    inDocumentPip: Boolean(playerSession.videoId === videoId && playerSession.inDocumentPip),
     scrollSuppressed: ambientArea === 'full-page' && !ambientFullPage,
   })
 
@@ -1694,7 +1653,7 @@ const WatchPage = () => {
   const playingHere = playerSession.videoId === videoId
   const chapter = playingHere ? playerSession.chapter : -1
   const stageRef = useRef<HTMLDivElement>(null)
-  useStickyPlayer(stageRef, playingHere && !unavailable && !oneColumn && !playerSession.inDocumentPip && theater !== 'fullscreen')
+  useStickyPlayer(stageRef, playingHere && !unavailable && !oneColumn && theater !== 'fullscreen')
   const openList = playingHere ? playerSession.panel : undefined
   useBackCloses(oneColumn && Boolean(openList), () => setPanel(undefined))
   // Preserve the transcript's search and scroll position only when switching tabs. Closing a
@@ -1785,14 +1744,6 @@ const WatchPage = () => {
         {/* The player is NOT mounted here: it lives above the router, so leaving the page docks it rather than destroying its SABR session */}
         <div className='player-slot'>
           <div className='player-mount' ref={claimPlayer} />
-          {playingHere && playerSession.inDocumentPip
-            ? (
-              <div className='pip-placeholder' data-pip-placeholder='true'>
-                <p>Playing in Picture-in-Picture</p>
-                <button type='button' onClick={() => exitDocumentPip()}>Return to video</button>
-              </div>
-            )
-            : undefined}
         </div>
       </div>
       {oneColumn && videoPanel ? <div className='panel-slot'>{videoPanel}</div> : undefined}

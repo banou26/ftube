@@ -34,7 +34,8 @@ import { getFullscreenElement, isVideoFullscreen, subscribeFullscreen, togglePla
 import { GetExtension } from './get-extension'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
 import { NoConnection, useLineGone } from './no-connection'
-import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
+import { isPipSupported, subscribeVideoPip } from './pip'
+import { useNativePip } from './use-native-pip'
 import { warmShaka } from './prefetch'
 import { toRate } from './rates'
 import { createRestartBudget, isStreamRefusal } from './restart'
@@ -174,6 +175,45 @@ const playerStyle = css`
   .retry:focus-visible {
     outline: 2px solid #ffffff;
     outline-offset: 2px;
+  }
+
+  .pip-placeholder {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 1.2rem;
+    padding: 2.4rem;
+    background: rgba(15, 15, 15, 0.94);
+    color: #f1f1f1;
+    text-align: center;
+  }
+
+  .pip-placeholder p {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 500;
+  }
+
+  .pip-placeholder button {
+    height: 3.6rem;
+    padding: 0 1.6rem;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 1.8rem;
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    font: inherit;
+    font-size: 1.4rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .pip-placeholder button:hover,
+  .pip-placeholder button:focus-visible {
+    background: rgba(255, 255, 255, 0.22);
   }
 
   /* Keep the actions above the channel and title, even on a landscape phone. */
@@ -428,7 +468,7 @@ export type ShortsResumeSignal = {
 const ShortsPlayer = (
   {
     videoId, poster, title, channelName, channelId, channelAvatar, active, preload = false, initialTime, commentsOpen, shortcutsDisabled, menuActions,
-    canDocumentPip = false, inDocumentPip = false, onRequestDocumentPip, onExitDocumentPip, onNext, onPrevious, resumeSignal,
+    onNext, onPrevious, resumeSignal,
     onMediaState, onVideoElement, onPlaybackChange, onMenuOpenChange, onReady, onRefused,
   }: {
     videoId: string
@@ -443,10 +483,6 @@ const ShortsPlayer = (
     commentsOpen?: boolean
     shortcutsDisabled?: boolean
     menuActions?: ShortsMenuActions
-    canDocumentPip?: boolean
-    inDocumentPip?: boolean
-    onRequestDocumentPip?: (info: { videoId: string, currentTime: number }) => void
-    onExitDocumentPip?: () => void
     onNext?: () => void
     onPrevious?: () => void
     resumeSignal?: ShortsResumeSignal
@@ -468,8 +504,6 @@ const ShortsPlayer = (
   const [liveActivity, setLiveActivity] = useState<LiveActivityBroadcastState>(INACTIVE_LIVE_ACTIVITY_STATE)
   const activeRef = useRef(active)
   activeRef.current = active
-  const inDocumentPipRef = useRef(inDocumentPip)
-  inDocumentPipRef.current = inDocumentPip
   const onNextRef = useRef(onNext)
   onNextRef.current = onNext
   const onPreviousRef = useRef(onPrevious)
@@ -493,7 +527,6 @@ const ShortsPlayer = (
     initialTimeRef.current = initialTime
     preserveInitialTimeRef.current = Boolean(initialTime && initialTime > 0)
   }
-  const [nativePip, setNativePip] = useState(false)
   const [nativePipSupported, setNativePipSupported] = useState(false)
 
   const bindVideo = useCallback((el: HTMLVideoElement | null) => {
@@ -820,22 +853,12 @@ const ShortsPlayer = (
       video.currentTime = 0
       setProgress(0)
     }
-    if (inDocumentPipRef.current) {
-      video.pause()
-      setPaused(true)
-    } else {
-      void play().finally(() => {
-        // Returning to a preloaded Short can start a newer play on this same element.
-        if (playRef.current === play) setPaused(video.paused)
-        else if (!activeRef.current) video.pause()
-      })
-    }
+    void play().finally(() => {
+      // Returning to a preloaded Short can start a newer play on this same element.
+      if (playRef.current === play) setPaused(video.paused)
+      else if (!activeRef.current) video.pause()
+    })
   }, [active, ready])
-
-  useEffect(() => {
-    if (!inDocumentPip || !active || !videoEl) return
-    videoEl.pause()
-  }, [inDocumentPip, active, videoEl])
 
   const lastResumeSeqRef = useRef<number>(0)
   useEffect(() => {
@@ -855,12 +878,10 @@ const ShortsPlayer = (
 
   useEffect(() => {
     if (!videoEl) {
-      setNativePip(false)
       setNativePipSupported(false)
       return
     }
     const sync = () => {
-      setNativePip(isVideoInPip(videoEl))
       setNativePipSupported(isPipSupported(videoEl))
     }
     sync()
@@ -868,12 +889,12 @@ const ShortsPlayer = (
   }, [videoEl])
 
   useEffect(() => {
-    if (!active || !videoEl || inDocumentPip) return
+    if (!active || !videoEl) return
     updateMediaSessionMetadata({ videoId, title, artist: channelName })
-  }, [active, videoEl, inDocumentPip, videoId, title, channelName])
+  }, [active, videoEl, videoId, title, channelName])
 
   useEffect(() => {
-    if (!active || !videoEl || inDocumentPip) return
+    if (!active || !videoEl) return
     const target = {
       get paused () {
         return videoEl.paused
@@ -902,20 +923,20 @@ const ShortsPlayer = (
       for (const event of events) videoEl.removeEventListener(event, sync)
       unbind()
     }
-  }, [active, videoEl, inDocumentPip])
+  }, [active, videoEl])
 
   const hasNextTrack = Boolean(onNext)
   const hasPreviousTrack = Boolean(onPrevious)
   useEffect(() => {
-    if (!active || !videoEl || inDocumentPip) return
+    if (!active || !videoEl) return
     setMediaSessionTrackHandlers({
       onPrevious: hasPreviousTrack ? () => onPreviousRef.current?.() : undefined,
       onNext: hasNextTrack ? () => onNextRef.current?.() : undefined,
     })
-  }, [active, videoEl, inDocumentPip, hasNextTrack, hasPreviousTrack])
+  }, [active, videoEl, hasNextTrack, hasPreviousTrack])
 
   useEffect(() => {
-    if (!active || !videoEl || inDocumentPip) {
+    if (!active || !videoEl) {
       setLiveActivity(INACTIVE_LIVE_ACTIVITY_STATE)
       return
     }
@@ -935,10 +956,10 @@ const ShortsPlayer = (
       handle.unbind()
       setLiveActivity(INACTIVE_LIVE_ACTIVITY_STATE)
     }
-  }, [active, videoEl, inDocumentPip])
+  }, [active, videoEl])
 
   useEffect(() => {
-    if (!active || !videoEl || inDocumentPip) return
+    if (!active || !videoEl) return
     liveActivityHandleRef.current?.update({
       videoId,
       title,
@@ -949,7 +970,7 @@ const ShortsPlayer = (
       isShort: true,
       isLive: false,
     })
-  }, [active, videoEl, inDocumentPip, videoId, title, channelName, channelId, channelAvatar, poster])
+  }, [active, videoEl, videoId, title, channelName, channelId, channelAvatar, poster])
 
   useEffect(() => {
     if (ready && hasFrame) onReadyRef.current?.(true)
@@ -1170,6 +1191,14 @@ const ShortsPlayer = (
 
   const effectiveVolume = muted ? 0 : volume
   const visibleStatus = active ? status : ''
+  const pip = useNativePip({
+    video: active ? videoEl : null,
+    enabled: active && !visibleStatus,
+    isShort: true,
+    adopt: active,
+    registerGlobal: active,
+  })
+  const nativePip = pip.inPip
   const login = isLoginPrompt(refusal)
   const lineGone = useLineGone(active && !visibleStatus && (hasFrame ? starved : !startedSlowly()))
   const captionCopy = captionControlCopy(Boolean(caption))
@@ -1178,7 +1207,7 @@ const ShortsPlayer = (
     videoRef,
     videoElement: videoEl,
     resetKey: videoId,
-    enabled: active && ready && !visibleStatus && !scrubbing && !menuOpen && !songOpen && !shortcutsDisabled && !inDocumentPip,
+    enabled: active && ready && !visibleStatus && !scrubbing && !menuOpen && !songOpen && !shortcutsDisabled,
     isEligibleTarget: (target) => target === videoRef.current || target === rootRef.current,
   })
   const longPressRef = useRef(longPress)
@@ -1239,7 +1268,7 @@ const ShortsPlayer = (
 
   // Native looping avoids re-entering the SABR seek path on each replay.
   const canAdvance = autoAdvance && active && ready && Boolean(onNext) && !visibleStatus
-    && !commentsOpen && !shortcutsDisabled && !menuOpen && !songOpen && !scrubbing && !inDocumentPip && !nativePip
+    && !commentsOpen && !shortcutsDisabled && !menuOpen && !songOpen && !scrubbing && (!nativePip || pip.inCompositePip)
 
   return (
     <div
@@ -1294,6 +1323,18 @@ const ShortsPlayer = (
       />
       {videoEl && active && !visibleStatus && !drawsOwnCaptions(videoEl)
         ? <CaptionOverlay video={videoEl} cueStyle={cueStyle} baseSize={captionBaseSize} controlsVisible={false} docked={false} draggable={false} persist={false} />
+        : undefined}
+      {active && pip.inCompositePip
+        ? (
+          <div
+            className='pip-placeholder'
+            data-pip-placeholder='true'
+            onClick={(event: TargetedMouseEvent<HTMLDivElement>) => event.stopPropagation()}
+          >
+            <p>Playing in Picture-in-Picture</p>
+            <button type='button' onClick={pip.exit}>Return to Short</button>
+          </div>
+        )
         : undefined}
       {active && !visibleStatus && (!hasFrame || lineGone) ? <div className='spinner' /> : undefined}
       {active ? <NoConnection gone={lineGone} /> : undefined}
@@ -1439,29 +1480,15 @@ const ShortsPlayer = (
                   </button>
                 )}
               />
-              {canDocumentPip || (videoEl && nativePipSupported)
+              {videoEl && nativePipSupported
                 ? (
                   <button
                     type='button'
-                    className={(canDocumentPip ? inDocumentPip : nativePip) ? 'control-btn captions-on' : 'control-btn'}
-                    aria-label={(canDocumentPip ? inDocumentPip : nativePip) ? 'Exit picture in picture' : 'Picture in picture'}
-                    aria-pressed={canDocumentPip ? inDocumentPip : nativePip}
-                    title={(canDocumentPip ? inDocumentPip : nativePip) ? 'Exit picture in picture' : 'Picture in picture'}
-                    onClick={() => {
-                      if (canDocumentPip) {
-                        if (inDocumentPip) {
-                          onExitDocumentPip?.()
-                          return
-                        }
-                        if (onRequestDocumentPip && videoEl) {
-                          const currentTime = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0
-                          videoEl.pause()
-                          onRequestDocumentPip({ videoId, currentTime })
-                        }
-                        return
-                      }
-                      if (videoEl && nativePipSupported) void toggleVideoPip(videoEl)
-                    }}
+                    className={nativePip ? 'control-btn captions-on' : 'control-btn'}
+                    aria-label={nativePip ? 'Exit picture in picture' : 'Picture in picture'}
+                    aria-pressed={nativePip}
+                    title={nativePip ? 'Exit picture in picture' : 'Picture in picture'}
+                    onClick={pip.toggle}
                   >
                     <PictureInPicture2 size={20} strokeWidth={1.75} />
                   </button>

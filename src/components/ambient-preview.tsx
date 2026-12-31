@@ -824,7 +824,6 @@ export const AmbientPreview = ({
     ambientMode,
     ambientArea: safeArea,
     docked: false,
-    inDocumentPip: false,
     fullscreen: previewFullscreen,
     reducedMotion,
     hasFrame: true,
