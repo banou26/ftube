@@ -35,13 +35,14 @@ const enter = async (page: Page) => {
       return next(...args)
     },
   }))
-  await page.route('**/src/interfaces/packages.ts*', async route => {
-    const response = await route.fetch()
-    const code = await response.text()
-    const body = code.replace(/\/src\/engine\/platform\.ts[^"']*/, '/tests/browser/fixtures/interface-broker.ts')
-    if (code === body) throw new Error('Missing package adapter import')
-    await route.fulfill({ response, body })
-  })
+  // Keep the real package checks. Prepare the broker substitution before navigation so a cold
+  // reload never depends on a second request over Vite's idle connection.
+  const response = await page.request.get('/src/interfaces/packages.ts', { maxRetries: 3 })
+  expect(response.ok()).toBe(true)
+  const code = await response.text()
+  const body = code.replace(/\/src\/engine\/platform\.ts[^"']*/, '/tests/browser/fixtures/interface-broker.ts')
+  if (code === body) throw new Error('Missing package adapter import')
+  await page.route('**/src/interfaces/packages.ts*', route => route.fulfill({ contentType: 'text/javascript', body }))
   await page.route('https://gfixture.sdbx.app/**', route => route.fulfill({
     contentType: 'text/html', body: '<!doctype html><body><script type="module" src="/index.js"></script>',
   }))
@@ -91,9 +92,15 @@ test('a picked package only gets a sample until approval, and a blank screen can
   expect(await heading.evaluate(node => node.clientHeight <= parseFloat(getComputedStyle(node).lineHeight) + 1)).toBe(true)
   await preview.click()
   await expect(guest.getByRole('heading', { name: 'Studio' })).toBeVisible()
+  const attempts: string[] = []
+  page.on('request', request => {
+    if (request.url().startsWith('https://gfixture.sdbx.app/')) attempts.push(request.method())
+  })
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Add interface' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add interface' })).toBeVisible({ timeout: 30_000 })
+  await expect(preview).toHaveCount(0)
   await expect(frame).toHaveCount(0)
+  expect(attempts).toEqual([])
 })
 
 const openFromWatch = async (page: Page) => {
