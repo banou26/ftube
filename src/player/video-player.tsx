@@ -48,7 +48,7 @@ import { Elsewhere, ENDS_EARLY, EndsEarly, endsEarly, linkHere } from './ends-ea
 import { warmShaka } from './prefetch'
 import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
 import { repeatRestartTarget, repeatStateForStart, shouldPreemptCustomRepeatEnd } from './repeat'
-import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
+import { createRestartBudget, isStreamRefusal, isTerminalSessionError, resetsEngine } from './restart'
 import { revealCards } from './cards'
 import { cancelPendingPlay, clearSeek, registerSeek } from './seek'
 import { clampToWindow, liveBarState, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
@@ -1317,8 +1317,8 @@ const VideoPlayer = (
       clearStartupTimer()
       document.removeEventListener('visibilitychange', onVisibility)
       holdPlace()
-      // The live bar still accepts seeks while the connection check and retry timer are pending.
-      if (controller?.isLive) video.addEventListener('seeking', holdPlace, { signal: abort.signal })
+      // A live player can still seek during the connection check unless Shaka has closed the session.
+      if (controller?.isLive && !isTerminalSessionError(error)) video.addEventListener('seeking', holdPlace, { signal: abort.signal })
       else if (!isEmbed && controller) clearSeek(videoId)
       const refused = playbackRefusal(error)
       const hopeless = cannotStart(error)
@@ -1529,6 +1529,8 @@ const VideoPlayer = (
           registerSeek(videoId, (seconds, resume) => {
             cancelLiveCatchUp?.()
             video.currentTime = seconds
+            // Keep an explicit 0:00 if play fails before the clock advances.
+            if (!isLive) resumeAt.current = seconds
             if (resume && video.paused) void play()
           }, () => video.currentTime)
         }

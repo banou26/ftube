@@ -9,8 +9,8 @@ import { installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
 import { expect, hideFknNotice, test } from './test'
 
-const openWithTimestamps = async (page: Page, { live, holdFromMs, failure }: {
-  live?: boolean, holdFromMs?: number, failure?: string
+const openWithTimestamps = async (page: Page, { live, holdFromMs, failure, startAt }: {
+  live?: boolean, holdFromMs?: number, failure?: string, startAt?: number
 } = {}) => {
   await hideFknNotice(page)
   await installGeneratedStream(page, live ? { windowSeconds: 180 } : { duration: 180 })
@@ -23,8 +23,12 @@ const openWithTimestamps = async (page: Page, { live, holdFromMs, failure }: {
       call: async ({ method, args, next }) => {
         if (method === 'watch') return { ...await next(...args) as object, commentsHidden: false, commentCountText: '1' }
         if (method === 'comments') {
-          const runs = [{ text: '0:25', videoId, startSeconds: 25 }, { text: ' and ' }, { text: '1:04', videoId, startSeconds: 64 }]
-          return { items: [{ id: 'times', text: '0:25 and 1:04', runs, replyCount: 0 }], countText: '1 Comment' }
+          const runs = [
+            { text: '0:00', videoId, startSeconds: 0 }, { text: ' ' },
+            { text: '0:25', videoId, startSeconds: 25 }, { text: ' ' },
+            { text: '1:04', videoId, startSeconds: 64 },
+          ]
+          return { items: [{ id: 'times', text: '0:00 0:25 1:04', runs, replyCount: 0 }], countText: '1 Comment' }
         }
         const data = document.documentElement.dataset
         if (method === 'openPlayback') {
@@ -42,7 +46,7 @@ const openWithTimestamps = async (page: Page, { live, holdFromMs, failure }: {
       },
     }
   }, { videoId, holdFromMs, failure })
-  const path = `/watch?v=${videoId}`
+  const path = `/watch?v=${videoId}` + (startAt === undefined ? '' : `&t=${startAt}`)
   await page.goto(path)
   await expect(page.locator('html')).toHaveAttribute('data-opens', '1', { timeout: 30_000 })
   const comment = page.locator('.comments-slot .comment-text')
@@ -93,14 +97,18 @@ for (const live of [false, true]) {
   })
 }
 
-test('a comment timestamp clicked during a failed video connection check belongs to the retry', async ({ page }) => {
-  const { click, video, release, expectPlayingFrom } = await openWithTimestamps(page)
+const seekDuringCheck = async (page: Page, live: boolean) => {
+  const { click, video, release, expectPlayingFrom } = await openWithTimestamps(page,
+    live ? { live, holdFromMs: 185_000, failure: 'youtube: unknown playback session ended' } : {},
+  )
   await release()
-  await expectPlayingFrom(0)
-  await page.keyboard.press('k')
-  await video.evaluate((v: HTMLVideoElement) => {
-    v.play = async () => { throw new DOMException('Source failed', 'NotSupportedError') }
-  })
+  await expectPlayingFrom(live ? 180 : 0)
+  if (!live) {
+    await page.keyboard.press('k')
+    await video.evaluate((v: HTMLVideoElement) => {
+      v.play = async () => { throw new DOMException('Source failed', 'NotSupportedError') }
+    })
+  }
   const check = Promise.withResolvers<void>()
   await page.route(url => url.pathname === '/', async route => {
     if (route.request().method() !== 'HEAD') return route.fallback()
@@ -109,16 +117,20 @@ test('a comment timestamp clicked during a failed video connection check belongs
   })
   try {
     await Promise.all([
-      page.waitForRequest(r => r.method() === 'HEAD' && new URL(r.url()).pathname === '/', { timeout: 5_000 }),
-      click('0:25'),
+      page.waitForRequest(r => r.method() === 'HEAD' && new URL(r.url()).pathname === '/', { timeout: 12_000 }),
+      live ? page.evaluate(() => window.dispatchEvent(new Event('release-media'))) : click('0:25'),
     ])
+    if (live) await expect(video).toHaveJSProperty('readyState', 0)
     await click('1:04')
   } finally {
     check.resolve()
   }
   await expect(page.locator('html')).toHaveAttribute('data-opens', '2')
   await expectPlayingFrom(64)
-})
+}
+
+test('a comment timestamp clicked during a failed video connection check belongs to the retry', ({ page }) => seekDuringCheck(page, false))
+test('a comment timestamp clicked during a closed live session check belongs to the retry', ({ page }) => seekDuringCheck(page, true))
 
 test('a pause while the first frame loads takes precedence over an earlier comment timestamp', async ({ page }) => {
   const { click, video, time, release, expectPlayingFrom } = await openWithTimestamps(page, { holdFromMs: 0 })
@@ -135,8 +147,8 @@ test('a pause while the first frame loads takes precedence over an earlier comme
   await expectPlayingFrom(25)
 })
 
-test('a queued timestamp respects blocked autoplay and a fresh click can recover a play error', async ({ page }) => {
-  const { click, video, time, release, expectPlayingFrom } = await openWithTimestamps(page)
+test('a queued timestamp respects blocked autoplay and a fresh click on 0:00 survives a play error', async ({ page }) => {
+  const { click, video, time, release, expectPlayingFrom } = await openWithTimestamps(page, { startAt: 95 })
   await video.evaluate((v: HTMLVideoElement) => {
     const play = v.play.bind(v)
     v.play = async () => {
@@ -152,9 +164,9 @@ test('a queued timestamp respects blocked autoplay and a fresh click can recover
   await expect.poll(time).toBe(64)
   await expect(video).toHaveJSProperty('paused', true)
   await expect(video).toHaveAttribute('data-plays', '2')
-  await click('0:25')
+  await click('0:00')
   await expect(page.locator('html')).toHaveAttribute('data-opens', '2')
-  await expectPlayingFrom(25)
+  await expectPlayingFrom(0)
 })
 
 const openWithFailures = async (page: Page, short: boolean, rejections: number, blockAutoplay = false) => {
