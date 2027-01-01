@@ -14,6 +14,11 @@ export const holdWatchSeeks = (videoId: string) => {
   }
 }
 
+/** A later pause or autoplay refusal leaves the requested position in place. */
+export const cancelPendingPlay = (videoId: string) => {
+  if (watch?.videoId === videoId && watch.pending) watch.pending.play = false
+}
+
 export const registerSeek = (videoId: string, seek: SeekHandler, playhead: PlayheadReader) => {
   current = { videoId, seek, playhead }
   if (watch?.videoId === videoId && watch.pending) {

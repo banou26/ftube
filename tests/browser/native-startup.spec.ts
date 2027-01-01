@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { SegmentRequest } from '../../src/frame/protocol'
 
-import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { PLAYBACK_REFUSED, STREAM_REFUSED } from '../../src/frame/protocol'
 import { installGeneratedStream } from './generated-stream'
 import { installKeptPlayback } from './kept-playback'
 import { installEngineHook } from './mock-engine'
@@ -9,12 +9,16 @@ import { installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
 import { expect, hideFknNotice, test } from './test'
 
-const seekDuringStartup = async (page: Page, live: boolean) => {
+const openWithTimestamps = async (page: Page, { live, holdFromMs, failure }: {
+  live?: boolean, holdFromMs?: number, failure?: string
+} = {}) => {
   await hideFknNotice(page)
   await installGeneratedStream(page, live ? { windowSeconds: 180 } : { duration: 180 })
   const videoId = 'xVa3FD9c938'
-  await installEngineHook(page, videoId => {
-    const release = new Promise<void>(resolve => window.addEventListener('release-playback', () => resolve(), { once: true }))
+  await installEngineHook(page, ({ videoId, holdFromMs, failure }) => {
+    const wait = (event: string) => new Promise<void>(resolve => window.addEventListener(event, () => resolve(), { once: true }))
+    const release = wait('release-playback')
+    const media = wait('release-media')
     return {
       call: async ({ method, args, next }) => {
         if (method === 'watch') return { ...await next(...args) as object, commentsHidden: false, commentCountText: '1' }
@@ -22,34 +26,136 @@ const seekDuringStartup = async (page: Page, live: boolean) => {
           const runs = [{ text: '0:25', videoId, startSeconds: 25 }, { text: ' and ' }, { text: '1:04', videoId, startSeconds: 64 }]
           return { items: [{ id: 'times', text: '0:25 and 1:04', runs, replyCount: 0 }], countText: '1 Comment' }
         }
+        const data = document.documentElement.dataset
         if (method === 'openPlayback') {
-          document.documentElement.dataset.playbackHeld = 'true'
+          data.opens = String(Number(data.opens ?? 0) + 1)
           await release
+        }
+        if (method === 'requestSegment' && data.opens === '1' && holdFromMs !== undefined) {
+          const { kind, startTimeMs } = args[0] as SegmentRequest
+          if (kind === 'media' && startTimeMs >= holdFromMs) {
+            await media
+            if (failure) throw new Error(failure)
+          }
         }
         return next(...args)
       },
     }
-  }, videoId)
+  }, { videoId, holdFromMs, failure })
   const path = `/watch?v=${videoId}`
   await page.goto(path)
-  await expect(page.locator('html')).toHaveAttribute('data-playback-held', 'true', { timeout: 30_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1', { timeout: 30_000 })
   const comment = page.locator('.comments-slot .comment-text')
-  await comment.getByRole('link', { name: '0:25', exact: true }).click({ timeout: 15_000 })
-  await comment.getByRole('link', { name: '1:04', exact: true }).click({ timeout: 15_000 })
-  const time = () => page.locator('main [data-player-root] video').evaluate((video: HTMLVideoElement) => video.currentTime)
+  await expect(comment).toBeVisible({ timeout: 15_000 })
+  const video = page.locator('main [data-player-root] video')
+  const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
+  return {
+    path, video, time,
+    click: (name: string) => comment.getByRole('link', { name, exact: true }).click({ timeout: 15_000 }),
+    release: () => page.evaluate(() => window.dispatchEvent(new Event('release-playback'))),
+    expectPlayingFrom: (at: number) => expect(async () => {
+      const position = await time()
+      expect(position).toBeGreaterThan(at + 1)
+      expect(position).toBeLessThan(at + 6)
+    }).toPass({ timeout: 20_000 }),
+  }
+}
+
+const seekDuringStartup = async (page: Page, live: boolean) => {
+  const { click, time, release, path, expectPlayingFrom } = await openWithTimestamps(page, { live })
+  await click('0:25')
+  await click('1:04')
   expect(await time()).toBe(0)
-  await page.evaluate(() => window.dispatchEvent(new Event('release-playback')))
+  await release()
   // The live stream first buffers near 3:00. Require playback advancing at the requested time.
-  await expect(async () => {
-    const position = await time()
-    expect(position).toBeGreaterThan(65)
-    expect(position).toBeLessThan(70)
-  }).toPass({ timeout: 20_000 })
+  await expectPlayingFrom(64)
   await expect(page).toHaveURL(path)
 }
 
 test('the last comment timestamp clicked during startup seeks in place once playback opens', ({ page }) => seekDuringStartup(page, false))
 test('a comment timestamp clicked during startup stays behind the live edge', ({ page }) => seekDuringStartup(page, true))
+
+for (const live of [false, true]) {
+  test(`a comment timestamp clicked after a ${live ? 'live' : 'video'} refusal belongs to the retry`, async ({ page }) => {
+    // Let the first five-second segment play before refusing the next one.
+    const start = live ? 180 : 0
+    const { click, time, release, expectPlayingFrom } = await openWithTimestamps(page, {
+      live, holdFromMs: (start + 5) * 1_000, failure: STREAM_REFUSED,
+    })
+    await release()
+    await expect.poll(time, { timeout: 15_000 }).toBeGreaterThan(start + 0.5)
+    await page.evaluate(() => window.dispatchEvent(new Event('release-media')))
+    await expect(page.locator('.playback-status')).toContainText('Trying again')
+    await click('1:04')
+    await page.getByRole('button', { name: 'Retry', exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-opens', '2')
+    await expectPlayingFrom(64)
+  })
+}
+
+test('a comment timestamp clicked during a failed video connection check belongs to the retry', async ({ page }) => {
+  const { click, video, release, expectPlayingFrom } = await openWithTimestamps(page)
+  await release()
+  await expectPlayingFrom(0)
+  await page.keyboard.press('k')
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.play = async () => { throw new DOMException('Source failed', 'NotSupportedError') }
+  })
+  const check = Promise.withResolvers<void>()
+  await page.route(url => url.pathname === '/', async route => {
+    if (route.request().method() !== 'HEAD') return route.fallback()
+    await check.promise
+    await route.fulfill({ status: 204 })
+  })
+  try {
+    await Promise.all([
+      page.waitForRequest(r => r.method() === 'HEAD' && new URL(r.url()).pathname === '/', { timeout: 5_000 }),
+      click('0:25'),
+    ])
+    await click('1:04')
+  } finally {
+    check.resolve()
+  }
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '2')
+  await expectPlayingFrom(64)
+})
+
+test('a pause while the first frame loads takes precedence over an earlier comment timestamp', async ({ page }) => {
+  const { click, video, time, release, expectPlayingFrom } = await openWithTimestamps(page, { holdFromMs: 0 })
+  await click('1:04')
+  await release()
+  await expect(video).toHaveJSProperty('paused', false)
+  await page.keyboard.press('k')
+  await page.evaluate(() => window.dispatchEvent(new Event('release-media')))
+  await expect.poll(time).toBeGreaterThanOrEqual(64)
+  await expect(video).toHaveJSProperty('seeking', false)
+  await expect(video).toHaveJSProperty('paused', true)
+  expect(await time()).toBe(64)
+  await click('0:25')
+  await expectPlayingFrom(25)
+})
+
+test('a queued timestamp respects blocked autoplay and a fresh click can recover a play error', async ({ page }) => {
+  const { click, video, time, release, expectPlayingFrom } = await openWithTimestamps(page)
+  await video.evaluate((v: HTMLVideoElement) => {
+    const play = v.play.bind(v)
+    v.play = async () => {
+      const count = Number(v.dataset.plays ?? 0) + 1
+      v.dataset.plays = String(count)
+      if (count <= 2) throw new DOMException('Autoplay blocked', 'NotAllowedError')
+      if (count === 3) throw new DOMException('Source failed', 'NotSupportedError')
+      return play()
+    }
+  })
+  await click('1:04')
+  await release()
+  await expect.poll(time).toBe(64)
+  await expect(video).toHaveJSProperty('paused', true)
+  await expect(video).toHaveAttribute('data-plays', '2')
+  await click('0:25')
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '2')
+  await expectPlayingFrom(25)
+})
 
 const openWithFailures = async (page: Page, short: boolean, rejections: number, blockAutoplay = false) => {
   if (short) await setupShortsRoutes(page)

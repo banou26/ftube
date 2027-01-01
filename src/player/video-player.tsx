@@ -50,7 +50,7 @@ import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
 import { repeatRestartTarget, repeatStateForStart, shouldPreemptCustomRepeatEnd } from './repeat'
 import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
 import { revealCards } from './cards'
-import { registerSeek, clearSeek } from './seek'
+import { cancelPendingPlay, clearSeek, registerSeek } from './seek'
 import { clampToWindow, liveBarState, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
 import { closePlayer, getPlayerSession, markPlayerPlayed, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayerStoryboards, setPlayingChapter } from './session'
 import { observeWatchCompletion } from './watch-later'
@@ -799,8 +799,9 @@ const VideoPlayer = (
   const liveActivityHandleRef = useRef<LiveActivityBindingHandle | null>(null)
   const [liveActivity, setLiveActivity] = useState<LiveActivityBroadcastState>(INACTIVE_LIVE_ACTIVITY_STATE)
   const markExplicitPause = useCallback(() => {
+    if (!isEmbed) cancelPendingPlay(videoId)
     nativeTransitionRef.current?.markExplicitPause()
-  }, [])
+  }, [isEmbed, videoId])
   // before a press of the viewer's own plays or pauses the video, on it, its button, the keyboard or a media key
   const onUserPress = useCallback((plays: boolean) => {
     if (!plays) markExplicitPause()
@@ -1318,6 +1319,7 @@ const VideoPlayer = (
       holdPlace()
       // The live bar still accepts seeks while the connection check and retry timer are pending.
       if (controller?.isLive) video.addEventListener('seeking', holdPlace, { signal: abort.signal })
+      else if (!isEmbed && controller) clearSeek(videoId)
       const refused = playbackRefusal(error)
       const hopeless = cannotStart(error)
       const lineGone = !fromDevice && !refused && !hopeless && !isStreamRefusal(error) && await lineIsToBlame()
@@ -1461,7 +1463,10 @@ const VideoPlayer = (
           browserMutes = true
           if (!abort.signal.aborted) setAutoMuted(true)
         },
-        onAutoplayRefused: () => setStartsOnPress(true),
+        onAutoplayRefused: () => {
+          if (!isEmbed) cancelPendingPlay(videoId)
+          setStartsOnPress(true)
+        },
         onQualityFallback: (nextHeight) => {
           if (abort.signal.aborted) return
           fallbackMaxHeightRef.current = nextHeight
@@ -1512,7 +1517,7 @@ const VideoPlayer = (
       setStatus('')
       setRefusal(undefined)
       if (!isEmbed) {
-        const { isLive, cancelLiveCatchUp } = controller
+        const { isLive, cancelLiveCatchUp, play } = controller
         const register = () => {
           if (restarting || abort.signal.aborted) return
           // Shaka can jump back to the first buffered live segment if a timestamp interrupts its opening seek.
@@ -1520,10 +1525,11 @@ const VideoPlayer = (
             video.addEventListener(video.seeking ? 'seeked' : 'canplay', register, { once: true, signal: abort.signal })
             return
           }
-          registerSeek(videoId, (seconds, play) => {
+          abort.signal.addEventListener('abort', () => clearSeek(videoId), { once: true })
+          registerSeek(videoId, (seconds, resume) => {
             cancelLiveCatchUp?.()
             video.currentTime = seconds
-            if (play) void video.play().catch(() => {})
+            if (resume && video.paused) void play()
           }, () => video.currentTime)
         }
         register()
@@ -1593,7 +1599,6 @@ const VideoPlayer = (
       clearTimeout(retryTimer)
       stopKeeping?.()
       if (stopWatching) seen.current = stopWatching()
-      if (!isEmbed) clearSeek(videoId)
       embedRef.current?.onControllerReady?.(undefined)
       playRef.current = undefined
       setPlayer(undefined)
