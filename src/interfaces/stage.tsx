@@ -1,5 +1,7 @@
+import type { TargetedEvent } from 'preact'
 import type { InterfacePin } from './packages'
-import type { InterfaceSurface } from './protocol'
+import type { InterfaceSurface, InterfaceView } from './protocol'
+import type { Catalogue, WatchChoice } from './catalogue'
 
 import { fullscreenEnabled } from '@banou/ponyfill/fullscreen'
 import { css } from '@emotion/react'
@@ -7,13 +9,19 @@ import { Maximize, Minimize, PictureInPicture2, Play, Volume2 } from 'lucide-rea
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation, useSearch } from 'wouter'
 
+import { formatDuration } from '../components/format'
+import { hasActiveEngine } from '../engine/client'
 import { readAuthSource, readAuthUser, readChannel, readSignedIn, subscribeSignedIn, usesAccount } from '../engine/signed-in'
+import { getFeedViewSettings, subscribeFeedViewSettings } from '../feeds/settings'
+import { realm } from '../frame/realm'
 import { party } from '../party'
 import { getFullscreenElement, subscribeFullscreen, togglePlayerFullscreen } from '../player/fullscreen'
 import { isPipSupported } from '../player/pip'
 import { playheadAt, seekTo } from '../player/seek'
 import { claimPlayer, getPlayerSession, playerHost } from '../player/session'
 import { toggleVideoMute } from '../player/volume'
+import { getSettings, subscribeSettings } from '../settings'
+import { createCatalogue } from './catalogue'
 import { bounded, compatible, CORNER, createInterfaceHost } from './host'
 import { useInterfaces } from './entry'
 import { checkPin, mountInterface } from './packages'
@@ -122,6 +130,7 @@ const style = css`
   }
   .permission h2 { margin: 0 0 1.2rem; font-size: 1.9rem; }
   .permission p { margin: .8rem 0 2rem; line-height: 1.45; }
+  .permission label { display: flex; align-items: center; gap: .8rem; min-height: 4rem; margin-bottom: 1.2rem; }
   .decide { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1rem; }
   .decide button { padding: 0 1.6rem; }
   .return {
@@ -171,9 +180,18 @@ type Props = {
 
 const identity = () => [usesAccount(), readSignedIn(), readAuthSource(), readAuthUser(), readChannel()].join('/')
 
-const Permission = ({ pin, cancel, approve }: { pin: InterfacePin, cancel: () => void, approve: () => void }) => {
+type Access = 'player' | 'browse' | 'browse-comments'
+const Permission = ({ pin, cancel, approve, access, choice }: {
+  pin: InterfacePin
+  cancel: () => void
+  approve: (comments: boolean) => void
+  access: Access
+  choice?: WatchChoice
+}) => {
   const [ready, setReady] = useState(false)
+  const [comments, setComments] = useState(false)
   const decline = useRef<HTMLButtonElement>(null)
+  const browse = access !== 'player'
   useLayoutEffect(() => { decline.current?.focus() }, [])
   useEffect(() => {
     const timer = setTimeout(() => setReady(true), 350)
@@ -182,13 +200,24 @@ const Permission = ({ pin, cancel, approve }: { pin: InterfacePin, cancel: () =>
   return (
     <div className='permission'>
       <section aria-labelledby='allow-interface'>
-        <h2 id='allow-interface'>Allow playback control?</h2>
+        <h2 id='allow-interface'>{choice ? 'Watch in FTube?' : browse ? 'Allow public browsing?' : 'Allow playback control?'}</h2>
         <bdi>{pin.uri} · {pin.version}</bdi>
-        <p>Read playback position, duration, speed and mute status. Play, pause and seek this video.</p>
+        {choice
+          ? <p><bdi>{choice.title}</bdi>{choice.seconds !== undefined && ` · ${formatDuration(choice.seconds)}`}</p>
+          : browse
+            ? <p>Search YouTube signed out and read public videos and channels.</p>
+            : <p>Read playback position, duration, speed and mute status. Play, pause and seek this video.</p>}
+        {!choice && access === 'browse-comments' && (
+          <label><input type='checkbox' checked={comments} onChange={(event: TargetedEvent<HTMLInputElement>) => setComments(event.currentTarget.checked)} />
+            Read public comments
+          </label>
+        )}
         <div className='decide'>
           <button type='button' ref={decline} onClick={cancel}>Not now</button>
           <button type='button' className='primary' disabled={!ready}
-            onClick={(event: MouseEvent) => { if (ready && event.isTrusted) approve() }}>Allow for this video</button>
+            onClick={(event: MouseEvent) => { if (ready && event.isTrusted) approve(comments) }}>
+            {choice ? 'Open video' : browse ? 'Allow browsing' : 'Allow for this video'}
+          </button>
         </div>
       </section>
     </div>
@@ -197,7 +226,7 @@ const Permission = ({ pin, cancel, approve }: { pin: InterfacePin, cancel: () =>
 
 /** A fresh frame and one abort controller per attempt. No guest call participates in returning to FTube. */
 const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
-  const [path] = useLocation()
+  const [path, navigate] = useLocation()
   const search = useSearch()
   const controls = useInterfaces()!.player
   const dialog = useRef<HTMLDialogElement>(null)
@@ -207,8 +236,11 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
   const picture = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const stop = useRef(() => close())
-  const approve = useRef<() => void>(() => {})
-  const [phase, show] = useState<'opening' | 'preview' | 'permission' | 'granting' | 'active'>('opening')
+  const approve = useRef<(comments: boolean) => void>(() => {})
+  const decide = useRef<(allow: boolean) => void>(() => {})
+  const [access, setAccess] = useState<Access>()
+  const [choice, setChoice] = useState<WatchChoice>()
+  const [phase, show] = useState<'opening' | 'preview' | 'permission' | 'granting' | 'active' | 'browse'>('opening')
   const [fullscreen, setFullscreen] = useState(false)
   const [muted, setMuted] = useState(false)
   const [paused, setPaused] = useState(false)
@@ -233,6 +265,11 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       && video.duration > 0 && playheadAt(videoId) !== undefined
 
     let playing = false
+    let catalogue: Catalogue | undefined
+    let browsingCurrent = () => false
+    let deciding = false
+    let allowPromptAt = 0
+    const canBrowse = () => sameVisit() && location.pathname === '/settings' && !getPlayerSession().videoId
     let timer: ReturnType<typeof setTimeout>
     let hint: ReturnType<typeof setTimeout>
     const dispose = () => {
@@ -251,7 +288,8 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       dispose()
       close(failed)
       requestAnimationFrame(() => {
-        const target = opener?.isConnected ? opener : document.querySelector<HTMLElement>('header button[aria-label="More"]')
+        const target = opener?.isConnected ? opener
+          : (opener && document.getElementById('interface-preview')) ?? document.querySelector<HTMLElement>('header button[aria-label="More"]')
         target?.focus({ preventScroll: true })
       })
     }
@@ -259,10 +297,12 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
     stop.current = () => leave()
     const host = createInterfaceHost({
       current,
+      browse: () => !document.hidden && !deciding && browsingCurrent() ? catalogue : undefined,
       width: () => content.clientWidth,
       place({ video, height }) {
         content.style.height = height + 'px'
-        Object.assign(slot.style, { left: video.x + 'px', top: video.y + 'px', width: video.width + 'px', height: video.height + 'px' })
+        slot.hidden = video === null
+        if (video) Object.assign(slot.style, { left: video.x + 'px', top: video.y + 'px', width: video.width + 'px', height: video.height + 'px' })
       },
       playback: () => ({
         seconds: video!.currentTime, duration: video!.duration, rate: video!.playbackRate,
@@ -289,7 +329,8 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
     back.addEventListener('pointerleave', () => back.classList.remove('hint'), { signal })
     window.addEventListener('pagehide', () => leave(), { signal })
     window.addEventListener('hashchange', () => leave(), { signal })
-    const validate = () => { if (!sameVisit() || (playing && !current())) leave() }
+    const valid = () => sameVisit() && (!playing || current()) && (!catalogue || browsingCurrent())
+    const validate = () => { if (!valid()) leave() }
     const stopParty = party.subscribe(validate)
     const stopAccount = subscribeSignedIn(validate)
     const stopFullscreen = subscribeFullscreen(() => setFullscreen(!!getFullscreenElement()))
@@ -297,15 +338,23 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
     const start = async () => {
       if (!sameVisit()) return leave()
       const { remote } = await bounded(mountInterface<InterfaceSurface>(pin, iframe, host.api, signal, fail), signal, 15_000)
-      if (!compatible(await bounded(remote.describe(), signal, 4_000))) return fail()
-      const display = async (mode: 'preview' | 'player') => {
-        const shown = await bounded(remote.display(host.view(mode)), signal, 6_000)
+      const description = await bounded(remote.describe(), signal, 4_000)
+      if (!compatible(description)) return fail()
+      const { access } = description
+      const display = async (mode: InterfaceView['mode'], comments = false) => {
+        const shown = await bounded(remote.display(host.view(mode, comments)), signal, 6_000)
         if (!host.acknowledge(shown)) throw new Error('Interface not ready')
+        return shown
       }
       await display('preview')
       signal.throwIfAborted()
       show('preview')
-      if (video && current()) setMedia(video)
+      if (video && current() && access.includes('playback')) {
+        setMedia(video)
+        setAccess('player')
+      } else if (canBrowse() && access.includes('browse')) {
+        setAccess(access.includes('comments') ? 'browse-comments' : 'browse')
+      }
 
       let checking = false
       let revalidate = false
@@ -315,7 +364,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
         revalidate = false
         try {
           const [, alive] = await bounded(Promise.all([checkPin(pin, signal), remote.ping()]), signal, 5_000)
-          if (alive !== true || !sameVisit() || (playing && !current())) return fail()
+          if (alive !== true || !valid()) return fail()
           host.suspend(document.hidden || revalidate)
           // A paused video may never fire another event after the tab becomes visible.
           if (!document.hidden && !revalidate) void send()
@@ -360,12 +409,55 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           void send()
         }
       }
-      const use = async () => {
-        if (signal.aborted || !video || !current() || document.hidden) return leave()
+      const confirm = (next: WatchChoice) => {
+        if (deciding || performance.now() < allowPromptAt || !browsingCurrent()) return false
+        deciding = true
+        setChoice(next)
+        decide.current = allow => {
+          decide.current = () => {}
+          back.focus({ preventScroll: true })
+          if (!allow) {
+            allowPromptAt = performance.now() + 5_000
+            deciding = false
+            setChoice(undefined)
+            return
+          }
+          void bounded(checkPin(pin, signal), signal, 5_000).then(() => {
+            if (signal.aborted || !browsingCurrent() || document.hidden) return leave()
+            leave()
+            navigate(next.path)
+          }).catch(fail)
+        }
+        return true
+      }
+      const use = async (includeComments: boolean) => {
+        const browse = access.includes('browse') && canBrowse()
+        const available = () => browse ? canBrowse() : access.includes('playback') && current()
+        if (signal.aborted || !available() || document.hidden) return leave()
         back.focus({ preventScroll: true })
         show('granting')
         await bounded(checkPin(pin, signal), signal, 5_000)
-        if (document.hidden || !current()) return leave()
+        if (document.hidden || !available()) return leave()
+        if (browse) {
+          const { createPublicSource } = await bounded(import('./public-source'), signal, 10_000)
+          if (document.hidden || !canBrowse()) return leave()
+          const transport = realm.anonymousFetch
+          const settings = getFeedViewSettings()
+          const { hideShorts } = getSettings()
+          const comments = includeComments && access.includes('comments')
+          browsingCurrent = () => canBrowse() && hasActiveEngine() && realm.anonymousFetch === transport
+            && getFeedViewSettings() === settings && getSettings().hideShorts === hideShorts
+          signal.addEventListener('abort', subscribeFeedViewSettings(validate), { once: true })
+          signal.addEventListener('abort', subscribeSettings(validate), { once: true })
+          catalogue = createCatalogue({ source: createPublicSource(signal), settings, hideShorts, comments, confirm }, signal)
+          const revision = await display('browse', comments)
+          signal.throwIfAborted()
+          activate(true)
+          show('browse')
+          await bounded(remote.browseReady!(revision), signal, 5_000)
+          return
+        }
+        if (!video) return leave()
         await display('player')
         signal.throwIfAborted()
         playing = true
@@ -379,9 +471,9 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
         video.addEventListener('error', () => leave(), { signal })
         update()
       }
-      approve.current = () => {
+      approve.current = comments => {
         approve.current = () => {}
-        void use().catch(fail)
+        void use(comments).catch(fail)
       }
     }
     void start().catch(fail)
@@ -391,7 +483,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       stopAccount()
       stopFullscreen()
     }
-  }, [pin, address, opener, activate, close, controls])
+  }, [pin, address, opener, activate, close, controls, navigate])
 
   useLayoutEffect(() => {
     if (location.href !== address) stop.current()
@@ -408,14 +500,14 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       css={style}
       role='dialog'
       aria-modal='true'
-      aria-label={active ? 'Video interface' : 'Interface preview'}
+      aria-label={active ? 'Video interface' : phase === 'browse' ? 'Browse videos' : 'Interface preview'}
       onCancel={(event: Event) => { event.preventDefault(); stop.current() }}
     >
       <div className='window' ref={windowRef}>
         <div className='scroll'>
           <div className='canvas' ref={canvas}>
             <div className='picture' ref={picture} inert />
-            <iframe title='Interface package' ref={frame} inert={phase !== 'preview' && !active} />
+            <iframe title='Interface package' ref={frame} inert={!!choice || (phase !== 'preview' && phase !== 'browse' && !active)} />
           </div>
         </div>
         {phase === 'opening' && <div className='preparing' />}
@@ -440,13 +532,17 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
               </button>
             )}
           </div>
-        ) : phase === 'permission' ? (
-          <Permission pin={pin} cancel={() => stop.current()} approve={() => approve.current()} />
-        ) : (
+        ) : choice ? (
+          <Permission pin={pin} access='browse' choice={choice} cancel={() => decide.current(false)} approve={() => decide.current(true)} />
+        ) : phase === 'permission' && access ? (
+          <Permission pin={pin} access={access} cancel={() => stop.current()} approve={(comments: boolean) => approve.current(comments)} />
+        ) : phase !== 'browse' && (
           <div className='tools'>
             <bdi>{pin.uri} · {pin.version}</bdi>
-            {phase === 'preview' && media
-              ? <button type='button' className='primary' onClick={() => show('permission')}>Use for this video</button>
+            {phase === 'preview' && access
+              ? <button type='button' className='primary' onClick={() => show('permission')}>
+                  {access === 'player' ? 'Use for this video' : 'Browse videos'}
+                </button>
               : <span role='status'>{phase === 'preview' ? 'Sample preview' : 'Opening…'}</span>}
           </div>
         )}

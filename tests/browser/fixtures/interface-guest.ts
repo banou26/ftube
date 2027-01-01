@@ -2,6 +2,7 @@ import type { Remote } from 'osra'
 import type { InterfaceHost, InterfacePlayback, InterfaceSurface, InterfaceView } from '../../../src/interfaces/protocol'
 
 import { onConnect } from '@fkn/lib/packages'
+import { createDirectory } from './interface-directory'
 
 // A private, self-contained package. Only the host supplies media. Even the test surface has no account API.
 const style = document.createElement('style')
@@ -53,6 +54,7 @@ const update = (state: InterfacePlayback) => {
 
 const place = async (revision: number) => {
   const host = await connected.promise
+  if (view?.mode === 'browse') return host.layout({ revision, height: main.offsetHeight, video: null })
   const { x, y, width, height } = screen.getBoundingClientRect()
   return host.layout({ revision, height: main.offsetHeight, video: { x, y, width, height } })
 }
@@ -79,17 +81,25 @@ document.querySelector<HTMLButtonElement>('#stall')!.onclick = () => {
   for (let i = 0; i < 400_000_000 && performance.now() < start + 2_100; i++) {}
 }
 
+let startDirectory: (() => void) | undefined
 onConnect<InterfaceHost, InterfaceSurface>(info => {
   if (info.protocol !== 'ftube-ui@1') throw new Error('Unknown protocol')
   return {
-    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback'] }),
+    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback', 'browse', 'comments'] }),
     async display(next) {
       view = next
       main.dataset.mode = next.mode
-      update(next.player)
+      if (next.mode === 'browse') {
+        startDirectory = createDirectory(main, await connected.promise)
+      } else {
+        update(next.player)
+      }
       if (!await place(next.revision)) return -1
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       return next.revision
+    },
+    browseReady(revision) {
+      if (view?.mode === 'browse' && revision === view.revision) startDirectory?.()
     },
     event(revision, state) {
       if (view?.revision === revision) update(state)

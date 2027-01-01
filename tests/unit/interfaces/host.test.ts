@@ -1,4 +1,4 @@
-import type { InterfaceLayout, PlayerCommand } from '../../../src/interfaces/protocol'
+import type { BrowseResult, InterfaceHost, InterfaceLayout, PlayerCommand } from '../../../src/interfaces/protocol'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
@@ -10,7 +10,7 @@ const layout: InterfaceLayout = {
   video: { x: 20, y: 100, width: 320, height: 180 },
 }
 
-const setup = () => {
+const setup = (browse?: () => Pick<InterfaceHost, 'read' | 'open'> | undefined) => {
   const controller = new AbortController()
   const current = vi.fn(() => true)
   const playback = vi.fn(() => ({
@@ -20,12 +20,12 @@ const setup = () => {
   }))
   const command = vi.fn((_command: PlayerCommand) => true)
   const place = vi.fn()
-  const host = createInterfaceHost({ current, playback, command, width: () => 360, place }, controller.signal)
+  const host = createInterfaceHost({ current, playback, command, width: () => 360, place, browse }, controller.signal)
   const approve = () => {
     const view = host.view('player')
     expect(host.api.layout({ ...layout, revision: view.revision })).toBe(true)
     expect(host.acknowledge(view.revision)).toBe(true)
-    return view.player.ref
+    return view.player!.ref
   }
   return { controller, host, api: host.api, approve, current, playback, command, place }
 }
@@ -40,18 +40,69 @@ afterEach(() => {
 })
 
 describe('FTube interface grants', () => {
-  it('accepts only the supported version and playback access', () => {
+  it('accepts only known access, requiring browsing for comments', () => {
     const description = { protocol: 'ftube-ui@1', access: ['playback'] }
     expect(compatible(description)).toBe(true)
+    for (const access of [['browse'], ['browse', 'comments'], ['playback', 'browse', 'comments']]) {
+      expect(compatible({ ...description, access })).toBe(true)
+    }
+    for (const access of [[], ['comments'], ['browse', 'browse'], ['playback', 'comments'], ['browse', 'account']]) {
+      expect(compatible({ ...description, access })).toBe(false)
+    }
     for (const value of [null, {}, { ...description, protocol: 'ftube-ui@2' }, { ...description, admin: true },
       { ...description, access: ['playback', 'history'] }, { ...description, access: 'playback' }]) {
       expect(compatible(value)).toBe(false)
     }
   })
 
+  it('keeps browsing, preview and player authority separate and discards stale reads', async () => {
+    const page = Promise.withResolvers<BrowseResult>()
+    const read = vi.fn(() => page.promise)
+    const open = vi.fn(() => 'requested' as const)
+    const grant = { read, open }
+    const { api, host, approve, playback, controller } = setup(() => grant)
+    const request = { kind: 'search.v1', query: 'videos' } as const
+    const link = { video: 'issued' }
+    const denied = async () => {
+      expect(await api.read(request)).toEqual({ kind: 'error', reason: 'denied' })
+      expect(api.open(link)).toBe('denied')
+    }
+    await denied()
+    const preview = host.view('preview')
+    expect(api.layout({ ...layout, video: null, revision: preview.revision })).toBe(true)
+    expect(host.acknowledge(preview.revision)).toBe(true)
+    await denied()
+    const player = approve()
+    await denied()
+    playback.mockClear()
+    const view = host.view('browse', true)
+    expect(view).toMatchObject({ player: null, comments: true })
+    expect(api.layout({ ...layout, revision: view.revision })).toBe(false)
+    expect(api.layout({ ...layout, video: null, revision: view.revision })).toBe(true)
+    await denied()
+    expect(read).not.toHaveBeenCalled()
+    expect(host.acknowledge(view.revision)).toBe(true)
+    expect(api.open(link)).toBe('requested')
+    expect(api.command({ player, action: 'play' })).toBe('denied')
+    expect(host.update()).toBeUndefined()
+    expect(playback).not.toHaveBeenCalled()
+    const pending = api.read(request)
+    host.suspend(true)
+    await denied()
+    host.suspend(false)
+    const reply = { kind: 'videos', items: [] } as const
+    page.resolve({ ...reply, items: [] })
+    expect(await pending).toMatchObject({ reason: 'stale' })
+    expect(await api.read(request)).toEqual(reply)
+    controller.abort()
+    await denied()
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(open).toHaveBeenCalledOnce()
+  })
+
   it('never reads a viewer’s player during preview, even after the frame is ready', () => {
     const { host, api, playback, command } = setup()
-    expect(Object.keys(api).sort()).toEqual(['command', 'layout'])
+    expect(Object.keys(api).sort()).toEqual(['command', 'layout', 'open', 'read'])
     expect(api.layout(layout)).toBe(false)
     const view = host.view('preview')
     expect(view).toEqual({
@@ -60,7 +111,7 @@ describe('FTube interface grants', () => {
     })
     expect(api.layout(layout)).toBe(true)
     expect(host.acknowledge(view.revision)).toBe(true)
-    expect(api.command({ action: 'play', player: view.player.ref })).toBe('denied')
+    expect(api.command({ action: 'play', player: view.player!.ref })).toBe('denied')
     expect(host.update()).toBeUndefined()
     expect(playback).not.toHaveBeenCalled()
     expect(command).not.toHaveBeenCalled()
@@ -69,8 +120,8 @@ describe('FTube interface grants', () => {
   it('projects the same limited state on first display and subsequent events', () => {
     const { host, api } = setup()
     const { player, revision } = host.view('player')
-    expect(player.ref).toBeTruthy()
-    expect(player).toEqual({ ref: player.ref, seconds: 15, duration: 180, rate: 1.5, muted: false, paused: true })
+    expect(player!.ref).toBeTruthy()
+    expect(player).toEqual({ ref: player!.ref, seconds: 15, duration: 180, rate: 1.5, muted: false, paused: true })
     expect(api.layout(layout)).toBe(true)
     expect(host.acknowledge(revision)).toBe(true)
     expect(host.update()).toEqual({ revision, player })
@@ -79,7 +130,7 @@ describe('FTube interface grants', () => {
   it('needs a current layout and acknowledgement before commands can take effect', () => {
     const { host, api, place, command } = setup()
     const { player, revision } = host.view('player')
-    const play = { action: 'play', player: player.ref } as const
+    const play = { action: 'play', player: player!.ref } as const
     expect(host.acknowledge(revision)).toBe(false)
     for (const invalid of [
       null, {}, { ...layout, revision: 0 }, { ...layout, height: 8193 }, { ...layout, height: Number.NaN },

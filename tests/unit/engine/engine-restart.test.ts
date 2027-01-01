@@ -97,19 +97,23 @@ describe('in-process engine restarts, retries, and resets', () => {
       .mockResolvedValueOnce({ api: makeApi({ home: vi.fn(async () => 'from-second') as never }), signedIn: true, close: secondClose })
 
     const env = installEnv()
-    const { startEngine, resetEngine } = await import('../../../src/engine/client')
+    const { startEngine, resetEngine, hasActiveEngine } = await import('../../../src/engine/client')
+    expect(hasActiveEngine()).toBe(false)
     const first = startEngine()
     await vi.waitFor(() => expect(resolveFirst).toBeTypeOf('function'))
+    expect(hasActiveEngine()).toBe(false)
     resetEngine()
     await expect(first).rejects.toThrow('yt-client: engine reset')
 
     const second = startEngine()
     resolveFirst({ api: makeApi(), signedIn: false, close: firstClose })
     const api = await second
+    expect(hasActiveEngine()).toBe(true)
     expect(firstClose).toHaveBeenCalledTimes(1)
     expect(env.dataset.ytSignedIn).toBe('true')
     await expect((api.home as unknown as () => Promise<string>)()).resolves.toBe('from-second')
     resetEngine()
+    expect(hasActiveEngine()).toBe(false)
     expect(secondClose).toHaveBeenCalledTimes(1)
   })
 

@@ -71,7 +71,7 @@ const InterfaceSetting = () => {
       <div className='interface-actions'>
         <button type='button' onClick={() => void choose()}>{busy ? 'Cancel' : 'Add interface'}</button>
         {ui.pin && !busy && (
-          <button type='button' className='primary' onClick={(event: TargetedEvent<HTMLButtonElement>) => ui.preview(event.currentTarget)}>
+          <button id='interface-preview' type='button' className='primary' onClick={(event: TargetedEvent<HTMLButtonElement>) => ui.preview(event.currentTarget)}>
             Preview interface
           </button>
         )}

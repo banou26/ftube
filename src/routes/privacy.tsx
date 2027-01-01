@@ -409,7 +409,11 @@ export const PrivacyPage = () => {
             send data to other sites. Preview shares a sample timeline, language, text direction and theme. If you
             allow playback control, the package can read the current video's position, duration, playback speed,
             pause and mute state and can play, pause and seek it. The grant ends when you leave that video or
-            return to FTube. FKN keeps the installation. Reloading opens the built-in interface.
+            return to FTube. Separately, you can let an interface search YouTube as a signed-out visitor and
+            read public video and channel details. YouTube receives those searches. You can include public
+            comments. FTube applies your visibility filters without using your watch history for those lists.
+            Opening a video in FTube ends browsing access and uses your normal playback and history settings.
+            FKN keeps the installation. Reloading opens the built-in interface.
           </p>
         )}
         <p>

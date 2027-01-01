@@ -280,6 +280,9 @@ export const startEngine = (options?: { deferAgent?: boolean, warmAgent?: boolea
   return engine
 }
 
+/** The anonymous transport is installed before this becomes true and is invalidated with the engine. */
+export const hasActiveEngine = () => engineConnection !== undefined
+
 /** Why YouTube does not play a video, or undefined when it does, asked the way the video itself comes. */
 export const askRefusal = async (videoId: string) => (await startEngine()).askRefusal(videoId)
 

@@ -1,6 +1,9 @@
 /** Experimental contract. Only plain data and these named calls cross the package connection. */
 export const UI_PROTOCOL = 'ftube-ui@1'
 
+export type InterfaceAccess = 'playback' | 'browse' | 'comments'
+export type InterfaceDescription = { protocol: typeof UI_PROTOCOL, access: InterfaceAccess[] }
+
 export type InterfacePlayback = {
   ref: string
   seconds: number
@@ -12,19 +15,20 @@ export type InterfacePlayback = {
 
 export type InterfaceView = {
   revision: number
-  mode: 'preview' | 'player'
   locale: string
   direction: 'ltr' | 'rtl'
   theme: 'light' | 'dark'
   inset: number
-  player: InterfacePlayback
-}
+} & (
+  | { mode: 'preview' | 'player', player: InterfacePlayback }
+  | { mode: 'browse', player: null, comments: boolean }
+)
 
 /** CSS pixels relative to the top of the shared scrolling surface. */
 export type InterfaceLayout = {
   revision: number
   height: number
-  video: { x: number, y: number, width: number, height: number }
+  video: { x: number, y: number, width: number, height: number } | null
 }
 
 export type PlayerCommand = { player: string } & (
@@ -32,15 +36,58 @@ export type PlayerCommand = { player: string } & (
   | { action: 'seek', seconds: number }
 )
 
+/** References are opaque and local to this grant. A page can be requested once. */
+export type BrowseRead =
+  | { kind: 'explore.v1', topic: 'Music' | 'Gaming' | 'Sports' | 'Learning' | 'Technology' }
+  | { kind: 'search.v1', query: string, sort?: 'RELEVANCE' | 'POPULARITY' }
+  | { kind: 'video.v1', video: string }
+  | { kind: 'channel.v1', channel: string }
+  | { kind: 'comments.v1', video: string, sort?: 'TOP' | 'NEWEST' }
+  | { kind: 'more.v1', page: string }
+
+export type BrowseChannel = { ref: string, name: string, url: string }
+
+export type BrowseVideo = {
+  ref: string
+  title: string
+  url: string
+  thumbnail: string
+  channel?: BrowseChannel
+  duration?: number
+  views?: string
+  published?: string
+  live: boolean
+  short: boolean
+}
+
+export type BrowseComment = {
+  author?: string
+  published?: string
+  runs: { text: string, seconds?: number, url?: string }[]
+}
+
+export type BrowseResult =
+  | { kind: 'videos', items: BrowseVideo[], next?: string, channel?: BrowseChannel }
+  | { kind: 'video', video: BrowseVideo, description?: string, comments: boolean }
+  | { kind: 'comments', items: BrowseComment[], next?: string, disabled: boolean }
+  | { kind: 'error', reason: 'denied' | 'invalid' | 'stale' | 'busy' | 'unavailable' }
+
+/** Ask FTube to show a confirmation for an issued video, optionally at a whole-second timestamp. */
+export type OpenVideo = { video: string, seconds?: number }
+
 export type InterfaceHost = {
   layout: (layout: InterfaceLayout) => boolean
   command: (request: PlayerCommand) => 'ok' | 'denied' | 'unavailable'
+  read: (request: BrowseRead) => Promise<BrowseResult>
+  open: (request: OpenVideo) => 'requested' | 'denied'
 }
 
 /** A package acknowledges display only after placing the video and drawing that revision. */
 export type InterfaceSurface = {
-  describe: () => { protocol: typeof UI_PROTOCOL, access: ['playback'] }
+  describe: () => InterfaceDescription
   display: (view: InterfaceView) => Promise<number>
+  /** A browsing interface can start reading after the corresponding display has been acknowledged. */
+  browseReady?: (revision: number) => void
   event: (revision: number, playback: InterfacePlayback) => void
   ping: () => boolean
 }

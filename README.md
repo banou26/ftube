@@ -90,11 +90,29 @@ Development builds include an early interface host. Set `VITE_FTUBE_UI=1` at bui
 
 1. Open **Settings → Appearance → Add interface**. Choose a package in FKN. Installing it leaves FTube in control.
 2. **Preview interface** shows a sample timeline. Press the orange slit at the upper left to return.
-3. Open a regular video. In **More → Appearance → Preview interface**, choose **Use for this video** to review access. A separate FTube confirmation lets this interface read the player's position, duration, playback rate, pause and mute state, and play, pause or seek the current video. Switching pages, leaving the interface or reloading ends the grant. A fresh page always uses FTube.
+3. With the player closed, choose **Browse videos** in the preview to allow signed-out browsing. Public comments have a separate checkbox, initially off. Opening a result or a timestamp for playback requires a press in FTube. This ends the grant and opens the normal Watch page.
+4. To control a video already playing, open **More → Appearance → Preview interface** on a regular video and choose **Use for this video**. A separate FTube confirmation lets this interface read the player's position, duration, playback rate, pause and mute state, and play, pause or seek the current video. Switching pages, leaving the interface or reloading ends the grant. A fresh page always uses FTube.
 
 The [experimental contract](src/interfaces/protocol.ts) uses `@fkn/lib/packages` and osra. A package calls `onConnect` at startup and declares `fkn`, `fkn-type:plugin`, `fkn-plugin:ftube-ui` and `fkn-extra:ftube-ui@1` as npm keywords. FTube checks the selected install, mounts an isolated iframe, then calls `describe` and `display`. Place the video in a transparent rectangle below the reserved inset and acknowledge the same revision after drawing. The host owns the video and scroll container. Send fresh bounds when the layout changes. See the [private test interface](tests/browser/fixtures/interface-guest.ts) for a minimal example.
 
-Run `npm run test:browser -- interface-host.spec.ts` to try the private fixture without publishing a package or using an account. These tests use a local catalogue and generated video with a real package connection. The first host supports playback only. Browsing, account actions and custom startup defaults are outside this experiment.
+Declare `playback`, `browse` or both in `describe().access`. Add `comments` to request conversation reads alongside `browse`. During browsing, report `video: null` in the layout. Start reads in `browseReady(revision)` after acknowledging that display revision. A fresh anonymous client makes the requests. The package receives only projected public fields. Blocked channels, keywords and Hide Shorts still apply. Browsing never consults local watch history to filter or order the results.
+
+The [directory fixture](tests/browser/fixtures/interface-directory.ts) demonstrates the named operations. For example, inside a granted interface
+
+```ts
+const results = await host.read({ kind: 'search.v1', query: 'architecture' })
+if (results.kind === 'videos' && results.items[0]) {
+  const first = results.items[0]
+  const details = await host.read({ kind: 'video.v1', video: first.ref })
+  if (details.kind === 'video' && details.comments) {
+    const discussion = await host.read({ kind: 'comments.v1', video: first.ref })
+  }
+}
+```
+
+Use a card's `url` for copying and `host.open({ video: card.ref, seconds: 64 })` to request playback. Only FTube can confirm and navigate. Each `next` reference works once with `more.v1`. Pages contain at most 30 items. Read up to four pages concurrently, with a budget of 30 requests per 10 seconds. A stale reference requires a fresh read.
+
+Run `npm run test:browser -- interface-host.spec.ts` to try the private fixture without publishing a package or using an account. These tests use a local catalogue and generated video with a real package connection. Account actions, personal feeds and custom startup defaults are outside this experiment.
 
 ### Development
 

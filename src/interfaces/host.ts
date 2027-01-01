@@ -1,22 +1,27 @@
-import type { InterfaceHost, InterfaceLayout, InterfacePlayback, InterfaceView, PlayerCommand } from './protocol'
+import type { InterfaceDescription, InterfaceHost, InterfaceLayout, InterfacePlayback, InterfaceView, PlayerCommand } from './protocol'
+import type { Catalogue } from './catalogue'
 
 import { UI_PROTOCOL } from './protocol'
 
 export const CORNER = 48
 const MAX_HEIGHT = 8_192
 
-const record = (value: unknown, keys: string[]): value is Record<string, unknown> =>
+export const record = (value: unknown, keys: string[]): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
 
-export const compatible = (value: unknown) =>
+export const compatible = (value: unknown): value is InterfaceDescription =>
   record(value, ['protocol', 'access']) && value.protocol === UI_PROTOCOL
-  && Array.isArray(value.access) && value.access.length === 1 && value.access[0] === 'playback'
+  && Array.isArray(value.access) && value.access.length > 0 && value.access.length <= 3
+  && new Set(value.access).size === value.access.length
+  && Array.from(value.access).every(key => key === 'playback' || key === 'browse' || key === 'comments')
+  && (!value.access.includes('comments') || value.access.includes('browse'))
 
-const fits = (value: InterfaceLayout, revision: number, width: number) => {
+const fits = (value: InterfaceLayout, revision: number, mode: InterfaceView['mode'], width: number) => {
   if (!record(value, ['revision', 'height', 'video']) || value.revision !== revision
-    || !Number.isFinite(value.height) || value.height > MAX_HEIGHT
-    || !record(value.video, ['x', 'y', 'width', 'height'])) return false
+    || !Number.isFinite(value.height) || value.height < CORNER || value.height > MAX_HEIGHT) return false
+  if (value.video === null) return mode !== 'player'
+  if (mode === 'browse' || !record(value.video, ['x', 'y', 'width', 'height'])) return false
   const box = value.video
   return [box.x, box.y, box.width, box.height].every(Number.isFinite)
     && box.x >= 0 && box.y >= CORNER && box.width >= 96 && box.height >= 54
@@ -29,6 +34,7 @@ type Services = {
   current: () => boolean
   playback: () => Omit<InterfacePlayback, 'ref'>
   command: (request: PlayerCommand) => boolean
+  browse?: () => Catalogue | undefined
 }
 
 /** The remote gets api only. Its authority ends synchronously, even if a mount or a call never settles. */
@@ -37,23 +43,27 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
   let placed = false
   let active = false
   let suspended = false
+  let mode: InterfaceView['mode'] = 'preview'
+  let generation = 0
   let player = ''
   let allowance = 0
   let windowEnd = 0
-  const permitted = () => active && !suspended && !signal.aborted && services.current()
+  const permitted = () => active && !suspended && !signal.aborted
+  const playback = () => mode === 'player' && permitted() && services.current()
+  const browse = () => mode === 'browse' && permitted() ? services.browse?.() : undefined
   const snapshot = (): InterfacePlayback => {
     const { seconds, duration, paused, muted, rate } = services.playback()
     return { ref: player, seconds, duration, paused, muted, rate }
   }
   const api: InterfaceHost = {
     layout(value) {
-      if (signal.aborted || suspended || !revision || !fits(value, revision, services.width())) return false
+      if (signal.aborted || suspended || !revision || !fits(value, revision, mode, services.width())) return false
       services.place(value)
       placed = true
       return true
     },
     command(request) {
-      if (!permitted() || !request || request.player !== player) return 'denied'
+      if (!playback() || !request || request.player !== player) return 'denied'
       if (request.action === 'seek') {
         if (!record(request, ['action', 'player', 'seconds']) || !Number.isFinite(request.seconds)
           || request.seconds < 0 || request.seconds > services.playback().duration) return 'denied'
@@ -66,21 +76,40 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
       if (allowance-- <= 0) return 'denied'
       return services.command(request) ? 'ok' : 'unavailable'
     },
+    async read(request) {
+      const source = browse()
+      if (!source) return { kind: 'error', reason: 'denied' }
+      const started = generation
+      const current = () => started === generation && source === browse()
+      const result = await source.read(request, current)
+      if (!current()) return { kind: 'error', reason: 'stale' }
+      return result
+    },
+    open(request) {
+      return browse()?.open(request) ?? 'denied'
+    },
   }
   return {
     api,
-    view(mode: InterfaceView['mode']): InterfaceView {
+    view(next: InterfaceView['mode'], comments = false): InterfaceView {
       signal.throwIfAborted()
       active = false
       placed = false
+      mode = next
+      generation++
       const live = mode === 'player'
       if (live && (suspended || !services.current())) throw new Error('Playback changed')
+      if (mode === 'browse' && (suspended || !services.browse?.())) throw new Error('Browsing changed')
       player = live ? crypto.randomUUID() : ''
-      return {
-        mode, revision: ++revision, inset: CORNER,
+      const base = {
+        revision: ++revision, inset: CORNER,
         locale: document.documentElement.lang || 'en',
         direction: document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr',
         theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+      } as const
+      if (mode === 'browse') return { ...base, mode, player: null, comments }
+      return {
+        ...base, mode,
         player: live
           ? snapshot()
           : { ref: 'sample', seconds: 64, duration: 360, paused: true, muted: true, rate: 1 },
@@ -88,13 +117,16 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
     },
     acknowledge(receipt: number) {
       if (!placed || receipt !== revision || signal.aborted || suspended) return false
-      if (player && !services.current()) return false
-      active = !!player
+      if ((player && !services.current()) || (mode === 'browse' && !services.browse?.())) return false
+      active = mode !== 'preview'
       return true
     },
-    suspend(value: boolean) { suspended = value },
+    suspend(value: boolean) {
+      if (value) generation++
+      suspended = value
+    },
     update() {
-      if (permitted()) return { revision, player: snapshot() }
+      if (playback()) return { revision, player: snapshot() }
     },
   }
 }
