@@ -11,7 +11,7 @@ style.textContent = `
   @media (prefers-color-scheme: dark) { html, body { color-scheme: dark; } }
   * { box-sizing: border-box; }
   main { padding: 56px 16px 16px; font: 16px system-ui; background: #f4f3eb; color: #132524; }
-  h1 { font-size: 22px; margin: 0 0 12px; }
+  h1 { font-size: 22px; margin: 0 0 12px; overflow-wrap: anywhere; }
   .screen { position: relative; aspect-ratio: 16 / 9; background: #162624; }
   main[data-mode=player] { background: transparent; }
   main[data-mode=player] .screen { background: transparent; }
@@ -20,7 +20,7 @@ style.textContent = `
   button:focus-visible { outline: 3px solid #ffba17; }
   .notes { position: absolute; top: 6px; right: 6px; }
   output { font-variant-numeric: tabular-nums; }
-  main[data-mode=player] :is(h1, nav) { color: #132524; background: #f4f3eb; padding: 12px; margin: 0; }
+  main[data-mode=player] :is(h1, nav, section) { color: #132524; background: #f4f3eb; padding: 12px; margin: 0; }
 `
 document.head.append(style)
 document.body.innerHTML = `
@@ -40,6 +40,8 @@ document.body.innerHTML = `
 `
 
 const main = document.querySelector('main')!
+const studio = [...main.children]
+const heading = document.querySelector('h1')!
 const screen = document.querySelector<HTMLElement>('.screen')!
 const toggle = document.querySelector<HTMLButtonElement>('#toggle')!
 const clock = document.querySelector('output')!
@@ -81,17 +83,22 @@ document.querySelector<HTMLButtonElement>('#stall')!.onclick = () => {
   for (let i = 0; i < 400_000_000 && performance.now() < start + 2_100; i++) {}
 }
 
-let startDirectory: (() => void) | undefined
+let directory: ReturnType<typeof createDirectory> | undefined
 onConnect<InterfaceHost, InterfaceSurface>(info => {
   if (info.protocol !== 'ftube-ui@1') throw new Error('Unknown protocol')
   return {
-    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback', 'browse', 'comments'] }),
+    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback', 'browse', 'comments', 'watch'] }),
     async display(next) {
       view = next
       main.dataset.mode = next.mode
       if (next.mode === 'browse') {
-        startDirectory = createDirectory(main, await connected.promise)
+        directory ??= createDirectory(await connected.promise)
+        main.replaceChildren(directory.browse(next.comments))
       } else {
+        const watch = next.mode === 'player' ? next.watch : undefined
+        heading.textContent = watch?.video.title ?? 'Studio'
+        main.replaceChildren(...studio)
+        if (watch && directory) main.append(directory.watch(watch.video.ref, next.player.ref, watch.comments))
         update(next.player)
       }
       if (!await place(next.revision)) return -1
@@ -99,7 +106,7 @@ onConnect<InterfaceHost, InterfaceSurface>(info => {
       return next.revision
     },
     browseReady(revision) {
-      if (view?.mode === 'browse' && revision === view.revision) startDirectory?.()
+      if (view?.mode === 'browse' && revision === view.revision) directory?.start()
     },
     event(revision, state) {
       if (view?.revision === revision) update(state)

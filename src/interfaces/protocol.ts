@@ -1,7 +1,8 @@
 /** Experimental contract. Only plain data and these named calls cross the package connection. */
 export const UI_PROTOCOL = 'ftube-ui@1'
 
-export type InterfaceAccess = 'playback' | 'browse' | 'comments'
+/** A watch surface supports the transition from browse to player and back in one mount. */
+export type InterfaceAccess = 'playback' | 'browse' | 'comments' | 'watch'
 export type InterfaceDescription = { protocol: typeof UI_PROTOCOL, access: InterfaceAccess[] }
 
 export type InterfacePlayback = {
@@ -13,6 +14,8 @@ export type InterfacePlayback = {
   rate: number
 }
 
+export type InterfaceWatch = { video: BrowseVideo, comments: boolean }
+
 export type InterfaceView = {
   revision: number
   locale: string
@@ -20,7 +23,8 @@ export type InterfaceView = {
   theme: 'light' | 'dark'
   inset: number
 } & (
-  | { mode: 'preview' | 'player', player: InterfacePlayback }
+  | { mode: 'preview', player: InterfacePlayback }
+  | { mode: 'player', player: InterfacePlayback, watch?: InterfaceWatch }
   | { mode: 'browse', player: null, comments: boolean }
 )
 
@@ -86,7 +90,7 @@ export type InterfaceHost = {
 export type InterfaceSurface = {
   describe: () => InterfaceDescription
   display: (view: InterfaceView) => Promise<number>
-  /** A browsing interface can start reading after the corresponding display has been acknowledged. */
+  /** Called after each browse display, including a return from Watch. Preserve the previous page on return. */
   browseReady?: (revision: number) => void
   event: (revision: number, playback: InterfacePlayback) => void
   ping: () => boolean

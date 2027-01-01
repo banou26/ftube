@@ -1,9 +1,9 @@
-import type { ComponentChildren, RefObject } from 'preact'
+import type { ComponentChildren } from 'preact'
 import type { InterfacePin } from './packages'
 
 import { createContext } from 'preact'
 import { Suspense } from 'preact/compat'
-import { useCallback, useContext, useErrorBoundary, useRef, useState } from 'preact/hooks'
+import { useCallback, useContext, useErrorBoundary, useState } from 'preact/hooks'
 
 import { lazyRoute } from '../components/lazy-route'
 import { showToast } from '../components/ui/toast'
@@ -16,7 +16,8 @@ type Trial = {
   address: string
 }
 
-type PlaybackControls = { video: HTMLVideoElement, toggle: () => void, pip: () => void }
+type PlaybackControls = { videoId: string, video: HTMLVideoElement, live: boolean, toggle: () => void, pip: () => void }
+type Player = { current: PlaybackControls | null, ready?: () => void }
 
 type Interfaces = {
   pin?: InterfacePin
@@ -25,7 +26,7 @@ type Interfaces = {
   close: () => void
   active: boolean
   previewing: boolean
-  player: RefObject<PlaybackControls | null>
+  player: Player
 }
 
 const Context = createContext<Interfaces | undefined>(undefined)
@@ -45,7 +46,7 @@ export const InterfaceProvider = ({ children }: { children: ComponentChildren })
   const [pin, select] = useState<InterfacePin>()
   const [trial, setTrial] = useState<Trial>()
   const [active, setActive] = useState(false)
-  const player = useRef<PlaybackControls>(null)
+  const [player] = useState<Player>(() => ({ current: null }))
   const close = useCallback((failed = false) => {
     setActive(false)
     setTrial(undefined)

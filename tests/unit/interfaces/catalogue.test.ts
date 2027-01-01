@@ -67,7 +67,7 @@ describe('public browsing from one interface', () => {
     ]) expect(open(request as OpenVideo)).toBe('denied')
     expect(confirm).not.toHaveBeenCalled()
     expect(open({ video: card.ref, seconds: 0 })).toBe('requested')
-    expect(confirm).toHaveBeenCalledWith({ title: 'First', seconds: 0, path: '/watch?v=xVa3FD9c938&t=0' })
+    expect(confirm).toHaveBeenCalledWith({ id: video.id, card, comments: false, seconds: 0, path: '/watch?v=xVa3FD9c938&t=0' })
     confirm.mockReturnValue(false)
     expect(open({ video: card.ref })).toBe('denied')
     expect(setup().open({ video: card.ref })).toBe('denied')
@@ -116,6 +116,17 @@ describe('public browsing from one interface', () => {
     const last = { kind: 'more.v1', page: second.next! } as const
     expect((await Promise.all([read(last), read(last)])).map(row => row.kind)).toEqual(['videos', 'error'])
     expect(source.search).toHaveBeenLastCalledWith('studio', { sortBy: 'POPULARITY' }, 'private-next')
+  })
+
+  it('updates an upcoming card before playback if its details now say it is live', async () => {
+    const { source, select, read, open, confirm } = setup()
+    const card = await select()
+    expect(card.live).toBe(false)
+    source.watch.mockResolvedValueOnce({ ...metadata, isLive: true })
+    const details = await read({ kind: 'video.v1', video: card.ref })
+    expect(details).toMatchObject({ kind: 'video', video: { ref: card.ref, live: true } })
+    expect(open({ video: card.ref })).toBe('requested')
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ card: { ...card, live: true } }))
   })
 
   it('requires an additional comments grant and a public discussion for the issued video', async () => {

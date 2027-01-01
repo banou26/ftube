@@ -2192,13 +2192,14 @@ const VideoPlayer = (
   compactToggleRef.current = () => runTogglePlay(false)
   const interfacePlayer = ui?.player
   useLayoutEffect(() => {
-    if (!interfacePlayer || isEmbed || isShort || !videoElement || status || refusal) return
-    const controls = { video: videoElement, toggle: () => compactToggleRef.current(), pip: nativePip.toggle }
+    if (!interfacePlayer || isEmbed || isShort || !videoElement || loading || status || refusal) return
+    const controls = { videoId, video: videoElement, live: isLive, toggle: () => compactToggleRef.current(), pip: nativePip.toggle }
     interfacePlayer.current = controls
+    interfacePlayer.ready?.()
     return () => {
       if (interfacePlayer.current === controls) interfacePlayer.current = null
     }
-  }, [interfacePlayer, videoElement, isEmbed, isShort, status, refusal, nativePip.toggle])
+  }, [interfacePlayer, videoId, videoElement, isEmbed, isShort, isLive, loading, status, refusal, nativePip.toggle])
   useEffect(() => {
     if (!togglePlayRef) return
     const trigger = () => compactToggleRef.current()

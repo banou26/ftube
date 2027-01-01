@@ -9,7 +9,8 @@ import { EXPLORE_CHANNELS } from '../routes/explore-shelves'
 import { bounded, record } from './host'
 import { exploreVideos, hashtagVideos, searchVideos } from './public-rows'
 
-export type WatchChoice = { title: string, path: string, seconds?: number }
+/** Only the already projected card goes back to the package. The destination stays in FTube. */
+export type WatchChoice = { id: string, card: BrowseVideo, path: string, seconds?: number, comments: boolean }
 
 type Options = {
   source: ReturnType<typeof createPublicSource>
@@ -178,6 +179,7 @@ export const createCatalogue = (
           if (video.revision !== revision || videos.get(request.video) !== video) return error('stale')
           if (!details || details.id !== video.id || details.isStored || details.isMembersOnly || details.unavailableText
             || !matchesGlobalFeedRules(details, settings, hideShorts, { ignoreWatched: true })) return error('unavailable')
+          if (details.isLive) video.card = { ...video.card, live: true }
           video.available = true
           video.comments = comments && !details.commentsOff && !details.commentsHidden
           return {
@@ -227,7 +229,8 @@ export const createCatalogue = (
       const seconds = request.seconds
       if (!target?.available || (seconds !== undefined && (!validTime(seconds)
         || (target.card.duration !== undefined && seconds > target.card.duration)))) return 'denied'
-      return confirm({ title: target.card.title, path: pathFor(target.id, seconds), seconds }) ? 'requested' : 'denied'
+      const { id, card, comments } = target
+      return confirm({ id, card, comments, path: pathFor(id, seconds), seconds }) ? 'requested' : 'denied'
     },
   }
 }

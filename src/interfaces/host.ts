@@ -1,4 +1,4 @@
-import type { InterfaceDescription, InterfaceHost, InterfaceLayout, InterfacePlayback, InterfaceView, PlayerCommand } from './protocol'
+import type { InterfaceDescription, InterfaceHost, InterfaceLayout, InterfacePlayback, InterfaceView, InterfaceWatch, PlayerCommand } from './protocol'
 import type { Catalogue } from './catalogue'
 
 import { UI_PROTOCOL } from './protocol'
@@ -12,10 +12,11 @@ export const record = (value: unknown, keys: string[]): value is Record<string, 
 
 export const compatible = (value: unknown): value is InterfaceDescription =>
   record(value, ['protocol', 'access']) && value.protocol === UI_PROTOCOL
-  && Array.isArray(value.access) && value.access.length > 0 && value.access.length <= 3
+  && Array.isArray(value.access) && value.access.length > 0 && value.access.length <= 4
   && new Set(value.access).size === value.access.length
-  && Array.from(value.access).every(key => key === 'playback' || key === 'browse' || key === 'comments')
+  && Array.from(value.access).every(key => key === 'playback' || key === 'browse' || key === 'comments' || key === 'watch')
   && (!value.access.includes('comments') || value.access.includes('browse'))
+  && (!value.access.includes('watch') || (value.access.includes('browse') && value.access.includes('playback')))
 
 const fits = (value: InterfaceLayout, revision: number, mode: InterfaceView['mode'], width: number) => {
   if (!record(value, ['revision', 'height', 'video']) || value.revision !== revision
@@ -43,21 +44,22 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
   let placed = false
   let active = false
   let suspended = false
-  let mode: InterfaceView['mode'] = 'preview'
+  let mode: InterfaceView['mode'] | undefined
+  let watching = false
   let generation = 0
   let player = ''
   let allowance = 0
   let windowEnd = 0
   const permitted = () => active && !suspended && !signal.aborted
-  const playback = () => mode === 'player' && permitted() && services.current()
-  const browse = () => mode === 'browse' && permitted() ? services.browse?.() : undefined
+  const browse = () => permitted() && (mode === 'browse' || (watching && services.current())) ? services.browse?.() : undefined
+  const playback = () => mode === 'player' && permitted() && (watching ? !!browse() : services.current())
   const snapshot = (): InterfacePlayback => {
     const { seconds, duration, paused, muted, rate } = services.playback()
     return { ref: player, seconds, duration, paused, muted, rate }
   }
   const api: InterfaceHost = {
     layout(value) {
-      if (signal.aborted || suspended || !revision || !fits(value, revision, mode, services.width())) return false
+      if (!mode || signal.aborted || suspended || !fits(value, revision, mode, services.width())) return false
       services.place(value)
       placed = true
       return true
@@ -86,20 +88,33 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
       return result
     },
     open(request) {
-      return browse()?.open(request) ?? 'denied'
+      return mode === 'browse' ? browse()?.open(request) ?? 'denied' : 'denied'
     },
   }
   return {
     api,
-    view(next: InterfaceView['mode'], comments = false): InterfaceView {
+    /** Withdraw the old view while the next player or route is being prepared. */
+    retire() {
+      active = false
+      placed = false
+      generation++
+      mode = undefined
+      watching = false
+    },
+    showing(id: number) {
+      return active && id === revision && !signal.aborted
+    },
+    view(next: InterfaceView['mode'], comments = false, watch?: InterfaceWatch): InterfaceView {
       signal.throwIfAborted()
       active = false
       placed = false
       mode = next
+      watching = !!watch
       generation++
       const live = mode === 'player'
       if (live && (suspended || !services.current())) throw new Error('Playback changed')
-      if (mode === 'browse' && (suspended || !services.browse?.())) throw new Error('Browsing changed')
+      if (watching && !live) throw new Error('Invalid player view')
+      if ((mode === 'browse' || watching) && (suspended || !services.browse?.())) throw new Error('Browsing changed')
       player = live ? crypto.randomUUID() : ''
       const base = {
         revision: ++revision, inset: CORNER,
@@ -108,16 +123,12 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
         theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
       } as const
       if (mode === 'browse') return { ...base, mode, player: null, comments }
-      return {
-        ...base, mode,
-        player: live
-          ? snapshot()
-          : { ref: 'sample', seconds: 64, duration: 360, paused: true, muted: true, rate: 1 },
-      }
+      if (mode === 'player') return { ...base, mode, player: snapshot(), watch }
+      return { ...base, mode, player: { ref: 'sample', seconds: 64, duration: 360, paused: true, muted: true, rate: 1 } }
     },
     acknowledge(receipt: number) {
       if (!placed || receipt !== revision || signal.aborted || suspended) return false
-      if ((player && !services.current()) || (mode === 'browse' && !services.browse?.())) return false
+      if ((player && !services.current()) || ((mode === 'browse' || watching) && !services.browse?.())) return false
       active = mode !== 'preview'
       return true
     },

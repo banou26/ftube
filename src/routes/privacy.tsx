@@ -412,8 +412,10 @@ export const PrivacyPage = () => {
             return to FTube. Separately, you can let an interface search YouTube as a signed-out visitor and
             read public video and channel details. YouTube receives those searches. You can include public
             comments. FTube applies your visibility filters without using your watch history for those lists.
-            Opening a video in FTube ends browsing access and uses your normal playback and history settings.
-            FKN keeps the installation. Reloading opens the built-in interface.
+            Playback uses your normal account and history settings. By default, opening a video ends browsing
+            access. If you choose to keep the same interface for playback, it can associate the selected video
+            and your playback position with what you browsed. Back ends playback access and restores browsing.
+            Returning to FTube ends both permissions. FKN keeps the installation. Reloading opens the built-in interface.
           </p>
         )}
         <p>

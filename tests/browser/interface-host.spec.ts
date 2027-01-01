@@ -23,14 +23,18 @@ test.beforeAll(async () => {
   bundle = result.output[0].code
 })
 
-const enter = async (page: Page) => {
+const enter = async (page: Page, live = false) => {
   await hideFknNotice(page)
-  await installGeneratedStream(page, { duration: 180 })
+  await installGeneratedStream(page, live ? { windowSeconds: 3_600 } : { duration: 180 })
   await installEngineHook(page, () => ({
     call({ method, args, next }) {
       if (method === 'openPlayback' && (args[0] === 'xVa3FD9c938' || document.querySelector('dialog[open]'))) {
         const root = document.documentElement.dataset
         root.opens = String(Number(root.opens ?? 0) + 1)
+        if (root.holdOpen) {
+          return new Promise<void>(resolve => window.addEventListener('release-open', () => resolve(), { once: true }))
+            .then(() => next(...args))
+        }
       }
       return next(...args)
     },
@@ -361,7 +365,7 @@ test('a lost connection, revoked install and canceled boot all return to Appeara
   await back.click()
 })
 
-const startBrowse = async (page: Page, comments: boolean) => {
+const startBrowse = async (page: Page, comments: boolean, live = false) => {
   await page.addInitScript(() => {
     if (window === top) localStorage.setItem('yt-client:settings', JSON.stringify({ hideShorts: true }))
   })
@@ -369,7 +373,7 @@ const startBrowse = async (page: Page, comments: boolean) => {
     contentType: 'text/javascript',
     body: 'export { createPublicSource } from "/tests/browser/fixtures/interface-public-source.ts"',
   }))
-  const trial = await enter(page)
+  const trial = await enter(page, live)
   const { preview, guest, frame } = trial
   await preview.click()
   await expect(guest.locator('main')).toHaveAttribute('data-mode', 'preview', { timeout: 15_000 })
@@ -441,4 +445,124 @@ test('declining comments and playback keeps the viewer in the guest until Return
   await expect(frame).toHaveCount(0)
   await expect(preview).toBeFocused()
   await expect(page.locator('[data-player-root] video')).toHaveCount(0)
+})
+
+const requestInterfacePlayback = async (page: Page, timestamp: boolean, live = false) => {
+  const trial = await startBrowse(page, timestamp, live)
+  const { guest, frame } = trial
+  const query = guest.getByRole('textbox', { name: 'Search videos' })
+  await query.fill('Architecture')
+  await query.press('Enter')
+  await guest.getByRole('button', { name: 'Architecture in public search' }).click()
+  await guest.locator('html').evaluate(node => { node.dataset.visit = 'original' })
+  if (timestamp) {
+    await guest.getByRole('link', { name: '1:04' }).click()
+  } else {
+    await guest.getByRole('button', { name: 'Watch in FTube' }).click()
+  }
+  await expect(frame).toHaveJSProperty('inert', true)
+  const keep = page.getByRole('checkbox', { name: 'Use this interface for playback' })
+  await expect(keep).toBeVisible()
+  await expect(keep).not.toBeChecked()
+  await keep.check()
+  const open = page.getByRole('button', { name: 'Open video' })
+  await expect(open).toBeEnabled()
+  await open.dispatchEvent('click')
+  await expect(page).toHaveURL('/settings?section=appearance')
+  await expect(page.locator('[data-player-root] video')).toHaveCount(0)
+  return { ...trial, open, query, movie: page.locator('dialog [data-player-root] video') }
+}
+
+test('in-place Watch keeps the guest and returns the same paused video after a comment seek to zero', async ({ page }) => {
+  const { guest, frame, back, open, movie } = await requestInterfacePlayback(page, true)
+  await open.click()
+  await expect(page).toHaveURL('/watch?v=xVa3FD9c938&t=64')
+  await expect(movie).toBeVisible({ timeout: 30_000 })
+  await expect(guest.locator('html')).toHaveAttribute('data-visit', 'original')
+  await expect(guest.getByText('A public description')).toBeVisible()
+  await expect.poll(() => movie.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(64)
+  const playing = await movie.elementHandle()
+  await expect(guest.locator('#toggle')).toHaveText('Pause')
+  await guest.locator('#toggle').click()
+  await expect(movie).toHaveJSProperty('paused', true)
+  await guest.getByRole('button', { name: 'More results' }).click()
+  const zero = guest.getByRole('link', { name: '0:00' })
+  await expect(zero).toHaveAttribute('href', 'https://ftube.fkn.app/watch?v=xVa3FD9c938&t=0')
+  await zero.click()
+  await expect(guest.locator('output')).toHaveText('0 / 180')
+  await expect(movie).toHaveJSProperty('paused', true)
+  await expect(movie).toHaveJSProperty('seeking', false)
+  await expect(page.getByRole('button', { name: 'Open video' })).toHaveCount(0)
+  await back.click()
+  await expect(frame).toHaveCount(0)
+  const restored = page.locator('main [data-player-root] video')
+  await expect(restored).toBeVisible()
+  expect(await restored.evaluate((node, before) => node === before, playing!)).toBe(true)
+  await expect(restored).toHaveJSProperty('paused', true)
+  expect(await restored.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(0, 1)
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1')
+})
+
+test('in-place Watch returns to the same public details on Back and never renews playback access on Forward', async ({ page }) => {
+  const { guest, frame, open, query, movie } = await requestInterfacePlayback(page, false)
+  await open.click()
+  await expect(page).toHaveURL('/watch?v=xVa3FD9c938')
+  await expect(movie).toBeVisible({ timeout: 30_000 })
+  await expect(guest.locator('#toggle')).toHaveText('Pause', { timeout: 30_000 })
+  await page.goBack()
+  await expect(page).toHaveURL('/settings?section=appearance')
+  await expect(guest.locator('html')).toHaveAttribute('data-visit', 'original')
+  await expect(query).toHaveValue('Architecture')
+  await expect(guest.getByText('A public description')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'explore,search,video')
+  await expect(page.locator('[data-player-root] video')).toHaveCount(0)
+  await page.goForward()
+  await expect(page).toHaveURL('/watch?v=xVa3FD9c938')
+  await expect(frame).toHaveCount(0)
+  await expect(page.locator('main [data-player-root] video')).toBeVisible({ timeout: 30_000 })
+})
+
+test('in-place Watch rechecks the installed package before starting playback', async ({ page }) => {
+  const { open, frame, preview } = await requestInterfacePlayback(page, false)
+  await page.evaluate(() => document.body.setAttribute('data-retired', ''))
+  await open.click()
+  await expect(frame).toHaveCount(0)
+  await expect(preview).toBeFocused()
+  await expect(page).toHaveURL('/settings?section=appearance')
+  await expect(page.locator('[data-player-root] video')).toHaveCount(0)
+  expect(await page.locator('html').getAttribute('data-opens')).toBeNull()
+})
+
+test('in-place Watch hands the player to built-in FTube if the selected video turns out to be live', async ({ page }) => {
+  const { open, frame } = await requestInterfacePlayback(page, false, true)
+  await open.click()
+  await expect(page).toHaveURL('/watch?v=xVa3FD9c938')
+  await expect(frame).toHaveCount(0, { timeout: 15_000 })
+  const movie = page.locator('main [data-player-root] video')
+  await expect(movie).toHaveJSProperty('paused', false)
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1')
+})
+
+test('in-place Watch keeps the guest painting at startup and cancels a late player on Back', async ({ page }) => {
+  const { open, guest, frame, back, query } = await requestInterfacePlayback(page, false)
+  await page.evaluate(() => { document.documentElement.dataset.holdOpen = 'yes' })
+  await open.click()
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1', { timeout: 30_000 })
+  await expect(frame).toHaveJSProperty('inert', true)
+  // A hidden frame can stop receiving the very animation frames its display acknowledgement needs.
+  await expect(frame).toBeVisible()
+  await guest.locator('main').evaluate(node => {
+    requestAnimationFrame(() => requestAnimationFrame(() => { node.dataset.painted = 'twice' }))
+  })
+  await expect(guest.locator('main')).toHaveAttribute('data-painted', 'twice')
+  await page.goBack()
+  await expect(query).toHaveValue('Architecture')
+  await expect(frame).toHaveJSProperty('inert', false)
+  await page.evaluate(() => dispatchEvent(new Event('release-open')))
+  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(guest.getByRole('button', { name: 'Architecture in public search' })).toBeVisible()
+  await expect(page.locator('[data-player-root] video')).toHaveCount(0)
+  await back.click()
+  await expect(page).toHaveURL('/settings?section=appearance')
+  await expect(frame).toHaveCount(0)
 })

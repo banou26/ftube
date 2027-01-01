@@ -1,9 +1,10 @@
 import type { Remote } from 'osra'
-import type { BrowseRead, BrowseVideo, InterfaceHost } from '../../../src/interfaces/protocol'
+import type { BrowseRead, InterfaceHost } from '../../../src/interfaces/protocol'
 
 /** The private fixture uses only public types. Its links point to FTube even inside FKN. */
-export const createDirectory = (main: HTMLElement, host: Remote<InterfaceHost>) => {
-  main.innerHTML = `
+export const createDirectory = (host: Remote<InterfaceHost>) => {
+  const directory = document.createElement('div')
+  directory.innerHTML = `
     <style>
       header { display:flex; align-items:center; flex-wrap:wrap; gap:12px }
       header h1 { margin:0 auto 0 0 }
@@ -13,13 +14,18 @@ export const createDirectory = (main: HTMLElement, host: Remote<InterfaceHost>) 
       article button { display:block; padding:4px 0; color:#184a3c; background:none; text-align:left }
       article button:first-child { font-weight:bold }
       a { color:#145344 }
+      main[data-mode=player] .directory :is(header, nav, h2, .watch) { display:none }
     </style>
     <header role="search"><h1>Studio</h1><input aria-label="Search videos"><button type="button">Search</button></header>
     <nav aria-label="Explore"></nav>
     <section aria-live="polite"></section>
   `
-  const input = main.querySelector('input')!
-  const results = main.querySelector('section')!
+  directory.className = 'directory'
+  const input = directory.querySelector('input')!
+  const results = directory.querySelector('section')!
+  const discussion = document.createElement('div')
+  let details: string | undefined
+  let player: string | undefined
   let revision = 0
   const button = (title: string, run: () => void) => {
     const node = document.createElement('button')
@@ -27,18 +33,23 @@ export const createDirectory = (main: HTMLElement, host: Remote<InterfaceHost>) 
     node.onclick = run
     return node
   }
-  const open = (video: BrowseVideo, seconds?: number) => {
-    void host.open(seconds === undefined ? { video: video.ref } : { video: video.ref, seconds })
+  const open = (video: string, seconds?: number) => {
+    if (!player) void host.open(seconds === undefined ? { video } : { video, seconds })
+    else if (details === video && seconds !== undefined) void host.command({ action: 'seek', player, seconds })
   }
   const load = async (request: BrowseRead, commentsFor?: string) => {
     const id = ++revision
     const more = request.kind === 'more.v1'
-    if (!more && !commentsFor) results.textContent = 'Loading…'
+    if (!more && !commentsFor) {
+      details = undefined
+      results.textContent = 'Loading…'
+    }
     const result = await host.read(request)
     if (id !== revision) return
     if (!more && !commentsFor) results.replaceChildren()
+    const rows = commentsFor ? discussion : results
     if (result.kind === 'error') {
-      results.append('Could not load. Try again.')
+      rows.append('Could not load. Try again.')
       return
     }
     if (result.kind === 'video') {
@@ -47,7 +58,11 @@ export const createDirectory = (main: HTMLElement, host: Remote<InterfaceHost>) 
       title.textContent = video.title
       const body = document.createElement('p')
       body.textContent = description ?? ''
-      results.append(title, body, button('Watch in FTube', () => open(video)))
+      const watch = button('Watch in FTube', () => open(video.ref))
+      watch.className = 'watch'
+      details = video.ref
+      discussion.replaceChildren()
+      results.append(title, body, watch, discussion)
       if (comments) void load({ kind: 'comments.v1', video: video.ref }, video.ref)
       return
     }
@@ -79,11 +94,11 @@ export const createDirectory = (main: HTMLElement, host: Remote<InterfaceHost>) 
           link.href = run.url
           link.onclick = event => {
             event.preventDefault()
-            void host.open({ video: commentsFor, seconds: run.seconds })
+            open(commentsFor, run.seconds)
           }
           row.append(link)
         }
-        results.append(row)
+        discussion.append(row)
       }
     }
     const page = result.next
@@ -92,7 +107,7 @@ export const createDirectory = (main: HTMLElement, host: Remote<InterfaceHost>) 
         next.remove()
         void load({ kind: 'more.v1', page }, commentsFor)
       })
-      results.append(next)
+      rows.append(next)
     }
   }
   const search = () => {
@@ -101,10 +116,26 @@ export const createDirectory = (main: HTMLElement, host: Remote<InterfaceHost>) 
   input.onkeydown = event => {
     if (event.key === 'Enter' && !event.isComposing && !event.repeat) search()
   }
-  main.querySelector('button')!.onclick = search
-  const nav = main.querySelector('nav')!
+  directory.querySelector('button')!.onclick = search
+  const nav = directory.querySelector('nav')!
   for (const topic of ['Music', 'Gaming', 'Sports', 'Learning', 'Technology'] as const) {
     nav.append(button(topic, () => void load({ kind: 'explore.v1', topic })))
   }
-  return () => { void load({ kind: 'explore.v1', topic: 'Technology' }) }
+  return {
+    start() {
+      if (!revision) void load({ kind: 'explore.v1', topic: 'Technology' })
+    },
+    browse(comments: boolean) {
+      player = undefined
+      results.hidden = false
+      discussion.hidden = !comments
+      return directory
+    },
+    watch(video: string, ref: string, comments: boolean) {
+      player = ref
+      results.hidden = video !== details
+      discussion.hidden = !comments
+      return directory
+    },
+  }
 }

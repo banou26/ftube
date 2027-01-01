@@ -13,6 +13,7 @@ import { useDismissed } from '../components/dismissed-videos'
 import { setMobileSearchOpen, shouldCollapseMiniplayer, useMobileSearchOpen } from '../components/mobile-search'
 import { isPastStreamVideo } from '../feeds/filter'
 import { useRecordWatched } from '../history/record'
+import { useInterfaces } from '../interfaces/entry'
 import { party } from '../party'
 import { useFollowing, useGuest } from '../party/use-party'
 import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
@@ -971,11 +972,12 @@ const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { rea
   }, [renderedWidth, storedMiniplayerPosition, viewport.width, viewport.height])
 
   const videoId = session.videoId
+  const custom = useInterfaces()?.active
   const routeParams = location === '/watch' ? new URLSearchParams(search) : undefined
   const rawRouteIndex = Number(routeParams?.get('index'))
   const routePlaylistIndex = Number.isInteger(rawRouteIndex) && rawRouteIndex > 0 ? rawRouteIndex - 1 : undefined
   const watchRouteOwnsQuery = Boolean(
-    videoId
+    videoId && !custom
     && (session.claimed || watchRoutePending)
     && session.kind !== 'short'
     && routeParams?.get('v') === videoId

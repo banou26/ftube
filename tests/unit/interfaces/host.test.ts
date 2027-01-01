@@ -43,16 +43,60 @@ describe('FTube interface grants', () => {
   it('accepts only known access, requiring browsing for comments', () => {
     const description = { protocol: 'ftube-ui@1', access: ['playback'] }
     expect(compatible(description)).toBe(true)
-    for (const access of [['browse'], ['browse', 'comments'], ['playback', 'browse', 'comments']]) {
+    for (const access of [['browse'], ['browse', 'comments'], ['playback', 'browse', 'comments'],
+      ['watch', 'browse', 'playback'], ['browse', 'comments', 'playback', 'watch']]) {
       expect(compatible({ ...description, access })).toBe(true)
     }
-    for (const access of [[], ['comments'], ['browse', 'browse'], ['playback', 'comments'], ['browse', 'account']]) {
+    for (const access of [[], ['comments'], ['browse', 'browse'], ['playback', 'comments'], ['browse', 'account'],
+      ['watch'], ['watch', 'browse'], ['watch', 'playback'], ['watch', 'playback', 'comments']]) {
       expect(compatible({ ...description, access })).toBe(false)
     }
     for (const value of [null, {}, { ...description, protocol: 'ftube-ui@2' }, { ...description, admin: true },
       { ...description, access: ['playback', 'history'] }, { ...description, access: 'playback' }]) {
       expect(compatible(value)).toBe(false)
     }
+  })
+
+  it('only combines public reads and playback for the approved card, and retires both on Back', async () => {
+    const video = { ref: 'issued', title: 'Movie', thumbnail: 'cover', url: 'public', short: false, live: false }
+    const watch = { video, comments: true }
+    const read = vi.fn(async (): Promise<BrowseResult> => ({ kind: 'comments', items: [], disabled: false }))
+    const open = vi.fn(() => 'requested' as const)
+    const source = { read, open }
+    let available = true
+    const { api, host, command } = setup(() => available ? source : undefined)
+    const request = { kind: 'comments.v1', video: video.ref } as const
+    const view = host.view('player', false, watch)
+    expect(view).toMatchObject({ mode: 'player', watch })
+    const play = { action: 'play', player: view.player!.ref } as const
+    expect(api.command(play)).toBe('denied')
+    expect(await api.read(request)).toMatchObject({ reason: 'denied' })
+    expect(api.layout(layout)).toBe(true)
+    expect(host.acknowledge(view.revision)).toBe(true)
+    expect(host.showing(view.revision)).toBe(true)
+    expect(await api.read(request)).toMatchObject({ kind: 'comments' })
+    expect(api.command(play)).toBe('ok')
+    expect(api.open({ video: video.ref })).toBe('denied')
+    expect(open).not.toHaveBeenCalled()
+    available = false
+    expect(api.command(play)).toBe('denied')
+    expect(host.update()).toBeUndefined()
+    available = true
+    const answer = api.read(request)
+    host.retire()
+    expect(host.showing(view.revision)).toBe(false)
+    expect(host.update()).toBeUndefined()
+    expect(api.layout(layout)).toBe(false)
+    expect(host.acknowledge(view.revision)).toBe(false)
+    expect(api.command(play)).toBe('denied')
+    expect(await answer).toMatchObject({ reason: 'stale' })
+    const restored = host.view('browse', true)
+    expect(api.layout({ ...layout, video: null, revision: restored.revision })).toBe(true)
+    expect(host.acknowledge(restored.revision)).toBe(true)
+    expect(host.showing(view.revision)).toBe(false)
+    expect(api.command(play)).toBe('denied')
+    expect(await api.read(request)).toMatchObject({ kind: 'comments' })
+    expect(command).toHaveBeenCalledOnce()
   })
 
   it('keeps browsing, preview and player authority separate and discards stale reads', async () => {
