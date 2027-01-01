@@ -904,14 +904,20 @@ export const startShakaPlayback = async ({
     }
     const shouldAdvance = () => !video.paused && !video.ended && !lineWasGone()
       && (document.visibilityState === 'visible' || watchInBackground?.() === true)
+    let cancelLiveCatchUp: (() => void) | undefined
     // no goToLive(): it seeks to the availability end, which is where the NEXT segment will begin, not where the newest one is
     if (session.isLive) {
       activePlayer.configure({ abr: { restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } } })
       // Shaka starts where the edge was as the first manifest came, and the edge has gone on by the time that it takes to play
-      if (!safeStartTime) video.addEventListener('playing', () => {
-        const range = activePlayer.seekRange()
-        if (!destroyed && !atLiveEdge(range, video.currentTime)) video.currentTime = range.end
-      }, { once: true, signal })
+      if (!safeStartTime) {
+        const catchUp = () => {
+          if (destroyed) return
+          const range = activePlayer.seekRange()
+          if (!atLiveEdge(range, video.currentTime)) video.currentTime = range.end
+        }
+        video.addEventListener('playing', catchUp, { once: true, signal })
+        cancelLiveCatchUp = () => video.removeEventListener('playing', catchUp)
+      }
       // the list comes every 2.5 s, which is long to wait for somebody who goes on to live after a pause
       video.addEventListener('seeking', () => bridge.refresh?.(), { signal })
       const waitForBuffered = () => new Promise<void>((resolve) => {
@@ -1363,6 +1369,7 @@ export const startShakaPlayback = async ({
     return {
       player: activePlayer,
       play,
+      cancelLiveCatchUp,
       destroy,
       heights,
       qualityOptions,

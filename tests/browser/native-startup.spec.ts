@@ -9,9 +9,9 @@ import { installMockPlayback } from './mock-playback'
 import { setupShortsRoutes } from './mock-shorts'
 import { expect, hideFknNotice, test } from './test'
 
-test('the last comment timestamp clicked during startup seeks in place once playback opens', async ({ page }) => {
+const seekDuringStartup = async (page: Page, live: boolean) => {
   await hideFknNotice(page)
-  await installGeneratedStream(page, { duration: 180 })
+  await installGeneratedStream(page, live ? { windowSeconds: 180 } : { duration: 180 })
   const videoId = 'xVa3FD9c938'
   await installEngineHook(page, videoId => {
     const release = new Promise<void>(resolve => window.addEventListener('release-playback', () => resolve(), { once: true }))
@@ -39,10 +39,17 @@ test('the last comment timestamp clicked during startup seeks in place once play
   const time = () => page.locator('main [data-player-root] video').evaluate((video: HTMLVideoElement) => video.currentTime)
   expect(await time()).toBe(0)
   await page.evaluate(() => window.dispatchEvent(new Event('release-playback')))
-  await expect.poll(time, { timeout: 20_000 }).toBeGreaterThan(64)
-  expect(await time()).toBeLessThan(70)
+  // The live stream first buffers near 3:00. Require playback advancing at the requested time.
+  await expect(async () => {
+    const position = await time()
+    expect(position).toBeGreaterThan(65)
+    expect(position).toBeLessThan(70)
+  }).toPass({ timeout: 20_000 })
   await expect(page).toHaveURL(path)
-})
+}
+
+test('the last comment timestamp clicked during startup seeks in place once playback opens', ({ page }) => seekDuringStartup(page, false))
+test('a comment timestamp clicked during startup stays behind the live edge', ({ page }) => seekDuringStartup(page, true))
 
 const openWithFailures = async (page: Page, short: boolean, rejections: number, blockAutoplay = false) => {
   if (short) await setupShortsRoutes(page)

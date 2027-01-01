@@ -1512,14 +1512,21 @@ const VideoPlayer = (
       setStatus('')
       setRefusal(undefined)
       if (!isEmbed) {
-        registerSeek(
-          videoId,
-          (seconds, play) => {
+        const { isLive, cancelLiveCatchUp } = controller
+        const register = () => {
+          if (restarting || abort.signal.aborted) return
+          // Shaka can jump back to the first buffered live segment if a timestamp interrupts its opening seek.
+          if (isLive && (video.seeking || video.readyState < 3)) {
+            video.addEventListener(video.seeking ? 'seeked' : 'canplay', register, { once: true, signal: abort.signal })
+            return
+          }
+          registerSeek(videoId, (seconds, play) => {
+            cancelLiveCatchUp?.()
             video.currentTime = seconds
             if (play) void video.play().catch(() => {})
-          },
-          () => video.currentTime,
-        )
+          }, () => video.currentTime)
+        }
+        register()
       }
       if (!isEmbed && !isShort && !controller.isLive) {
         stopKeeping = keepPlace(video, videoId, () => Boolean(latest.current.activeClip || latest.current.clipSuspended), party.isLeader)

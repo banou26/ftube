@@ -1971,6 +1971,19 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     await controller.destroy()
   })
 
+  it.each([false, true])('catches up on first live play unless a timestamp was chosen (chosen: %s)', async chosen => {
+    const { video, player, controller } = await start({ isLive: true }, undefined, undefined, { autoPlay: false, paused: true })
+    Object.assign(player, { seekRange: () => ({ start: 5, end: 180 }) })
+    if (chosen) controller.cancelLiveCatchUp?.()
+    video.currentTime = 64
+    video.dispatchEvent(new Event('playing'))
+    expect(video.currentTime).toBe(chosen ? 64 : 180)
+    video.currentTime = 90
+    video.dispatchEvent(new Event('playing'))
+    expect(video.currentTime).toBe(90)
+    await controller.destroy()
+  })
+
   it('asks for the list of a live stream at once when the viewer goes on to live', async () => {
     const load = vi.spyOn(fake.shaka.Player.prototype, 'load') as unknown as ReturnType<typeof vi.fn>
     const { video, controller } = await start({ isLive: true })
