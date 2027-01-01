@@ -68,6 +68,7 @@ import { useDeArrow } from '../player/dearrow'
 import { watchLink } from '../player/links'
 import { prefetchPlayback } from '../player/prefetch'
 import { useQueue } from '../player/queue'
+import { holdWatchSeeks } from '../player/seek'
 import {
   claimPlayer, closePlayer, getPlayerSession, openPlayer, setPanel, setPlayerClip, usePlayerSession,
 } from '../player/session'
@@ -1651,6 +1652,8 @@ const WatchPage = () => {
   })
   const useTabs = !oneColumn && !inTheater && Boolean(conversation || transcript)
   const playingHere = playerSession.videoId === videoId
+  const seekTarget = playingHere && playerSession.kind === 'video' && !unavailable ? videoId : undefined
+  useLayoutEffect(() => seekTarget ? holdWatchSeeks(seekTarget) : undefined, [seekTarget])
   const chapter = playingHere ? playerSession.chapter : -1
   const stageRef = useRef<HTMLDivElement>(null)
   useStickyPlayer(stageRef, playingHere && !unavailable && !oneColumn && theater !== 'fullscreen')

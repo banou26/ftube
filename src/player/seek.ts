@@ -1,11 +1,26 @@
-// keyed BY VIDEO ID rather than held as one handle: the watch page remounts its player on every queue navigation and retry, and an unkeyed handle would let a seek land on a player already torn down
 type SeekHandler = (seconds: number, play: boolean) => void
 type PlayheadReader = () => number
+type WatchTarget = { videoId: string, pending?: { seconds: number, play: boolean } }
 
 let current: { videoId: string, seek: SeekHandler, playhead: PlayheadReader } | undefined
+let watch: WatchTarget | undefined
+
+/** Comments can be clicked before playback opens. Hold the last seek across retries until Watch leaves this video. */
+export const holdWatchSeeks = (videoId: string) => {
+  const target = { videoId }
+  watch = target
+  return () => {
+    if (watch === target) watch = undefined
+  }
+}
 
 export const registerSeek = (videoId: string, seek: SeekHandler, playhead: PlayheadReader) => {
   current = { videoId, seek, playhead }
+  if (watch?.videoId === videoId && watch.pending) {
+    const { seconds, play } = watch.pending
+    watch.pending = undefined
+    seek(seconds, play)
+  }
 }
 
 /**
@@ -33,15 +48,13 @@ export const clearSeek = (videoId: string) => {
 }
 
 /**
- * Seeks the video currently mounted, if it is the one being addressed.
- *
- * Returns whether the seek was taken, so a caller can fall back to a plain
- * link: a timestamp in a comment can point at a DIFFERENT video, and that has
- * to navigate rather than silently do nothing. It starts a paused video unless
- * `play` is false, as a transcript line on youtube.com leaves it paused.
+ * A link navigates only if neither the mounted player nor a loading Watch page took the seek.
+ * A transcript line passes `play = false` to leave a paused video paused.
  */
 export const seekTo = (videoId: string, seconds: number, play = true) => {
-  if (current?.videoId !== videoId || !Number.isFinite(seconds) || seconds < 0) return false
-  current.seek(seconds, play)
+  if (!Number.isFinite(seconds) || seconds < 0) return false
+  if (current?.videoId === videoId) current.seek(seconds, play)
+  else if (watch?.videoId === videoId) watch.pending = { seconds, play }
+  else return false
   return true
 }
