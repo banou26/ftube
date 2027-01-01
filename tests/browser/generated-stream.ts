@@ -20,7 +20,8 @@ export const installGeneratedStream = async (page: Page, {
 } = {}) => {
   await useFramePlayback(page)
   await installEngineHook(page, ({ wait, windowSeconds, duration, captions, header, part, timescale, decodeTime, manifests }) => {
-    const video = { key: '278:', itag: 278, mimeType: 'video/mp4; codecs="vp09.00.10.08"', bitrate: 1_000, width: 64, height: 36, qualityLabel: '36p', fps: 4 }
+    // Firefox 151 on Apple silicon rejects a 64 by 36 VP9 track in MediaCapabilities.
+    const video = { key: '278:', itag: 278, mimeType: 'video/mp4; codecs="vp09.00.10.08"', bitrate: 1_000, width: 128, height: 72, qualityLabel: '72p', fps: 4 }
     const bytes = (base64: string) => Uint8Array.from(atob(base64), c => c.charCodeAt(0))
     const init = bytes(header)
     const media = bytes(part)
