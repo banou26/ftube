@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import * as lib from '@fkn/lib'
-import * as dns from '@fkn/lib/dns'
 import * as net from '@fkn/lib/net'
 
 // the installed @fkn/lib, not a mock: platform.ts and egress.worker.ts read these by name, and the lib ships breaking renames as patches
@@ -22,7 +21,6 @@ describe('the @fkn/lib surface this client reads', () => {
     expect(typeof lib.setMissingExtensionHandler).toBe('function')
     expect(typeof lib.promptInstall).toBe('function')
     expect(typeof lib.fetch).toBe('function')
-    expect(typeof dns.lookup).toBe('function')
     expect(typeof net.connect).toBe('function')
   })
 

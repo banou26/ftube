@@ -9,7 +9,6 @@ const loadWasm = vi.fn(async (_url: string) => {})
 const libcurlFetch = vi.fn(async (_url: string) => new Response('media'))
 const wasmFile = vi.fn(async (_url: string) => new Response())
 
-vi.mock('@fkn/lib/dns', () => ({ lookup: async () => undefined }))
 vi.mock('@fkn/lib/net', () => ({ connect: () => ({ on: () => {}, write: () => {}, destroy: () => {} }) }))
 vi.mock('osra', () => ({ expose, transfer: <T>(value: T) => value }))
 vi.mock('libcurl.js', () => ({ libcurl: { load_wasm: loadWasm, set_websocket: () => {}, fetch: libcurlFetch } }))

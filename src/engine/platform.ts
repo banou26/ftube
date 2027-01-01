@@ -6,7 +6,6 @@ import { askThroughFrame } from '../frame/ask-frame'
 import { simpleRequest } from '../frame/lanes'
 import { NO_WEBASSEMBLY } from '../frame/protocol'
 import { keepOnSuccess } from '../keep-on-success'
-import { isSandboxHostname } from '../origins'
 import { watchBroker } from './broker-watch'
 import workerUrl from './egress.worker?worker&url'
 import { fastPlayerRequestBody, PLAYER_ENDPOINT } from './last-player'
@@ -290,32 +289,6 @@ const waitForExtensionExposure = (isExposed: () => boolean, signal: AbortSignal)
  */
 export const loadedLib = () => fknLib
 
-const isRestrictedOrigin = (value: string) => {
-  try {
-    const parsed = new URL(value)
-    return parsed.origin === 'https://fkn.app' || isSandboxHostname(parsed.hostname)
-  } catch {
-    return false
-  }
-}
-
-const isRestrictedFknContext = () => {
-  const location = window.location as Pick<Location, 'hostname' | 'origin' | 'ancestorOrigins'> | undefined
-  if (!location) return false
-  if (isSandboxHostname(location.hostname) || location.origin === 'null') return true
-  if (window.parent && window.parent !== window) {
-    const ancestors = location.ancestorOrigins
-    if (ancestors) {
-      for (let i = 0; i < ancestors.length; i += 1) {
-        const origin = ancestors.item(i)
-        if (origin && isRestrictedOrigin(origin)) return true
-      }
-    }
-    if (document.referrer && isRestrictedOrigin(document.referrer)) return true
-  }
-  return false
-}
-
 const create = async () => {
   let worker: Worker | undefined
   let pendingEgressPort: MessagePort | undefined
@@ -345,7 +318,7 @@ const create = async () => {
     }))
     if (relayAbort.signal.aborted) return worker.terminate()
     if (pendingEgressPort) {
-      worker.postMessage({ type: EGRESS_KEY, port: pendingEgressPort, restricted: isRestrictedFknContext() }, [pendingEgressPort])
+      worker.postMessage({ type: EGRESS_KEY, port: pendingEgressPort }, [pendingEgressPort])
       pendingEgressPort = undefined
     }
     // async since @fkn/lib 0.9.13, and awaited so a rejection fails non-extension start rather than going unhandled
@@ -378,7 +351,7 @@ const create = async () => {
   const openEgressPort = () => {
     const channel = new MessageChannel()
     if (worker) {
-      worker.postMessage({ type: EGRESS_KEY, port: channel.port1, restricted: isRestrictedFknContext() }, [channel.port1])
+      worker.postMessage({ type: EGRESS_KEY, port: channel.port1 }, [channel.port1])
     } else {
       pendingEgressPort?.close()
       pendingEgressPort = channel.port1

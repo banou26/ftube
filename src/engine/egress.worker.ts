@@ -7,9 +7,7 @@ import { expose, transfer as transferStream } from 'osra'
 import { libcurl } from 'libcurl.js'
 import wasmUrl from 'libcurl.js/libcurl.wasm?url'
 import { relayOf } from '@fkn/lib'
-import * as dns from '@fkn/lib/dns'
 import * as net from '@fkn/lib/net'
-import { isSandboxHostname } from '../origins'
 
 // the node-polyfill plugin misses the production worker chunk, so without this shim every dial dies on process.nextTick as libcurl error 7
 const workerGlobal = globalThis as Record<string, unknown>
@@ -49,67 +47,79 @@ const playerFromDevice = (url: string) => {
   return sockets.length > 0 && sockets.every(socket => relayOf(socket) === undefined)
 }
 
-/* WebVPN name connects resolve only IPv4 A records, so outside FKN's restricted sandbox the worker
-   resolves AAAA through @fkn/lib/dns and dials IPv6 first with automatic IPv4 fallback. */
+/* @fkn/lib 0.9.122 resolves IPv6 hostnames on the relay via `family: 6`, both on the website and
+   inside FKN's sandbox using the hostnames the app already declares. Dial IPv6 first with automatic
+   IPv4 fallback when a host lacks AAAA records (`ENOTFOUND`), a relay fails IPv6, or an older FKN
+   page ignores `family: 6` and answers IPv4. */
 const LEFT_SERVER_ERROR = 'webvpn: the server was left'
 const IPV6_PROBE_TIMEOUT_MS = 3_000
-const DNS_TTL_MS = 5 * 60 * 1_000
-const DNS_MISS_TTL_MS = 60_000
-const DNS_CACHE_MAX = 64
+const NO_IPV6_HOST_TTL_MS = 60_000
+const NO_IPV6_HOST_MAX = 64
 
 let serverEpoch = 0
 let preferIpv6 = true
-let restrictedOrigin = false
 let activeRelay: string | undefined
 const ipv6Succeeded = new Set<string>()
 const noIpv6 = new Set<string>()
-const ipv6Cache = new Map<string, { address: string | undefined, expiresAt: number }>()
-const pendingIpv6 = new Map<string, Promise<string | undefined>>()
+const noIpv6Hosts = new Map<string, number>()
 
 const isAddressLiteral = (host: string) =>
   host === 'localhost' || host.includes(':') || /^\d+(?:\.\d+){3}$/.test(host)
 
-const canDialLiteral = () => {
-  if (restrictedOrigin) return false
-  const location = self.location as Pick<WorkerLocation, 'origin' | 'hostname'> | undefined
-  if (!location) return true
-  return location.origin !== 'null' && !isSandboxHostname(location.hostname)
-}
-
-const clearLookupState = () => {
-  ipv6Cache.clear()
-  pendingIpv6.clear()
+const clearRelayState = () => {
+  noIpv6Hosts.clear()
   activeRelay = undefined
 }
 
-const resolveIpv6 = (host: string, epoch: number): Promise<string | undefined> => {
-  const cached = ipv6Cache.get(host)
-  if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.address)
-  const inflight = pendingIpv6.get(host)
-  if (inflight) return inflight
-  const relay = left.size > 0 ? { exclude: [...left] } : undefined
-  const lookup = dns.lookup(host, { family: 6, relay }).then((result) => {
-    const address = result?.family === 6 && result.address ? result.address : undefined
-    if (epoch === serverEpoch) {
-      if (ipv6Cache.size >= DNS_CACHE_MAX) {
-        const oldest = ipv6Cache.keys().next().value
-        if (oldest !== undefined) ipv6Cache.delete(oldest)
-      }
-      ipv6Cache.set(host, { address, expiresAt: Date.now() + (address ? DNS_TTL_MS : DNS_MISS_TTL_MS) })
-    }
-    return address
-  }, (error: unknown) => {
-    if (error instanceof Error && error.name === 'RelayUnavailableError') throw error
-    return undefined
-  }).finally(() => {
-    if (pendingIpv6.get(host) === lookup) pendingIpv6.delete(host)
-  })
-  pendingIpv6.set(host, lookup)
-  return lookup
+const hasNoIpv6Host = (host: string) => {
+  const expiresAt = noIpv6Hosts.get(host)
+  if (expiresAt === undefined) return false
+  if (expiresAt > Date.now()) return true
+  noIpv6Hosts.delete(host)
+  return false
 }
 
-const connect = (host: string, port: number, epoch: number, dialHost = host, connectTimeoutMs?: number) => new Promise<{ pipe: Pipe, relay: string }>((resolve, reject) => {
-  const socket = net.connect({ host: dialHost, port, relay: left.size > 0 ? { exclude: [...left] } : undefined })
+const rememberNoIpv6Host = (host: string) => {
+  if (noIpv6Hosts.has(host)) {
+    noIpv6Hosts.delete(host)
+  } else if (noIpv6Hosts.size >= NO_IPV6_HOST_MAX) {
+    const oldest = noIpv6Hosts.keys().next().value
+    if (oldest !== undefined) noIpv6Hosts.delete(oldest)
+  }
+  noIpv6Hosts.set(host, Date.now() + NO_IPV6_HOST_TTL_MS)
+}
+
+const errorName = (error: unknown) =>
+  error && typeof error === 'object' && 'name' in error && typeof error.name === 'string' ? error.name : ''
+
+const errorMessage = (error: unknown) =>
+  error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : ''
+
+const errorCode = (error: unknown) =>
+  error && typeof error === 'object' && 'code' in error ? error.code : undefined
+
+const isNotFound = (error: unknown) =>
+  errorCode(error) === 'ENOTFOUND' || /\bENOTFOUND\b/.test(errorMessage(error))
+
+const isRelayUnavailable = (error: unknown) => errorName(error) === 'RelayUnavailableError'
+
+const isPermissionDenied = (error: unknown) => errorName(error) === 'PermissionDeniedError'
+
+const readRemoteFamily = (socket: net.Socket) => {
+  try {
+    return socket.remoteFamily
+  } catch {
+    return undefined
+  }
+}
+
+const connect = (host: string, port: number, epoch: number, family?: 6, connectTimeoutMs?: number) => new Promise<{ pipe: Pipe, relay: string }>((resolve, reject) => {
+  const socket = net.connect({
+    host,
+    port,
+    ...(family === 6 ? { family: 6 } : {}),
+    relay: left.size > 0 ? { exclude: [...left] } : undefined,
+  })
   const chunks: (Uint8Array | null)[] = []
   let waiting: ((chunk: Uint8Array | null) => void) | undefined
   let closed = false
@@ -159,9 +169,15 @@ const connect = (host: string, port: number, epoch: number, dialHost = host, con
     if (host === playerUrl.hostname && port === 443) playerSockets.add(socket)
     const server = relayOf(socket) ?? ''
     if (epoch === serverEpoch) activeRelay = server
-    if (dialHost !== host) {
-      ipv6Succeeded.add(server)
-      noIpv6.delete(server)
+    if (family === 6) {
+      const remoteFamily = readRemoteFamily(socket)
+      if (remoteFamily === 'IPv6') {
+        ipv6Succeeded.add(server)
+        noIpv6.delete(server)
+      } else if (remoteFamily === 'IPv4' && !ipv6Succeeded.has(server)) {
+        // Older FKN pages ignore family: 6 and dial IPv4 directly; skip further IPv6 probes on this relay.
+        noIpv6.add(server)
+      }
     }
     resolve({
       pipe: {
@@ -201,26 +217,27 @@ const connect = (host: string, port: number, epoch: number, dialHost = host, con
 const dialOnce = async (host: string, port: number): Promise<Pipe> => {
   const epoch = serverEpoch
   const shouldTryIpv6 = preferIpv6
-    && canDialLiteral()
     && !isAddressLiteral(host)
+    && !hasNoIpv6Host(host)
     && !(activeRelay !== undefined && !left.has(activeRelay) && noIpv6.has(activeRelay))
   if (shouldTryIpv6) {
-    const address = await resolveIpv6(host, epoch)
-    if (epoch !== serverEpoch) throw new Error(LEFT_SERVER_ERROR)
-    if (address) {
-      const probeTimeout = activeRelay !== undefined && !left.has(activeRelay) && ipv6Succeeded.has(activeRelay)
-        ? undefined
-        : IPV6_PROBE_TIMEOUT_MS
-      try {
-        return (await connect(host, port, epoch, address, probeTimeout)).pipe
-      } catch (error) {
-        if (error instanceof Error && (error.name === 'RelayUnavailableError' || error.message === LEFT_SERVER_ERROR)) throw error
-        if (epoch !== serverEpoch) throw new Error(LEFT_SERVER_ERROR)
-        ipv6Cache.delete(host)
-        const fallback = await connect(host, port, epoch)
-        if (!ipv6Succeeded.has(fallback.relay)) noIpv6.add(fallback.relay)
-        return fallback.pipe
+    const probeTimeout = activeRelay !== undefined && !left.has(activeRelay) && ipv6Succeeded.has(activeRelay)
+      ? undefined
+      : IPV6_PROBE_TIMEOUT_MS
+    try {
+      return (await connect(host, port, epoch, 6, probeTimeout)).pipe
+    } catch (error) {
+      if (isRelayUnavailable(error) || isPermissionDenied(error) || errorMessage(error) === LEFT_SERVER_ERROR) {
+        throw error
       }
+      if (epoch !== serverEpoch) throw new Error(LEFT_SERVER_ERROR)
+      if (isNotFound(error)) {
+        rememberNoIpv6Host(host)
+        return (await connect(host, port, epoch)).pipe
+      }
+      const fallback = await connect(host, port, epoch)
+      if (!ipv6Succeeded.has(fallback.relay)) noIpv6.add(fallback.relay)
+      return fallback.pipe
     }
   }
   return (await connect(host, port, epoch)).pipe
@@ -230,11 +247,11 @@ const dialOnce = async (host: string, port: number): Promise<Pipe> => {
 const dial = (host: string, port: number) => {
   const epoch = serverEpoch
   return dialOnce(host, port).catch((error: unknown) => {
-    if (!(error instanceof Error) || error.name !== 'RelayUnavailableError') throw error
+    if (!isRelayUnavailable(error)) throw error
     if (epoch === serverEpoch) {
       left.clear()
       serverEpoch += 1
-      clearLookupState()
+      clearRelayState()
       preferIpv6 = !preferIpv6
     }
     return dialOnce(host, port)
@@ -396,7 +413,7 @@ const api = {
     }
     if (closedAny) {
       serverEpoch += 1
-      clearLookupState()
+      clearRelayState()
     }
     return true
   },
@@ -411,7 +428,6 @@ self.addEventListener('message', (event) => {
     return
   }
   if (event.data?.type !== EGRESS_KEY || !event.data.port) return
-  restrictedOrigin = Boolean(event.data.restricted)
   const port = event.data.port as MessagePort
   // one live port: the worker outlives the engine, so an old port strands an osra listener
   livePort?.close()
