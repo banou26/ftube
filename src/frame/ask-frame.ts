@@ -5,7 +5,12 @@ import { toResponse } from './lanes'
  * takes the origin from (`Origin: null`: each kind of request FTube makes, measured 2026-12-25).
  */
 const PAGE = `<!doctype html><script>
-  onmessage = async ({ data: [url, init], ports: [port] }) => {
+  onmessage = async ({ source, data, ports }) => {
+    // FKN also sends package startup messages to frames on this page.
+    if (source !== parent || !Array.isArray(data) || data.length !== 2 || ports.length !== 1) return
+    const [url, init] = data
+    if (typeof url !== 'string' || !init || typeof init !== 'object' || Array.isArray(init)) return
+    const [port] = ports
     const stopped = new AbortController()
     port.onmessage = () => stopped.abort()
     try {

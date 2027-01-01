@@ -61,6 +61,21 @@ test('YouTube answers FTube through a frame without an origin, which sends no co
   await expect(page.locator('iframe')).toBeHidden()
 })
 
+test('opening a package can send unrelated window messages while the request frame is listening', async ({ page, baseURL }) => {
+  const asked = await openSite(page, baseURL!)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.evaluate(async url => {
+    const { openAskFrame } = await import('/src/frame/ask-frame.ts' as string) as typeof import('../../src/frame/ask-frame')
+    const frame = await openAskFrame()
+    frame.postMessage({ type: 'fkn-boot-ask' }, '*')
+    frame.postMessage([url, {}], '*')
+  }, BROWSE)
+  expect(await ask(page, BROWSE, '3')).toMatchObject({ status: 200, text: '{"to":3}' })
+  expect(asked).toHaveLength(1)
+  expect(errors).toEqual([])
+})
+
 test('a request that fails ends as a failed fetch does', async ({ page, baseURL }) => {
   await openSite(page, baseURL!)
   await page.route(BROWSE, route => route.abort('failed'))
