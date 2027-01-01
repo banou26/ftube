@@ -88,6 +88,7 @@ import { endLouder } from './louder'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
 import { MiniplayerControls, MiniplayerCorners } from './miniplayer'
 import { NoConnection, useLineGone } from './no-connection'
+import { subscribeVideoPip } from './pip'
 import { useNativePip } from './use-native-pip'
 import { useFrame } from './player-frame'
 import { RefusalScreen } from './refusal-screen'
@@ -1161,8 +1162,15 @@ const VideoPlayer = (
       setNativeView(false)
       return
     }
-    setNativeView(drawsOwnCaptions(videoElement))
-  }, [videoElement, inPip])
+    const sync = () => setNativeView(drawsOwnCaptions(videoElement))
+    sync()
+    const unsubscribePip = subscribeVideoPip(videoElement, sync)
+    const unsubscribeFullscreen = subscribeFullscreen(sync, videoElement)
+    return () => {
+      unsubscribePip()
+      unsubscribeFullscreen()
+    }
+  }, [videoElement])
 
   const savedRules = useSetting('sponsorRules')
   const sponsorRules = isEmbed ? {} : savedRules

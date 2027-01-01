@@ -3505,7 +3505,7 @@ export const PlayerControls = (
               data-control-id={id}
               aria-label={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
               aria-pressed={pipActive}
-              title={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
+              title={pipActive ? 'Exit browser picture in picture' : 'Browser picture in picture'}
               onClick={togglePip}
             >
               <PictureInPicture2 size={24} strokeWidth={1.8} />
