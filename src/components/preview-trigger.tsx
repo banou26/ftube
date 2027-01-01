@@ -6,6 +6,7 @@ import { Play, Square } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { useSetting } from '../settings'
+import { useInterfaces } from '../interfaces/entry'
 
 // Keeps at most one keyboard-activated preview running across the page at once.
 let stopActiveKeyboardPreview: (() => void) | undefined
@@ -60,6 +61,7 @@ export const usePreviewActivation = ({ canPreview, hovered, hoverEnabled }: {
   hoverEnabled?: boolean
 }) => {
   const settingHoverPreview = useSetting('hoverPreview')
+  const covered = useInterfaces()?.previewing
   const effectiveHovered = hovered && (hoverEnabled ?? settingHoverPreview)
   const [keyboardActive, setKeyboardActive] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -151,7 +153,7 @@ export const usePreviewActivation = ({ canPreview, hovered, hoverEnabled }: {
   }
 
   return {
-    active: canPreview && ((effectiveHovered && !scrolledAway) || keyboardActive),
+    active: !covered && canPreview && ((effectiveHovered && !scrolledAway) || keyboardActive),
     keyboardActive,
     triggerRef,
     toggleKeyboard,

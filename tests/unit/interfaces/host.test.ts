@@ -1,0 +1,166 @@
+import type { InterfaceLayout, PlayerCommand } from '../../../src/interfaces/protocol'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+import { bounded, compatible, createInterfaceHost } from '../../../src/interfaces/host'
+
+const layout: InterfaceLayout = {
+  revision: 1,
+  height: 440,
+  video: { x: 20, y: 100, width: 320, height: 180 },
+}
+
+const setup = () => {
+  const controller = new AbortController()
+  const current = vi.fn(() => true)
+  const playback = vi.fn(() => ({
+    seconds: 15, duration: 180, rate: 1.5, muted: false, paused: true,
+    // New internal metadata must not implicitly expand the contract.
+    title: 'Hidden title', source: 'private', channel: 'Hidden channel',
+  }))
+  const command = vi.fn((_command: PlayerCommand) => true)
+  const place = vi.fn()
+  const host = createInterfaceHost({ current, playback, command, width: () => 360, place }, controller.signal)
+  const approve = () => {
+    const view = host.view('player')
+    expect(host.api.layout({ ...layout, revision: view.revision })).toBe(true)
+    expect(host.acknowledge(view.revision)).toBe(true)
+    return view.player.ref
+  }
+  return { controller, host, api: host.api, approve, current, playback, command, place }
+}
+
+beforeEach(() => {
+  vi.stubGlobal('document', { documentElement: { lang: 'fr', dir: 'rtl', dataset: { theme: 'dark' } } })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('FTube interface grants', () => {
+  it('accepts only the supported version and playback access', () => {
+    const description = { protocol: 'ftube-ui@1', access: ['playback'] }
+    expect(compatible(description)).toBe(true)
+    for (const value of [null, {}, { ...description, protocol: 'ftube-ui@2' }, { ...description, admin: true },
+      { ...description, access: ['playback', 'history'] }, { ...description, access: 'playback' }]) {
+      expect(compatible(value)).toBe(false)
+    }
+  })
+
+  it('never reads a viewer’s player during preview, even after the frame is ready', () => {
+    const { host, api, playback, command } = setup()
+    expect(Object.keys(api).sort()).toEqual(['command', 'layout'])
+    expect(api.layout(layout)).toBe(false)
+    const view = host.view('preview')
+    expect(view).toEqual({
+      revision: 1, mode: 'preview', inset: 48, locale: 'fr', direction: 'rtl', theme: 'dark',
+      player: { ref: 'sample', seconds: 64, duration: 360, paused: true, muted: true, rate: 1 },
+    })
+    expect(api.layout(layout)).toBe(true)
+    expect(host.acknowledge(view.revision)).toBe(true)
+    expect(api.command({ action: 'play', player: view.player.ref })).toBe('denied')
+    expect(host.update()).toBeUndefined()
+    expect(playback).not.toHaveBeenCalled()
+    expect(command).not.toHaveBeenCalled()
+  })
+
+  it('projects the same limited state on first display and subsequent events', () => {
+    const { host, api } = setup()
+    const { player, revision } = host.view('player')
+    expect(player.ref).toBeTruthy()
+    expect(player).toEqual({ ref: player.ref, seconds: 15, duration: 180, rate: 1.5, muted: false, paused: true })
+    expect(api.layout(layout)).toBe(true)
+    expect(host.acknowledge(revision)).toBe(true)
+    expect(host.update()).toEqual({ revision, player })
+  })
+
+  it('needs a current layout and acknowledgement before commands can take effect', () => {
+    const { host, api, place, command } = setup()
+    const { player, revision } = host.view('player')
+    const play = { action: 'play', player: player.ref } as const
+    expect(host.acknowledge(revision)).toBe(false)
+    for (const invalid of [
+      null, {}, { ...layout, revision: 0 }, { ...layout, height: 8193 }, { ...layout, height: Number.NaN },
+      { ...layout, height: 200 }, { ...layout, extra: true }, { ...layout, video: null },
+      ...[{ x: -2 }, { y: 47 }, { width: 341 }, { width: Infinity }, { height: 0 }, { opacity: 0 }]
+        .map(box => ({ ...layout, video: { ...layout.video, ...box } })),
+    ]) expect(api.layout(invalid as InterfaceLayout)).toBe(false)
+    expect(place).not.toHaveBeenCalled()
+    expect(api.layout(layout)).toBe(true)
+    expect(host.acknowledge(revision - 1)).toBe(false)
+    expect(api.command(play)).toBe('denied')
+    expect(command).not.toHaveBeenCalled()
+    expect(host.acknowledge(revision)).toBe(true)
+    expect(api.command(play)).toBe('ok')
+    expect(command).toHaveBeenCalledOnce()
+  })
+
+  it('rejects old references and invalid commands, including out-of-range seeks', () => {
+    const { api, approve, command } = setup()
+    const stale = approve()
+    const player = approve()
+    const valid = { player, action: 'seek', seconds: 0 } as const
+    for (const bad of [null, undefined, {}, { ...valid, player: stale }, { ...valid, play: true },
+      { ...valid, action: 'delete' }, { action: 'pause', player, extra: 2 },
+      ...[-1, 181, NaN, Infinity, '10', null].map(seconds => ({ ...valid, seconds })),
+    ]) expect(api.command(bad as PlayerCommand)).toBe('denied')
+    expect(command).not.toHaveBeenCalled()
+    expect(api.command(valid)).toBe('ok')
+    expect(command).toHaveBeenCalledWith(valid)
+    command.mockReturnValue(false)
+    expect(api.command({ player, action: 'pause' })).toBe('unavailable')
+  })
+
+  it('revokes the remote on suspension, account change or abort', () => {
+    const { controller, current, host, api, approve, command } = setup()
+    const request = { player: approve(), action: 'play' } as const
+    host.suspend(true)
+    expect(api.command(request)).toBe('denied')
+    expect(api.layout(layout)).toBe(false)
+    expect(host.update()).toBeUndefined()
+    host.suspend(false)
+    expect(api.command(request)).toBe('ok')
+    current.mockReturnValue(false)
+    expect(api.command(request)).toBe('denied')
+    expect(host.update()).toBeUndefined()
+    current.mockReturnValue(true)
+    controller.abort()
+    expect(api.command(request)).toBe('denied')
+    expect(api.layout(layout)).toBe(false)
+    expect(host.acknowledge(1)).toBe(false)
+    expect(host.update()).toBeUndefined()
+    expect(command).toHaveBeenCalledOnce()
+  })
+
+  it('bounds playback requests per mount', () => {
+    vi.useFakeTimers()
+    const { api, approve, command } = setup()
+    const request = { player: approve(), action: 'pause' } as const
+    for (let n = 0; n < 25; n++) api.command(request)
+    expect(command).toHaveBeenCalledTimes(20)
+    vi.advanceTimersByTime(1_001)
+    expect(api.command(request)).toBe('ok')
+  })
+
+  it('discards a reply after cancellation, including an already settled reply', async () => {
+    const controller = new AbortController()
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const pending = bounded(promise, controller.signal, 5_000)
+    controller.abort()
+    resolve()
+    await expect(pending).rejects.toThrow()
+    await expect(bounded(Promise.resolve(true), controller.signal, 5_000)).rejects.toThrow()
+  })
+
+  it('stops waiting for a silent package and removes deadlines on completion', async () => {
+    vi.useFakeTimers()
+    const { signal } = new AbortController()
+    const waiting = expect(bounded(new Promise(() => {}), signal, 1_000)).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await waiting
+    await expect(bounded(Promise.resolve(14), signal, 1_000)).resolves.toBe(14)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})

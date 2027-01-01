@@ -8,6 +8,7 @@ import { Redirect, Route, Router, Switch, useLocation, useSearch } from 'wouter'
 import { navigate as browserNavigate, type BrowserLocationHook } from 'wouter/use-browser-location'
 
 import { cameBack } from './back-navigation'
+import { InterfaceProvider, interfacesEnabled, useInterfaces } from './interfaces/entry'
 import { safeDecode } from './components/format'
 import Guide from './components/guide'
 import Header from './components/header'
@@ -293,6 +294,7 @@ const Player = ({ phone }: { phone: boolean }) => {
 
 const MainApp = () => {
   useTruncatedTooltips()
+  const ui = useInterfaces()
   const [location, navigate] = useLocation()
   const search = useSearch()
   const partyState = useParty()
@@ -408,7 +410,7 @@ const MainApp = () => {
   }, [overlayOnly, narrow])
   const closeDrawer = useCallback(() => setDrawer(undefined), [])
   const openExplore = useCallback(() => setDrawer('explore'), [])
-  useExploreSwipe(pageRef, showPhoneBar && !drawer && !isWatch && !isShorts, openExplore)
+  useExploreSwipe(pageRef, !ui?.previewing && showPhoneBar && !drawer && !isWatch && !isShorts, openExplore)
 
   // youtube.com's Skip navigation lands on the page's first control, or on the page itself when it has none
   const onSkip = useCallback(() => {
@@ -427,8 +429,8 @@ const MainApp = () => {
   }, [])
 
   const pageClass = guideVariant ? `page guide-${guideVariant}` : 'page'
-  return (
-    <div css={style} data-page-backdrop={backdropActive ? 'true' : undefined}>
+  const builtIn = !ui?.active && (
+    <>
       <PageBackdrop
         background={pageBackground}
         scope={bgScope}
@@ -519,9 +521,14 @@ const MainApp = () => {
       </div>
       <PhoneNavigation path={location} hideShorts={hideShorts} hidden={!showPhoneBar} />
       {(overlayOnly || narrow) && drawer ? <Guide variant='drawer' onClose={closeDrawer} focusExplore={drawer === 'explore'} /> : undefined}
+    </>
+  )
+  return (
+    <div css={style} data-page-backdrop={backdropActive ? 'true' : undefined}>
+      {builtIn}
       <Player phone={tiny} />
       {easterEggOverlay.open && location !== '/easter-egg' ? <Suspense fallback={null}><EasterEggOverlay /></Suspense> : undefined}
-      <KeyboardNavigationHost location={location} navigate={navigate} pageRef={pageRef} onOpenGuide={onMenu} />
+      {!ui?.previewing && <KeyboardNavigationHost location={location} navigate={navigate} pageRef={pageRef} onOpenGuide={onMenu} />}
       {mountPartySync ? <Suspense fallback={null}><PartySync /></Suspense> : undefined}
       {mountPartyChat ? (
         <Suspense fallback={null}>
@@ -592,7 +599,7 @@ export const App = () => {
       </PlayerErrorBoundary>
     )
   }
-  return <InboxPreferences><MainApp /></InboxPreferences>
+  return <InboxPreferences>{interfacesEnabled ? <InterfaceProvider><MainApp /></InterfaceProvider> : <MainApp />}</InboxPreferences>
 }
 
 export default App

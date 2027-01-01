@@ -51,6 +51,7 @@ import { repeatRestartTarget, repeatStateForStart, shouldPreemptCustomRepeatEnd 
 import { createRestartBudget, isStreamRefusal, isTerminalSessionError, resetsEngine } from './restart'
 import { revealCards } from './cards'
 import { cancelPendingPlay, clearSeek, registerSeek } from './seek'
+import { useInterfaces } from '../interfaces/entry'
 import { clampToWindow, liveBarState, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
 import { closePlayer, getPlayerSession, markPlayerPlayed, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayerStoryboards, setPlayingChapter } from './session'
 import { observeWatchCompletion } from './watch-later'
@@ -656,6 +657,9 @@ const VideoPlayer = (
   const compact = Boolean(compactDock)
   const isEmbed = Boolean(embed)
   const isChromeless = Boolean(embed?.chromeless)
+  const ui = useInterfaces()
+  const custom = ui?.active
+  const showPlayerUi = !custom && !isChromeless
   const isolateSettings = Boolean(embed?.isolateSettings)
   const embedRef = useRef(embed)
   embedRef.current = embed
@@ -1757,7 +1761,12 @@ const VideoPlayer = (
 
   // the menu is drawn on the fullscreen element or the body, so a switch between the two would strand it
   useEffect(() => subscribeFullscreen(closeMenu, videoElement), [closeMenu, videoElement])
-  useEffect(() => videoElement && !isEmbed && !docked ? followTurns(videoElement) : undefined, [videoElement, isEmbed, docked])
+  useEffect(() => videoElement && !isEmbed && !docked && !ui?.previewing
+    ? followTurns(videoElement) : undefined, [videoElement, isEmbed, docked, ui?.previewing])
+
+  useLayoutEffect(() => {
+    if (ui?.active && (status || refusal || timesUp)) ui.close()
+  }, [ui, status, refusal, timesUp])
 
   const onContextMenu = (event: MouseEvent) => {
     if (longPress.suppressesContextMenu()) {
@@ -1999,7 +2008,7 @@ const VideoPlayer = (
     if (showBezel) flash(plays ? 'play' : 'pause')
   }, [onUserPress, flash, status, refusal])
 
-  const disableKeyboard = Boolean(embed?.disableKeyboard)
+  const disableKeyboard = ui?.previewing || Boolean(embed?.disableKeyboard)
   useEffect(() => {
     if (disableKeyboard) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2181,6 +2190,15 @@ const VideoPlayer = (
   const togglePlay = () => runTogglePlay(true)
   const compactToggleRef = useRef<() => void>(() => {})
   compactToggleRef.current = () => runTogglePlay(false)
+  const interfacePlayer = ui?.player
+  useLayoutEffect(() => {
+    if (!interfacePlayer || isEmbed || isShort || !videoElement || status || refusal) return
+    const controls = { video: videoElement, toggle: () => compactToggleRef.current(), pip: nativePip.toggle }
+    interfacePlayer.current = controls
+    return () => {
+      if (interfacePlayer.current === controls) interfacePlayer.current = null
+    }
+  }, [interfacePlayer, videoElement, isEmbed, isShort, status, refusal, nativePip.toggle])
   useEffect(() => {
     if (!togglePlayRef) return
     const trigger = () => compactToggleRef.current()
@@ -2418,7 +2436,7 @@ const VideoPlayer = (
         )
         : undefined}
       {/* native picture in picture shows the composited mirror while the in-page video stays hidden */}
-      {!isChromeless && inCompositePip
+      {showPlayerUi && inCompositePip
         ? (
           <div
             className={compact ? 'pip-placeholder compact' : docked && isShort ? 'pip-placeholder docked-short' : 'pip-placeholder'}
@@ -2450,7 +2468,7 @@ const VideoPlayer = (
             video={video}
             cueStyle={cueStyle}
             baseSize={captionBaseSize}
-            controlsVisible={!isChromeless && controlsShown && !grid}
+            controlsVisible={showPlayerUi && controlsShown && !grid}
             docked={docked}
             draggable={!isChromeless}
             persist={!isolateSettings}
@@ -2474,8 +2492,8 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {!isChromeless && longPress.boosted ? <SpeedBoostPill /> : undefined}
-      {!isChromeless && bezel && !compact ? <Bezel key={bezel.id} cue={bezel} /> : undefined}
+      {showPlayerUi && longPress.boosted ? <SpeedBoostPill /> : undefined}
+      {showPlayerUi && bezel && !compact ? <Bezel key={bezel.id} cue={bezel} /> : undefined}
       {compactDock && progress !== undefined && !status && !refusal
         ? createPortal(
           <div className='compact-progress' role='progressbar' aria-label='Playback progress' aria-valuenow={Math.round(progress)}>
@@ -2517,20 +2535,20 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {!isChromeless && canEndEarly && !docked && !status && !refusal
+      {showPlayerUi && canEndEarly && !docked && !status && !refusal
         ? <EndsEarly link={linkElsewhere} className={autoMuted ? 'below' : undefined} />
         : undefined}
-      {!isChromeless && video && autoMuted && !docked && !status && !refusal
+      {showPlayerUi && video && autoMuted && !docked && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} persist={!isolateSettings} />
         : undefined}
-      {!isChromeless && startsOnPress && state.paused && !compact && !status && !refusal
+      {showPlayerUi && startsOnPress && state.paused && !compact && !status && !refusal
         ? (
           <button type='button' className='first-play' aria-label='Play' onClick={togglePlay}>
             <Play size={26} fill='currentColor' strokeWidth={0} aria-hidden='true' />
           </button>
         )
         : undefined}
-      {!isChromeless && video && player && !status && !refusal && annotationsEnabled && endScreen.length > 0
+      {showPlayerUi && video && player && !status && !refusal && annotationsEnabled && endScreen.length > 0
         ? (
           <EndScreenElements
             elements={endScreen}
@@ -2543,7 +2561,7 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {!isChromeless && video && player && !status && !refusal && !docked && annotationsEnabled && teasers.length > 0
+      {showPlayerUi && video && player && !status && !refusal && !docked && annotationsEnabled && teasers.length > 0
         ? (
           <InfoCards
             teasers={teasers}
@@ -2555,9 +2573,9 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {!isChromeless && upNext && ending === 'countdown' && upNext.pick
+      {showPlayerUi && upNext && ending === 'countdown' && upNext.pick
         ? <UpNextCountdown target={upNext.pick} onOpen={upNext.onOpen} onCancel={() => setCancelled(true)} />
-        : !isChromeless && upNext && ending === 'suggestions' && upNext.suggestions.length > 0
+        : showPlayerUi && upNext && ending === 'suggestions' && upNext.suggestions.length > 0
           ? <EndScreen videos={upNext.suggestions} onOpen={upNext.onOpen} />
           : undefined}
       {!isChromeless && isShort && docked && !compact
@@ -2594,7 +2612,7 @@ const VideoPlayer = (
             />
           )
           : undefined}
-      {!isChromeless && video && !status && !refusal
+      {showPlayerUi && video && !status && !refusal
         ? (
           <>
             {!isEmbed
@@ -2704,7 +2722,7 @@ const VideoPlayer = (
           </div>
         )
         : undefined}
-      {!isChromeless && video && player && !status && !refusal && !activeClip && (undoable || upcoming) && (
+      {showPlayerUi && video && player && !status && !refusal && !activeClip && (undoable || upcoming) && (
         <div className='segment-actions'>
           {undoable && <button type='button' className='sponsor-skip' title='Undo skip' onClick={undo}>Undo</button>}
           {upcoming && (
@@ -2719,12 +2737,12 @@ const VideoPlayer = (
           )}
         </div>
       )}
-      {!isChromeless && frame?.fullscreen && frame.view
+      {showPlayerUi && frame?.fullscreen && frame.view
         ? <frame.view.FullscreenView shown={active || state.paused || settingsOpen} settings={settingsOpen} />
-        : !isChromeless && !docked && frame?.fullscreenTheater && frame.view
+        : showPlayerUi && !docked && frame?.fullscreenTheater && frame.view
           ? <frame.view.FullscreenActions shown={active || state.paused || settingsOpen} settings={settingsOpen} />
           : undefined}
-      {!isChromeless && video && statsOpen
+      {showPlayerUi && video && statsOpen
         ? (
           <StatsForNerds
             video={video}
@@ -2735,7 +2753,7 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {!isChromeless && video && menu
+      {showPlayerUi && video && menu
         ? (
           <PlayerMenu
             at={() => {
@@ -2755,7 +2773,7 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {!isChromeless && shortcuts ? <ShortcutsDialog onClose={closeShortcuts} /> : undefined}
+      {showPlayerUi && shortcuts ? <ShortcutsDialog onClose={closeShortcuts} /> : undefined}
       {!isChromeless && sleepTimerEnabled && timesUp
         ? (
           <Dialog title={'Time\'s up'} onClose={closeTimesUp} onEscape={escapeTimesUp} closeButton={false}>

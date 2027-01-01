@@ -1,0 +1,355 @@
+import type { Page } from '@playwright/test'
+
+import { fileURLToPath } from 'node:url'
+
+import { installGeneratedStream } from './generated-stream'
+import { installEngineHook } from './mock-engine'
+import { expect, hideFknNotice, test } from './test'
+
+let bundle: string
+test.beforeAll(async () => {
+  const { build } = await import('vite-plus')
+  const result = await build({
+    configFile: false, envFile: false, publicDir: false, logLevel: 'error',
+    build: {
+      write: false, target: 'esnext', modulePreload: false,
+      rolldownOptions: {
+        input: fileURLToPath(new URL('./fixtures/interface-guest.ts', import.meta.url)),
+        output: { format: 'es', codeSplitting: false },
+      },
+    },
+  })
+  if (!('output' in result) || result.output.length !== 1 || result.output[0]?.type !== 'chunk') throw new Error('Missing guest entry')
+  bundle = result.output[0].code
+})
+
+const enter = async (page: Page) => {
+  await hideFknNotice(page)
+  await installGeneratedStream(page, { duration: 180 })
+  await installEngineHook(page, () => ({
+    call({ method, args, next }) {
+      if (method === 'openPlayback' && (args[0] === 'xVa3FD9c938' || document.querySelector('dialog[open]'))) {
+        const root = document.documentElement.dataset
+        root.opens = String(Number(root.opens ?? 0) + 1)
+      }
+      return next(...args)
+    },
+  }))
+  await page.route('**/src/interfaces/packages.ts*', async route => {
+    const response = await route.fetch()
+    const code = await response.text()
+    const body = code.replace(/\/src\/engine\/platform\.ts[^"']*/, '/tests/browser/fixtures/interface-broker.ts')
+    if (code === body) throw new Error('Missing package adapter import')
+    await route.fulfill({ response, body })
+  })
+  await page.route('https://gfixture.sdbx.app/**', route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><body><script type="module" src="/index.js"></script>',
+  }))
+  await page.route('https://gfixture.sdbx.app/index.js', route => route.fulfill({ contentType: 'text/javascript', body: bundle }))
+  await page.goto('/settings?section=appearance')
+  const add = page.getByRole('button', { name: 'Add interface', exact: true })
+  await add.click({ timeout: 30_000 })
+  const preview = page.getByRole('button', { name: 'Preview interface' })
+  await expect(preview).toBeVisible()
+  const frame = page.locator('iframe[title="Interface package"]')
+  const guest = frame.contentFrame()
+  const back = page.getByRole('button', { name: 'Return to FTube' })
+  return { preview, frame, guest, back }
+}
+
+test('a picked package only gets a sample until approval, and a blank screen cannot hide Return', async ({ page }) => {
+  const { preview, frame, guest, back } = await enter(page)
+  await expect(frame).toHaveCount(0)
+  await preview.click()
+  await expect(guest.locator('main')).toHaveAttribute('data-mode', 'preview', { timeout: 15_000 })
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin')
+  await expect(frame).toHaveAttribute('referrerpolicy', 'origin')
+  const play = guest.getByRole('button', { name: 'Play', exact: true })
+  await play.click()
+  await expect(play).toHaveAttribute('data-result', 'denied')
+  await expect(page.getByRole('button', { name: 'Use for this video' })).toHaveCount(0)
+  await back.focus()
+  await page.keyboard.press('?')
+  await expect(page.locator('[aria-label="Keyboard shortcuts"][role=dialog]')).toHaveCount(0)
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 740 })
+    await expect(back).toBeVisible()
+    const box = (await back.boundingBox())!
+    expect(box.width).toBeGreaterThanOrEqual(48)
+    expect(box.height).toBeGreaterThanOrEqual(48)
+    expect(await back.evaluate(b => {
+      const r = b.getBoundingClientRect()
+      return document.elementFromPoint(r.x + 24, r.y + 24) === b
+    })).toBe(true)
+  }
+  await guest.getByRole('button', { name: 'Blank page' }).click()
+  await expect(guest.locator('main')).toHaveCount(0)
+  await back.click()
+  await expect(frame).toHaveCount(0)
+  await expect(preview).toBeFocused()
+  const heading = page.getByRole('heading', { name: 'Interface', exact: true })
+  expect(await heading.evaluate(node => node.clientHeight <= parseFloat(getComputedStyle(node).lineHeight) + 1)).toBe(true)
+  await preview.click()
+  await expect(guest.getByRole('heading', { name: 'Studio' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Add interface' })).toBeVisible()
+  await expect(frame).toHaveCount(0)
+})
+
+const openFromWatch = async (page: Page) => {
+  const controls = await enter(page)
+  const { guest } = controls
+  await page.evaluate(() => {
+    history.pushState(null, '', '/watch?v=xVa3FD9c938')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  const player = page.locator('main [data-player-root] video')
+  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(0.5)
+  const before = await player.elementHandle()
+  await page.keyboard.press('k')
+  await expect(player).toHaveJSProperty('paused', true)
+  const more = page.getByRole('banner').getByRole('button', { name: 'More', exact: true })
+  const open = async () => {
+    await more.click()
+    await page.getByRole('menuitem', { name: /^Appearance:/ }).click()
+    await page.getByRole('menuitem', { name: 'Preview interface' }).click()
+    await expect(guest.locator('output')).toHaveText('64 / 360', { timeout: 15_000 })
+  }
+  await open()
+  const use = page.getByRole('button', { name: 'Use for this video' })
+  const grant = page.getByRole('button', { name: 'Allow for this video' })
+  return { ...controls, player, before, more, open, use, grant }
+}
+
+test('the approved interface uses the one Watch player and returns it paused at the selected time', async ({ page }) => {
+  const { frame, guest, back, before, player, more, open, use, grant } = await openFromWatch(page)
+  await guest.locator('#seek').click()
+  expect(await before!.evaluate(v => (v as HTMLVideoElement).currentTime)).toBeLessThan(10)
+  await use.click()
+  await expect(frame).toHaveJSProperty('inert', true)
+  await expect(grant).toBeEnabled()
+  await grant.dispatchEvent('click')
+  await expect(guest.locator('main')).toHaveAttribute('data-mode', 'preview')
+  await page.getByRole('button', { name: 'Not now' }).click()
+  await expect(frame).toHaveCount(0)
+  await expect(more).toBeFocused()
+  const queue = (initialize = false) => page.evaluate(async setup => {
+    const { replaceQueue, getQueue } = await import('/src/player/queue.ts' as string) as typeof import('../../src/player/queue')
+    if (setup) {
+      const { updateSettings } = await import('/src/settings.ts' as string) as typeof import('../../src/settings')
+      updateSettings({ logoClosesMiniplayer: true })
+      const items = [{ id: 'xVa3FD9c938', title: 'First' }, { id: 'dockvid0001', title: 'Second' }]
+      replaceQueue({ items, resumeIndex: 0 }, 'xVa3FD9c938')
+    }
+    return getQueue()
+  }, initialize)
+  const queued = await queue(true)
+  await open()
+  await use.click()
+  await grant.click()
+  await expect(guest.locator('main')).toHaveAttribute('data-mode', 'player')
+  await expect(page.locator('header[role=banner], #app > div > header, .comments-slot')).toHaveCount(0)
+  const playing = page.locator('dialog [data-player-root] video')
+  await expect(playing).toHaveCount(1)
+  expect(await playing.evaluate((v, original) => v === original, before!)).toBe(true)
+  await expect(page.locator('dialog [data-control-id="play"]')).toHaveCount(0)
+  await guest.getByRole('button', { name: 'Notes', exact: true }).click()
+  await expect(guest.getByRole('button', { name: 'Close notes' })).toBeVisible()
+  await guest.locator('#seek').click()
+  await expect(guest.locator('output')).toHaveText('64 / 180')
+  await expect(playing).toHaveJSProperty('paused', true)
+  await guest.locator('#toggle').click()
+  await expect.poll(() => playing.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(65)
+  await guest.locator('#toggle').click()
+  await expect(playing).toHaveJSProperty('paused', true)
+  const pausedAt = await playing.evaluate((v: HTMLVideoElement) => v.currentTime)
+  await back.focus()
+  await page.keyboard.press('Enter')
+  await expect(frame).toHaveCount(0)
+  await expect(more).toBeFocused()
+  await expect(player).toHaveCount(1)
+  expect(await player.evaluate((v, original) => v === original, before!)).toBe(true)
+  await expect(player).toHaveJSProperty('paused', true)
+  expect(await player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(pausedAt, 1)
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1')
+  await expect(page).toHaveURL('/watch?v=xVa3FD9c938')
+  expect(await queue()).toEqual(queued)
+})
+
+test('keyboard focus stays in the interface after approval and host Undo stays in FTube', async ({ page }) => {
+  const { use, grant, back, more } = await openFromWatch(page)
+  await use.click()
+  await grant.click()
+  await expect(page.locator('dialog [data-player-root] video')).toBeVisible()
+  await expect(back).toBeFocused()
+  await back.evaluate(button => button.blur())
+  await page.evaluate(async () => {
+    const { pushUndo } = await import('/src/undo.ts' as string) as typeof import('../../src/undo')
+    pushUndo({ label: 'Test', undo: () => { document.documentElement.dataset.undone = 'yes' } })
+  })
+  await page.keyboard.press('Control+z')
+  await expect(page.locator('html')).not.toHaveAttribute('data-undone', 'yes')
+  await back.focus()
+  await page.keyboard.press('Space')
+  await expect(more).toBeFocused()
+  await page.keyboard.press('Control+z')
+  await expect(page.locator('html')).toHaveAttribute('data-undone', 'yes')
+})
+
+test('the host owns the scrolling surface, fullscreen and a usable way out during playback', async ({ page, browserName }) => {
+  const { use, grant, guest, back, player, more } = await openFromWatch(page)
+  await use.click()
+  await grant.click()
+  const movie = page.locator('dialog [data-player-root] video')
+  const hole = guest.locator('.screen')
+  await expect(movie).toBeVisible()
+  const drift = async () => {
+    const [a, b] = await Promise.all([movie.boundingBox(), hole.boundingBox()])
+    return a && b ? Math.max(Math.abs(a.y - b.y), Math.abs(a.x - b.x), Math.abs(a.width - b.width), Math.abs(a.height - b.height)) : Infinity
+  }
+  await expect.poll(drift).toBeLessThanOrEqual(2)
+  await page.mouse.move(300, 300)
+  await page.mouse.wheel(0, 120)
+  await expect.poll(() => page.locator('dialog .scroll').evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+  await expect.poll(drift).toBeLessThanOrEqual(2)
+  await page.setViewportSize({ width: 390, height: 720 })
+  await expect.poll(drift).toBeLessThanOrEqual(2)
+  await movie.evaluate((video: HTMLVideoElement) => {
+    video.volume = 0
+    video.muted = true
+  })
+  await page.getByRole('button', { name: 'Unmute', exact: true }).click()
+  await expect(movie).toHaveJSProperty('muted', false)
+  expect(await movie.evaluate((video: HTMLVideoElement) => video.volume)).toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'Play in FTube' }).click()
+  await expect(movie).toHaveJSProperty('paused', false)
+  if (browserName === 'chromium') {
+    const rotated = await page.evaluate(() => {
+      const targets: string[] = []
+      const video = document.querySelector('dialog video')!
+      const root = video.closest<HTMLElement>('[data-player-root]')!
+      root.requestFullscreen = async () => { targets.push('player') }
+      Object.defineProperty(screen, 'width', { value: 390, configurable: true })
+      Object.defineProperty(screen.orientation, 'type', { value: 'landscape-primary', configurable: true })
+      screen.orientation.dispatchEvent(new Event('change'))
+      Reflect.deleteProperty(screen, 'width')
+      Reflect.deleteProperty(screen.orientation, 'type')
+      Reflect.deleteProperty(root, 'requestFullscreen')
+      return targets
+    })
+    expect(rotated).toEqual([])
+    // If the browser refuses to fullscreen the whole interface, a bare video would lose the exit.
+    await page.evaluate(() => {
+      const stage = document.querySelector<HTMLElement>('dialog .window')!
+      const video = stage.querySelector('video')!
+      stage.requestFullscreen = async () => {
+        stage.dataset.tried = 'yes'
+        throw new Error('Fullscreen declined')
+      }
+      video.requestFullscreen = async () => { stage.dataset.videoOnly = 'yes' }
+    })
+    const stage = page.locator('dialog .window')
+    await page.getByRole('button', { name: 'Full screen', exact: true }).click()
+    await expect(stage).toHaveAttribute('data-tried', 'yes')
+    await expect(stage).not.toHaveAttribute('data-video-only', 'yes')
+    await stage.evaluate(node => {
+      Reflect.deleteProperty(node, 'requestFullscreen')
+      Reflect.deleteProperty(node.querySelector('video')!, 'requestFullscreen')
+    })
+    await page.getByRole('button', { name: 'Full screen', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.contains(document.querySelector('dialog .return')))).toBe(true)
+  }
+  await back.click()
+  await expect(more).toBeFocused()
+  await expect(player).toHaveJSProperty('paused', false)
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false)
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1')
+})
+
+test('returning from a hidden tab resyncs even a paused player', async ({ page }) => {
+  const { use, grant, guest } = await openFromWatch(page)
+  await use.click()
+  await grant.click()
+  const video = page.locator('dialog [data-player-root] video')
+  await expect(video).toHaveJSProperty('paused', true)
+  const visibility = (hidden: boolean) => page.evaluate(value => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  await visibility(true)
+  await guest.locator('#toggle').click()
+  await expect(guest.locator('#toggle')).toHaveAttribute('data-result', 'denied')
+  await video.evaluate((el: HTMLVideoElement) => { el.currentTime = 41 })
+  await expect(video).toHaveJSProperty('seeking', false)
+  await expect(guest.locator('output')).not.toHaveText('41 / 180')
+  await visibility(false)
+  await expect(guest.locator('output')).toHaveText('41 / 180')
+  await video.evaluate((el: HTMLVideoElement) => el.dispatchEvent(new Event('ended')))
+  await expect(page.locator('iframe[title="Interface package"]')).toHaveCount(0)
+})
+
+test('an approved frame loses control on a change of account or route', async ({ page }) => {
+  const { frame, use, grant, more, open, player } = await openFromWatch(page)
+  const approve = async () => {
+    await use.click()
+    await grant.click()
+    await expect(page.locator('dialog [data-player-root] video')).toBeVisible()
+  }
+  await approve()
+  await page.evaluate(() => {
+    localStorage.setItem('yt-client:authuser', '2')
+    dispatchEvent(new StorageEvent('storage', { key: 'yt-client:authuser', newValue: '2' }))
+  })
+  await expect(frame).toHaveCount(0)
+  await expect(more).toBeFocused()
+  await expect(player).toHaveJSProperty('paused', true)
+  await open()
+  await approve()
+  await page.evaluate(async () => {
+    const account = await import('/src/engine/signed-in.ts' as string) as typeof import('../../src/engine/signed-in')
+    account.noteAccount(!account.usesAccount())
+  })
+  await expect(frame).toHaveCount(0)
+  await open()
+  await approve()
+  await page.evaluate(() => dispatchEvent(new Event('interface-account-switch')))
+  await expect(frame).toHaveCount(0)
+  await expect(more).toBeFocused()
+  await open()
+  await approve()
+  await page.goBack()
+  await expect(frame).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Add interface' })).toBeVisible()
+})
+
+test('a lost connection, revoked install and canceled boot all return to Appearance', async ({ page }) => {
+  const { preview, frame, guest, back } = await enter(page)
+  await preview.click()
+  await expect(guest.locator('output')).toHaveText('64 / 360', { timeout: 15_000 })
+  await page.evaluate(() => dispatchEvent(new Event('interface-lost')))
+  await expect(frame).toHaveCount(0)
+  await expect(preview).toBeFocused()
+  await page.evaluate(() => document.body.setAttribute('data-retired', ''))
+  await preview.click()
+  await expect(page.getByText('Interface unavailable. Try again.').first()).toBeVisible()
+  await expect(frame).toHaveCount(0)
+  await page.evaluate(() => document.body.removeAttribute('data-retired'))
+  const release = Promise.withResolvers<void>()
+  await page.route('https://gfixture.sdbx.app/index.js', async route => {
+    await release.promise
+    await route.fallback()
+  })
+  try {
+    const loading = page.waitForRequest('https://gfixture.sdbx.app/index.js')
+    await preview.click()
+    await loading
+    await back.click({ timeout: 2_000 })
+    await expect(frame).toHaveCount(0)
+    await expect(preview).toBeFocused()
+  } finally {
+    release.resolve()
+  }
+  await preview.click()
+  await expect(guest.locator('main')).toHaveAttribute('data-mode', 'preview')
+  await back.click()
+})

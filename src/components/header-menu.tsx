@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 
 import { Account, Check, ChevronLeft, ChevronRight, Groups, More, Settings, Unlock } from './symbols'
 import { readSignedIn } from '../engine/signed-in'
+import { interfacesEnabled, useInterfaces } from '../interfaces/entry'
 import { checkGroups, fknLib, readFkn, signOutOfFkn } from '../groups/sync-live'
 import { chordForRoute, GLOBAL_SHORTCUTS, hasOpenOverlay, isTypingElement } from '../navigation/spatial'
 import { ShortcutsDialog } from '../player/shortcuts'
@@ -78,6 +79,7 @@ const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
 }
 
 const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcuts: () => void }) => {
+  const ui = useInterfaces()
   const [view, setView] = useState<'root' | 'appearance'>('root')
   useBackCloses(view !== 'root', () => setView('root'))
   const theme = useSetting('theme')
@@ -117,6 +119,9 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
           label='Custom appearance'
           href='/settings?section=appearance'
         />
+        {interfacesEnabled && ui?.pin && location.pathname === '/watch' && room.state.status === 'idle' && (
+          <MenuItem icon={MonitorPlay} label='Preview interface' onSelect={() => ui.preview(null)} />
+        )}
       </div>
     )
   }

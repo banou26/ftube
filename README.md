@@ -84,6 +84,18 @@ This option keeps quality on Auto. When measured download speed and the playback
 queued low-resolution video once per load. This can use more data. Manual quality takes precedence until you return to Auto.
 Leave the option out for normal buffering.
 
+### Experimental interface packages
+
+Development builds include an early interface host. Set `VITE_FTUBE_UI=1` at build time to include it in a test build of the website or the FKN app. Ordinary releases leave it off.
+
+1. Open **Settings → Appearance → Add interface**. Choose a package in FKN. Installing it leaves FTube in control.
+2. **Preview interface** shows a sample timeline. Press the orange slit at the upper left to return.
+3. Open a regular video. In **More → Appearance → Preview interface**, choose **Use for this video** to review access. A separate FTube confirmation lets this interface read the player's position, duration, playback rate, pause and mute state, and play, pause or seek the current video. Switching pages, leaving the interface or reloading ends the grant. A fresh page always uses FTube.
+
+The [experimental contract](src/interfaces/protocol.ts) uses `@fkn/lib/packages` and osra. A package calls `onConnect` at startup and declares `fkn`, `fkn-type:plugin`, `fkn-plugin:ftube-ui` and `fkn-extra:ftube-ui@1` as npm keywords. FTube checks the selected install, mounts an isolated iframe, then calls `describe` and `display`. Place the video in a transparent rectangle below the reserved inset and acknowledge the same revision after drawing. The host owns the video and scroll container. Send fresh bounds when the layout changes. See the [private test interface](tests/browser/fixtures/interface-guest.ts) for a minimal example.
+
+Run `npm run test:browser -- interface-host.spec.ts` to try the private fixture without publishing a package or using an account. These tests use a local catalogue and generated video with a real package connection. The first host supports playback only. Browsing, account actions and custom startup defaults are outside this experiment.
+
 ### Development
 
 Requires Node.js 24 and npm.

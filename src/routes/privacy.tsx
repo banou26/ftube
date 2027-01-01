@@ -2,6 +2,7 @@ import { css } from '@emotion/react'
 import { Link } from 'wouter'
 
 import { useDocumentTitle } from '../app'
+import { interfacesEnabled } from '../interfaces/entry'
 import { DEARROW_URL } from '../player/dearrow'
 import { SPONSORBLOCK_URL } from '../player/sponsorblock'
 import { DIRECT_HOSTS, FKN_DOMAINS } from '../privacy-hosts'
@@ -402,6 +403,15 @@ export const PrivacyPage = () => {
           What Social keeps is in the{' '}
           <a className='link' href={SOCIAL_PRIVACY_URL} target='_blank' rel='noreferrer'>Social privacy policy</a>.
         </p>
+        {interfacesEnabled && (
+          <p>
+            An interface package you choose in FKN runs in its own frame. It can see what you type there and may
+            send data to other sites. Preview shares a sample timeline, language, text direction and theme. If you
+            allow playback control, the package can read the current video's position, duration, playback speed,
+            pause and mute state and can play, pause and seek it. The grant ends when you leave that video or
+            return to FTube. FKN keeps the installation. Reloading opens the built-in interface.
+          </p>
+        )}
         <p>
           What FKN keeps, in this browser and on its servers, is in the{' '}
           <a className='link' href={FKN_PRIVACY_URL} target='_blank' rel='noreferrer'>FKN privacy policy</a>

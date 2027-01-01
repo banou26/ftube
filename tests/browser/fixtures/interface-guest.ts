@@ -1,0 +1,99 @@
+import type { Remote } from 'osra'
+import type { InterfaceHost, InterfacePlayback, InterfaceSurface, InterfaceView } from '../../../src/interfaces/protocol'
+
+import { onConnect } from '@fkn/lib/packages'
+
+// A private, self-contained package. Only the host supplies media. Even the test surface has no account API.
+const style = document.createElement('style')
+style.textContent = `
+  html, body { margin: 0; background: transparent; color-scheme: light; overflow: hidden; }
+  @media (prefers-color-scheme: dark) { html, body { color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  main { padding: 56px 16px 16px; font: 16px system-ui; background: #f4f3eb; color: #132524; }
+  h1 { font-size: 22px; margin: 0 0 12px; }
+  .screen { position: relative; aspect-ratio: 16 / 9; background: #162624; }
+  main[data-mode=player] { background: transparent; }
+  main[data-mode=player] .screen { background: transparent; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; align-items: center; }
+  button { padding: 10px 14px; border-radius: 4px; border: none; color: white; background: #184a3c; font: inherit; }
+  button:focus-visible { outline: 3px solid #ffba17; }
+  .notes { position: absolute; top: 6px; right: 6px; }
+  output { font-variant-numeric: tabular-nums; }
+  main[data-mode=player] :is(h1, nav) { color: #132524; background: #f4f3eb; padding: 12px; margin: 0; }
+`
+document.head.append(style)
+document.body.innerHTML = `
+  <main>
+    <h1>Studio</h1>
+    <div class="screen"><button class="notes" type="button">Notes</button></div>
+    <nav>
+      <button id="toggle" type="button">Play</button>
+      <button id="seek" type="button">Go to 1:04</button>
+      <output></output>
+    </nav>
+    <nav>
+      <button id="blank" type="button">Blank page</button>
+      <button id="stall" type="button">Busy frame</button>
+    </nav>
+  </main>
+`
+
+const main = document.querySelector('main')!
+const screen = document.querySelector<HTMLElement>('.screen')!
+const toggle = document.querySelector<HTMLButtonElement>('#toggle')!
+const clock = document.querySelector('output')!
+const connected = Promise.withResolvers<Remote<InterfaceHost>>()
+let view: InterfaceView | undefined
+let player: InterfacePlayback
+const update = (state: InterfacePlayback) => {
+  player = state
+  toggle.textContent = state.paused ? 'Play' : 'Pause'
+  clock.value = Math.floor(state.seconds) + ' / ' + Math.floor(state.duration)
+}
+
+const place = async (revision: number) => {
+  const host = await connected.promise
+  const { x, y, width, height } = screen.getBoundingClientRect()
+  return host.layout({ revision, height: main.offsetHeight, video: { x, y, width, height } })
+}
+
+new ResizeObserver(() => {
+  if (view) void place(view.revision)
+}).observe(main)
+toggle.onclick = async () => {
+  const host = await connected.promise
+  toggle.dataset.result = await host.command({ player: player.ref, action: player.paused ? 'play' : 'pause' })
+}
+document.querySelector<HTMLButtonElement>('#seek')!.onclick = async () => {
+  const host = await connected.promise
+  await host.command({ player: player.ref, action: 'seek', seconds: 64 })
+}
+document.querySelector<HTMLButtonElement>('.notes')!.onclick = event => {
+  const button = event.currentTarget as HTMLButtonElement
+  button.textContent = button.textContent === 'Notes' ? 'Close notes' : 'Notes'
+}
+document.querySelector<HTMLButtonElement>('#blank')!.onclick = () => document.body.replaceChildren()
+document.querySelector<HTMLButtonElement>('#stall')!.onclick = () => {
+  const start = performance.now()
+  console.info('interface-guest-busy', performance.timeOrigin + start)
+  for (let i = 0; i < 400_000_000 && performance.now() < start + 2_100; i++) {}
+}
+
+onConnect<InterfaceHost, InterfaceSurface>(info => {
+  if (info.protocol !== 'ftube-ui@1') throw new Error('Unknown protocol')
+  return {
+    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback'] }),
+    async display(next) {
+      view = next
+      main.dataset.mode = next.mode
+      update(next.player)
+      if (!await place(next.revision)) return -1
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      return next.revision
+    },
+    event(revision, state) {
+      if (view?.revision === revision) update(state)
+    },
+    ping: () => true,
+  }
+}, connection => connected.resolve(connection.remote))

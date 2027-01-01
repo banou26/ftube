@@ -10,6 +10,7 @@ import {
 } from '@banou/media-player/ambient'
 import { css } from '@emotion/react'
 import { Check, ChevronDown, Play, Upload } from 'lucide-react'
+import { Suspense } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { Bell, Home, Like, More, Search } from './symbols'
@@ -38,6 +39,7 @@ import { filterSeekIcons, SEEK_ICON_CATEGORIES, SEEK_ICONS } from '../theme/seek
 import { SEEK_ICON_COMPONENTS } from '../theme/seek-icons'
 import { showUndoableToast } from '../undo'
 import { BrandMark } from './brand-mark'
+import { InterfaceSetting } from '../interfaces/entry'
 import { EmojiPickerPanel } from './emoji-picker'
 import { DEFAULT_EMOJI_PICKER_SETTINGS } from './emoji-picker-settings'
 import { PAGE_BACKDROP_CARD_BG, PAGE_BACKDROP_CHROME_BG, PAGE_BACKDROP_GUIDE_BG, PageBackdrop } from './page-backdrop'
@@ -2140,6 +2142,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
         </aside>
 
         <div className='appearance-controls'>
+          {InterfaceSetting && <Suspense fallback={null}><InterfaceSetting /></Suspense>}
           <section className='theme-section' data-settings-topic='theme' aria-labelledby='appearance-theme-heading'>
             <h2 id='appearance-theme-heading' className='section-heading'>Theme</h2>
 
