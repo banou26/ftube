@@ -35,6 +35,8 @@ test('hands installing over to the platform prompt directly', async ({ page }) =
 
   // FKN clips its frame to the card. Both controls must receive a click there.
   await frame.getByRole('link', { name: /Chrome Web Store|Firefox Add-ons/ }).click({ trial: true })
+  // FKN ignores presses during the first 500 ms after revealing a question, including Not now.
+  await page.waitForTimeout(600)
   await notNow.click()
   await expect(page.locator('html')).not.toHaveAttribute('data-extension-prompt', 'open')
   await expect(notNow).toBeHidden()
