@@ -4,10 +4,11 @@ import type preact from 'preact'
 import { css } from '@emotion/react'
 import { Link } from 'wouter'
 
+import { FTUBE_ORIGIN } from '../origins'
+import { watchHrefFor } from '../player/links'
 import { seekTo } from '../player/seek'
 import { highlight as emphasize } from './highlight'
 import { OutLink } from './out-link'
-import { watchHrefFor } from './video-card'
 
 export type RichTextRun = Pick<TextRun, 'text'> & Partial<Pick<TextRun, 'bold' | 'browseId' | 'startSeconds' | 'url' | 'videoId' | 'emojiUrl' | 'emojiLabel'>>
 
@@ -23,27 +24,18 @@ const style = css`
     object-fit: contain;
   }
 
-  a,
-  .seek {
+  a {
     color: var(--accent);
   }
 
-  /* A seek reads as a link and has to look like one, but it is a button: it
-     acts on the page rather than navigating, so anchor semantics would promise
-     the wrong thing to a screen reader and to middle-click. */
-  .seek {
-    padding: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    cursor: pointer;
-  }
-
-  a:hover,
-  .seek:hover {
+  a:hover {
     text-decoration: underline;
   }
 `
+
+// Wouter navigates by path. A copied link needs the public origin even inside the FKN package.
+const TimestampAnchor = ({ href, ...props }: preact.AnchorHTMLAttributes & { href?: string }) =>
+  <a {...props} href={href && FTUBE_ORIGIN + href} />
 
 /** Builds the in-app `/hashtag/<tag>` route for a hashtag string with or without a leading `#`. */
 export const hashtagHrefFor = (raw: string): string | undefined => {
@@ -62,7 +54,6 @@ export const browseHrefFor = (browseId: string, text: string): string | undefine
   return `/channel/${browseId}`
 }
 
-// a run can point at a DIFFERENT video than `videoId`, which is what decides seek vs navigate; `renderRun` returning undefined defers to the default
 /**
  * A rich text body rendered from its runs.
  *
@@ -107,25 +98,24 @@ export const RichText = <Run extends RichTextRun>(
       }
 
       const text = emphasize(run.text, highlight)
-      if (run.videoId) {
-        const seconds = run.startSeconds ?? undefined
-        const sameVideo = videoId !== undefined && run.videoId === videoId
-        if (sameVideo && seconds !== undefined) {
-          return (
-            <button
-              type='button'
-              key={key}
-              className='seek'
-              onClick={() => {
-                seekTo(run.videoId!, seconds)
-              }}
-            >
-              {text}
-            </button>
-          )
+      const { videoId: target, startSeconds } = run
+      if (target) {
+        const href = watchHrefFor(target)
+        if (startSeconds == null || !Number.isFinite(startSeconds) || startSeconds < 0) {
+          return <Link key={key} href={href}>{text}</Link>
         }
+        // Keep t=0 explicit so opening 0:00 overrides a saved position.
         return (
-          <Link key={key} href={watchHrefFor(run.videoId, { t: seconds })}>{text}</Link>
+          <Link
+            key={key}
+            href={`${href}&t=${Math.floor(startSeconds)}`}
+            asChild
+            onClick={(event: MouseEvent) => {
+              if (!event.defaultPrevented && target === videoId && seekTo(target, startSeconds)) event.preventDefault()
+            }}
+          >
+            <TimestampAnchor>{text}</TimestampAnchor>
+          </Link>
         )
       }
 

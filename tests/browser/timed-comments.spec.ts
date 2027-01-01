@@ -444,6 +444,37 @@ test('Space toggles Timed comments inside real /watch Player settings on desktop
   }
 })
 
+test('comment timestamps open in a new tab or seek the current video in place', async ({ page, context }) => {
+  await mountHarness(page, { showCommentsPanel: true, initialTime: 3 })
+  const panel = page.locator('[data-timed-comments-panel]')
+  const time = panel.getByRole('link', { name: '0:42', exact: true })
+  const url = 'https://ftube.fkn.app/watch?v=video-1&t=42'
+  await expect(time).toHaveAttribute('href', url)
+  const other = panel.getByRole('link', { name: '0:20', exact: true })
+  await expect(other).toHaveAttribute('href', 'https://ftube.fkn.app/watch?v=other-video&t=20')
+
+  const before = page.url()
+  const currentTime = () => page.evaluate(() => window.__timedCommentsHarness!.currentTime())
+  await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+  const [tab] = await Promise.all([
+    context.waitForEvent('page', { timeout: 10_000 }),
+    time.click({ modifiers: ['ControlOrMeta'] }),
+  ])
+  await expect(tab).toHaveURL(url)
+  await tab.close()
+  expect(await currentTime()).toBe(3)
+
+  await time.click()
+  await expect.poll(currentTime).toBe(42)
+  await panel.getByRole('link', { name: '1:50', exact: true }).press('Enter')
+  await expect.poll(currentTime).toBe(110)
+  await expect(page).toHaveURL(before)
+
+  await other.click()
+  await expect(page).toHaveURL('/watch?v=other-video&t=20')
+  expect(await currentTime()).toBe(110)
+})
+
 test('hides triggering timestamp in Timed comments overlay bubble while keeping clickable timestamp intact in Comments panel (APP-1107)', async ({ page }) => {
   await page.addInitScript(() => {
     if (window !== top) return
@@ -457,7 +488,7 @@ test('hides triggering timestamp in Timed comments overlay bubble while keeping 
   await page.keyboard.press('Escape')
 
   const panel = page.locator('[data-timed-comments-panel]')
-  const panelTimestamp = panel.getByRole('button', { name: '10:15', exact: true })
+  const panelTimestamp = panel.getByRole('link', { name: '10:15', exact: true })
   await expect(panelTimestamp).toBeVisible({ timeout: 10_000 })
   await expect(panel.locator('.comment-text')).toContainText('Absolute perfection!10:15 Highlight, i miss this in 2014, poor me!')
 

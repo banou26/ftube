@@ -5,9 +5,8 @@ type Element = { type: unknown, props: Record<string, unknown> }
 const Link = () => null
 const element = (type: unknown, props: Record<string, unknown>): Element => ({ type, props })
 
-// wouter, emotion and video-card pull in `react` / UI trees only aliased in the app build
+// wouter and emotion pull in `react` only aliased in the app build
 vi.mock('wouter', () => ({ Link }))
-vi.mock('../../../src/components/video-card', () => ({ watchHrefFor: (id: string, at?: { t?: number }) => `/watch?v=${id}${at?.t ? `&t=${at.t}s` : ''}` }))
 vi.mock('@emotion/react', () => ({ css: () => undefined }))
 vi.mock('@emotion/react/jsx-runtime', () => ({ jsx: element, jsxs: element }))
 vi.mock('@emotion/react/jsx-dev-runtime', () => ({ jsxDEV: element }))
@@ -48,13 +47,22 @@ describe('a link in a text (APP-2303)', () => {
     const [words, plain, time] = drawn([{ text: 'free real estate', bold: true }, { text: ' at ' }, { text: '1:23', bold: true, videoId: 'other', startSeconds: 83 }])
     expect(words).toMatchObject({ type: 'b', props: { children: 'free real estate' } })
     expect(plain).toMatchObject({ type: 'span' })
-    expect(time).toMatchObject({ type: Link, props: { children: '1:23' } })
+    expect(time).toMatchObject({ type: Link, props: { children: { props: { children: '1:23' } } } })
   })
 
   it('keeps the time of a link to another video', () => {
     const [other, plain] = drawn([{ text: '1:23', videoId: 'other', startSeconds: 83 }, { text: 'Part 2', videoId: 'other' }])
-    expect(other).toMatchObject({ type: Link, props: { href: '/watch?v=other&t=83s' } })
+    expect(other).toMatchObject({ type: Link, props: { href: '/watch?v=other&t=83' } })
     expect(plain).toMatchObject({ type: Link, props: { href: '/watch?v=other' } })
+  })
+
+  it('keeps an explicit zero and the target video in timestamp links', () => {
+    const [start, time] = drawn([
+      { text: '0:00', videoId: 'playing', startSeconds: 0 },
+      { text: '1:04', videoId: 'xVa3FD9c938', startSeconds: 64 },
+    ])
+    expect(start).toMatchObject({ type: Link, props: { href: '/watch?v=playing&t=0' } })
+    expect(time).toMatchObject({ type: Link, props: { href: '/watch?v=xVa3FD9c938&t=64' } })
   })
 })
 
