@@ -2,6 +2,7 @@ import type { IntegrityTokenData } from 'bgutils-js'
 
 import type { AgentApi } from '../engine/agent-protocol'
 
+import { match as matchCache, put as putCache } from '@banou/ponyfill/cache'
 import { BG, buildURL, GOOG_API_KEY } from 'bgutils-js'
 
 import { readSignedIn } from '../engine/signed-in'
@@ -91,11 +92,16 @@ const INTERPRETER_CACHE = 'yt-client-bg-interpreter-v1'
 const readCachedInterpreter = async (url: string): Promise<string | undefined> => {
   if (typeof caches === 'undefined') return undefined
   try {
+    if (typeof caches.has === 'function' && !(await caches.has(INTERPRETER_CACHE))) return undefined
     const cache = await caches.open(INTERPRETER_CACHE)
-    const hit = await cache.match(url)
+    const hit = await matchCache(cache, url)
     if (!hit) return undefined
     const text = await hit.text()
-    return text || undefined
+    if (!text) {
+      await cache.delete(url).catch(() => {})
+      return undefined
+    }
+    return text
   } catch {
     return undefined
   }
@@ -106,7 +112,9 @@ const writeCachedInterpreter = async (url: string, text: string) => {
   try {
     const cache = await caches.open(INTERPRETER_CACHE)
     const existing = await cache.keys()
-    await cache.put(url, new Response(text, { headers: { 'content-type': 'text/javascript; charset=utf-8' } }))
+    await putCache(cache, url, new Response(text, { headers: { 'content-type': 'text/javascript; charset=utf-8' } }))
+    // Upstream put() returns silently if a write vanished completely; keep older entries unless readback succeeds.
+    if (!(await matchCache(cache, url))) return
     for (const request of existing) {
       if (request.url !== url) void cache.delete(request).catch(() => {})
     }

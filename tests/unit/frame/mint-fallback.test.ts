@@ -665,17 +665,21 @@ describe('the interpreter cache', () => {
 
   it('reuses a cached content-addressed interpreter from CacheStorage without re-fetching it over egress', async () => {
     const stored = new Map<string, string>()
+    const keyOf = (input: RequestInfo | URL) =>
+      (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).replace(/#.*$/, '')
+    const matchedUrls: string[] = []
     vi.stubGlobal('caches', {
       open: async () => ({
-        match: async (url: string) => {
-          const text = stored.get(url)
+        match: async (input: RequestInfo | URL) => {
+          matchedUrls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+          const text = stored.get(keyOf(input))
           return text === undefined ? undefined : new Response(text)
         },
-        put: async (url: string, response: Response) => {
-          stored.set(url, await response.text())
+        put: async (input: RequestInfo | URL, response: Response) => {
+          stored.set(keyOf(input), await response.text())
         },
         keys: async () => [...stored.keys()].map((url) => ({ url })),
-        delete: async (request: { url: string }) => stored.delete(request.url),
+        delete: async (input: RequestInfo | URL) => stored.delete(keyOf(input)),
       }),
     })
     installRealm()
@@ -684,9 +688,120 @@ describe('the interpreter cache', () => {
     await readWatchPage()
     expect(await mintPoToken('video-1')).toBe('token-of-1')
     expect(egress.egressFetch.mock.calls.map(([url]) => endpoint(url as string))).toEqual(['interpreter', 'GenerateIT'])
+    await vi.waitFor(() => expect(stored.size).toBe(1))
+    expect(matchedUrls.length).toBeGreaterThan(0)
+    expect(matchedUrls.every((url) => url.endsWith('#'))).toBe(true)
 
     await recoverPoTokenSession()
     expect(egress.egressFetch.mock.calls.map(([url]) => endpoint(url as string))).toEqual(['interpreter', 'GenerateIT', 'GenerateIT'])
+  })
+
+  it('drops a silent 0-byte CacheStorage write and keeps any older cached interpreter', async () => {
+    const oldUrl = 'https://www.google.com/js/th/old/base.js'
+    const newUrl = 'https://www.google.com/js/th/interpreter.js'
+    const stored = new Map<string, string>([[oldUrl, '/* old interpreter */']])
+    const deleted: string[] = []
+    const keyOf = (input: RequestInfo | URL) =>
+      (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).replace(/#.*$/, '')
+    vi.stubGlobal('caches', {
+      has: async () => true,
+      open: async () => ({
+        match: async (input: RequestInfo | URL) => {
+          const text = stored.get(keyOf(input))
+          return text === undefined ? undefined : new Response(text)
+        },
+        put: async (input: RequestInfo | URL) => {
+          // Simulate Firefox 153 resolving put with 0 bytes on a full disk.
+          stored.set(keyOf(input), '')
+        },
+        keys: async () => [...stored.keys()].map((url) => ({ url })),
+        delete: async (input: RequestInfo | URL) => {
+          const key = keyOf(input)
+          deleted.push(key)
+          return stored.delete(key)
+        },
+      }),
+    })
+    installRealm()
+    const { mintPoToken } = await import('../../../src/frame/botguard')
+    agent = await sessionAgent()
+    await readWatchPage()
+    expect(await mintPoToken('video-1')).toBe('token-of-1')
+    await vi.waitFor(() => expect(deleted).toContain(newUrl))
+    expect(deleted).not.toContain(oldUrl)
+    expect(stored.get(oldUrl)).toBe('/* old interpreter */')
+    expect(stored.size).toBe(1)
+  })
+
+  it('keeps older cached interpreters when cache.put drops a write completely', async () => {
+    const oldUrl = 'https://www.google.com/js/th/old/base.js'
+    const stored = new Map<string, string>([[oldUrl, '/* old interpreter */']])
+    const deleted: string[] = []
+    let putCalls = 0
+    const keyOf = (input: RequestInfo | URL) =>
+      (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).replace(/#.*$/, '')
+    vi.stubGlobal('caches', {
+      has: async () => true,
+      open: async () => ({
+        match: async (input: RequestInfo | URL) => {
+          const text = stored.get(keyOf(input))
+          return text === undefined ? undefined : new Response(text)
+        },
+        put: async () => {
+          putCalls += 1
+        },
+        keys: async () => [...stored.keys()].map((url) => ({ url })),
+        delete: async (input: RequestInfo | URL) => {
+          const key = keyOf(input)
+          deleted.push(key)
+          return stored.delete(key)
+        },
+      }),
+    })
+    installRealm()
+    const { mintPoToken } = await import('../../../src/frame/botguard')
+    agent = await sessionAgent()
+    await readWatchPage()
+    expect(await mintPoToken('video-1')).toBe('token-of-1')
+    await vi.waitFor(() => expect(putCalls).toBe(1))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(deleted).toEqual([])
+    expect(stored.get(oldUrl)).toBe('/* old interpreter */')
+  })
+
+  it('treats an already-stored 0-byte interpreter as missing, deletes it, and re-fetches over egress', async () => {
+    const interpreterUrl = 'https://www.google.com/js/th/interpreter.js'
+    const stored = new Map<string, string>([[interpreterUrl, '']])
+    const deleted: string[] = []
+    const keyOf = (input: RequestInfo | URL) =>
+      (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).replace(/#.*$/, '')
+    vi.stubGlobal('caches', {
+      has: async () => true,
+      open: async () => ({
+        match: async (input: RequestInfo | URL) => {
+          const text = stored.get(keyOf(input))
+          return text === undefined ? undefined : new Response(text)
+        },
+        put: async (input: RequestInfo | URL, response: Response) => {
+          stored.set(keyOf(input), await response.text())
+        },
+        keys: async () => [...stored.keys()].map((url) => ({ url })),
+        delete: async (input: RequestInfo | URL) => {
+          const key = keyOf(input)
+          deleted.push(key)
+          return stored.delete(key)
+        },
+      }),
+    })
+    installRealm()
+    const { mintPoToken } = await import('../../../src/frame/botguard')
+    agent = await sessionAgent()
+    await readWatchPage()
+    expect(await mintPoToken('video-1')).toBe('token-of-1')
+    expect(egress.egressFetch.mock.calls.map(([url]) => endpoint(url as string))).toEqual(['interpreter', 'GenerateIT'])
+    await vi.waitFor(() => expect(stored.get(interpreterUrl)?.length ?? 0).toBeGreaterThan(0))
+    expect(deleted).toContain(interpreterUrl)
   })
 
   it('clearStoredToken removes only the named identifier while preserving other cached tokens', async () => {
