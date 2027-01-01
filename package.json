@@ -74,7 +74,7 @@
   },
   "dependencies": {
     "@banou/fkn-3p-auth": "^0.2.1",
-    "@banou/magni": "^0.1.0",
+    "@banou/magni": "^0.1.1",
     "@banou/media-player": "^0.10.86",
     "@banou/ponyfill": "^0.0.29",
     "@banou/social": "^0.1.5",
@@ -114,7 +114,6 @@
     "vitest": "4.1.11"
   },
   "overrides": {
-    "@fkn/lib": "$@fkn/lib",
     "vite": "npm:@voidzero-dev/vite-plus-core@0.3.3",
     "vitest": "4.1.11"
   }

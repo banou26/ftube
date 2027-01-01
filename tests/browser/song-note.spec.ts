@@ -231,7 +231,7 @@ test('Customize player moves, hides and restores Identify song on the watch bar'
   await expect(player.locator('[data-song-note]')).toHaveCount(1)
 })
 
-test('the panel shows in full screen, tells a miss, and closes when Magni is not added', async ({ page }) => {
+test('the panel shows a miss in full screen and closes when a scan is cancelled', async ({ page }) => {
   const { wake, note, panel } = await watch(page)
   await wake()
   await page.keyboard.press('f')
@@ -250,7 +250,7 @@ test('the panel shows in full screen, tells a miss, and closes when Magni is not
   expect(await paused(page)).toBe(false)
   expect(await page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true)
 
-  // FKN asks about Magni outside full screen, and the answer comes after it
+  // Leaving full screen while a scan is running keeps the result on the player.
   await wake()
   await note.click()
   await page.evaluate(() => document.exitFullscreen())

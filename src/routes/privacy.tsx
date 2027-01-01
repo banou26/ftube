@@ -362,9 +362,9 @@ export const PrivacyPage = () => {
           Better titles and thumbnails: Using <a className='link' href={DEARROW_URL} target='_blank' rel='noreferrer'>DeArrow</a>
         </p>
         <p>
-          Identify song: When you press the music note in the player, FTube passes eight seconds of the video's sound to
-          Magni, which sends Shazam a fingerprint of it, never the sound itself. FKN looks Magni up at npm, which sees your
-          IP address but nothing about the video. Magni keeps the songs it found in
+          When you press Identify song, FKN adds Magni if needed. FTube shares up to eight seconds of the video's
+          sound with Magni. Pausing or ending the video stops the recording. Magni sends Shazam a fingerprint of
+          the sound. FTube leaves the video address out of the request. Magni keeps the songs it found in
           its <a className='link' href='https://magni.fkn.app/#history' target='_blank' rel='noreferrer'>history</a>, which
           can sync to your FKN account.
         </p>

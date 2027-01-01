@@ -2,43 +2,31 @@ import type { Result } from '@banou/magni'
 
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-const MOCKED = ['../../../src/engine/platform', '../../../src/player/fullscreen', '@banou/ponyfill/fullscreen', '@fkn/lib/packages', '@banou/magni']
+const MOCKED = ['../../../src/engine/platform', '@banou/magni', '../../../src/player/video-pool']
 
-const track = () => ({ readyState: 'live', stop() { this.readyState = 'ended' } })
-/** A video whose sound and picture can be captured. Playing it again captures them into the same stream, as Chrome does. */
-const playing = () => {
-  const tracks = [track(), track()]
-  const stream = Object.assign(new EventTarget(), { getTracks: () => tracks, getVideoTracks: () => [tracks[0]!] })
-  return {
-    video: { paused: false, captureStream: () => stream } as unknown as HTMLVideoElement,
-    replay: () => {
-      tracks.push(track())
-      stream.dispatchEvent(new Event('addtrack'))
-    },
-    live: () => tracks.filter(({ readyState }) => readyState === 'live').length,
-  }
-}
-
-/** `identifySong` over a Magni that is not added yet and then answers `result`, and what happened in order. */
-const ask = async (result: Result | Error, { fullscreen = false, aborted = false, video = playing().video } = {}) => {
-  const order: string[] = []
+/** `identifySong` over a Magni that answers `result`, or an FKN that never loads, and what was asked in order. */
+const ask = async (
+  result: Result | Error, video = { paused: false } as HTMLVideoElement, signal = new AbortController().signal, onPhase = () => {},
+) => {
+  const order: unknown[] = []
   vi.resetModules()
-  vi.stubGlobal('document', {})
-  vi.doMock(MOCKED[0]!, () => ({ waitForBroker: async () => { order.push('broker') } }))
-  vi.doMock(MOCKED[1]!, () => ({ getFullscreenElement: () => fullscreen ? {} : null }))
-  vi.doMock(MOCKED[2]!, () => ({ exitFullscreen: async () => { order.push('leaves full screen') } }))
-  vi.doMock(MOCKED[3]!, () => ({ connect: vi.fn(), install: async (uri: string) => { order.push(`asks to add ${uri}`) } }))
-  vi.doMock(MOCKED[4]!, () => ({
-    identify: async (_video: unknown, options: { uri: string, provider?: string, packages: { install: (uri: string) => Promise<unknown> } }) => {
-      order.push(`listens for ${options.provider ?? 'shazam'}`)
-      await options.packages.install(options.uri)
+  vi.doMock(MOCKED[0]!, () => ({
+    waitForBroker: async () => {
       if (result instanceof Error) throw result
+      order.push('broker')
+    },
+  }))
+  vi.doMock(MOCKED[1]!, () => ({
+    identify: async (...asked: unknown[]) => {
+      order.push(asked)
       return result
     },
   }))
+  vi.doMock(MOCKED[2]!, () => ({
+    keepForOneVideo: (element: HTMLVideoElement) => { order.push(['retire', element]) },
+  }))
   const { identifySong } = await import('../../../src/player/song')
-  const answer = await identifySong(video, aborted ? AbortSignal.abort() : new AbortController().signal, () => {})
-  return { answer, order }
+  return { answer: await identifySong(video, signal, onPhase), order }
 }
 
 describe('naming the song in a video', () => {
@@ -47,13 +35,13 @@ describe('naming the song in a video', () => {
     vi.unstubAllGlobals()
   })
 
-  it('asks Shazam through Magni, and leaves full screen for FKN to ask about adding it', async () => {
+  it('asks Shazam alone, through the Magni that people added, once FKN is there', async () => {
     const track = { provider: 'shazam', title: 'Never Gonna Give You Up', artist: 'Rick Astley', url: 'https://www.shazam.com/track/1' } as const
-    expect(await ask({ status: 'match', track }, { fullscreen: true })).toEqual({
+    const [video, signal, onPhase] = [{ paused: false } as HTMLVideoElement, new AbortController().signal, () => {}]
+    expect(await ask({ status: 'match', track }, video, signal, onPhase)).toEqual({
       answer: track,
-      order: ['broker', 'listens for shazam', 'leaves full screen', 'asks to add https:magni.fkn.app'],
+      order: ['broker', ['retire', video], [video, { uri: 'https:magni.fkn.app', signal, onPhase }]],
     })
-    expect((await ask({ status: 'match', track })).order).not.toContain('leaves full screen')
   })
 
   it('tells a miss, silence, a failure and a no apart', async () => {
@@ -62,18 +50,44 @@ describe('naming the song in a video', () => {
     expect((await ask({ status: 'error', reason: 'timeout' })).answer).toBe('failed')
     expect((await ask({ status: 'cancelled' })).answer).toBe('cancelled')
     expect((await ask(new Error('offline'))).answer).toBe('failed')
-    expect((await ask(new Error('offline'), { aborted: true })).answer).toBe('cancelled')
+    expect((await ask(new Error('offline'), undefined, AbortSignal.abort())).answer).toBe('cancelled')
   })
 
-  it('says so for a paused video, and stops every track it captured, also those of a replay', async () => {
-    const { video, replay, live } = playing()
-    expect((await ask({ status: 'no-match', provider: 'shazam' }, { video })).answer).toBe('none')
-    expect(live()).toBe(0)
-    replay()
-    expect(live()).toBe(0)
-    expect(await ask({ status: 'no-match', provider: 'shazam' }, { video: { paused: true } as HTMLVideoElement })).toEqual({ answer: 'paused', order: [] })
-    const refused = { paused: false, captureStream: () => { throw new Error('NotSupportedError') } } as unknown as HTMLVideoElement
-    expect((await ask({ status: 'cancelled' }, { video: refused })).answer).toBe('failed')
+  it('checks cancellation before loading anything', async () => {
+    expect(await ask({ status: 'no-match', provider: 'shazam' }, undefined, AbortSignal.abort()))
+      .toEqual({ answer: 'cancelled', order: [] })
+  })
+
+  it.each(['cancel', 'pause', 'end'])('does not start a scan after %s during broker startup', async action => {
+    vi.resetModules()
+    const controller = new AbortController()
+    const video = { paused: false, ended: false }
+    const started = Promise.withResolvers<void>()
+    const ready = Promise.withResolvers<void>()
+    const identify = vi.fn(async () => ({ status: 'no-match', provider: 'shazam' }))
+    const keepForOneVideo = vi.fn()
+    vi.doMock(MOCKED[0]!, () => ({
+      waitForBroker: () => {
+        started.resolve()
+        return ready.promise
+      },
+    }))
+    vi.doMock(MOCKED[1]!, () => ({ identify }))
+    vi.doMock(MOCKED[2]!, () => ({ keepForOneVideo }))
+    const { identifySong } = await import('../../../src/player/song')
+    const answer = identifySong(video as HTMLVideoElement, controller.signal, vi.fn())
+    await started.promise
+    if (action === 'cancel') controller.abort()
+    else if (action === 'pause') video.paused = true
+    else video.ended = true
+    ready.resolve()
+    expect(await answer).toBe(action === 'cancel' ? 'cancelled' : 'paused')
+    expect(keepForOneVideo).not.toHaveBeenCalled()
+    expect(identify).not.toHaveBeenCalled()
+  })
+
+  it('says so for a paused video, and asks nobody', async () => {
+    expect(await ask({ status: 'no-match', provider: 'shazam' }, { paused: true } as HTMLVideoElement)).toEqual({ answer: 'paused', order: [] })
   })
 
   it('is offered only where listening leaves the video audible', async () => {
