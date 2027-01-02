@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { installGeneratedStream } from './generated-stream'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
+import { installQualityPlayback } from './quality-playback'
 import { expect, hideFknNotice, test } from './test'
 
 let bundle: string
@@ -26,11 +27,14 @@ test.beforeAll(async () => {
   bundle = result.output[0].code
 })
 
-const enter = async (page: Page, { live, manual, captions, script = bundle }: {
-  live?: boolean, manual?: boolean, captions?: boolean, script?: string
+type WatchStream = 'captions' | 'two qualities'
+
+const enter = async (page: Page, { live, manual, stream, script = bundle }: {
+  live?: boolean, manual?: boolean, stream?: WatchStream, script?: string
 } = {}) => {
   await hideFknNotice(page)
-  await installGeneratedStream(page, live ? { windowSeconds: 3_600 } : { duration: 180, captions })
+  if (stream === 'two qualities') await installQualityPlayback(page)
+  else await installGeneratedStream(page, live ? { windowSeconds: 3_600 } : { duration: 180, captions: stream === 'captions' })
   await installEngineHook(page, () => ({
     call({ method, args, next }) {
       const root = document.documentElement.dataset
@@ -137,8 +141,8 @@ test('a picked package only gets a sample until approval, and a blank screen can
   expect(attempts).toEqual([])
 })
 
-const enterWatch = async (page: Page, { holdOpen = false, captions = false } = {}) => {
-  const controls = await enter(page, { captions })
+const enterWatch = async (page: Page, { holdOpen, stream }: { holdOpen?: boolean, stream?: WatchStream } = {}) => {
+  const controls = await enter(page, { stream })
   const { guest } = controls
   await page.evaluate(hold => {
     if (hold) document.documentElement.dataset.holdOpen = 'yes'
@@ -158,8 +162,8 @@ const enterWatch = async (page: Page, { holdOpen = false, captions = false } = {
   return { ...controls, player, more, open, use, grant }
 }
 
-const openFromWatch = async (page: Page, options?: { captions: boolean }) => {
-  const controls = await enterWatch(page, options)
+const openFromWatch = async (page: Page, stream?: WatchStream) => {
+  const controls = await enterWatch(page, { stream })
   const { player, open } = controls
   await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(0.5)
   const before = await player.elementHandle()
@@ -215,7 +219,7 @@ test('approved player options update a paused Watch and survive Return without c
       captionsEnabled: false, captionsChosen: true, maxPlaybackRate: 1.5, playbackRate: 1, quality: 'auto',
     }))
   })
-  const { guest, use, grant, frame, back, player, before } = await openFromWatch(page, { captions: true })
+  const { guest, use, grant, frame, back, player, before } = await openFromWatch(page, 'captions')
   const preferences = () => page.evaluate(() => {
     const { captionsEnabled, captionsLanguage, playbackRate, quality } = JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}')
     return { captionsEnabled, captionsLanguage, playbackRate, quality, tab: sessionStorage.getItem('yt-client:tab-playback') }
@@ -268,6 +272,38 @@ test('approved player options update a paused Watch and survive Return without c
   await page.getByRole('menu', { name: 'Playback speed', exact: true }).getByRole('button', { name: '1.25', exact: true }).press('Enter')
   await expect(player).toHaveJSProperty('playbackRate', 1.25)
   await expect(player).toHaveJSProperty('defaultPlaybackRate', 1.25)
+})
+
+test('an interface can switch the picture to HD without changing the tab preference', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    sessionStorage.setItem('yt-client:tab-playback', JSON.stringify({ quality: 144 }))
+    localStorage.setItem('yt-client:settings', JSON.stringify({ muted: true, volume: 0.4 }))
+  })
+  const { guest, use, grant, frame, back, player, before } = await openFromWatch(page, 'two qualities')
+  await expect(player).toHaveJSProperty('videoHeight', 144)
+  await use.click()
+  await playerOptions(page).check()
+  await grant.click()
+  await expect(frame).toHaveJSProperty('inert', false)
+  const movie = page.locator('dialog [data-player-root] video')
+  const quality = guest.getByRole('combobox', { name: 'Quality' })
+  await expect(quality).toHaveValue('144')
+  await quality.selectOption('720')
+  await expect(quality).toHaveValue('720')
+  await expect(movie).toHaveJSProperty('paused', true)
+  await page.getByRole('button', { name: 'Unmute', exact: true }).click()
+  await page.getByRole('button', { name: 'Play in FTube', exact: true }).click()
+  await expect(movie).toHaveJSProperty('videoHeight', 720, { timeout: 10_000 })
+  const at = await movie.evaluate((v: HTMLVideoElement) => v.currentTime)
+  await back.click()
+  await expect(frame).toHaveCount(0)
+  expect(await player.evaluate((v, original) => v === original, before!)).toBe(true)
+  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(at + 0.3)
+  await expect(player).toHaveJSProperty('videoHeight', 720)
+  await expect(player).toHaveJSProperty('muted', false)
+  expect(await player.evaluate((v: HTMLVideoElement) => v.volume)).toBeGreaterThan(0)
+  expect(await page.evaluate(() => sessionStorage.getItem('yt-client:tab-playback'))).toBe(JSON.stringify({ quality: 144 }))
 })
 
 test('sound-only playback hides Picture in picture even on a supporting browser', async ({ page }) => {
