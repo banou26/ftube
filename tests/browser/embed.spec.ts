@@ -872,7 +872,8 @@ test.describe('until somebody wants the video', () => {
 
   test('the title comes and goes with the player\'s buttons, wherever the mouse rests', async ({ page, baseURL }) => {
     await installOfflineEmbedEnv(page)
-    const { embed } = await open(page, baseURL!)
+    // The default clip ends in 9.6 seconds, before three fades and the full hover can finish.
+    const { embed } = await open(page, baseURL!, '/embed/prevvid0003?enablejsapi=1')
     const title = embed.locator('[data-embed-title-bar]')
     await embed.getByRole('button', { name: 'Play' }).click()
     await plays(embed)
@@ -883,19 +884,24 @@ test.describe('until somebody wants the video', () => {
     // also while a pressed button still has the focus
     await page.mouse.move(310, 200)
     await embed.getByRole('button', { name: /^Mute/ }).click()
+    await expect(embed.locator('video')).toHaveJSProperty('muted', true)
     await expect(title).toHaveCSS('opacity', '0')
     // and it stays for who is on the way to its link
     await page.mouse.move(300, 200)
     await expect(title).toHaveCSS('opacity', '1')
     await title.getByRole('link').first().hover()
-    expect(await title.evaluate(async (bar) => {
+    const hover = await title.evaluate(async (bar) => {
+      const video = bar.ownerDocument.querySelector('video')!
+      const start = video.currentTime
       let lowest = 1
       for (const end = performance.now() + 3_500; performance.now() < end;) {
+        if (video.paused || video.ended) throw new Error('Playback stopped during title hover')
         lowest = Math.min(lowest, Number(getComputedStyle(bar).opacity))
         await new Promise(requestAnimationFrame)
       }
-      return lowest
-    })).toBe(1)
+      return { lowest, advanced: video.currentTime > start }
+    })
+    expect(hover).toEqual({ lowest: 1, advanced: true })
   })
 
   test('a finger starts it with its first touch, and shows that it loads until it plays', async ({ page, baseURL }) => {
