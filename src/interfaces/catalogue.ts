@@ -1,9 +1,9 @@
 import type { FeedViewSettings } from '../feeds/settings'
-import type { SourceChannel, SourceComment, SourceVideo } from '../sources/types'
+import type { SourceChannel, SourceChannelPage, SourceComment, SourceHashtagPage, SourceVideo } from '../sources/types'
 import type { BrowseChannel, BrowseComment, BrowseRead, BrowseResult, BrowseVideo, InterfaceHost } from './protocol'
 import type { createPublicSource } from './public-source'
 
-import { matchesBlockedChannels, matchesGlobalFeedRules } from '../feeds/filter'
+import { EMPTY_PAGES_LIMIT, matchesBlockedChannels, matchesGlobalFeedRules } from '../feeds/filter'
 import { FTUBE_ORIGIN } from '../origins'
 import { shortsLink } from '../player/links'
 import { EXPLORE_CHANNELS } from '../routes/explore-shelves'
@@ -33,11 +33,14 @@ export type Catalogue = {
 // outlive its deadline, the foreground session or another request for the same video.
 type Answer = BrowseResult | (() => BrowseResult)
 type Load = () => Promise<Answer>
-type Video = { id: string, card: BrowseVideo, available: boolean, comments: boolean, revision: number }
+type VideoState = { available: boolean, discussion?: string, revision: number, live: boolean }
+type Video = { id: string, card: BrowseVideo, state: VideoState }
 
 const PAGE_SIZE = 30
 const COMMENT_RUNS = 80
 const TOPICS = ['Music', 'Gaming', 'Sports', 'Learning', 'Technology']
+const publicVideo = (item: SourceVideo) => /^[\w-]{11}$/.test(item.id) && !item.isMembersOnly
+const currentCard = ({ card, state }: Video) => state.live && !card.live ? { ...card, live: true } : card
 const clip = (value: string | undefined, length: number) => value?.slice(0, length)
 const validTime = (seconds: unknown): seconds is number =>
   typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 604_800
@@ -94,8 +97,15 @@ export const createCatalogue = (
       url: channelUrl(channel.id),
     }
   }
+  // A video's cards share availability, but only the card that read its latest details can read comments.
+  const stateOf = (id: string): VideoState => {
+    for (const video of videos.values()) if (video.id === id) return video.state
+    return { available: true, revision: 0, live: false }
+  }
   const cardOf = (item: SourceVideo): BrowseVideo => {
     const { id } = item
+    const state = stateOf(id)
+    state.live ||= item.isLive === true
     const card: BrowseVideo = {
       ref: '', title: item.title.slice(0, 300),
       url: item.isShort ? shortsLink(FTUBE_ORIGIN, id) : FTUBE_ORIGIN + pathFor(id),
@@ -103,13 +113,13 @@ export const createCatalogue = (
       channel: channelOf(item.channel),
       duration: validTime(item.durationSeconds) ? item.durationSeconds : undefined,
       views: clip(item.viewCount, 100), published: clip(item.publishedText, 100),
-      live: item.isLive === true, short: item.isShort === true,
+      live: state.live, short: item.isShort === true,
     }
-    card.ref = issue(videos, { id, card, available: true, comments: false, revision: 0 }, 256)
+    card.ref = issue(videos, { id, card, state }, 256)
     return card
   }
   const list = (items: SourceVideo[], more?: Load, channel?: BrowseChannel): BrowseResult => {
-    const available = items.filter(item => /^[\w-]{11}$/.test(item.id) && !item.isMembersOnly)
+    const available = items.filter(publicVideo)
     const rest = available.slice(PAGE_SIZE)
     const load = rest.length ? async () => () => list(rest, more, channel) : more
     return {
@@ -123,20 +133,35 @@ export const createCatalogue = (
     const next = page.cursor
     return () => list(searchVideos(page, hideShorts, settings), next ? () => search(query, sort, next) : undefined)
   }
-  const channel = async (id: string, cursor?: string): Promise<Answer> => {
-    const page = await source.channel(id, 'VIDEOS', undefined, undefined, cursor)
-    return () => {
-      const profile = page.channel.id === id && channelOf(page.channel)
-      if (!profile) return error('unavailable')
-      const next = page.videos.cursor
-      return list(exploreVideos(page, hideShorts, settings), next ? () => channel(id, next) : undefined, profile)
+  const feed = (load: (cursor?: string) => Promise<SourceChannelPage | SourceHashtagPage>, channelId?: string) => {
+    let shown = 0
+    let empty = 0
+    const fetchPage = async (cursor?: string): Promise<Answer> => {
+      const page = await load(cursor)
+      return () => {
+        const profile = channelId && 'channel' in page && page.channel.id === channelId ? channelOf(page.channel) : undefined
+        if (channelId && !profile) return error('unavailable')
+        const next = 'tag' in page ? page.cursor : page.videos.cursor
+        let items = 'tag' in page ? hashtagVideos(page, hideShorts, settings) : exploreVideos(page, hideShorts, settings)
+        // Channel Home appends shelves to its previous answer. Other feeds return just the new page.
+        if ('home' in page && page.home) {
+          const previous = shown
+          shown = items.length
+          items = items.slice(previous)
+        }
+        empty = items.some(publicVideo) ? 0 : empty + 1
+        const more = next && next !== cursor && empty < EMPTY_PAGES_LIMIT ? () => fetchPage(next) : undefined
+        return list(items, more, profile)
+      }
     }
+    return fetchPage()
   }
   const discussion = (video: Video, sort: 'TOP' | 'NEWEST') => {
-    const { revision } = video
+    const { state, card } = video
+    const { revision } = state
     const issueLink = links ? (url: string) =>
       issue(timestamps, { video: video.card.ref, revision, url }, PAGE_SIZE * COMMENT_RUNS) : undefined
-    const valid = () => video.revision === revision && video.comments && videos.get(video.card.ref) === video
+    const valid = () => state.revision === revision && state.discussion === card.ref && videos.get(card.ref) === video
     const slice = (items: SourceComment[], next?: string): BrowseResult => {
       if (!valid()) return error('stale')
       const rest = items.slice(PAGE_SIZE)
@@ -152,7 +177,7 @@ export const createCatalogue = (
       return () => {
         if (!valid()) return error('stale')
         if (page.disabled) {
-          video.comments = false
+          state.discussion = undefined
           return { kind: 'comments', items: [], disabled: true }
         }
         return slice(page.items.filter(item => !matchesBlockedChannels({ channel: item.author }, settings.blockedChannels)), page.cursor)
@@ -166,11 +191,10 @@ export const createCatalogue = (
       case 'explore.v1': {
         if (!record(request, ['kind', 'topic']) || !TOPICS.includes(request.topic)) break
         if (request.topic === 'Technology') {
-          const page = await source.hashtag('technology')
-          return () => list(hashtagVideos(page, hideShorts, settings))
+          return feed(cursor => cursor ? source.hashtag('technology', 'ALL', cursor) : source.hashtag('technology'))
         }
-        const page = await source.channel(EXPLORE_CHANNELS[request.topic])
-        return () => list(exploreVideos(page, hideShorts, settings))
+        const id = EXPLORE_CHANNELS[request.topic]
+        return feed(cursor => cursor ? source.channel(id, undefined, undefined, undefined, cursor) : source.channel(id))
       }
       case 'search.v1': {
         if (!record(request, ['kind', 'query']) && !record(request, ['kind', 'query', 'sort'])) break
@@ -181,25 +205,27 @@ export const createCatalogue = (
       case 'channel.v1': {
         if (!record(request, ['kind', 'channel'])) break
         const id = channels.get(request.channel)
-        return id ? channel(id) : error('stale')
+        return id ? feed(cursor => source.channel(id, 'VIDEOS', undefined, undefined, cursor), id) : error('stale')
       }
       case 'video.v1': {
         if (!record(request, ['kind', 'video'])) break
         const video = videos.get(request.video)
         if (!video) return error('stale')
-        const revision = ++video.revision
-        video.available = false
-        video.comments = false
+        const { state } = video
+        const revision = ++state.revision
+        state.available = false
+        state.discussion = undefined
         const details = await source.watch(video.id)
         return () => {
-          if (video.revision !== revision || videos.get(request.video) !== video) return error('stale')
+          if (state.revision !== revision || videos.get(request.video) !== video) return error('stale')
           if (!details || details.id !== video.id || details.isStored || details.isMembersOnly || details.unavailableText
             || !matchesGlobalFeedRules(details, settings, hideShorts, { ignoreWatched: true })) return error('unavailable')
-          if (details.isLive) video.card = { ...video.card, live: true }
-          video.available = true
-          video.comments = comments && !details.commentsOff && !details.commentsHidden
+          state.live ||= details.isLive === true
+          state.available = true
+          const allowed = comments && !details.commentsOff && !details.commentsHidden
+          if (allowed) state.discussion = request.video
           return {
-            kind: 'video', video: video.card, description: clip(details.description, 5_000), comments: video.comments,
+            kind: 'video', video: currentCard(video), description: clip(details.description, 5_000), comments: allowed,
           }
         }
       }
@@ -208,7 +234,7 @@ export const createCatalogue = (
         if (request.sort !== undefined && request.sort !== 'TOP' && request.sort !== 'NEWEST') break
         const video = videos.get(request.video)
         if (!video) return error('stale')
-        return video.comments ? discussion(video, request.sort ?? 'TOP') : error('denied')
+        return video.state.discussion === request.video ? discussion(video, request.sort ?? 'TOP') : error('denied')
       }
       case 'more.v1': {
         if (!record(request, ['kind', 'page'])) break
@@ -227,9 +253,9 @@ export const createCatalogue = (
       if (channel) return channelUrl(channel)
       const stamp = timestamps.get(ref)
       const video = videos.get(stamp?.video ?? ref)
-      if (!video?.available) return
+      if (!video?.state.available) return
       if (!stamp) return video.card.url
-      if (video.comments && video.revision === stamp.revision) return stamp.url
+      if (video.state.discussion === stamp.video && video.state.revision === stamp.revision) return stamp.url
     } : undefined,
     async read(request, current) {
       if (signal.aborted) return error('stale')
@@ -253,8 +279,10 @@ export const createCatalogue = (
       if (signal.aborted || (!record(request, ['video']) && !record(request, ['video', 'seconds']))) return 'denied'
       const target = videos.get(request.video)
       const seconds = request.seconds
-      if (!target?.available || (seconds !== undefined && !inside(target, seconds))) return 'denied'
-      const { id, card, comments } = target
+      if (!target?.state.available || (seconds !== undefined && !inside(target, seconds))) return 'denied'
+      const { id } = target
+      const card = currentCard(target)
+      const comments = target.state.discussion === request.video
       return confirm({ id, card, comments, path: pathFor(id, seconds), seconds }) ? 'requested' : 'denied'
     },
   }

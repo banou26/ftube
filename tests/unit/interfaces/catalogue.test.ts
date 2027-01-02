@@ -1,8 +1,9 @@
-import type { Source, SourceSearchPage, SourceVideo, SourceWatchMeta } from '../../../src/sources/types'
+import type { Source, SourceChannelPage, SourceSearchPage, SourceVideo, SourceWatchMeta } from '../../../src/sources/types'
 import type { BrowseRead, BrowseResult, OpenVideo } from '../../../src/interfaces/protocol'
 
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { EMPTY_PAGES_LIMIT } from '../../../src/feeds/filter'
 import { defaultFeedViewSettings } from '../../../src/feeds/settings'
 import { createCatalogue } from '../../../src/interfaces/catalogue'
 import { createInterfaceHost } from '../../../src/interfaces/host'
@@ -140,15 +141,79 @@ describe('public browsing from one interface', () => {
     expect(source.search).toHaveBeenLastCalledWith('studio', { sortBy: 'POPULARITY' }, 'private-next')
   })
 
+  it('continues a filtered Technology feed with a single-use reference and stops a repeated cursor', async () => {
+    const { source, read } = setup()
+    const hashtag = { tag: 'technology', title: 'Technology', tab: 'ALL' as const, availableTabs: [], cursor: 'private' }
+    source.hashtag.mockResolvedValueOnce({ ...hashtag, items: [{ ...video, isShort: true }] })
+    source.hashtag.mockResolvedValueOnce({ ...hashtag, items: [video] })
+    const first = await read({ kind: 'explore.v1', topic: 'Technology' })
+    if (first.kind !== 'videos' || !first.next) throw Error('Missing hashtag continuation')
+    expect(first.items).toEqual([])
+    expect(first.next).not.toBe('private')
+    const more = { kind: 'more.v1', page: first.next } as const
+    const result = await read(more)
+    if (result.kind !== 'videos') throw Error('No hashtag results')
+    expect(result.items.map(item => item.title)).toEqual(['First'])
+    expect(result.next).toBeUndefined()
+    expect(await read(more)).toMatchObject({ reason: 'stale' })
+    expect(source.hashtag).toHaveBeenLastCalledWith('technology', 'ALL', 'private')
+  })
+
+  it('drains local slices before continuing cumulative Explore shelves and only returns new videos', async () => {
+    const { source, read } = setup()
+    const items = Array.from({ length: 32 }, (_, i) => ({ ...video, id: String(i).padStart(11, '0'), title: String(i) }))
+    const home = (count: number, cursor?: string): SourceChannelPage => ({
+      channel, tab: 'HOME', availableTabs: ['HOME'], sortMenu: false, sortOptions: [], filterOptions: [],
+      videos: { items: [], playlists: [], cursor },
+      home: { shelves: [{
+        title: 'New', videos: items.slice(0, count), shorts: [], channels: [], games: [], playlists: [], posts: [],
+      }] },
+    })
+    source.channel.mockResolvedValueOnce(home(31, 'private')).mockResolvedValueOnce(home(32))
+    const first = await read({ kind: 'explore.v1', topic: 'Music' })
+    if (first.kind !== 'videos' || !first.next) throw Error('Missing local slice')
+    expect(first.items).toHaveLength(30)
+    const second = await read({ kind: 'more.v1', page: first.next })
+    if (second.kind !== 'videos' || !second.next) throw Error('Missing channel continuation')
+    expect(second.items.map(item => item.title)).toEqual(['30'])
+    expect(source.channel).toHaveBeenCalledOnce()
+    const final = await read({ kind: 'more.v1', page: second.next })
+    if (final.kind !== 'videos') throw Error('No channel results')
+    expect(final.items.map(item => item.title)).toEqual(['31'])
+    expect(final.next).toBeUndefined()
+    expect(source.channel).toHaveBeenLastCalledWith('UC-9-kyTW8ZkZNDHQJ6FgpwQ', undefined, undefined, undefined, 'private')
+  })
+
+  it('stops offering empty topic pages even when the source keeps issuing new cursors', async () => {
+    const { source, read } = setup()
+    let cursor = 0
+    source.channel.mockImplementation(async () => ({
+      channel, tab: 'VIDEOS', availableTabs: ['VIDEOS'], sortMenu: false, sortOptions: [], filterOptions: [],
+      videos: { items: [{ ...video, isMembersOnly: true }], playlists: [], cursor: String(++cursor) },
+    }))
+    let page = await read({ kind: 'explore.v1', topic: 'Gaming' })
+    for (let n = 1; n < EMPTY_PAGES_LIMIT; n++) {
+      if (page.kind !== 'videos' || !page.next) throw Error('Missing next page')
+      page = await read({ kind: 'more.v1', page: page.next })
+    }
+    if (page.kind !== 'videos') throw Error('No topic results')
+    expect(page.items).toEqual([])
+    expect(page.next).toBeUndefined()
+    expect(cursor).toBe(EMPTY_PAGES_LIMIT)
+  })
+
   it('updates an upcoming card before playback if its details now say it is live', async () => {
     const { source, select, read, open, confirm } = setup()
     const card = await select()
+    const sibling = await select()
     expect(card.live).toBe(false)
     source.watch.mockResolvedValueOnce({ ...metadata, isLive: true })
     const details = await read({ kind: 'video.v1', video: card.ref })
     expect(details).toMatchObject({ kind: 'video', video: { ref: card.ref, live: true } })
     expect(open({ video: card.ref })).toBe('requested')
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ card: { ...card, live: true } }))
+    expect(open({ video: sibling.ref })).toBe('requested')
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ card: { ...sibling, live: true } }))
   })
 
   it('requires an additional comments grant and a public discussion for the issued video', async () => {
@@ -331,6 +396,59 @@ describe('public browsing from one interface', () => {
     expect(open({ video })).toBe('requested')
     expect(await read({ kind: 'more.v1', page: first.next! })).toMatchObject({ reason: 'stale' })
     expect(source.comments).toHaveBeenCalledTimes(2)
+  })
+
+  it('retires earlier comments, links and availability across distinct cards for one video', async () => {
+    const { source, select, read, open, link } = setup({ comments: true, links: true })
+    const first = await select()
+    const second = await select()
+    expect(first.ref).not.toBe(second.ref)
+    expect(first.channel!.ref).not.toBe(second.channel!.ref)
+    const details = (video: string) => read({ kind: 'video.v1', video })
+    const discussion = (video: string) => read({ kind: 'comments.v1', video })
+    await details(first.ref)
+    expect(await discussion(second.ref)).toMatchObject({ reason: 'denied' })
+    source.comments.mockResolvedValueOnce({
+      items: [{ id: 'message', text: '1:04', runs: [{ text: '1:04', videoId: video.id, startSeconds: 64 }] }],
+      cursor: 'private',
+    })
+    const page = await discussion(first.ref)
+    if (page.kind !== 'comments' || !page.next) throw Error('Missing comment continuation')
+    const stamp = page.items[0]!.runs[0]!.ref!
+    expect(link?.(stamp)).toBe(first.url + '&t=64')
+    source.watch.mockResolvedValueOnce({ ...metadata, commentsOff: true })
+    expect(await details(second.ref)).toMatchObject({ comments: false })
+    expect(await discussion(first.ref)).toMatchObject({ reason: 'denied' })
+    expect(await read({ kind: 'more.v1', page: page.next })).toMatchObject({ reason: 'stale' })
+    expect(link?.(stamp)).toBeUndefined()
+    expect(open({ video: first.ref })).toBe('requested')
+    source.watch.mockResolvedValueOnce(undefined)
+    expect(await details(second.ref)).toMatchObject({ reason: 'unavailable' })
+    const third = await select()
+    for (const card of [first, second, third]) {
+      expect(open({ video: card.ref })).toBe('denied')
+      expect(link?.(card.ref)).toBeUndefined()
+    }
+    expect(await details(third.ref)).toMatchObject({ comments: true, video: { ref: third.ref } })
+    expect(open({ video: first.ref })).toBe('requested')
+    expect(link?.(stamp)).toBeUndefined()
+    expect(source.comments).toHaveBeenCalledOnce()
+  })
+
+  it('rejects a delayed detail answer after a sibling card loses access', async () => {
+    const { source, read, select, open } = setup({ comments: true })
+    const first = await select()
+    const delayed = Promise.withResolvers<SourceWatchMeta>()
+    source.watch.mockReturnValueOnce(delayed.promise)
+    const pending = read({ kind: 'video.v1', video: first.ref })
+    const second = await select()
+    expect(open({ video: second.ref })).toBe('denied')
+    source.watch.mockResolvedValueOnce({ ...metadata, isMembersOnly: true })
+    expect(await read({ kind: 'video.v1', video: second.ref })).toMatchObject({ reason: 'unavailable' })
+    delayed.resolve(metadata)
+    expect(await pending).toMatchObject({ reason: 'stale' })
+    expect(open({ video: first.ref })).toBe('denied')
+    expect(await read({ kind: 'comments.v1', video: first.ref })).toMatchObject({ reason: 'denied' })
   })
 
   it('cannot restore comment access with a video answer that missed the deadline', async () => {
