@@ -13,7 +13,7 @@ test('the package host is included only in opt-in builds, and the test guest sta
     expect(includes('ftube-embed@1'), output).toBe(true)
     expect(includes('ftube-ui-fixture'), output).toBe(false)
     for (const marker of ['ftube-ui@1', 'Allow for this video', 'Preview interface', 'Allow public browsing?', 'explore.v1',
-      'Add pages to browser history', 'ftubeInterfacePage', 'Open this link?']) {
+      'Add pages to browser history', 'ftubeInterfacePage', 'Open this link?', 'Read my Home recommendations', 'home.v1']) {
       expect(includes(marker), output + ' ' + marker).toBe(process.env.VITE_FTUBE_UI === '1')
     }
   }

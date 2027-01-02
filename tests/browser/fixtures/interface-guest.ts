@@ -92,7 +92,7 @@ let directory: ReturnType<typeof createDirectory> | undefined
 onConnect<InterfaceHost, InterfaceSurface>(info => {
   if (info.protocol !== 'ftube-ui@1') throw new Error('Unknown protocol')
   return {
-    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback', 'browse', 'comments', 'watch', 'navigation', 'links'] }),
+    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home'] }),
     async display(next) {
       view = next
       seekError.hidden = true

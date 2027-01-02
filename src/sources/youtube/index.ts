@@ -1205,6 +1205,7 @@ export const createYoutubeSource = (
   const searchContinuations = createContinuations<SourceSearchPage>()
   const hashtagContinuations = createContinuations<SourceHashtagPage>()
   const homeContinuations = createContinuations<SourceHomePage>()
+  const interfaceContinuations = createContinuations<SourceHomePage>()
   // Home filter tokens rotate per getHomeFeed() response, so remember each chip's owning feed instead of re-fetching Home to match the id.
   const homeFilters = new Map<string, { feed: HomeFeedResponse, filter: FilterChip, chips: SourceFeedChip[] }>()
   let homeFiltersSignedIn = signedIn?.()
@@ -1417,10 +1418,10 @@ export const createYoutubeSource = (
     homeSeen.write([...homeSeen.read().filter(id => !ids.has(id)), ...ids])
   }
 
-  const homePage = (kind: string, feed: Feed): SourceHomePage => {
+  const homePage = (kind: string, feed: Feed, pages = homeContinuations): SourceHomePage => {
     const result = extractHomePage(feed)
     if (feed.has_continuation) {
-      result.cursor = homeContinuations.register(kind, async () => homePage(kind, await feed.getContinuation()))
+      result.cursor = pages.register(kind, async () => homePage(kind, await feed.getContinuation(), pages))
     }
     return result
   }
@@ -2456,7 +2457,17 @@ export const createYoutubeSource = (
 
   return {
     id: 'youtube',
-    home: async (chip, cursor) => {
+    home: async (chip, cursor, purpose) => {
+      // A package can ask without displaying the answer. Neither this read nor its
+      // continuations should rotate built-in Home, replace its chips or expire its cursors.
+      if (purpose === 'interface') {
+        if (chip !== undefined || !signedIn?.()) throw new Error('Home unavailable')
+        const page = cursor
+          ? await interfaceContinuations.resolve('interface-home', cursor)
+          : homePage('interface-home', await (await client).getHomeFeed(), interfaceContinuations)
+        if (!signedIn()) throw new Error('Home unavailable')
+        return { ...page, chips: [] }
+      }
       const kind = chip ? `home:${chip}` : 'home'
       if (cursor) {
         const next = await homeContinuations.resolve(kind, cursor)

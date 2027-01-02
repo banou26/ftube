@@ -30,6 +30,7 @@ const isTransientLoadError = (message: string) =>
 
 type PendingCall = {
   method: FrameMethod
+  optional: boolean
   segment?: SegmentRequest
   startedAt: number
   timeout?: ReturnType<typeof setTimeout>
@@ -69,7 +70,7 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
     const armedAt = Date.now()
     const timer = setTimeout(async () => {
       if (!pending.has(id)) return
-      if (NON_FATAL_TIMEOUT_METHODS.has(request.method)) {
+      if (request.optional) {
         pending.delete(id)
         document.documentElement.dataset.frameResponse = 'error'
         request.reject(new Error(`${request.method} timed out after ${timeoutMs / 1_000}s of inactivity`))
@@ -121,7 +122,9 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
     document.documentElement.dataset.frameRequestId = String(id)
     document.documentElement.dataset.frameRequestStartedAt = String(Math.round(startedAt))
     const segment = method === 'requestSegment' ? args[0] as SegmentRequest : undefined
-    const request: PendingCall = { method, segment, startedAt, reject }
+    // An interface can have fallen back to Explore or returned to the player long before this timeout.
+    const optional = NON_FATAL_TIMEOUT_METHODS.has(method) || (method === 'home' && args[2] === 'interface')
+    const request: PendingCall = { method, optional, segment, startedAt, reject }
     pending.set(id, request)
     armTimeout(id, request)
     const onProgress = (phase: string) => {
@@ -282,6 +285,9 @@ export const startEngine = (options?: { deferAgent?: boolean, warmAgent?: boolea
 
 /** The anonymous transport is installed before this becomes true and is invalidated with the engine. */
 export const hasActiveEngine = () => engineConnection !== undefined
+
+/** A grant must keep using the same engine, without replaying a request on a replacement. */
+export const activeHomeReader = (): Pick<FrameApi, 'home' | 'videoTitles'> | undefined => engineConnection?.api
 
 /** Why YouTube does not play a video, or undefined when it does, asked the way the video itself comes. */
 export const askRefusal = async (videoId: string) => (await startEngine()).askRefusal(videoId)

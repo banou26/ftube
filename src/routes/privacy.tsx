@@ -412,6 +412,9 @@ export const PrivacyPage = () => {
             return to FTube. Separately, you can let an interface search YouTube as a signed-out visitor and
             read public video and channel details. YouTube receives those searches. You can include public
             comments. FTube applies your visibility filters without using your watch history for those lists.
+            If you also allow Home recommendations, the package can see which videos YouTube recommends
+            to you and in what order. This can reflect your viewing history. Searches, channel pages
+            and discussions still use the signed-out connection.
             If you allow the interface to add pages to browser history, the addresses can include your searches,
             topics and channels. The browser can keep those addresses after you leave. Reloading or returning
             to FTube can open the same address with your usual account. An interface can ask you to open

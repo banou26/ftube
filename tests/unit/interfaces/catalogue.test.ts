@@ -1,5 +1,6 @@
 import type { Source, SourceChannelPage, SourceSearchPage, SourceVideo, SourceWatchMeta } from '../../../src/sources/types'
 import type { BrowseRead, BrowseResult, OpenVideo } from '../../../src/interfaces/protocol'
+import type { HomeReader } from '../../../src/interfaces/home'
 
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
@@ -23,8 +24,8 @@ const searchResults = (items: SourceVideo[] = [video]): SourceSearchPage => ({
 })
 const search = { kind: 'search.v1', query: '  studio ', sort: 'POPULARITY' } as const
 
-const setup = ({ comments = false, evict, links = false, hideShorts = true }: {
-  comments?: boolean, evict?: (key: string) => void, links?: boolean, hideShorts?: boolean
+const setup = ({ comments = false, evict, links = false, hideShorts = true, home }: {
+  comments?: boolean, evict?: (key: string) => void, links?: boolean, hideShorts?: boolean, home?: HomeReader
 } = {}) => {
   const source = {
     search: vi.fn<Source['search']>().mockResolvedValue(searchResults()),
@@ -41,7 +42,7 @@ const setup = ({ comments = false, evict, links = false, hideShorts = true }: {
   const confirm = vi.fn(() => true)
   const settings = defaultFeedViewSettings()
   const controller = new AbortController()
-  const api = createCatalogue({ source, settings, confirm, hideShorts, comments, evict, links }, controller.signal)
+  const api = createCatalogue({ source, settings, confirm, hideShorts, comments, evict, links, home }, controller.signal)
   const select = async () => {
     const page = await api.read(search)
     if (page.kind !== 'videos') throw Error('No videos')
@@ -53,6 +54,35 @@ const setup = ({ comments = false, evict, links = false, hideShorts = true }: {
 afterEach(() => { vi.useRealTimers() })
 
 describe('public browsing from one interface', () => {
+  it('requires a separate Home grant and projects only the usual card fields even for personal results', async () => {
+    const request = { kind: 'home.v1' } as const
+    expect(await setup().read(request)).toEqual({ kind: 'error', reason: 'denied' })
+    const load = vi.fn<HomeReader['read']>()
+      .mockResolvedValueOnce({ items: [video, { ...video, id: 'privateclip', isMembersOnly: true }], cursor: 'private cursor' })
+      .mockResolvedValueOnce({ items: [video, { ...video, id: 'secondvideo' }] })
+    const { read, source } = setup({ home: { read: load, current: () => true } })
+    expect(await read({ ...request, channel: channel.id } as BrowseRead)).toMatchObject({ reason: 'invalid' })
+    expect(load).not.toHaveBeenCalled()
+    const first = await read(request)
+    if (first.kind !== 'videos') throw Error('No Home')
+    expect(first.items).toEqual([{
+      ref: expect.any(String), title: 'First', url: 'https://ftube.fkn.app/watch?v=xVa3FD9c938',
+      thumbnail: 'https://i.ytimg.com/vi/xVa3FD9c938/hqdefault.jpg', duration: 180, short: false, live: false,
+      channel: { ref: expect.any(String), name: 'Studio', url: 'https://ftube.fkn.app/channel/' + channel.id },
+    }])
+    expect(JSON.stringify(first)).not.toMatch(/private|isSubscribed|progressPercent|notificationLevel/)
+    expect(first.next).toBeTruthy()
+    const more = { kind: 'more.v1', page: first.next! } as const
+    const next = await read(more)
+    if (next.kind !== 'videos') throw Error('No next page')
+    expect(next.items.map(item => item.url)).toEqual(['https://ftube.fkn.app/watch?v=secondvideo'])
+    expect(await read(more)).toMatchObject({ reason: 'stale' })
+    expect(load).toHaveBeenLastCalledWith('private cursor')
+    await read({ kind: 'video.v1', video: first.items[0]!.ref })
+    expect(source.watch).toHaveBeenCalledWith(video.id)
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
   it('does not restore a saved list after its first video or channel reference expires', async () => {
     const history = createDirectoryHistory(() => true, () => 0)
     const { read, source } = setup({ evict: history.evict })
@@ -182,6 +212,28 @@ describe('public browsing from one interface', () => {
     expect(final.items.map(item => item.title)).toEqual(['31'])
     expect(final.next).toBeUndefined()
     expect(source.channel).toHaveBeenLastCalledWith('UC-9-kyTW8ZkZNDHQJ6FgpwQ', undefined, undefined, undefined, 'private')
+  })
+
+  it.each(['Technology', 'Music'] as const)('stops paging %s when only the cursor changes', async topic => {
+    const { source, read } = setup()
+    let cursor = 0
+    source.hashtag.mockImplementation(async () => ({
+      tag: 'technology', title: 'Technology', tab: 'ALL', availableTabs: [], cursor: String(++cursor), items: [video],
+    }))
+    source.channel.mockImplementation(async () => ({
+      channel, tab: 'VIDEOS', availableTabs: ['VIDEOS'], sortMenu: false, sortOptions: [], filterOptions: [],
+      videos: { items: [video], playlists: [], cursor: String(++cursor) },
+    }))
+    let page = await read({ kind: 'explore.v1', topic })
+    expect(page).toMatchObject({ kind: 'videos', items: [{ title: video.title }] })
+    for (let n = 0; n < EMPTY_PAGES_LIMIT; n++) {
+      if (page.kind !== 'videos' || !page.next) throw Error('Missing next page')
+      page = await read({ kind: 'more.v1', page: page.next })
+      expect(page).toMatchObject({ kind: 'videos', items: [] })
+    }
+    if (page.kind !== 'videos') throw Error('No results')
+    expect(page.next).toBeUndefined()
+    expect(cursor).toBe(EMPTY_PAGES_LIMIT + 1)
   })
 
   it('stops offering empty topic pages even when the source keeps issuing new cursors', async () => {

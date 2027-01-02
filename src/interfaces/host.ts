@@ -11,7 +11,7 @@ export const record = (value: unknown, keys: string[]): value is Record<string, 
   value !== null && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
 
-const access = ['playback', 'browse', 'comments', 'watch', 'navigation', 'links']
+const access = ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home']
 
 export const compatible = (value: unknown): value is InterfaceDescription =>
   record(value, ['protocol', 'access']) && value.protocol === UI_PROTOCOL
@@ -159,7 +159,8 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
       } as const
       if (mode === 'browse') {
         const history = services.navigation?.()
-        return { ...base, mode, player: null, comments, navigation: history && { entry: history.page?.key } }
+        const home = services.browse?.()?.home
+        return { ...base, mode, player: null, comments, home, navigation: history && { entry: history.page?.key } }
       }
       if (mode === 'player') return { ...base, mode, player: snapshot(), watch }
       return { ...base, mode, player: { ref: 'sample', seconds: 64, duration: 360, paused: true, muted: true, rate: 1 } }

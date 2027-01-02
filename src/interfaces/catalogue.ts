@@ -2,6 +2,7 @@ import type { FeedViewSettings } from '../feeds/settings'
 import type { SourceChannel, SourceChannelPage, SourceComment, SourceHashtagPage, SourceVideo } from '../sources/types'
 import type { BrowseChannel, BrowseComment, BrowseRead, BrowseResult, BrowseVideo, InterfaceHost } from './protocol'
 import type { createPublicSource } from './public-source'
+import type { HomePage, HomeReader } from './home'
 
 import { EMPTY_PAGES_LIMIT, matchesBlockedChannels, matchesGlobalFeedRules } from '../feeds/filter'
 import { FTUBE_ORIGIN } from '../origins'
@@ -15,6 +16,7 @@ export type WatchChoice = { id: string, card: BrowseVideo, path: string, seconds
 
 type Options = {
   source: ReturnType<typeof createPublicSource>
+  home?: HomeReader
   settings: FeedViewSettings
   hideShorts: boolean
   comments: boolean
@@ -24,6 +26,7 @@ type Options = {
 }
 
 export type Catalogue = {
+  home?: true
   read: (request: BrowseRead, current?: () => boolean) => Promise<BrowseResult>
   open: InterfaceHost['open']
   link?: (ref: string) => string | undefined
@@ -67,9 +70,9 @@ const commentOf = (comment: SourceComment, video: Video, issueLink?: (url: strin
   return { author: clip(comment.author?.name, 160), published: clip(comment.publishedText, 100), runs }
 }
 
-/** A single signed-out grant. Its references, continuations and request budget die with the mount. */
+/** A public directory with an optional, separately granted Home reader. All references expire with the mount. */
 export const createCatalogue = (
-  { source, settings, hideShorts, comments, links, confirm, evict }: Options,
+  { source, home, settings, hideShorts, comments, links, confirm, evict }: Options,
   signal: AbortSignal,
 ): Catalogue => {
   const videos = new Map<string, Video>()
@@ -133,23 +136,29 @@ export const createCatalogue = (
     const next = page.cursor
     return () => list(searchVideos(page, hideShorts, settings), next ? () => search(query, sort, next) : undefined)
   }
-  const feed = (load: (cursor?: string) => Promise<SourceChannelPage | SourceHashtagPage>, channelId?: string) => {
+  const feed = (load: (cursor?: string) => Promise<SourceChannelPage | SourceHashtagPage | HomePage>, channelId?: string) => {
     let shown = 0
     let empty = 0
+    const seen = new Set<string>()
     const fetchPage = async (cursor?: string): Promise<Answer> => {
       const page = await load(cursor)
       return () => {
         const profile = channelId && 'channel' in page && page.channel.id === channelId ? channelOf(page.channel) : undefined
         if (channelId && !profile) return error('unavailable')
-        const next = 'tag' in page ? page.cursor : page.videos.cursor
-        let items = 'tag' in page ? hashtagVideos(page, hideShorts, settings) : exploreVideos(page, hideShorts, settings)
+        const next = 'channel' in page ? page.videos.cursor : page.cursor
+        const rows = 'tag' in page ? hashtagVideos(page, hideShorts, settings)
+          : 'channel' in page ? exploreVideos(page, hideShorts, settings)
+          : page.items
         // Channel Home appends shelves to its previous answer. Other feeds return just the new page.
-        if ('home' in page && page.home) {
-          const previous = shown
-          shown = items.length
-          items = items.slice(previous)
-        }
-        empty = items.some(publicVideo) ? 0 : empty + 1
+        const cumulative = 'home' in page && page.home
+        const items = (cumulative ? rows.slice(shown) : rows).filter(video => {
+          if (!publicVideo(video) || seen.has(video.id)) return false
+          if (seen.size >= 256) seen.delete(seen.values().next().value!)
+          seen.add(video.id)
+          return true
+        })
+        if (cumulative) shown = rows.length
+        empty = items.length ? 0 : empty + 1
         const more = next && next !== cursor && empty < EMPTY_PAGES_LIMIT ? () => fetchPage(next) : undefined
         return list(items, more, profile)
       }
@@ -188,6 +197,9 @@ export const createCatalogue = (
   const read = async (request: BrowseRead): Promise<Answer> => {
     if (!request) return error('invalid')
     switch (request.kind) {
+      case 'home.v1':
+        if (!record(request, ['kind'])) break
+        return home ? feed(home.read) : error('denied')
       case 'explore.v1': {
         if (!record(request, ['kind', 'topic']) || !TOPICS.includes(request.topic)) break
         if (request.topic === 'Technology') {
@@ -247,6 +259,7 @@ export const createCatalogue = (
     return error('invalid')
   }
   return {
+    home: home ? true : undefined,
     link: links ? ref => {
       if (signal.aborted) return
       const channel = channels.get(ref)

@@ -17,12 +17,13 @@ const remember = (entry: Entry, answer: BrowseResult) => {
   }
 }
 
-/** Only successful public reads can supply destinations. Details keep their list's
+/** Only successful reads can supply destinations. Details keep their list's
  * address because opening a Watch URL on reload would start playback. */
 const destination = (request: BrowseRead, answer: BrowseResult, previous?: Entry) => {
   if (answer.kind === 'video' && request.kind === 'video.v1') return previous?.path ?? '/feed/explore'
   if (answer.kind !== 'videos') return
   switch (request.kind) {
+    case 'home.v1': return '/'
     case 'search.v1':
       // Never merge the viewer's saved search filters into a signed-out result.
       return searchQueryHref(request.query.trim(), request.sort === 'POPULARITY' ? { sort: 'POPULARITY' } : {})

@@ -102,6 +102,9 @@ export const noteEngine = (signedIn: boolean) => { if (noted === undefined) note
 /** Whether this page plays as a YouTube account. Until the engine has started, the stored flag counts. */
 export const usesAccount = () => noted ?? readSignedIn()
 
+/** A stored preference alone cannot authorize a personal feed. */
+export const hasConfirmedAccount = () => !nobody && noted === true
+
 /**
  * Whether the playlists are FTube's own: nobody is signed in to YouTube. Not while a sign-in is stored whose session did
  * not come yet: it often comes a few seconds late, and what was saved until then would be out of sight.

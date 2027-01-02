@@ -207,6 +207,39 @@ describe('createSessionHomeSeenStore', () => {
 })
 
 describe('createYoutubeSource homeSeen integration', () => {
+  it('lets a granted interface read recommendations without rotating built-in Home or sharing cursors', async () => {
+    const storage = memoryStorage()
+    const homeSeen = createSessionHomeSeenStore(() => 'in::', storage)
+    let signedIn = true
+    const feed = (id: string) => ({
+      videos: [{ type: 'Video', video_id: id, title: { toString: () => 'Video ' + id },
+        author: { id: 'UC1', name: 'Maker' }, thumbnails: [] }],
+      has_continuation: id === 'first',
+      getContinuation: async (): Promise<unknown> => feed('second'),
+    })
+    const getHomeFeed = vi.fn(async () => feed('first'))
+    const source = createYoutubeSource({
+      fetch: globalThis.fetch, homeSeen, signedIn: () => signedIn,
+      createClient: async () => ({ session: { logged_in: true }, getHomeFeed }) as never,
+    })
+    const first = await source.home(undefined, undefined, 'interface')
+    expect(first.items.map(v => v.id)).toEqual(['first'])
+    expect(first.cursor).toBeTruthy()
+    expect(homeSeen.read()).toEqual([])
+    await expect(source.home(undefined, first.cursor)).rejects.toThrow()
+    const more = await source.home(undefined, first.cursor, 'interface')
+    expect(more.items.map(v => v.id)).toEqual(['second'])
+    expect(homeSeen.read()).toEqual([])
+    const normal = await source.home()
+    expect(normal.items.map(v => v.id)).toEqual(['first'])
+    expect(homeSeen.read()).toEqual(['first'])
+    await expect(source.home(undefined, normal.cursor, 'interface')).rejects.toThrow()
+    signedIn = false
+    await expect(source.home(undefined, undefined, 'interface')).rejects.toThrow()
+    await expect(source.home(undefined, first.cursor, 'interface')).rejects.toThrow()
+    expect(getHomeFeed).toHaveBeenCalledTimes(2)
+  })
+
   it('serves unseen continuation videos on repeated unfiltered home() calls and continues past them', async () => {
     const storage = memoryStorage()
     const homeSeen = createSessionHomeSeenStore(() => 'out::', storage)

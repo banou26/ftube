@@ -29,12 +29,30 @@ const enter = async (page: Page, live = false) => {
   await installGeneratedStream(page, live ? { windowSeconds: 3_600 } : { duration: 180 })
   await installEngineHook(page, () => ({
     call({ method, args, next }) {
+      const root = document.documentElement.dataset
+      if (method === 'session' && root.homeMode) return { signedIn: true, accounts: [] }
+      if (method === 'home') {
+        if (args[2] !== 'interface') return { items: [], shorts: [], chips: [] }
+        root.homeReads = String(Number(root.homeReads ?? 0) + 1)
+        if (root.homeMode === 'empty') return { items: [], shorts: [], chips: [] }
+        if (root.homeMode === 'failed') throw new Error('Personal feed unavailable')
+        const video = { id: 'xVa3FD9c938', title: 'Picked for you', durationSeconds: 180, badges: [] }
+        const page = args[1] === 'private-cursor'
+          ? { items: [video, { ...video, id: 'nextvideo01', title: 'Next pick' }], chips: [], shorts: [] }
+          : {
+              items: [video, { ...video, id: 'privateclip', title: 'Members video', isMembersOnly: true }],
+              shorts: [{ ...video, id: 'hiddenclip1', title: 'Hidden clip' }], cursor: 'private-cursor', chips: [],
+            }
+        if (root.homeMode === 'pending') {
+          return new Promise(resolve => window.addEventListener('finish-home', () => resolve(page), { once: true }))
+        }
+        return page
+      }
       if (method === 'search') {
         document.documentElement.dataset.nativeQuery = String(args[0])
         return { results: [], refinements: [] }
       }
       if (method === 'openPlayback' && (args[0] === 'xVa3FD9c938' || document.querySelector('dialog[open]'))) {
-        const root = document.documentElement.dataset
         root.opens = String(Number(root.opens ?? 0) + 1)
         if (root.holdOpen) {
           return new Promise<void>(resolve => window.addEventListener('release-open', () => resolve(), { once: true }))
@@ -412,8 +430,8 @@ test('a lost connection, revoked install and canceled boot all return to Appeara
   await back.click()
 })
 
-const startBrowse = async (page: Page, { comments, live, navigation }: {
-  comments?: boolean, live?: boolean, navigation?: boolean
+const startBrowse = async (page: Page, { comments, live, navigation, home }: {
+  comments?: boolean, live?: boolean, navigation?: boolean, home?: 'skip' | 'allow' | 'empty' | 'failed' | 'pending'
 } = {}) => {
   await page.addInitScript(() => {
     if (window === top) localStorage.setItem('yt-client:settings', JSON.stringify({ hideShorts: true }))
@@ -424,6 +442,14 @@ const startBrowse = async (page: Page, { comments, live, navigation }: {
   }))
   const trial = await enter(page, live)
   const { preview, guest, frame } = trial
+  if (home) {
+    await page.waitForFunction(() => document.documentElement.dataset.engine === 'ready')
+    await page.evaluate(async mode => {
+      document.documentElement.dataset.homeMode = mode
+      const account = await import('/src/engine/signed-in.ts' as string) as typeof import('../../src/engine/signed-in')
+      account.noteAccount(true)
+    }, home)
+  }
   await preview.click()
   await expect(guest.locator('main')).toHaveAttribute('data-mode', 'preview', { timeout: 15_000 })
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 20_000 })
@@ -431,6 +457,12 @@ const startBrowse = async (page: Page, { comments, live, navigation }: {
   const consent = page.getByRole('checkbox', { name: 'Read public comments' })
   await expect(consent).not.toBeChecked()
   if (comments) await consent.check()
+  const personal = page.getByRole('checkbox', { name: 'Read my Home recommendations' })
+  if (home) {
+    await expect(personal).toBeVisible()
+    await expect(personal).not.toBeChecked()
+    if (home !== 'skip') await personal.check()
+  } else await expect(personal).toHaveCount(0)
   const history = page.getByRole('checkbox', { name: 'Add pages to browser history' })
   await expect(history).not.toBeChecked()
   if (navigation) await history.check()
@@ -439,12 +471,92 @@ const startBrowse = async (page: Page, { comments, live, navigation }: {
   await allow.dispatchEvent('click')
   await expect(frame).toHaveJSProperty('inert', true)
   expect(await page.locator('html').getAttribute('data-browse-reads')).toBeNull()
+  expect(await page.locator('html').getAttribute('data-home-reads')).toBeNull()
   await allow.click()
-  await expect(guest.getByRole('link', { name: 'Public discovery' })).toBeVisible()
-  await expect(page).toHaveURL(navigation ? '/hashtag/technology' : '/settings?section=appearance')
+  if (home === 'pending') {
+    await expect(page.locator('html')).toHaveAttribute('data-home-reads', '1')
+    return trial
+  }
+  await expect(guest.getByRole('link', { name: home === 'allow' ? 'Picked for you' : 'Public discovery' })).toBeVisible()
+  await expect(page).toHaveURL(navigation ? home === 'allow' ? '/' : '/hashtag/technology' : '/settings?section=appearance')
   await expect(page.locator('[data-settings-page], header button[aria-label="More"]')).toHaveCount(0)
   return trial
 }
+
+test('signed-in browsing stays public unless Home is explicitly approved', async ({ page }) => {
+  const { guest, back } = await startBrowse(page, { home: 'skip' })
+  await expect(guest.getByRole('button', { name: 'Home', exact: true })).toHaveCount(0)
+  await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'explore')
+  expect(await page.locator('html').getAttribute('data-home-reads')).toBeNull()
+  await back.click()
+})
+
+test('approved Home pages keep only visible cards and restore without refetching', async ({ page }) => {
+  const { guest, back } = await startBrowse(page, { home: 'allow', navigation: true, comments: true })
+  await expect(guest.getByText('Members video')).toHaveCount(0)
+  await expect(guest.getByText('Hidden clip')).toHaveCount(0)
+  await guest.getByRole('button', { name: 'More results' }).click()
+  const more = guest.getByRole('link', { name: 'Next pick' })
+  await expect(more).toBeVisible()
+  const first = guest.getByRole('link', { name: 'Picked for you' })
+  await expect(first).toHaveCount(1)
+  await first.click()
+  await expect(guest.getByRole('link', { name: '1:04' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'video,comments')
+  await page.goBack()
+  await expect(more).toBeVisible()
+  const input = guest.getByRole('textbox', { name: 'Search videos' })
+  await input.fill('Transit')
+  await input.press('Enter')
+  await expect(guest.getByRole('link', { name: 'Transit in public search' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'video,comments,search')
+  await page.goBack()
+  await expect(more).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-home-reads', '2')
+  await back.click()
+  await expect(page).toHaveURL('/')
+})
+
+for (const home of ['empty', 'failed'] as const) {
+  test(`public Explore remains available when Home ${home === 'empty' ? 'is empty' : 'fails'}`, async ({ page }) => {
+    const { guest, back } = await startBrowse(page, { home, navigation: true })
+    await expect(guest.getByRole('button', { name: 'Home', exact: true })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('data-home-reads', '1')
+    await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'explore')
+    await back.click()
+  })
+}
+
+test('a change of channel while a Home read is pending closes the interface', async ({ page }) => {
+  const { frame, preview } = await startBrowse(page, { home: 'pending', navigation: true })
+  await page.evaluate(async () => {
+    const account = await import('/src/engine/signed-in.ts' as string) as typeof import('../../src/engine/signed-in')
+    account.storeChannel('42')
+    account.noteAccount(true)
+    window.dispatchEvent(new Event('finish-home'))
+  })
+  await expect(frame).toHaveCount(0)
+  await expect(preview).toBeVisible()
+  await expect(page).toHaveURL('/settings?section=appearance')
+  expect(await page.locator('html').getAttribute('data-browse-reads')).toBeNull()
+})
+
+test('Return discards the Home grant and pending reply before reopening the same interface', async ({ page }) => {
+  const { frame, back, preview, guest } = await startBrowse(page, { home: 'pending' })
+  await back.click()
+  await expect(frame).toHaveCount(0)
+  await preview.click()
+  await expect(guest.locator('main')).toHaveAttribute('data-mode', 'preview')
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-home')))
+  await page.getByRole('button', { name: 'Browse videos', exact: true }).click()
+  await expect(page.getByRole('checkbox', { name: 'Read my Home recommendations' })).not.toBeChecked()
+  await page.getByRole('button', { name: 'Allow browsing' }).click()
+  await expect(guest.getByRole('link', { name: 'Public discovery' })).toBeVisible()
+  await expect(guest.getByText('Picked for you')).toHaveCount(0)
+  await expect(page.locator('html')).toHaveAttribute('data-home-reads', '1')
+  await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'explore')
+  await back.click()
+})
 
 test('public browsing filters results, pages through Search and opens only a confirmed timestamp in FTube', async ({ page }) => {
   const { guest, frame } = await startBrowse(page, { comments: true })

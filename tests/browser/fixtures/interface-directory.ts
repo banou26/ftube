@@ -110,7 +110,7 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
     const id = ++sequence
     const more = request.kind === 'more.v1'
     const newPage = !more && !commentsFor
-    const query = request.kind === 'search.v1' ? request.query : input.value
+    const query = request.kind === 'search.v1' ? request.query : request.kind === 'home.v1' ? '' : input.value
     failure.hidden = true
     reload.hidden = true
     // A consumed continuation cannot be replayed. Keep the original request for an explicit fresh read.
@@ -121,6 +121,10 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
     }
     const result = await host.read(request).catch(() => undefined)
     if (id !== sequence) return
+    if (request.kind === 'home.v1' && (result?.kind !== 'videos' || !result.items.length)) {
+      void load({ kind: 'explore.v1', topic: 'Technology' })
+      return
+    }
     if (newPage && !view.navigation) page.results.replaceChildren()
     if (!result || result.kind === 'error') return fail()
     // FTube saves the old scroll position when it accepts the route. Keep the old rows mounted until then.
@@ -197,6 +201,8 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
   }
   directory.querySelector('button')!.onclick = search
   const nav = directory.querySelector('nav')!
+  const home = button('Home', () => void load({ kind: 'home.v1' }))
+  nav.append(home)
   for (const topic of ['Music', 'Gaming', 'Sports', 'Learning', 'Technology'] as const) {
     nav.append(button(topic, () => void load({ kind: 'explore.v1', topic })))
   }
@@ -204,11 +210,12 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
     start() {
       if (started) return
       started = true
-      void load({ kind: 'explore.v1', topic: 'Technology' })
+      void load(view.home ? { kind: 'home.v1' } : { kind: 'explore.v1', topic: 'Technology' })
     },
     browse(next: DirectoryView) {
       sequence++
       view = next
+      home.hidden = !view.home
       revision = next.revision
       const entry = next.navigation?.entry
       if (entry !== undefined) {

@@ -1,5 +1,4 @@
 import type { TargetedMouseEvent } from 'preact'
-import type { VideoCardData } from '../components/video-card'
 import type { HomePreferences, HomeTag } from '../feeds/home-tags'
 import type { HomeFeedPage } from './home-feed'
 
@@ -46,7 +45,7 @@ import { gql } from '../generated'
 import { markStartup, onStartupMilestone } from '../perf'
 import { useSetting } from '../settings'
 import { showUndoableToast } from '../undo'
-import { homeFeedFilters, homeFeedPages } from './home-feed'
+import { collectHomeNews, homeFeedFilters, homeFeedPages } from './home-feed'
 
 const shelfStackStyle = css`
   grid-column: 1 / -1;
@@ -68,40 +67,6 @@ const shelfStackStyle = css`
     line-height: 2.8rem;
   }
 `
-
-type NewsShelfEntry = {
-  title: string
-  videos: HomeFeedPage['items']
-  seen: Set<string>
-}
-
-const collectHomeNews = (pages: readonly HomeFeedPage[]) => {
-  const allIds = new Set<string>()
-  const byTitle = new Map<string, NewsShelfEntry>()
-  for (const part of pages) {
-    for (const shelf of part.newsShelves ?? []) {
-      const title = shelf.title.trim()
-      if (!title) continue
-      const key = title.toLowerCase()
-      let entry = byTitle.get(key)
-      if (!entry) {
-        entry = { title, videos: [], seen: new Set<string>() }
-        byTitle.set(key, entry)
-      }
-      for (const video of shelf.videos) {
-        allIds.add(video.id)
-        if (!entry.seen.has(video.id)) {
-          entry.seen.add(video.id)
-          entry.videos.push(video)
-        }
-      }
-    }
-  }
-  return {
-    allNewsIds: allIds,
-    newsShelves: [...byTitle.values()].map(({ title, videos }) => ({ title, videos })),
-  }
-}
 
 const HomeEditor = lazyRoute(() => import('../components/home-editor'))
 const Subscriptions = lazyRoute(() => import('./feed-subscriptions').then(module => ({ default: module.HomeSubscriptionsFeed })))
@@ -449,10 +414,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   const layout = feedSettings.layouts.home
   const cardStyle = feedSettings.cardStyles[layout]
   const dismissed = useDismissed()
-  const { passesFilters, keepsVideo, keepsShort } = homeFeedFilters(feedSettings, hideShorts, dismissed)
-  const keepShort = (short: HomeFeedPage['shorts'][number]) =>
-    keepsShort(short) && matches({ ...short, isShort: true }) && !matchesBlockedChannels(short, feedSettings.blockedChannels)
-  const keepCard = (video: VideoCardData) => keepsVideo(video) && matches(video)
+  const { passesFilters, keepsVideo: keepCard, keepsShort: keepShort } = homeFeedFilters(feedSettings, hideShorts, dismissed, matches)
   const keepList = (list: typeof playlists[number]) => matches(list, false, true)
     && !matchesBlockedChannels(list, feedSettings.blockedChannels) && !matchesBlockedKeywords(list, feedSettings.blockedKeywords)
   const keepPost = (post: PostCardData) => {

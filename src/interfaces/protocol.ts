@@ -2,7 +2,7 @@
 export const UI_PROTOCOL = 'ftube-ui@1'
 
 /** A watch surface supports the transition from browse to player and back in one mount. */
-export type InterfaceAccess = 'playback' | 'browse' | 'comments' | 'watch' | 'navigation' | 'links'
+export type InterfaceAccess = 'playback' | 'browse' | 'comments' | 'watch' | 'navigation' | 'links' | 'home'
 export type InterfaceDescription = { protocol: typeof UI_PROTOCOL, access: InterfaceAccess[] }
 
 export type InterfacePlayback = {
@@ -25,7 +25,7 @@ export type InterfaceView = {
 } & (
   | { mode: 'preview', player: InterfacePlayback }
   | { mode: 'player', player: InterfacePlayback, watch?: InterfaceWatch }
-  | { mode: 'browse', player: null, comments: boolean, navigation?: { entry?: string } }
+  | { mode: 'browse', player: null, comments: boolean, home?: true, navigation?: { entry?: string } }
 )
 
 /** CSS pixels relative to the top of the shared scrolling surface. */
@@ -42,6 +42,7 @@ export type PlayerCommand = { player: string } & (
 
 /** References are opaque and local to this grant. A page can be requested once. */
 export type BrowseRead =
+  | { kind: 'home.v1' }
   | { kind: 'explore.v1', topic: 'Music' | 'Gaming' | 'Sports' | 'Learning' | 'Technology' }
   | { kind: 'search.v1', query: string, sort?: 'RELEVANCE' | 'POPULARITY' }
   | { kind: 'video.v1', video: string }

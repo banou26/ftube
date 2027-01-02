@@ -94,6 +94,24 @@ describe('wrapDirectFrameApi timeouts across background suspension', () => {
     await expect(homeCall).resolves.toEqual({ items: [] })
   })
 
+  it('a late interface Home timeout cannot interrupt an active engine after Return', async () => {
+    const onFatal = vi.fn()
+    const raw = {
+      home: () => new Promise(() => {}),
+      watch: async () => ({ id: 'current' }),
+    } as unknown as FrameApi
+    const { api } = wrapDirectFrameApi(raw, onFatal)
+    const refused = expect(api.home(undefined, undefined, 'interface')).rejects.toThrow(/timed out/)
+    await vi.advanceTimersByTimeAsync(90_000)
+    await refused
+    expect(onFatal).not.toHaveBeenCalled()
+    await expect(api.watch('current')).resolves.toEqual({ id: 'current' })
+    const normal = expect(api.home()).rejects.toThrow(/timed out/)
+    await vi.advanceTimersByTimeAsync(90_000)
+    await normal
+    expect(onFatal).toHaveBeenCalledOnce()
+  })
+
   it('grants one grace re-arm when a call timeout lands right after an App Nap clock jump or unfocused state', async () => {
     const onFatal = vi.fn()
     let resolveWatch!: (value: unknown) => void
@@ -304,10 +322,11 @@ describe('wrapDirectFrameApi timeouts across background suspension', () => {
   it('fails what a video needs as soon as it is known that none can start, and closes what still opens', async () => {
     const onFatal = vi.fn()
     let opens!: (session: { id: string }) => void
+    const closePlayback = vi.fn(async () => {})
     const rawApi = {
       openPlayback: () => new Promise((resolve) => { opens = resolve }),
       requestSegment: () => new Promise(() => {}),
-      closePlayback: vi.fn(async () => {}),
+      closePlayback,
       watch: async () => ({ id: 'dQw4w9WgXcQ' }),
     } as unknown as FrameApi
     const canStart = () => new Promise<void>((_, reject) => { setTimeout(() => reject(new Error('This video can\'t start in this browser')), 3_000) })
@@ -320,10 +339,10 @@ describe('wrapDirectFrameApi timeouts across background suspension', () => {
     ])
     await vi.advanceTimersByTimeAsync(3_000)
     await failures
-    expect(rawApi.closePlayback).not.toHaveBeenCalled()
+    expect(closePlayback).not.toHaveBeenCalled()
     opens({ id: 'playback:1' })
     await vi.advanceTimersByTimeAsync(0)
-    expect(rawApi.closePlayback).toHaveBeenCalledExactlyOnceWith('playback:1')
+    expect(closePlayback).toHaveBeenCalledExactlyOnceWith('playback:1')
     expect(onFatal).not.toHaveBeenCalled()
   })
 })

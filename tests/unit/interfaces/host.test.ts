@@ -49,13 +49,13 @@ describe('FTube interface grants', () => {
     const description = { protocol: 'ftube-ui@1', access: ['playback'] }
     expect(compatible(description)).toBe(true)
     for (const access of [['browse'], ['browse', 'comments'], ['playback', 'browse', 'comments'], ['browse', 'navigation'],
-      ['playback', 'browse', 'comments', 'watch', 'navigation', 'links'], ['browse', 'links'],
+      ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home'], ['browse', 'links'], ['browse', 'home'],
       ['watch', 'browse', 'playback'], ['browse', 'comments', 'playback', 'watch']]) {
       expect(compatible({ ...description, access })).toBe(true)
     }
     for (const access of [[], ['comments'], ['browse', 'browse'], ['playback', 'comments'], ['browse', 'account'],
       ['watch'], ['watch', 'browse'], ['watch', 'playback'], ['watch', 'playback', 'comments'], ['navigation'], ['navigation', 'playback'],
-      ['links'], ['playback', 'links']]) {
+      ['links'], ['playback', 'links'], ['home'], ['playback', 'home']]) {
       expect(compatible({ ...description, access })).toBe(false)
     }
     for (const value of [null, {}, { ...description, protocol: 'ftube-ui@2' }, { ...description, admin: true },

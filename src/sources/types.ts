@@ -1097,7 +1097,8 @@ export type SourceAccountSettingsPage = {
 
 export type Source = {
   id: string
-  home(chip?: string, cursor?: string): Promise<SourceHomeFeed>
+  /** Interface reads have separate continuations and must leave the viewer's Home refresh history alone. */
+  home(chip?: string, cursor?: string, purpose?: 'interface'): Promise<SourceHomeFeed>
   // There is no Shorts DESTINATION feed to fall back on: `FEshorts` parses to an empty response
   // `sequence` is a Shorts tile's own, which keeps the feed in that tile's channel or search
   shorts(seed?: string, cursor?: string, sequence?: string): Promise<SourceShortsPage>
