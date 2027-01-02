@@ -6,7 +6,7 @@ test.use({ viewport: { width: 1280, height: 800 } })
 const HARNESS = '/tests/browser/fixtures/annotations-harness.tsx'
 const NEW_TAB_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control'
 
-test('renders icons, pill toggle switches, right chevrons, and dark glass surface in Player settings', async ({ page }) => {
+test('renders icons, switches and chevrons on a solid dark background in Player settings', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
@@ -27,8 +27,7 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
   const menu = page.getByRole('menu', { name: 'Player settings' })
   await expect(menu).toBeVisible()
 
-  const panelBg = await menu.evaluate(el => getComputedStyle(el).backgroundColor)
-  expect(panelBg).toMatch(/^rgba\(28,\s*28,\s*28,/)
+  await expect(menu).toHaveCSS('background-color', 'rgb(28, 28, 28)')
 
   const rows = menu.locator('> button')
   const rowCount = await rows.count()
