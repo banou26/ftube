@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -1107,6 +1107,16 @@ test('interface history offers a fresh read after an interrupted continuation', 
   await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'explore,search,search,search,search')
 })
 
+// Chrome can send a press to the parent while a resized or newly interactive frame paints.
+// Confirm the pointer reached the guest before sending a single click.
+const clickInGuest = async (target: Locator, button: 'left' | 'middle' = 'left') => {
+  await expect.poll(async () => {
+    await target.hover()
+    return target.evaluate(element => element.matches(':hover'))
+  }).toBe(true)
+  await target.click({ button })
+}
+
 const requestInterfacePlayback = async (page: Page, timestamp: boolean, live = false) => {
   const trial = await startBrowse(page, { comments: timestamp, live })
   const { guest, frame } = trial
@@ -1134,6 +1144,9 @@ const requestInterfacePlayback = async (page: Page, timestamp: boolean, live = f
 }
 
 test('in-place Watch keeps the guest and returns the same paused video after a comment seek to zero', async ({ page }) => {
+  // Keep the comment and player together. Headless Chrome can route a click at the bottom
+  // of a scrolled cross-origin frame to the parent, even when Playwright sees the link.
+  await page.setViewportSize({ width: 900, height: 1100 })
   const { guest, frame, back, open, movie } = await requestInterfacePlayback(page, true)
   await open.click()
   await expect(page).toHaveURL('/watch?v=xVa3FD9c938&t=64')
@@ -1143,12 +1156,15 @@ test('in-place Watch keeps the guest and returns the same paused video after a c
   await expect.poll(() => movie.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(64)
   const playing = await movie.elementHandle()
   await expect(guest.locator('#toggle')).toHaveText('Pause')
-  await guest.locator('#toggle').click()
+  await expect(frame).toHaveJSProperty('inert', false)
+  await clickInGuest(guest.locator('#toggle'))
   await expect(movie).toHaveJSProperty('paused', true)
-  await guest.getByRole('button', { name: 'More results' }).click()
+  await clickInGuest(guest.getByRole('button', { name: 'More results' }))
   const zero = guest.getByRole('link', { name: '0:00' })
-  await expect(zero).toHaveAttribute('href', 'https://ftube.fkn.app/watch?v=xVa3FD9c938&t=0')
-  await zero.click({ button: 'middle' })
+  const url = 'https://ftube.fkn.app/watch?v=xVa3FD9c938&t=0'
+  await expect(zero).toHaveAttribute('href', url)
+  await clickInGuest(zero, 'middle')
+  await expect(page.getByText(url, { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open in new tab' })).toBeEnabled()
   expect(await movie.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(64)
   // A media key can move the paused player while the guest is inert.
@@ -1159,7 +1175,7 @@ test('in-place Watch keeps the guest and returns the same paused video after a c
   await page.getByRole('button', { name: 'Not now' }).click()
   await expect(movie).toHaveJSProperty('paused', true)
   await expect(guest.locator('output')).toHaveText('32 / 180', { timeout: 2_000 })
-  await zero.click()
+  await clickInGuest(zero)
   await expect(guest.locator('output')).toHaveText('0 / 180')
   await expect(movie).toHaveJSProperty('paused', true)
   await expect(movie).toHaveJSProperty('seeking', false)
@@ -1211,7 +1227,11 @@ test('in-place Watch asks for player options again after withdrawing playback or
   await speed.selectOption('1.5')
   await expect(movie).toHaveJSProperty('playbackRate', 1.5)
   await page.goBack()
-  await guest.getByRole('button', { name: 'Watch in FTube' }).click()
+  await expect(page.getByRole('dialog', { name: 'Browse videos' })).toBeVisible()
+  await expect(frame).toHaveJSProperty('inert', false)
+  await clickInGuest(guest.getByRole('button', { name: 'Watch in FTube' }))
+  await expect(keep).toBeVisible()
+  await expect(keep).not.toBeChecked()
   await expect(options).toHaveCount(0)
   await keep.check()
   await expect(options).not.toBeChecked()
