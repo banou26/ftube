@@ -1,0 +1,15 @@
+{
+  "name": "ftube-ui-example",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "files": ["index.js"],
+  "devDependencies": {
+    "@fkn/lib": "0.9.124"
+  },
+  "keywords": ["fkn", "fkn-type:plugin", "fkn-plugin:ftube-ui", "fkn-extra:ftube-ui@1"],
+  "fkn": {
+    "protocols": ["ftube-ui@1"]
+  }
+}

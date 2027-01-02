@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test'
 
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { installGeneratedStream } from './generated-stream'
@@ -24,7 +26,7 @@ test.beforeAll(async () => {
   bundle = result.output[0].code
 })
 
-const enter = async (page: Page, { live, manual }: { live?: boolean, manual?: boolean } = {}) => {
+const enter = async (page: Page, { live, manual, script = bundle }: { live?: boolean, manual?: boolean, script?: string } = {}) => {
   await hideFknNotice(page)
   await installGeneratedStream(page, live ? { windowSeconds: 3_600 } : { duration: 180 })
   await installEngineHook(page, () => ({
@@ -73,7 +75,7 @@ const enter = async (page: Page, { live, manual }: { live?: boolean, manual?: bo
   await page.route('https://gfixture.sdbx.app/**', route => route.fulfill({
     contentType: 'text/html', body: `<!doctype html><body${manual ? ' data-manual' : ''}><script type="module" src="/index.js"></script>`,
   }))
-  await page.route('https://gfixture.sdbx.app/index.js', route => route.fulfill({ contentType: 'text/javascript', body: bundle }))
+  await page.route('https://gfixture.sdbx.app/index.js', route => route.fulfill({ contentType: 'text/javascript', body: script }))
   await page.goto('/settings?section=appearance')
   const add = page.getByRole('button', { name: 'Add interface', exact: true })
   await add.click({ timeout: 30_000 })
@@ -434,6 +436,49 @@ const publicResults = (page: Page) => page.route('**/src/interfaces/public-sourc
   contentType: 'text/javascript',
   body: 'export { createPublicSource } from "/tests/browser/fixtures/interface-public-source.ts"',
 }))
+
+test('the packed SDK example searches after approval and asks FTube to open a result', async ({ page }, info) => {
+  test.setTimeout(150_000)
+  const build = fileURLToPath(new URL('../../scripts/interface-sdk.mjs', import.meta.url))
+  execFileSync(process.execPath, [build, info.outputPath('sdk')], { timeout: 110_000 })
+  const script = readFileSync(info.outputPath('sdk/example/index.js'), 'utf8')
+  await publicResults(page)
+  const { preview, guest, frame, back } = await enter(page, { script })
+  const root = page.locator('html')
+  const input = guest.getByRole('textbox', { name: 'Search videos' })
+  await preview.click()
+  await expect(guest.getByRole('button', { name: 'A walk in the woods' })).toBeDisabled({ timeout: 15_000 })
+  await expect(input).toBeDisabled()
+  await expect(root).toHaveAttribute('data-engine', 'ready', { timeout: 20_000 })
+  await page.getByRole('button', { name: 'Browse videos', exact: true }).click()
+  const allow = page.getByRole('button', { name: 'Allow browsing' })
+  await expect(allow).toBeEnabled()
+  await expect(page.locator('.permission').getByRole('checkbox')).toHaveCount(0)
+  await allow.click()
+  await expect(input).toBeEnabled()
+  expect(await root.getAttribute('data-browse-reads')).toBeNull()
+
+  await input.fill('Maps & trails? #2')
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await input.press('Enter')
+  const result = guest.getByRole('button', { name: 'Route 13', exact: true })
+  await expect(result).toBeVisible()
+  const height = await guest.locator('main').evaluate(node => node.clientHeight)
+  await expect.poll(() => frame.evaluate(node => node.clientHeight)).toBeGreaterThanOrEqual(height)
+  await result.click()
+  await expect(root).toHaveAttribute('data-browse-reads', 'search')
+  await expect(frame).toHaveJSProperty('inert', true)
+  await expect(page.locator('.permission p')).toHaveText('Route 13')
+  await page.getByRole('button', { name: 'Not now' }).click()
+  await input.fill('pending')
+  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(root).toHaveAttribute('data-browse-reads', 'search,search')
+  await back.click()
+  await expect(frame).toHaveCount(0)
+  await expect(preview).toBeFocused()
+  expect(await root.getAttribute('data-home-reads')).toBeNull()
+  expect(await root.getAttribute('data-opens')).toBeNull()
+})
 
 test('a browse-only interface can wait for a click without a browseReady callback', async ({ page }) => {
   await publicResults(page)

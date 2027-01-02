@@ -27,6 +27,8 @@ jobs:
 
       - run: npm run lint
 
+      - run: npm run build:interface
+
       - run: npm run build
 
       - run: npm run build:npm

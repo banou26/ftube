@@ -1,6 +1,7 @@
 build/
 dist/
 build-agent/
+build-interface/
 coverage/
 node_modules/
 playwright-report/

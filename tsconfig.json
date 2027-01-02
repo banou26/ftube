@@ -11,6 +11,8 @@
     "noImplicitAny": true,
     "noUncheckedIndexedAccess": true,
     "paths": {
+      "@banou/ftube-ui": ["./src/interfaces/sdk.ts"],
+      "@banou/ftube-ui/protocol": ["./src/interfaces/protocol.ts"],
       "react": ["./node_modules/preact/compat/"],
       "react-dom": ["./node_modules/preact/compat/"],
       "react/jsx-runtime": ["./node_modules/preact/jsx-runtime"],
@@ -21,5 +23,5 @@
     "target": "esnext",
     "types": ["vite/client"]
   },
-  "include": ["codegen.ts", "functions", "src", "tests", "vite.agent.config.ts", "vite.config.ts", "vite.move.config.ts", "vite.npm.config.ts"]
+  "include": ["codegen.ts", "examples/interface", "functions", "src", "tests", "vite.agent.config.ts", "vite.config.ts", "vite.move.config.ts", "vite.npm.config.ts"]
 }

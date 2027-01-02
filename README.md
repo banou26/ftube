@@ -88,6 +88,8 @@ Leave the option out for normal buffering.
 
 Development builds include an early interface host. Set `VITE_FTUBE_UI=1` at build time to include it in a test build of the website or the FKN app. Ordinary releases leave it off.
 
+**Building an interface?** Run `npm run build:interface` to create the [author SDK](sdk/README.md) and a working [Search example](examples/interface/index.ts). The build installs the SDK tarball in a clean project, checks its types and bundles the example as a separate FKN package. Find the tarball and the example under `build-interface/`. Both are private development artifacts. No registry release is required to run the browser test.
+
 1. Open **Settings → Appearance → Add interface**. Choose a package in FKN. Installing it leaves FTube in control.
 2. **Preview interface** shows a sample timeline. Press the orange slit at the upper left to return.
 3. With the player closed, choose **Browse videos** in the preview to allow signed-out browsing. Home recommendations, public comments and browser history are separate choices, all off by default. Allowing history puts searches, topics and channels in the address bar. Back and Forward can then restore pages inside the interface. Opening a video or timestamp still requires a press in FTube. By default, this ends the grant and opens the normal Watch page.
@@ -145,6 +147,7 @@ Checks and builds:
 npm run type-check
 npm test
 npm run lint
+npm run build:interface
 npm run build
 npm run build:npm
 ```

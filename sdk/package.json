@@ -1,0 +1,28 @@
+{
+  "name": "@banou/ftube-ui",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Build an FKN interface package for FTube.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/banou26/ftube.git",
+    "directory": "sdk"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./sdk.d.ts",
+      "import": "./sdk.js"
+    },
+    "./protocol": {
+      "types": "./protocol.d.ts",
+      "import": "./protocol.js"
+    }
+  },
+  "files": ["sdk.js", "sdk.d.ts", "protocol.js", "protocol.d.ts"],
+  "peerDependencies": {
+    "@fkn/lib": "^0.9.124"
+  }
+}

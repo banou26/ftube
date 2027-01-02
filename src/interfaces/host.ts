@@ -2,7 +2,7 @@ import type { InterfaceDescription, InterfaceHost, InterfaceLayout, InterfacePla
 import type { Catalogue } from './catalogue'
 import type { DirectoryHistory } from './navigation'
 
-import { UI_PROTOCOL } from './protocol'
+import { UI_PROTOCOL, validAccess } from './protocol'
 
 export const CORNER = 48
 const MAX_HEIGHT = 8_192
@@ -11,15 +11,9 @@ export const record = (value: unknown, keys: string[]): value is Record<string, 
   value !== null && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
 
-const access = ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home']
-
 export const compatible = (value: unknown): value is InterfaceDescription =>
   record(value, ['protocol', 'access']) && value.protocol === UI_PROTOCOL
-  && Array.isArray(value.access) && value.access.length > 0 && value.access.length <= access.length
-  && new Set(value.access).size === value.access.length
-  && Array.from(value.access).every(key => access.includes(key))
-  && (value.access.includes('browse') || value.access.every(key => key === 'playback'))
-  && (!value.access.includes('watch') || (value.access.includes('browse') && value.access.includes('playback')))
+  && validAccess(value.access)
 
 const fits = (value: InterfaceLayout, revision: number, mode: InterfaceView['mode'], width: number) => {
   if (!record(value, ['revision', 'height', 'video']) || value.revision !== revision
