@@ -312,6 +312,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
     let browsingCurrent = () => false
     let deciding = false
     let cancelLink: (() => void) | undefined
+    let send: () => Promise<void>
     let allowPromptAt = 0
     const canBrowse = () => sameVisit() && (location.pathname === '/settings' || !!navigation?.page) && !getPlayerSession().videoId
     let timer: ReturnType<typeof setTimeout>
@@ -372,6 +373,8 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           if (!allow) allowPromptAt = performance.now() + 5_000
           cancel()
           if (allow) window.open(url, '_blank', 'noopener,noreferrer')
+          // A paused player may have changed while the prompt suspended updates.
+          void send()
         }
         // Check the install before enabling Open. The browser needs a fresh host
         // gesture, so the press itself can only perform synchronous checks.
@@ -476,7 +479,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
 
       let sending = false
       let pending = false
-      const send = async () => {
+      send = async () => {
         if (sending) { pending = true; return }
         const update = host.update()
         if (!update) return

@@ -798,9 +798,15 @@ test('in-place Watch keeps the guest and returns the same paused video after a c
   await expect(zero).toHaveAttribute('href', 'https://ftube.fkn.app/watch?v=xVa3FD9c938&t=0')
   await zero.click({ button: 'middle' })
   await expect(page.getByRole('button', { name: 'Open in new tab' })).toBeEnabled()
+  expect(await movie.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(64)
+  // A media key can move the paused player while the guest is inert.
+  await movie.evaluate((v: HTMLVideoElement) => new Promise<void>(resolve => {
+    v.addEventListener('seeked', () => resolve(), { once: true })
+    v.currentTime = 32
+  }))
   await page.getByRole('button', { name: 'Not now' }).click()
   await expect(movie).toHaveJSProperty('paused', true)
-  expect(await movie.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(64)
+  await expect(guest.locator('output')).toHaveText('32 / 180', { timeout: 2_000 })
   await zero.click()
   await expect(guest.locator('output')).toHaveText('0 / 180')
   await expect(movie).toHaveJSProperty('paused', true)
