@@ -113,16 +113,16 @@ test('a picked package only gets a sample until approval, and a blank screen can
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 740 })
     await expect(back).toBeVisible()
-    const host = (await page.locator('dialog .window').boundingBox())!
-    const box = (await back.boundingBox())!
-    expect(box.x).toBeCloseTo(host.x, 1)
-    expect(box.y).toBeCloseTo(host.y, 1)
+    const box = await back.evaluate(button => {
+      const host = button.closest('.window')!.getBoundingClientRect()
+      const { x, y, width, height } = button.getBoundingClientRect()
+      return { left: x - host.x, top: y - host.y, width, height, hit: document.elementFromPoint(x + 24, y + 24) === button }
+    })
+    expect(box.left).toBeCloseTo(0, 1)
+    expect(box.top).toBeCloseTo(0, 1)
     expect(box.width).toBeGreaterThanOrEqual(48)
     expect(box.height).toBeGreaterThanOrEqual(48)
-    expect(await back.evaluate(b => {
-      const r = b.getBoundingClientRect()
-      return document.elementFromPoint(r.x + 24, r.y + 24) === b
-    })).toBe(true)
+    expect(box.hit).toBe(true)
   }
   await guest.getByRole('button', { name: 'Blank page' }).click()
   await expect(guest.locator('main')).toHaveCount(0)
@@ -396,11 +396,26 @@ test('Return restores Watch while the interface still owes a playback reply', as
   await expect(seek).toBeFocused()
   await expect(body).toHaveAttribute('data-held-event', 'pending')
   await expect(guest.locator('output')).toHaveText('64 / 180')
-  // The host's event timeout is five seconds. Only the Return press should end this mount.
+  // Include the click handler itself. The five-second watchdog can remove the frame too.
+  await back.evaluate(button => {
+    button.addEventListener('pointerdown', event => {
+      if (!event.isTrusted || document.body.dataset.heldEvent !== 'pending') return
+      const start = performance.now()
+      const restored = () => {
+        if (!document.activeElement?.matches('header button[aria-label="More"]')) return
+        document.removeEventListener('focusin', restored)
+        document.body.dataset.returnMs = String(performance.now() - start)
+      }
+      document.addEventListener('focusin', restored)
+    }, { once: true })
+  })
   await back.click({ timeout: 2_000 })
   await expect(frame).toHaveCount(0, { timeout: 1_000 })
   await expect(body).toHaveAttribute('data-held-event', 'aborted')
   await expect(more).toBeFocused()
+  // Sample once. Waiting for a failure toast to disappear would accept a timeout.
+  expect(await page.getByText('Interface unavailable. Try again.').count()).toBe(0)
+  expect(Number(await body.getAttribute('data-return-ms') ?? NaN)).toBeLessThan(1_000)
   expect(await player.evaluate((v, original) => v === original, before!)).toBe(true)
   await expect(player).toHaveJSProperty('paused', true)
   expect(await player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(64, 1)
@@ -426,6 +441,7 @@ test('reloading an active Watch starts built-in FTube without requesting the int
   await page.reload()
   await expect(page).toHaveURL('/watch?v=xVa3FD9c938')
   await expect(page.locator('html')).toHaveAttribute('data-opens', '1', { timeout: 30_000 })
+  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(0.5)
   await expect(player).toHaveJSProperty('playbackRate', 1)
   await expect(frame).toHaveCount(0)
   await expect(back).toHaveCount(0)
