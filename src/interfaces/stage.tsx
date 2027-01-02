@@ -11,7 +11,7 @@ import { useLocation, useSearch } from 'wouter'
 import { useHistoryState } from 'wouter/use-browser-location'
 
 import { cameBack } from '../back-navigation'
-import { formatDuration } from '../components/format'
+import { formatClockSeconds } from '../downloads/trim'
 import { hasActiveEngine } from '../engine/client'
 import { readAuthSource, readAuthUser, readChannel, readSignedIn, subscribeSignedIn, usesAccount } from '../engine/signed-in'
 import { getFeedViewSettings, subscribeFeedViewSettings } from '../feeds/settings'
@@ -143,6 +143,7 @@ const style = css`
   }
   .permission h2 { margin: 0 0 1.2rem; font-size: 1.9rem; }
   .permission p { margin: .8rem 0 2rem; line-height: 1.45; }
+  .permission .address { user-select: all; }
   .permission label { display: flex; align-items: center; gap: .8rem; min-height: 4rem; margin-bottom: 1.2rem; }
   .decide { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1rem; }
   .decide button { padding: 0 1.6rem; }
@@ -194,13 +195,15 @@ type Props = {
 const identity = () => [usesAccount(), readSignedIn(), readAuthSource(), readAuthUser(), readChannel()].join('/')
 
 type Access = 'player' | 'browse' | 'browse-comments'
+type LinkPrompt = { url: string, checked: boolean }
 const controlScope = 'Read playback position, duration, speed, pause and mute status. Play, pause and seek this video.'
-const Permission = ({ pin, cancel, approve, access, choice, offerPlayback, offerNavigation }: {
+const Permission = ({ pin, cancel, approve, access, choice, link, offerPlayback, offerNavigation }: {
   pin: InterfacePin
   cancel: () => void
   approve: (optIn: boolean, navigation: boolean) => void
   access: Access
   choice?: WatchChoice
+  link?: LinkPrompt
   offerPlayback?: boolean
   offerNavigation?: boolean
 }) => {
@@ -209,6 +212,7 @@ const Permission = ({ pin, cancel, approve, access, choice, offerPlayback, offer
   const [navigation, setNavigation] = useState(false)
   const decline = useRef<HTMLButtonElement>(null)
   const browse = access !== 'player'
+  const enabled = ready && (!link || link.checked)
   useLayoutEffect(() => { decline.current?.focus() }, [])
   useEffect(() => {
     const timer = setTimeout(() => setReady(true), 350)
@@ -217,10 +221,10 @@ const Permission = ({ pin, cancel, approve, access, choice, offerPlayback, offer
   return (
     <div className='permission'>
       <section aria-labelledby='allow-interface'>
-        <h2 id='allow-interface'>{choice ? 'Watch in FTube?' : browse ? 'Allow public browsing?' : 'Allow playback control?'}</h2>
+        <h2 id='allow-interface'>{link ? 'Open this link?' : choice ? 'Watch in FTube?' : browse ? 'Allow public browsing?' : 'Allow playback control?'}</h2>
         <bdi>{pin.uri} · {pin.version}</bdi>
-        {choice
-          ? <p><bdi>{choice.card.title}</bdi>{choice.seconds !== undefined && ` · ${formatDuration(choice.seconds)}`}</p>
+        {link ? <p dir='ltr' className='address'>{link.url}</p> : choice
+          ? <p><bdi>{choice.card.title}</bdi>{choice.seconds !== undefined && ` · ${formatClockSeconds(choice.seconds)}`}</p>
           : browse
             ? <p>Search YouTube signed out and read public videos and channels.</p>
             : <p>{controlScope}</p>}
@@ -238,9 +242,9 @@ const Permission = ({ pin, cancel, approve, access, choice, offerPlayback, offer
         )}
         <div className='decide'>
           <button type='button' ref={decline} onClick={cancel}>Not now</button>
-          <button type='button' className='primary' disabled={!ready}
-            onClick={(event: MouseEvent) => { if (ready && event.isTrusted) approve(optIn, navigation) }}>
-            {choice ? 'Open video' : browse ? 'Allow browsing' : 'Allow for this video'}
+          <button type='button' className='primary' disabled={!enabled}
+            onClick={(event: MouseEvent) => { if (enabled && event.isTrusted) approve(optIn, navigation) }}>
+            {link ? 'Open in new tab' : choice ? 'Open video' : browse ? 'Allow browsing' : 'Allow for this video'}
           </button>
         </div>
       </section>
@@ -271,6 +275,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
   const [access, setAccess] = useState<Access>()
   const [offerNavigation, setOfferNavigation] = useState(false)
   const [choice, setChoice] = useState<{ target: WatchChoice, offerPlayback: boolean }>()
+  const [link, setLink] = useState<LinkPrompt>()
   const [phase, show] = useState<'opening' | 'preview' | 'permission' | 'granting' | 'active' | 'browse' | 'starting'>('opening')
   const [fullscreen, setFullscreen] = useState(false)
   const [muted, setMuted] = useState(false)
@@ -306,6 +311,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
     let restoring: AbortController | undefined
     let browsingCurrent = () => false
     let deciding = false
+    let cancelLink: (() => void) | undefined
     let allowPromptAt = 0
     const canBrowse = () => sameVisit() && (location.pathname === '/settings' || !!navigation?.page) && !getPlayerSession().videoId
     let timer: ReturnType<typeof setTimeout>
@@ -347,6 +353,36 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
     const host = createInterfaceHost({
       current,
       browse: () => !document.hidden && !deciding && browsingCurrent() ? catalogue : undefined,
+      confirmLink(url, fresh) {
+        if (deciding || performance.now() < allowPromptAt || !valid()) return false
+        deciding = true
+        let checked = false
+        setLink({ url, checked: false })
+        const cancel = () => {
+          cancelLink = undefined
+          deciding = false
+          decide.current = () => {}
+          setLink(undefined)
+          back.focus({ preventScroll: true })
+        }
+        cancelLink = cancel
+        decide.current = allow => {
+          if (signal.aborted || cancelLink !== cancel) return
+          if (allow && (!checked || !fresh() || !valid() || document.hidden)) return leave()
+          if (!allow) allowPromptAt = performance.now() + 5_000
+          cancel()
+          if (allow) window.open(url, '_blank', 'noopener,noreferrer')
+        }
+        // Check the install before enabling Open. The browser needs a fresh host
+        // gesture, so the press itself can only perform synchronous checks.
+        void bounded(checkPin(pin, signal), signal, 5_000).then(() => {
+          if (cancelLink !== cancel || signal.aborted) return
+          if (!fresh() || !valid() || document.hidden) return leave()
+          checked = true
+          setLink({ url, checked })
+        }).catch(() => { if (cancelLink === cancel) fail() })
+        return true
+      },
       navigation: () => navigation,
       width: () => content.clientWidth,
       place({ video, height }) {
@@ -428,6 +464,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
         }
       }
       const verify = () => {
+        cancelLink?.()
         revalidate = true
         host.suspend(true)
         clearTimeout(timer)
@@ -538,6 +575,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       // Only traversals to known directory entries restore the guest. Forward to Watch
       // and entries from another mount always use the built-in interface.
       changePage.current = () => {
+        cancelLink?.()
         if (!cameBack() || (deciding && !watch)) return leave()
         let restored = true
         if (navigation?.page) {
@@ -640,7 +678,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           signal.addEventListener('abort', subscribeFeedViewSettings(validate), { once: true })
           signal.addEventListener('abort', subscribeSettings(validate), { once: true })
           catalogue = createCatalogue({
-            source: createPublicSource(signal), settings, hideShorts, comments, confirm, evict: navigation?.evict,
+            source: createPublicSource(signal), settings, hideShorts, comments, links: access.includes('links'), confirm, evict: navigation?.evict,
           }, signal)
           return directory()
         }
@@ -676,17 +714,20 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       role='dialog'
       aria-modal='true'
       aria-label={active ? 'Video interface' : phase === 'browse' ? 'Browse videos' : 'Interface preview'}
-      onCancel={(event: Event) => { event.preventDefault(); stop.current() }}
+      onCancel={(event: Event) => { event.preventDefault(); if (link) decide.current(false); else stop.current() }}
     >
       <div className='window' ref={windowRef}>
         <div className='scroll'>
           <div className={phase === 'starting' ? 'canvas starting' : 'canvas'} ref={canvas}>
             <div className='picture' ref={picture} inert />
-            <iframe title='Interface package' ref={frame} inert={!!choice || (phase !== 'preview' && phase !== 'browse' && !active)} />
+            <iframe title='Interface package' ref={frame} inert={!!link || !!choice || (phase !== 'preview' && phase !== 'browse' && !active)} />
           </div>
         </div>
         {phase === 'opening' && <div className='preparing' />}
-        {active && media ? (
+        {link ? (
+          <Permission pin={pin} access='browse' link={link}
+            cancel={() => decide.current(false)} approve={() => decide.current(true)} />
+        ) : active && media ? (
           <div className='tools playing'>
             {paused && <button type='button' aria-label='Play in FTube' onClick={() => controls.current?.toggle()}><Play size={20} /></button>}
             {muted && (

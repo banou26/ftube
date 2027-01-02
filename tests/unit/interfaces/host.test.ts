@@ -1,4 +1,5 @@
-import type { BrowseResult, InterfaceHost, InterfaceLayout, PlayerCommand } from '../../../src/interfaces/protocol'
+import type { BrowseResult, InterfaceLayout, PlayerCommand } from '../../../src/interfaces/protocol'
+import type { Catalogue } from '../../../src/interfaces/catalogue'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
@@ -11,7 +12,7 @@ const layout: InterfaceLayout = {
   video: { x: 20, y: 100, width: 320, height: 180 },
 }
 
-const setup = (browse?: () => Pick<InterfaceHost, 'read' | 'open'> | undefined, history?: ReturnType<typeof createDirectoryHistory>) => {
+const setup = (browse?: () => Catalogue | undefined, history?: ReturnType<typeof createDirectoryHistory>) => {
   const controller = new AbortController()
   const current = vi.fn(() => true)
   const playback = vi.fn(() => ({
@@ -21,8 +22,9 @@ const setup = (browse?: () => Pick<InterfaceHost, 'read' | 'open'> | undefined, 
   }))
   const command = vi.fn((_command: PlayerCommand) => true)
   const place = vi.fn()
+  const confirmLink = vi.fn((_url: string, _current: () => boolean) => true)
   const host = createInterfaceHost({
-    current, playback, command, width: () => 360, place, browse, navigation: () => history,
+    current, playback, command, width: () => 360, place, browse, confirmLink, navigation: () => history,
   }, controller.signal)
   const approve = () => {
     const view = host.view('player')
@@ -30,7 +32,7 @@ const setup = (browse?: () => Pick<InterfaceHost, 'read' | 'open'> | undefined, 
     expect(host.acknowledge(view.revision)).toBe(true)
     return view.player!.ref
   }
-  return { controller, host, api: host.api, approve, current, playback, command, place }
+  return { controller, host, api: host.api, approve, current, playback, command, place, confirmLink }
 }
 
 beforeEach(() => {
@@ -47,18 +49,55 @@ describe('FTube interface grants', () => {
     const description = { protocol: 'ftube-ui@1', access: ['playback'] }
     expect(compatible(description)).toBe(true)
     for (const access of [['browse'], ['browse', 'comments'], ['playback', 'browse', 'comments'], ['browse', 'navigation'],
-      ['playback', 'browse', 'comments', 'watch', 'navigation'],
+      ['playback', 'browse', 'comments', 'watch', 'navigation', 'links'], ['browse', 'links'],
       ['watch', 'browse', 'playback'], ['browse', 'comments', 'playback', 'watch']]) {
       expect(compatible({ ...description, access })).toBe(true)
     }
     for (const access of [[], ['comments'], ['browse', 'browse'], ['playback', 'comments'], ['browse', 'account'],
-      ['watch'], ['watch', 'browse'], ['watch', 'playback'], ['watch', 'playback', 'comments'], ['navigation'], ['navigation', 'playback']]) {
+      ['watch'], ['watch', 'browse'], ['watch', 'playback'], ['watch', 'playback', 'comments'], ['navigation'], ['navigation', 'playback'],
+      ['links'], ['playback', 'links']]) {
       expect(compatible({ ...description, access })).toBe(false)
     }
     for (const value of [null, {}, { ...description, protocol: 'ftube-ui@2' }, { ...description, admin: true },
       { ...description, access: ['playback', 'history'] }, { ...description, access: 'playback' }]) {
       expect(compatible(value)).toBe(false)
     }
+  })
+
+  it('only asks for an issued link from the current view and retires a pending request on suspension', () => {
+    const url = 'https://ftube.fkn.app/watch?v=xVa3FD9c938'
+    let available = true
+    const source: Catalogue = {
+      read: async () => ({ kind: 'videos', items: [] }), open: () => 'denied',
+      link: ref => ref === 'issued' && available ? url : undefined,
+    }
+    const { host, api, controller, confirmLink } = setup(() => source)
+    const request = { revision: 1, ref: 'issued', disposition: 'new-tab' } as const
+    expect(api.openLink(request)).toBe('denied')
+    const { revision } = host.view('browse')
+    expect(api.layout({ ...layout, revision, video: null })).toBe(true)
+    expect(api.openLink(request)).toBe('denied')
+    expect(host.acknowledge(revision)).toBe(true)
+    for (const bad of [null, {}, { ...request, ref: url }, { ...request, url }, { ...request, revision: 0 },
+      { ...request, disposition: 'current' }, { ...request, ref: [request.ref] }]) {
+      expect(api.openLink(bad as typeof request)).toBe('denied')
+    }
+    expect(confirmLink).not.toHaveBeenCalled()
+    expect(api.openLink(request)).toBe('requested')
+    const [href, fresh] = confirmLink.mock.calls[0]!
+    expect(href).toBe(url)
+    expect(fresh()).toBe(true)
+    available = false
+    expect(fresh()).toBe(false)
+    available = true
+    host.suspend(true)
+    expect(api.openLink(request)).toBe('denied')
+    host.suspend(false)
+    expect(fresh()).toBe(false)
+    expect(api.openLink(request)).toBe('requested')
+    controller.abort()
+    expect(confirmLink.mock.calls[1]![1]()).toBe(false)
+    expect(api.openLink(request)).toBe('denied')
   })
 
   it('only combines public reads and playback for the approved card, and retires both on Back', async () => {
@@ -212,7 +251,7 @@ describe('FTube interface grants', () => {
 
   it('never reads a viewer’s player during preview, even after the frame is ready', () => {
     const { host, api, playback, command } = setup()
-    expect(Object.keys(api).sort()).toEqual(['command', 'layout', 'navigate', 'open', 'read'])
+    expect(Object.keys(api).sort()).toEqual(['command', 'layout', 'navigate', 'open', 'openLink', 'read'])
     expect(api.layout(layout)).toBe(false)
     const view = host.view('preview')
     expect(view).toEqual({

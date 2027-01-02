@@ -22,7 +22,9 @@ const searchResults = (items: SourceVideo[] = [video]): SourceSearchPage => ({
 })
 const search = { kind: 'search.v1', query: '  studio ', sort: 'POPULARITY' } as const
 
-const setup = (comments = false, evict?: (key: string) => void) => {
+const setup = ({ comments = false, evict, links = false, hideShorts = true }: {
+  comments?: boolean, evict?: (key: string) => void, links?: boolean, hideShorts?: boolean
+} = {}) => {
   const source = {
     search: vi.fn<Source['search']>().mockResolvedValue(searchResults()),
     hashtag: vi.fn<Source['hashtag']>().mockResolvedValue({
@@ -38,7 +40,7 @@ const setup = (comments = false, evict?: (key: string) => void) => {
   const confirm = vi.fn(() => true)
   const settings = defaultFeedViewSettings()
   const controller = new AbortController()
-  const api = createCatalogue({ source, settings, confirm, hideShorts: true, comments, evict }, controller.signal)
+  const api = createCatalogue({ source, settings, confirm, hideShorts, comments, evict, links }, controller.signal)
   const select = async () => {
     const page = await api.read(search)
     if (page.kind !== 'videos') throw Error('No videos')
@@ -52,7 +54,7 @@ afterEach(() => { vi.useRealTimers() })
 describe('public browsing from one interface', () => {
   it('does not restore a saved list after its first video or channel reference expires', async () => {
     const history = createDirectoryHistory(() => true, () => 0)
-    const { read, source } = setup(false, key => history.evict(key))
+    const { read, source } = setup({ evict: history.evict })
     const readPage = async () => {
       source.search.mockResolvedValueOnce(searchResults(Array.from({ length: 30 }, (_, n) =>
         ({ ...video, id: String(n).padStart(11, '0') }))))
@@ -151,7 +153,7 @@ describe('public browsing from one interface', () => {
 
   it('requires an additional comments grant and a public discussion for the issued video', async () => {
     for (const allowed of [false, true]) {
-      const { source, select, read } = setup(allowed)
+      const { source, select, read } = setup({ comments: allowed })
       const card = await select()
       const request = { kind: 'comments.v1', video: card.ref } as const
       expect(await read(request)).toMatchObject({ reason: 'denied' })
@@ -167,7 +169,7 @@ describe('public browsing from one interface', () => {
   })
 
   it('keeps timestamp URLs on FTube and excludes tokens, reactions and unrelated link targets', async () => {
-    const { source, select, read } = setup(true)
+    const { source, select, read } = setup({ comments: true })
     source.comments.mockResolvedValueOnce({
       cursor: 'private',
       items: [{
@@ -193,8 +195,64 @@ describe('public browsing from one interface', () => {
     expect(source.comments).toHaveBeenLastCalledWith(video.id, 'NEWEST', 'private')
   })
 
+  it('opens a Short in Shorts and keeps its comment timestamps on Watch within the video', async () => {
+    const { source, select, link, read } = setup({ comments: true, links: true, hideShorts: false })
+    source.search.mockResolvedValueOnce(searchResults([{ ...video, isShort: true }]))
+    const card = await select()
+    expect(card.url).toBe('https://ftube.fkn.app/shorts/xVa3FD9c938')
+    expect(link?.(card.ref)).toBe(card.url)
+    source.comments.mockResolvedValueOnce({
+      items: [{ id: 'message', text: '1:04 3:01', runs: [
+        { text: '1:04', videoId: video.id, startSeconds: 64 },
+        { text: '3:01', videoId: video.id, startSeconds: 181 },
+      ] }],
+    })
+    await read({ kind: 'video.v1', video: card.ref })
+    const result = await read({ kind: 'comments.v1', video: card.ref })
+    if (result.kind !== 'comments') throw Error('No comments')
+    const runs = result.items[0]!.runs
+    expect(runs[0]!.url).toBe('https://ftube.fkn.app/watch?v=xVa3FD9c938&t=64')
+    expect(link?.(runs[0]!.ref!)).toBe(runs[0]!.url)
+    expect(runs[1]).toEqual({ text: '3:01' })
+  })
+
+  it('resolves only issued public links while the card and discussion are available', async () => {
+    const { select, source, read, link, controller } = setup({ comments: true, links: true })
+    if (!link) throw Error('Expected public link support')
+    const card = await select()
+    expect(link(card.ref)).toBe(card.url)
+    expect(link(card.channel!.ref)).toBe('https://ftube.fkn.app/channel/' + channel.id)
+    expect(link(card.url)).toBeUndefined()
+    expect(link(video.id)).toBeUndefined()
+    expect(setup().link).toBeUndefined()
+    expect(setup({ comments: true, links: true }).link?.(card.ref)).toBeUndefined()
+    source.comments.mockResolvedValueOnce({
+      items: [{ id: 'message', text: 'See 1:04', runs: [
+        { text: 'See ' }, { text: '1:04', videoId: video.id, startSeconds: 64, url: 'https://other.example/' },
+        { text: '0:00', videoId: video.id, startSeconds: 0 }, { text: 'Other', videoId: 'notthisone1', startSeconds: 3 },
+      ] }],
+    })
+    await read({ kind: 'video.v1', video: card.ref })
+    const result = await read({ kind: 'comments.v1', video: card.ref })
+    if (result.kind !== 'comments') throw Error('No discussion')
+    const runs = result.items[0]!.runs
+    expect(runs[0]!.ref).toBeUndefined()
+    expect(runs[3]!.ref).toBeUndefined()
+    expect(link(runs[1]!.ref!)).toBe(card.url + '&t=64')
+    expect(link(runs[2]!.ref!)).toBe(card.url + '&t=0')
+    source.watch.mockResolvedValueOnce({ ...metadata, commentsOff: true })
+    await read({ kind: 'video.v1', video: card.ref })
+    expect(link(runs[1]!.ref!)).toBeUndefined()
+    expect(link(card.ref)).toBe(card.url)
+    source.watch.mockResolvedValueOnce({ ...metadata, isMembersOnly: true })
+    await read({ kind: 'video.v1', video: card.ref })
+    expect(link(card.ref)).toBeUndefined()
+    controller.abort()
+    expect(link(card.channel!.ref)).toBeUndefined()
+  })
+
   it('keeps all comments across a split page and the upstream continuation', async () => {
-    const { source, select, read } = setup(true)
+    const { source, select, read } = setup({ comments: true })
     const rows = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({
       id: String(from + i), text: String(from + i), runs: [],
     }))
@@ -217,7 +275,7 @@ describe('public browsing from one interface', () => {
   })
 
   it('cannot enable comments with a stale response after suspension or a newer video read', async () => {
-    const grant = setup(true)
+    const grant = setup({ comments: true })
     const { controller, select, source } = grant
     vi.stubGlobal('document', { documentElement: { lang: 'en', dir: 'ltr', dataset: {} } })
     try {
@@ -252,7 +310,7 @@ describe('public browsing from one interface', () => {
   })
 
   it('retires prior comment pages and pending replies when details become unavailable', async () => {
-    const { source, select, read, open } = setup(true)
+    const { source, select, read, open } = setup({ comments: true })
     const { ref: video } = await select()
     const watch = { kind: 'video.v1', video } as const
     const comments = { kind: 'comments.v1', video } as const
@@ -277,7 +335,7 @@ describe('public browsing from one interface', () => {
 
   it('cannot restore comment access with a video answer that missed the deadline', async () => {
     vi.useFakeTimers()
-    const { select, source, read } = setup(true)
+    const { select, source, read } = setup({ comments: true })
     const { ref: video } = await select()
     const delayed = Promise.withResolvers<SourceWatchMeta>()
     source.watch.mockReturnValueOnce(delayed.promise)

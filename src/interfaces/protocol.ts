@@ -2,7 +2,7 @@
 export const UI_PROTOCOL = 'ftube-ui@1'
 
 /** A watch surface supports the transition from browse to player and back in one mount. */
-export type InterfaceAccess = 'playback' | 'browse' | 'comments' | 'watch' | 'navigation'
+export type InterfaceAccess = 'playback' | 'browse' | 'comments' | 'watch' | 'navigation' | 'links'
 export type InterfaceDescription = { protocol: typeof UI_PROTOCOL, access: InterfaceAccess[] }
 
 export type InterfacePlayback = {
@@ -67,7 +67,7 @@ export type BrowseVideo = {
 export type BrowseComment = {
   author?: string
   published?: string
-  runs: { text: string, seconds?: number, url?: string }[]
+  runs: { text: string, seconds?: number, url?: string, ref?: string }[]
 }
 
 export type BrowseResult =
@@ -86,6 +86,8 @@ export type InterfaceHost = {
   /** Commit a returned page once, before drawing it. On traversal display receives that route as navigation.entry. */
   navigate: (request: { revision: number, route: string }) => 'ok' | 'denied' | 'stale' | 'busy'
   open: (request: OpenVideo) => 'requested' | 'denied'
+  /** Ask FTube to show the viewer a video, channel or timestamp link. Only a press in FTube opens it. */
+  openLink: (request: { revision: number, ref: string, disposition: 'new-tab' }) => 'requested' | 'denied'
 }
 
 /** A package acknowledges display only after placing the video and drawing that revision. */

@@ -92,7 +92,7 @@ let directory: ReturnType<typeof createDirectory> | undefined
 onConnect<InterfaceHost, InterfaceSurface>(info => {
   if (info.protocol !== 'ftube-ui@1') throw new Error('Unknown protocol')
   return {
-    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback', 'browse', 'comments', 'watch', 'navigation'] }),
+    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback', 'browse', 'comments', 'watch', 'navigation', 'links'] }),
     async display(next) {
       view = next
       seekError.hidden = true
@@ -106,7 +106,7 @@ onConnect<InterfaceHost, InterfaceSurface>(info => {
         const watch = next.mode === 'player' ? next.watch : undefined
         heading.textContent = watch?.video.title ?? 'Studio'
         main.replaceChildren(...studio)
-        if (watch && directory) main.append(directory.watch(watch.video.ref, next.player.ref, watch.comments))
+        if (watch && directory) main.append(directory.watch(watch.video.ref, next.player.ref, watch.comments, next.revision))
         update(next.player)
       }
       if (!await place(next.revision)) return -1

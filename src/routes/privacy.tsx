@@ -414,7 +414,8 @@ export const PrivacyPage = () => {
             comments. FTube applies your visibility filters without using your watch history for those lists.
             If you allow the interface to add pages to browser history, the addresses can include your searches,
             topics and channels. The browser can keep those addresses after you leave. Reloading or returning
-            to FTube can open the same address with your usual account.
+            to FTube can open the same address with your usual account. An interface can ask you to open
+            an FTube link in a new tab. FTube shows you the address before you decide.
             Playback uses your normal account and history settings. By default, opening a video ends browsing
             access. If you choose to keep the same interface for playback, it can associate the selected video
             and your playback position with what you browsed. Back ends playback access and restores browsing.

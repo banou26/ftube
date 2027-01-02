@@ -11,12 +11,14 @@ export const record = (value: unknown, keys: string[]): value is Record<string, 
   value !== null && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
 
+const access = ['playback', 'browse', 'comments', 'watch', 'navigation', 'links']
+
 export const compatible = (value: unknown): value is InterfaceDescription =>
   record(value, ['protocol', 'access']) && value.protocol === UI_PROTOCOL
-  && Array.isArray(value.access) && value.access.length > 0 && value.access.length <= 5
+  && Array.isArray(value.access) && value.access.length > 0 && value.access.length <= access.length
   && new Set(value.access).size === value.access.length
-  && Array.from(value.access).every(key => ['playback', 'browse', 'comments', 'watch', 'navigation'].includes(key))
-  && ((!value.access.includes('comments') && !value.access.includes('navigation')) || value.access.includes('browse'))
+  && Array.from(value.access).every(key => access.includes(key))
+  && (value.access.includes('browse') || value.access.every(key => key === 'playback'))
   && (!value.access.includes('watch') || (value.access.includes('browse') && value.access.includes('playback')))
 
 const fits = (value: InterfaceLayout, revision: number, mode: InterfaceView['mode'], width: number) => {
@@ -38,6 +40,7 @@ type Services = {
   command: (request: PlayerCommand) => boolean
   browse?: () => Catalogue | undefined
   navigation?: () => DirectoryHistory | undefined
+  confirmLink?: (url: string, current: () => boolean) => boolean
 }
 
 /** The remote gets api only. Its authority ends synchronously, even if a mount or a call never settles. */
@@ -102,6 +105,18 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
     },
     open(request) {
       return mode === 'browse' ? browse()?.open(request) ?? 'denied' : 'denied'
+    },
+    openLink(request) {
+      if (!record(request, ['revision', 'ref', 'disposition']) || request.revision !== revision
+        || request.disposition !== 'new-tab' || typeof request.ref !== 'string') return 'denied'
+      const { ref } = request
+      const link = browse()?.link
+      if (!link || !services.confirmLink) return 'denied'
+      const url = link(ref)
+      if (!url) return 'denied'
+      const started = generation
+      const current = () => permitted() && started === generation && link(ref) === url
+      return services.confirmLink(url, current) ? 'requested' : 'denied'
     },
   }
   return {

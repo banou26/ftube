@@ -22,8 +22,9 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
       input { min-width:0; flex:1; font:inherit; background:white; color:#132524; padding:9px; border:1px solid #788983 }
       section { margin-top:18px; max-width:68ch; overflow-wrap:anywhere }
       article { padding:12px 0; border-bottom:1px solid #c7cfc6 }
-      article button { display:block; padding:4px 0; color:#184a3c; background:none; text-align:left }
-      article button:first-child { font-weight:bold }
+      article a { display:block; width:fit-content; padding:4px 0; color:#184a3c }
+      article a:first-child { font-weight:bold }
+      a:focus-visible { outline:2px solid #184a3c; outline-offset:2px }
       a { color:#145344 }
       .directory [role=alert] { background:#f4f3eb; color:#132524; margin:0; padding:12px }
       main[data-mode=player] .directory :is(header, nav, h2, .watch) { display:none }
@@ -39,6 +40,7 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
   let page = createPage('')
   directory.append(page.results)
   let view: DirectoryView
+  let revision: number
   let player: string | undefined
   let sequence = 0
   let started = false
@@ -68,6 +70,30 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
     recovery()
   }
   let action = 0
+  const newTab = async (ref: string) => {
+    const id = sequence
+    const attempt = ++action
+    failure.hidden = true
+    const status = await host.openLink({ revision, ref, disposition: 'new-tab' }).catch(() => undefined)
+    if (id === sequence && attempt === action && status !== 'requested') fail('Could not open the link. Try again.')
+  }
+  const anchor = (text: string, href: string, ref: string, select: () => void) => {
+    const a = document.createElement('a')
+    a.href = href
+    a.rel = 'noopener noreferrer'
+    a.textContent = text
+    a.onclick = event => {
+      event.preventDefault()
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) void newTab(ref)
+      else select()
+    }
+    a.onauxclick = event => {
+      if (event.button !== 1) return
+      event.preventDefault()
+      void newTab(ref)
+    }
+    return a
+  }
   const open = async (video: string, seconds?: number) => {
     const id = sequence
     const attempt = ++action
@@ -121,7 +147,7 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
       const watch = button('Watch in FTube', () => void open(video.ref))
       watch.className = 'watch'
       page.details = video.ref
-      results.append(title, body, watch, discussion)
+      results.append(title, body, watch, button('Open in new tab', () => void newTab(video.ref)), discussion)
       if (comments) void load({ kind: 'comments.v1', video: video.ref }, video.ref)
       return
     }
@@ -133,9 +159,9 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
       }
       for (const video of result.items) {
         const row = document.createElement('article')
-        row.append(button(video.title, () => void load({ kind: 'video.v1', video: video.ref })))
+        row.append(anchor(video.title, video.url, video.ref, () => void load({ kind: 'video.v1', video: video.ref })))
         const channel = video.channel
-        if (channel) row.append(button(channel.name, () => void load({ kind: 'channel.v1', channel: channel.ref })))
+        if (channel) row.append(anchor(channel.name, channel.url, channel.ref, () => void load({ kind: 'channel.v1', channel: channel.ref })))
         results.append(row)
       }
       if (!more && result.items.length === 0) results.append('No videos found.')
@@ -145,18 +171,11 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
         const row = document.createElement('p')
         if (comment.author) row.append(comment.author + ' ')
         for (const run of comment.runs) {
-          if (!run.url) {
+          if (!run.url || !run.ref) {
             row.append(run.text)
             continue
           }
-          const link = document.createElement('a')
-          link.textContent = run.text
-          link.href = run.url
-          link.onclick = event => {
-            event.preventDefault()
-            void open(commentsFor, run.seconds)
-          }
-          row.append(link)
+          row.append(anchor(run.text, run.url, run.ref, () => void open(commentsFor, run.seconds)))
         }
         discussion.append(row)
       }
@@ -190,6 +209,7 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
     browse(next: DirectoryView) {
       sequence++
       view = next
+      revision = next.revision
       const entry = next.navigation?.entry
       if (entry !== undefined) {
         const saved = pages.get(entry)
@@ -204,8 +224,9 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
       recovery()
       return directory
     },
-    watch(video: string, ref: string, comments: boolean) {
+    watch(video: string, ref: string, comments: boolean, nextRevision: number) {
       sequence++
+      revision = nextRevision
       directory.inert = false
       failure.hidden = true
       player = ref
