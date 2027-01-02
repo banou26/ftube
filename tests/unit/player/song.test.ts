@@ -4,9 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 const MOCKED = ['../../../src/engine/platform', '@banou/magni', '../../../src/player/video-pool']
 
+const playing = () => Object.assign(new EventTarget(), { paused: false, ended: false })
+
 /** `identifySong` over a Magni that answers `result`, or an FKN that never loads, and what was asked in order. */
 const ask = async (
-  result: Result | Error, video = { paused: false } as HTMLVideoElement, signal = new AbortController().signal, onPhase = () => {},
+  result: Result | Error, video = playing() as HTMLVideoElement, signal = new AbortController().signal, onPhase = () => {},
 ) => {
   const order: unknown[] = []
   vi.resetModules()
@@ -37,7 +39,7 @@ describe('naming the song in a video', () => {
 
   it('asks Shazam alone, through the Magni that people added, once FKN is there', async () => {
     const track = { provider: 'shazam', title: 'Never Gonna Give You Up', artist: 'Rick Astley', url: 'https://www.shazam.com/track/1' } as const
-    const [video, signal, onPhase] = [{ paused: false } as HTMLVideoElement, new AbortController().signal, () => {}]
+    const [video, signal, onPhase] = [playing() as HTMLVideoElement, new AbortController().signal, () => {}]
     expect(await ask({ status: 'match', track }, video, signal, onPhase)).toEqual({
       answer: track,
       order: ['broker', ['retire', video], [video, { uri: 'https:magni.fkn.app', signal, onPhase }]],
@@ -58,30 +60,49 @@ describe('naming the song in a video', () => {
       .toEqual({ answer: 'cancelled', order: [] })
   })
 
-  it.each(['cancel', 'pause', 'end'])('does not start a scan after %s during broker startup', async action => {
+  it.each([
+    ['cancel', 'broker'],
+    ['pause', 'broker'],
+    ['end', 'broker'],
+    ['pause and resume', 'broker'],
+    ['end and replay', 'broker'],
+    ['cancel', 'client'],
+    ['pause and resume', 'client'],
+    ['end and replay', 'client'],
+  ])('does not start a scan after %s during %s startup', async (action, stage) => {
     vi.resetModules()
     const controller = new AbortController()
-    const video = { paused: false, ended: false }
+    const video = playing()
     const started = Promise.withResolvers<void>()
     const ready = Promise.withResolvers<void>()
     const identify = vi.fn(async () => ({ status: 'no-match', provider: 'shazam' }))
     const keepForOneVideo = vi.fn()
-    vi.doMock(MOCKED[0]!, () => ({
-      waitForBroker: () => {
-        started.resolve()
-        return ready.promise
-      },
-    }))
-    vi.doMock(MOCKED[1]!, () => ({ identify }))
+    const wait = (step: string) => {
+      if (step !== stage) return
+      started.resolve()
+      return ready.promise
+    }
+    vi.doMock(MOCKED[0]!, () => ({ waitForBroker: () => wait('broker') }))
+    vi.doMock(MOCKED[1]!, async () => {
+      await wait('client')
+      return { identify }
+    })
     vi.doMock(MOCKED[2]!, () => ({ keepForOneVideo }))
     const { identifySong } = await import('../../../src/player/song')
     const answer = identifySong(video as HTMLVideoElement, controller.signal, vi.fn())
     await started.promise
     if (action === 'cancel') controller.abort()
     else if (action === 'pause') video.paused = true
-    else video.ended = true
+    else if (action === 'end') video.ended = true
+    else {
+      video.paused = true
+      video.ended = action === 'end and replay'
+      video.dispatchEvent(new Event(video.ended ? 'ended' : 'pause'))
+      video.paused = video.ended = false
+      video.dispatchEvent(new Event('play'))
+    }
     ready.resolve()
-    expect(await answer).toBe(action === 'cancel' ? 'cancelled' : 'paused')
+    expect(await answer).toBe(video.paused || video.ended ? 'paused' : 'cancelled')
     expect(keepForOneVideo).not.toHaveBeenCalled()
     expect(identify).not.toHaveBeenCalled()
   })

@@ -14,6 +14,24 @@ export type SongAnswer = Pick<Track, 'title' | 'artist' | 'url'> | 'none' | 'sil
 export const canListen = () =>
   typeof HTMLMediaElement === 'function' && 'captureStream' in HTMLMediaElement.prototype && typeof MediaRecorder === 'function'
 
+// A pause or replay can come and go before either download finishes. Only Magni watches playback once capture starts.
+const loadMagni = async (video: HTMLVideoElement, signal: AbortSignal) => {
+  const startup = new AbortController()
+  const stop = () => startup.abort()
+  const options = { signal: startup.signal }
+  signal.addEventListener('abort', stop, options)
+  for (const event of ['pause', 'ended', 'emptied']) video.addEventListener(event, stop, options)
+  try {
+    // The broker first, since FKN's library adopts it as it loads.
+    await waitForBroker()
+    if (startup.signal.aborted) return
+    const { identify } = await import('@banou/magni')
+    if (!startup.signal.aborted) return identify
+  } finally {
+    stop()
+  }
+}
+
 /** Magni samples the playing video for up to eight seconds and sends Shazam a fingerprint. */
 export const identifySong = async (
   video: HTMLVideoElement, signal: AbortSignal, onPhase: (phase: 'listening' | 'searching') => void,
@@ -21,12 +39,10 @@ export const identifySong = async (
   if (signal.aborted) return 'cancelled'
   if (video.paused || video.ended) return 'paused'
   try {
-    // The broker first, since FKN's library adopts it as it loads.
-    await waitForBroker()
-    if (signal.aborted) return 'cancelled'
-    const { identify } = await import('@banou/magni')
+    const identify = await loadMagni(video, signal)
     if (signal.aborted) return 'cancelled'
     if (video.paused || video.ended) return 'paused'
+    if (!identify) return 'cancelled'
     keepForOneVideo(video)
     const result = await identify(video, { uri: MAGNI, signal, onPhase })
     if (result.status === 'match') return result.track

@@ -38,15 +38,21 @@ test('Identify song cancels a pending install and reuses the hosted plugin in fu
   const captures = await video.evaluateHandle(element => {
     const player = element as HTMLVideoElement & { captureStream: () => MediaStream }
     const tracks: MediaStreamTrack[] = []
+    const streams: { stream: MediaStream, added: MediaStreamTrack[] }[] = []
     const capture = player.captureStream.bind(player)
     player.captureStream = () => {
       const stream = capture()
       tracks.push(...stream.getTracks())
+      const added: MediaStreamTrack[] = []
+      stream.addEventListener('addtrack', ({ track }) => {
+        if (!tracks.includes(track) && track.readyState === 'live') added.push(track)
+      })
+      streams.push({ stream, added })
       return stream
     }
-    return tracks
+    return { tracks, streams, capture }
   })
-  const released = () => captures.evaluate(tracks => tracks.map(track => track.readyState))
+  const released = () => captures.evaluate(({ tracks }) => tracks.map(track => track.readyState))
   expect(await packages()).toBeUndefined()
   await video.hover()
   await note.click()
@@ -79,4 +85,22 @@ test('Identify song cancels a pending install and reuses the hosted plugin in fu
     expect(clip.length).toBeLessThanOrEqual(8 * 16_000)
   }
   await expect.poll(released).toEqual(Array(6).fill('ended'))
+
+  await video.evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - 0.25 })
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.ended)).toBe(true)
+  await video.evaluate((v: HTMLVideoElement) => v.play())
+  await captures.evaluate(({ streams, capture }) => {
+    for (const { stream, added } of streams) {
+      // Chromium 149 does not yet add new tracks on replay. Deliver the same event with live player tracks there.
+      if (added.length) continue
+      for (const track of capture().getTracks()) {
+        stream.addTrack(track)
+        stream.dispatchEvent(new MediaStreamTrackEvent('addtrack', { track }))
+      }
+    }
+  })
+  await expect.poll(() => captures.evaluate(({ streams }) => streams.map(({ added }) =>
+    added.length > 0 && added.every(track => track.readyState === 'ended'),
+  ))).toEqual([true, true, true])
+  expect(await fullscreen()).toBe(true)
 })
