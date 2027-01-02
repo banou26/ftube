@@ -1303,6 +1303,7 @@ export const createYoutubeSource = (
   // Short-lived rather than permanent, and dropped on a subscription write: the header carries subscribe state, and a kept browse would serve the pre-write value.
   // Memoizes one browse per channel: every tab switch used to re-browse it, with About and Community each browsing a SECOND time, and that burst of overlapping POSTs to /browse is what surfaced as an intermittent 405 from the endpoint.
   const CHANNEL_TTL_MS = 60_000
+  const CHANNEL_CACHE_LIMIT = 32
   const channelFetches = new Map<string, { at: number, result: Promise<ChannelFeed> }>()
 
   const resolveChannelPath = async (path: string) => {
@@ -1323,11 +1324,20 @@ export const createYoutubeSource = (
 
   const fetchChannel = async (id: string) => {
     const cached = channelFetches.get(id)
-    if (cached && Date.now() - cached.at < CHANNEL_TTL_MS) return cached.result
+    if (cached && Date.now() - cached.at < CHANNEL_TTL_MS) {
+      channelFetches.delete(id)
+      channelFetches.set(id, cached)
+      return cached.result
+    }
     const result = CHANNEL_PATH.test(id)
       ? resolveChannelPath(id).then((browseId) => (client).then((active) => active.getChannel(browseId)))
       : (await client).getChannel(id)
-    channelFetches.set(id, { at: Date.now(), result })
+    const at = Date.now()
+    for (const [key, entry] of channelFetches) {
+      if (at - entry.at >= CHANNEL_TTL_MS) channelFetches.delete(key)
+    }
+    channelFetches.set(id, { at, result })
+    if (channelFetches.size > CHANNEL_CACHE_LIMIT) channelFetches.delete(channelFetches.keys().next().value!)
     void result.catch(() => {
       if (channelFetches.get(id)?.result === result) channelFetches.delete(id)
     })

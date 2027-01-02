@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
 import { Innertube, Parser, Utils, YT, YTNodes } from 'youtubei.js'
 
@@ -1052,6 +1052,21 @@ describe('youtube search', () => {
 })
 
 describe('youtube channel tabs', () => {
+  it('bounds the number of parsed channels retained between visits', async () => {
+    const client = createFakeClient()
+    const get = vi.fn(client.getChannel)
+    client.getChannel = get
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    for (let i = 0; i < 32; i++) await source.channel('channel' + i)
+    await source.channel('channel0')
+    expect(get).toHaveBeenCalledTimes(32)
+    await source.channel('channel32')
+    await source.channel('channel0')
+    expect(get).toHaveBeenCalledTimes(33)
+    await source.channel('channel1')
+    expect(get).toHaveBeenCalledTimes(34)
+  })
+
   it('browses a channel once and serves every tab off it', async () => {
     const client = createFakeClient()
     let fetches = 0
