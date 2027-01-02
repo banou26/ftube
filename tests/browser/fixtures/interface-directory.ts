@@ -1,5 +1,16 @@
 import type { Remote } from 'osra'
-import type { BrowseRead, InterfaceHost } from '../../../src/interfaces/protocol'
+import type { BrowseRead, InterfaceHost, InterfaceView } from '../../../src/interfaces/protocol'
+
+type DirectoryView = Extract<InterfaceView, { mode: 'browse' }>
+
+const createPage = (query: string, request?: BrowseRead) => {
+  const results = document.createElement('section')
+  results.setAttribute('aria-live', 'polite')
+  return {
+    query, request, results, discussion: document.createElement('div'),
+    details: undefined as string | undefined, interrupted: false,
+  }
+}
 
 /** The private fixture uses only public types. Its links point to FTube even inside FKN. */
 export const createDirectory = (host: Remote<InterfaceHost>) => {
@@ -14,54 +25,102 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
       article button { display:block; padding:4px 0; color:#184a3c; background:none; text-align:left }
       article button:first-child { font-weight:bold }
       a { color:#145344 }
+      .directory [role=alert] { background:#f4f3eb; color:#132524; margin:0; padding:12px }
       main[data-mode=player] .directory :is(header, nav, h2, .watch) { display:none }
     </style>
     <header role="search"><h1>Studio</h1><input aria-label="Search videos"><button type="button">Search</button></header>
     <nav aria-label="Explore"></nav>
-    <section aria-live="polite"></section>
+    <p role="alert" hidden></p>
   `
   directory.className = 'directory'
   const input = directory.querySelector('input')!
-  const results = directory.querySelector('section')!
-  const discussion = document.createElement('div')
-  let details: string | undefined
+  const failure = directory.querySelector('p')!
+  const pages = new Map<string, ReturnType<typeof createPage>>()
+  let page = createPage('')
+  directory.append(page.results)
+  let view: DirectoryView
   let player: string | undefined
-  let revision = 0
+  let sequence = 0
+  let started = false
+  const show = (next: typeof page) => {
+    if (page !== next) page.results.replaceWith(next.results)
+    page = next
+    input.value = next.query
+  }
   const button = (title: string, run: () => void) => {
     const node = document.createElement('button')
     node.textContent = title
     node.onclick = run
     return node
   }
-  const open = (video: string, seconds?: number) => {
-    if (!player) void host.open(seconds === undefined ? { video } : { video, seconds })
-    else if (details === video && seconds !== undefined) void host.command({ action: 'seek', player, seconds })
+  const reload = button('Reload results', () => {
+    if (page.details) void load({ kind: 'comments.v1', video: page.details }, page.details)
+    else if (page.request) void load(page.request)
+  })
+  directory.append(reload)
+  const recovery = () => {
+    reload.textContent = page.details ? 'Reload comments' : 'Reload results'
+    reload.hidden = !page.interrupted || page.results.hidden || (page.details ? page.discussion.hidden : !!player)
+  }
+  const fail = (message = 'Could not load. Try again.') => {
+    failure.textContent = message
+    failure.hidden = false
+    recovery()
+  }
+  let action = 0
+  const open = async (video: string, seconds?: number) => {
+    const id = sequence
+    const attempt = ++action
+    failure.hidden = true
+    if (!player) {
+      const status = await host.open(seconds === undefined ? { video } : { video, seconds }).catch(() => undefined)
+      if (id === sequence && attempt === action && status !== 'requested') fail('Could not open. Select the video again.')
+    } else if (page.details === video && seconds !== undefined) {
+      const status = await host.command({ action: 'seek', player, seconds }).catch(() => undefined)
+      if (id === sequence && attempt === action && status !== 'ok') fail('Could not seek. Try again.')
+    }
   }
   const load = async (request: BrowseRead, commentsFor?: string) => {
-    const id = ++revision
+    const id = ++sequence
     const more = request.kind === 'more.v1'
-    if (!more && !commentsFor) {
-      details = undefined
-      results.textContent = 'Loading…'
+    const newPage = !more && !commentsFor
+    const query = request.kind === 'search.v1' ? request.query : input.value
+    failure.hidden = true
+    reload.hidden = true
+    // A consumed continuation cannot be replayed. Keep the original request for an explicit fresh read.
+    if (!newPage) page.interrupted = true
+    if (newPage && !view.navigation) {
+      show(createPage(query, request))
+      page.results.textContent = 'Loading…'
     }
-    const result = await host.read(request)
-    if (id !== revision) return
-    if (!more && !commentsFor) results.replaceChildren()
+    const result = await host.read(request).catch(() => undefined)
+    if (id !== sequence) return
+    if (newPage && !view.navigation) page.results.replaceChildren()
+    if (!result || result.kind === 'error') return fail()
+    // FTube saves the old scroll position when it accepts the route. Keep the old rows mounted until then.
+    if (newPage && view.navigation) {
+      const route = result.kind !== 'comments' && result.route
+      directory.inert = true
+      const accepted = route && await host.navigate({ revision: view.revision, route }).catch(() => 'denied')
+      if (id !== sequence) return
+      directory.inert = false
+      if (!route || accepted !== 'ok') return fail()
+      show(createPage(query, request))
+      pages.set(route, page)
+      if (pages.size > 24) pages.delete(pages.keys().next().value!)
+    }
+    page.interrupted = false
+    const { results, discussion } = page
     const rows = commentsFor ? discussion : results
-    if (result.kind === 'error') {
-      rows.append('Could not load. Try again.')
-      return
-    }
     if (result.kind === 'video') {
       const { video, comments, description } = result
       const title = document.createElement('h2')
       title.textContent = video.title
       const body = document.createElement('p')
       body.textContent = description ?? ''
-      const watch = button('Watch in FTube', () => open(video.ref))
+      const watch = button('Watch in FTube', () => void open(video.ref))
       watch.className = 'watch'
-      details = video.ref
-      discussion.replaceChildren()
+      page.details = video.ref
       results.append(title, body, watch, discussion)
       if (comments) void load({ kind: 'comments.v1', video: video.ref }, video.ref)
       return
@@ -81,6 +140,7 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
       }
       if (!more && result.items.length === 0) results.append('No videos found.')
     } else if (commentsFor) {
+      if (!more) discussion.replaceChildren()
       for (const comment of result.items) {
         const row = document.createElement('p')
         if (comment.author) row.append(comment.author + ' ')
@@ -94,18 +154,18 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
           link.href = run.url
           link.onclick = event => {
             event.preventDefault()
-            open(commentsFor, run.seconds)
+            void open(commentsFor, run.seconds)
           }
           row.append(link)
         }
         discussion.append(row)
       }
     }
-    const page = result.next
-    if (page) {
+    const cursor = result.next
+    if (cursor) {
       const next = button('More results', () => {
         next.remove()
-        void load({ kind: 'more.v1', page }, commentsFor)
+        void load({ kind: 'more.v1', page: cursor }, commentsFor)
       })
       rows.append(next)
     }
@@ -123,18 +183,35 @@ export const createDirectory = (host: Remote<InterfaceHost>) => {
   }
   return {
     start() {
-      if (!revision) void load({ kind: 'explore.v1', topic: 'Technology' })
+      if (started) return
+      started = true
+      void load({ kind: 'explore.v1', topic: 'Technology' })
     },
-    browse(comments: boolean) {
+    browse(next: DirectoryView) {
+      sequence++
+      view = next
+      const entry = next.navigation?.entry
+      if (entry !== undefined) {
+        const saved = pages.get(entry)
+        if (!saved) return null
+        show(saved)
+      }
+      directory.inert = false
+      failure.hidden = true
       player = undefined
-      results.hidden = false
-      discussion.hidden = !comments
+      page.results.hidden = false
+      page.discussion.hidden = !next.comments
+      recovery()
       return directory
     },
     watch(video: string, ref: string, comments: boolean) {
+      sequence++
+      directory.inert = false
+      failure.hidden = true
       player = ref
-      results.hidden = video !== details
-      discussion.hidden = !comments
+      page.results.hidden = video !== page.details
+      page.discussion.hidden = !comments
+      recovery()
       return directory
     },
   }

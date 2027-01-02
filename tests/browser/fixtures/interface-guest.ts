@@ -31,6 +31,7 @@ document.body.innerHTML = `
       <button id="toggle" type="button">Play</button>
       <button id="seek" type="button">Go to 1:04</button>
       <output></output>
+      <span id="seek-error" role="alert" hidden>Could not seek. Try again.</span>
     </nav>
     <nav>
       <button id="blank" type="button">Blank page</button>
@@ -45,6 +46,7 @@ const heading = document.querySelector('h1')!
 const screen = document.querySelector<HTMLElement>('.screen')!
 const toggle = document.querySelector<HTMLButtonElement>('#toggle')!
 const clock = document.querySelector('output')!
+const seekError = document.querySelector<HTMLElement>('#seek-error')!
 const connected = Promise.withResolvers<Remote<InterfaceHost>>()
 let view: InterfaceView | undefined
 let player: InterfacePlayback
@@ -69,8 +71,11 @@ toggle.onclick = async () => {
   toggle.dataset.result = await host.command({ player: player.ref, action: player.paused ? 'play' : 'pause' })
 }
 document.querySelector<HTMLButtonElement>('#seek')!.onclick = async () => {
+  const shown = view
+  const ref = player.ref
   const host = await connected.promise
-  await host.command({ player: player.ref, action: 'seek', seconds: 64 })
+  const status = await host.command({ player: ref, action: 'seek', seconds: 64 }).catch(() => undefined)
+  if (shown === view && shown?.mode === 'player') seekError.hidden = status === 'ok'
 }
 document.querySelector<HTMLButtonElement>('.notes')!.onclick = event => {
   const button = event.currentTarget as HTMLButtonElement
@@ -87,13 +92,16 @@ let directory: ReturnType<typeof createDirectory> | undefined
 onConnect<InterfaceHost, InterfaceSurface>(info => {
   if (info.protocol !== 'ftube-ui@1') throw new Error('Unknown protocol')
   return {
-    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback', 'browse', 'comments', 'watch'] }),
+    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback', 'browse', 'comments', 'watch', 'navigation'] }),
     async display(next) {
       view = next
+      seekError.hidden = true
       main.dataset.mode = next.mode
       if (next.mode === 'browse') {
         directory ??= createDirectory(await connected.promise)
-        main.replaceChildren(directory.browse(next.comments))
+        const page = directory.browse(next)
+        if (!page) return -1
+        main.replaceChildren(page)
       } else {
         const watch = next.mode === 'player' ? next.watch : undefined
         heading.textContent = watch?.video.title ?? 'Studio'

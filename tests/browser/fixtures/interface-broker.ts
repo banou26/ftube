@@ -1,4 +1,5 @@
 import type { MountOptions } from '@fkn/lib/packages'
+import type { InterfaceHost } from '../../../src/interfaces/protocol'
 
 import { attach } from '@fkn/lib/packages'
 
@@ -20,9 +21,24 @@ export const waitForBroker = async () => ({
       return [{ ...pin, origin: 'npm', installed: true }]
     },
     async list() {
+      if (location.pathname === '/results' && document.body.hasAttribute('data-hold-check')) {
+        document.body.removeAttribute('data-hold-check')
+        await new Promise<void>(resolve => window.addEventListener('release-check', () => resolve(), { once: true }))
+      }
       return document.body.hasAttribute('data-retired') ? [] : [pin]
     },
     async mount(uri: string, { iframe, signal, payload, protocol }: MountOptions) {
+      // Simulate reading more public shelves during playback than a single grant retains.
+      window.addEventListener('load-shelves', async () => {
+        for (let i = 0; i < 18; i++) {
+          const result = await (payload as InterfaceHost).read({ kind: 'search.v1', query: 'Maps & trails? #2' })
+          if (result.kind !== 'videos' || result.items.length !== 15 || result.route) {
+            document.body.dataset.loadedShelves = result.kind === 'error' ? result.reason : 'unexpected shelf'
+            return
+          }
+        }
+        document.body.dataset.loadedShelves = 'done'
+      }, { once: true, signal })
       const channel = new MessageChannel()
       const done = Promise.withResolvers<void>()
       const ready = Promise.withResolvers<void>()

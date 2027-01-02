@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { defaultFeedViewSettings } from '../../../src/feeds/settings'
 import { createCatalogue } from '../../../src/interfaces/catalogue'
 import { createInterfaceHost } from '../../../src/interfaces/host'
+import { createDirectoryHistory } from '../../../src/interfaces/navigation'
 
 const channel = { id: 'UC' + 'x'.repeat(22), name: 'Studio', isSubscribed: true, notificationLevel: 'ALL' as const }
 const video: SourceVideo = {
@@ -21,7 +22,7 @@ const searchResults = (items: SourceVideo[] = [video]): SourceSearchPage => ({
 })
 const search = { kind: 'search.v1', query: '  studio ', sort: 'POPULARITY' } as const
 
-const setup = (comments = false) => {
+const setup = (comments = false, evict?: (key: string) => void) => {
   const source = {
     search: vi.fn<Source['search']>().mockResolvedValue(searchResults()),
     hashtag: vi.fn<Source['hashtag']>().mockResolvedValue({
@@ -37,7 +38,7 @@ const setup = (comments = false) => {
   const confirm = vi.fn(() => true)
   const settings = defaultFeedViewSettings()
   const controller = new AbortController()
-  const api = createCatalogue({ source, settings, confirm, hideShorts: true, comments }, controller.signal)
+  const api = createCatalogue({ source, settings, confirm, hideShorts: true, comments, evict }, controller.signal)
   const select = async () => {
     const page = await api.read(search)
     if (page.kind !== 'videos') throw Error('No videos')
@@ -49,6 +50,25 @@ const setup = (comments = false) => {
 afterEach(() => { vi.useRealTimers() })
 
 describe('public browsing from one interface', () => {
+  it('does not restore a saved list after its first video or channel reference expires', async () => {
+    const history = createDirectoryHistory(() => true, () => 0)
+    const { read, source } = setup(false, key => history.evict(key))
+    const readPage = async () => {
+      source.search.mockResolvedValueOnce(searchResults(Array.from({ length: 30 }, (_, n) =>
+        ({ ...video, id: String(n).padStart(11, '0') }))))
+      const page = history.offer(search, await read(search))
+      if (page.kind !== 'videos' || !page.route) throw Error('Missing route')
+      expect(history.navigate(page.route)).toBe('ok')
+      return page.route
+    }
+    const first = await readPage()
+    const second = await readPage()
+    for (let n = 0; n < 7; n++) await readPage()
+    const path = '/results?search_query=studio&sort=POPULARITY'
+    expect(history.restore(first, path, false)).toBe(false)
+    expect(history.restore(second, path, false)).toBe(true)
+  })
+
   it('projects a new public card, and lets FTube alone confirm its destination', async () => {
     const { source, confirm, select, open } = setup()
     const card = await select()

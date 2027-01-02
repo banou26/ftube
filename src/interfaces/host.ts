@@ -1,5 +1,6 @@
 import type { InterfaceDescription, InterfaceHost, InterfaceLayout, InterfacePlayback, InterfaceView, InterfaceWatch, PlayerCommand } from './protocol'
 import type { Catalogue } from './catalogue'
+import type { DirectoryHistory } from './navigation'
 
 import { UI_PROTOCOL } from './protocol'
 
@@ -12,10 +13,10 @@ export const record = (value: unknown, keys: string[]): value is Record<string, 
 
 export const compatible = (value: unknown): value is InterfaceDescription =>
   record(value, ['protocol', 'access']) && value.protocol === UI_PROTOCOL
-  && Array.isArray(value.access) && value.access.length > 0 && value.access.length <= 4
+  && Array.isArray(value.access) && value.access.length > 0 && value.access.length <= 5
   && new Set(value.access).size === value.access.length
-  && Array.from(value.access).every(key => key === 'playback' || key === 'browse' || key === 'comments' || key === 'watch')
-  && (!value.access.includes('comments') || value.access.includes('browse'))
+  && Array.from(value.access).every(key => ['playback', 'browse', 'comments', 'watch', 'navigation'].includes(key))
+  && ((!value.access.includes('comments') && !value.access.includes('navigation')) || value.access.includes('browse'))
   && (!value.access.includes('watch') || (value.access.includes('browse') && value.access.includes('playback')))
 
 const fits = (value: InterfaceLayout, revision: number, mode: InterfaceView['mode'], width: number) => {
@@ -36,6 +37,7 @@ type Services = {
   playback: () => Omit<InterfacePlayback, 'ref'>
   command: (request: PlayerCommand) => boolean
   browse?: () => Catalogue | undefined
+  navigation?: () => DirectoryHistory | undefined
 }
 
 /** The remote gets api only. Its authority ends synchronously, even if a mount or a call never settles. */
@@ -85,6 +87,17 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
       const current = () => started === generation && source === browse()
       const result = await source.read(request, current)
       if (!current()) return { kind: 'error', reason: 'stale' }
+      if (result.kind === 'error') return result
+      if (mode === 'browse' || request.kind === 'more.v1' || request.kind === 'comments.v1') {
+        return services.navigation?.()?.offer(request, result) ?? result
+      }
+      return result
+    },
+    navigate(request) {
+      if (mode !== 'browse' || !browse() || !record(request, ['revision', 'route']) || typeof request.route !== 'string') return 'denied'
+      if (request.revision !== revision) return 'stale'
+      const result = services.navigation?.()?.navigate(request.route) ?? 'denied'
+      if (result === 'ok') generation++
       return result
     },
     open(request) {
@@ -98,6 +111,7 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
       active = false
       placed = false
       generation++
+      services.navigation?.()?.discard()
       mode = undefined
       watching = false
     },
@@ -122,7 +136,10 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
         direction: document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr',
         theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
       } as const
-      if (mode === 'browse') return { ...base, mode, player: null, comments }
+      if (mode === 'browse') {
+        const history = services.navigation?.()
+        return { ...base, mode, player: null, comments, navigation: history && { entry: history.page?.key } }
+      }
       if (mode === 'player') return { ...base, mode, player: snapshot(), watch }
       return { ...base, mode, player: { ref: 'sample', seconds: 64, duration: 360, paused: true, muted: true, rate: 1 } }
     },
@@ -133,7 +150,10 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
       return true
     },
     suspend(value: boolean) {
-      if (value) generation++
+      if (value) {
+        generation++
+        services.navigation?.()?.discard()
+      }
       suspended = value
     },
     update() {

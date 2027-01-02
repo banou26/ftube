@@ -3,6 +3,7 @@ import type { BrowseResult, InterfaceHost, InterfaceLayout, PlayerCommand } from
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { bounded, compatible, createInterfaceHost } from '../../../src/interfaces/host'
+import { createDirectoryHistory } from '../../../src/interfaces/navigation'
 
 const layout: InterfaceLayout = {
   revision: 1,
@@ -10,7 +11,7 @@ const layout: InterfaceLayout = {
   video: { x: 20, y: 100, width: 320, height: 180 },
 }
 
-const setup = (browse?: () => Pick<InterfaceHost, 'read' | 'open'> | undefined) => {
+const setup = (browse?: () => Pick<InterfaceHost, 'read' | 'open'> | undefined, history?: ReturnType<typeof createDirectoryHistory>) => {
   const controller = new AbortController()
   const current = vi.fn(() => true)
   const playback = vi.fn(() => ({
@@ -20,7 +21,9 @@ const setup = (browse?: () => Pick<InterfaceHost, 'read' | 'open'> | undefined) 
   }))
   const command = vi.fn((_command: PlayerCommand) => true)
   const place = vi.fn()
-  const host = createInterfaceHost({ current, playback, command, width: () => 360, place, browse }, controller.signal)
+  const host = createInterfaceHost({
+    current, playback, command, width: () => 360, place, browse, navigation: () => history,
+  }, controller.signal)
   const approve = () => {
     const view = host.view('player')
     expect(host.api.layout({ ...layout, revision: view.revision })).toBe(true)
@@ -43,12 +46,13 @@ describe('FTube interface grants', () => {
   it('accepts only known access, requiring browsing for comments', () => {
     const description = { protocol: 'ftube-ui@1', access: ['playback'] }
     expect(compatible(description)).toBe(true)
-    for (const access of [['browse'], ['browse', 'comments'], ['playback', 'browse', 'comments'],
+    for (const access of [['browse'], ['browse', 'comments'], ['playback', 'browse', 'comments'], ['browse', 'navigation'],
+      ['playback', 'browse', 'comments', 'watch', 'navigation'],
       ['watch', 'browse', 'playback'], ['browse', 'comments', 'playback', 'watch']]) {
       expect(compatible({ ...description, access })).toBe(true)
     }
     for (const access of [[], ['comments'], ['browse', 'browse'], ['playback', 'comments'], ['browse', 'account'],
-      ['watch'], ['watch', 'browse'], ['watch', 'playback'], ['watch', 'playback', 'comments']]) {
+      ['watch'], ['watch', 'browse'], ['watch', 'playback'], ['watch', 'playback', 'comments'], ['navigation'], ['navigation', 'playback']]) {
       expect(compatible({ ...description, access })).toBe(false)
     }
     for (const value of [null, {}, { ...description, protocol: 'ftube-ui@2' }, { ...description, admin: true },
@@ -144,9 +148,71 @@ describe('FTube interface grants', () => {
     expect(open).toHaveBeenCalledOnce()
   })
 
+  it('requires separate navigation permission, a matching revision and a fresh successful read', async () => {
+    const push = vi.fn(() => true)
+    const history = createDirectoryHistory(push, () => 0)
+    const read = vi.fn(async (): Promise<BrowseResult> => ({ kind: 'videos', items: [] }))
+    const grant = { read, open: () => 'denied' as const }
+    let available = true
+    const { host, api, controller } = setup(() => available ? grant : undefined, history)
+    const search = { kind: 'search.v1', query: 'maps' } as const
+    const request = { revision: 1, route: 'unissued' }
+    expect(api.navigate(request)).toBe('denied')
+    const approve = () => {
+      const view = host.view('browse')
+      expect(api.layout({ ...layout, video: null, revision: view.revision })).toBe(true)
+      expect(host.acknowledge(view.revision)).toBe(true)
+      return view
+    }
+    expect(approve()).toMatchObject({ navigation: {} })
+    const first = async () => {
+      const result = await api.read(search)
+      if (result.kind !== 'videos' || !result.route) throw Error('No route')
+      return result.route
+    }
+    const route = await first()
+    const use = { revision: 1, route }
+    for (const bad of [null, false, { route }, { ...use, url: '/signin' }, { ...use, route: 123 }]) {
+      expect(api.navigate(bad as typeof use)).toBe('denied')
+    }
+    expect(api.navigate({ ...use, revision: 0 })).toBe('stale')
+    expect(api.navigate(request)).toBe('stale')
+    const disabled = setup(() => grant)
+    const view = disabled.host.view('browse')
+    expect(view).toMatchObject({ mode: 'browse' })
+    disabled.api.layout({ ...layout, video: null })
+    disabled.host.acknowledge(1)
+    expect(await disabled.api.read(search)).not.toHaveProperty('route')
+    expect(disabled.api.navigate(use)).toBe('denied')
+    available = false
+    expect(api.navigate(use)).toBe('denied')
+    available = true
+    host.suspend(true)
+    expect(api.navigate(use)).toBe('denied')
+    host.suspend(false)
+    expect(api.navigate(use)).toBe('stale')
+    expect(push).not.toHaveBeenCalled()
+    const fresh = await first()
+    const delayed = Promise.withResolvers<BrowseResult>()
+    read.mockReturnValueOnce(delayed.promise)
+    const pending = api.read(search)
+    expect(api.navigate({ ...use, route: fresh })).toBe('ok')
+    delayed.resolve({ kind: 'videos', items: [] })
+    expect(await pending).toEqual({ kind: 'error', reason: 'stale' })
+    expect(api.navigate({ ...use, route: fresh })).toBe('stale')
+    const old = await first()
+    host.retire()
+    expect(approve()).toMatchObject({ navigation: { entry: fresh }, revision: 2 })
+    expect(api.navigate({ route: old, revision: 2 })).toBe('stale')
+    const next = await first()
+    controller.abort()
+    expect(api.navigate({ route: next, revision: 2 })).toBe('denied')
+    expect(push).toHaveBeenCalledExactlyOnceWith('/results?search_query=maps', fresh)
+  })
+
   it('never reads a viewer’s player during preview, even after the frame is ready', () => {
     const { host, api, playback, command } = setup()
-    expect(Object.keys(api).sort()).toEqual(['command', 'layout', 'open', 'read'])
+    expect(Object.keys(api).sort()).toEqual(['command', 'layout', 'navigate', 'open', 'read'])
     expect(api.layout(layout)).toBe(false)
     const view = host.view('preview')
     expect(view).toEqual({

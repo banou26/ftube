@@ -2,7 +2,7 @@
 export const UI_PROTOCOL = 'ftube-ui@1'
 
 /** A watch surface supports the transition from browse to player and back in one mount. */
-export type InterfaceAccess = 'playback' | 'browse' | 'comments' | 'watch'
+export type InterfaceAccess = 'playback' | 'browse' | 'comments' | 'watch' | 'navigation'
 export type InterfaceDescription = { protocol: typeof UI_PROTOCOL, access: InterfaceAccess[] }
 
 export type InterfacePlayback = {
@@ -25,7 +25,7 @@ export type InterfaceView = {
 } & (
   | { mode: 'preview', player: InterfacePlayback }
   | { mode: 'player', player: InterfacePlayback, watch?: InterfaceWatch }
-  | { mode: 'browse', player: null, comments: boolean }
+  | { mode: 'browse', player: null, comments: boolean, navigation?: { entry?: string } }
 )
 
 /** CSS pixels relative to the top of the shared scrolling surface. */
@@ -71,8 +71,8 @@ export type BrowseComment = {
 }
 
 export type BrowseResult =
-  | { kind: 'videos', items: BrowseVideo[], next?: string, channel?: BrowseChannel }
-  | { kind: 'video', video: BrowseVideo, description?: string, comments: boolean }
+  | { kind: 'videos', items: BrowseVideo[], next?: string, channel?: BrowseChannel, route?: string }
+  | { kind: 'video', video: BrowseVideo, description?: string, comments: boolean, route?: string }
   | { kind: 'comments', items: BrowseComment[], next?: string, disabled: boolean }
   | { kind: 'error', reason: 'denied' | 'invalid' | 'stale' | 'busy' | 'unavailable' }
 
@@ -83,6 +83,8 @@ export type InterfaceHost = {
   layout: (layout: InterfaceLayout) => boolean
   command: (request: PlayerCommand) => 'ok' | 'denied' | 'unavailable'
   read: (request: BrowseRead) => Promise<BrowseResult>
+  /** Commit a returned page once, before drawing it. On traversal display receives that route as navigation.entry. */
+  navigate: (request: { revision: number, route: string }) => 'ok' | 'denied' | 'stale' | 'busy'
   open: (request: OpenVideo) => 'requested' | 'denied'
 }
 

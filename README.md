@@ -90,7 +90,7 @@ Development builds include an early interface host. Set `VITE_FTUBE_UI=1` at bui
 
 1. Open **Settings → Appearance → Add interface**. Choose a package in FKN. Installing it leaves FTube in control.
 2. **Preview interface** shows a sample timeline. Press the orange slit at the upper left to return.
-3. With the player closed, choose **Browse videos** in the preview to allow signed-out browsing. Public comments have a separate checkbox, initially off. Opening a result or timestamp requires a press in FTube. By default, this ends the grant and opens the normal Watch page.
+3. With the player closed, choose **Browse videos** in the preview to allow signed-out browsing. Public comments and **Add pages to browser history** are separate choices, both off by default. Allowing history puts searches, topics and channels in the address bar. Back and Forward can then restore pages inside the interface. Opening a video or timestamp still requires a press in FTube. By default, this ends the grant and opens the normal Watch page.
 4. For a compatible interface and a regular video with an empty queue, check **Use this interface for playback** to keep browsing access and let the package control that video. The upper-left slit returns to built-in Watch without restarting playback. Back stops the video and restores the package's previous page. Forward opens built-in Watch.
 5. To control a video already playing, open **More → Appearance → Preview interface** on a regular video and choose **Use for this video**. FTube asks separately before sharing position, duration, speed, pause and mute state or allowing play, pause and seek. Leaving the video ends playback access. A fresh page always uses FTube.
 
@@ -112,6 +112,10 @@ if (results.kind === 'videos' && results.items[0]) {
 ```
 
 Use a card's `url` for copying and `host.open({ video: card.ref, seconds: 64 })` to request playback. Only FTube can confirm and navigate. Each `next` reference works once with `more.v1`. Pages contain at most 30 items. Read up to four pages concurrently, with a budget of 30 requests per 10 seconds. A stale reference requires a fresh read.
+
+To support browser history, declare `navigation` with `browse`. Check for `view.navigation` on the current browse display. If present, a successful initial search, topic, channel or video details read supplies a one-use `route`. Keep the current page mounted until `await host.navigate({ revision: view.revision, route })` returns `'ok'`. Then draw the result and remember its page state under that key. Additional pages and comments belong to the same entry. FTube sets the address and remembers the scroll position. Details retain the list's URL so a reload cannot start playback.
+
+When `display` supplies `navigation.entry`, restore that page, report its layout and acknowledge the new revision before making further reads. Avoid pushing a second entry. Keep up to 24 pages in memory for this visit. A new navigation invalidates unused routes, and FTube accepts at most 12 new entries per 10 seconds. If a page is no longer available, decline the display to return to built-in FTube. Never use browser history to resume a grant on a new connection.
 
 For playback within the same frame, add `watch` alongside `browse` and `playback`. After the viewer opts in, `display` receives a player view with `watch.video` set to the selected public card. Keep the previous page for Back. The player has a fresh reference. Use it for `host.command`, including a seek within this video. Public reads remain available after acknowledgement, including comment paging if granted. FTube declines another `open` during playback. On Back, expect a new browse revision and `browseReady` again. Discard old player references and ignore replies to earlier revisions.
 

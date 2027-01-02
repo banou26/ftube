@@ -18,6 +18,7 @@ type Options = {
   hideShorts: boolean
   comments: boolean
   confirm: (choice: WatchChoice) => boolean
+  evict?: (ref: string) => void
 }
 
 export type Catalogue = {
@@ -40,14 +41,6 @@ const pathFor = (id: string, seconds?: number) =>
   '/watch?v=' + id + (seconds === undefined ? '' : '&t=' + seconds)
 const error = (reason: Extract<BrowseResult, { kind: 'error' }>['reason']): BrowseResult => ({ kind: 'error', reason })
 
-// Never put an upstream cursor, action token or private field into an interface response.
-const issue = <T>(table: Map<string, T>, item: T, limit: number) => {
-  if (table.size >= limit) table.delete(table.keys().next().value!)
-  const key = crypto.randomUUID()
-  table.set(key, item)
-  return key
-}
-
 const commentOf = (comment: SourceComment, id: string): BrowseComment => {
   let left = 4_000
   const runs: BrowseComment['runs'] = []
@@ -65,7 +58,7 @@ const commentOf = (comment: SourceComment, id: string): BrowseComment => {
 
 /** A single signed-out grant. Its references, continuations and request budget die with the mount. */
 export const createCatalogue = (
-  { source, settings, hideShorts, comments, confirm }: Options,
+  { source, settings, hideShorts, comments, confirm, evict }: Options,
   signal: AbortSignal,
 ): Catalogue => {
   const videos = new Map<string, Video>()
@@ -74,6 +67,17 @@ export const createCatalogue = (
   let pending = 0
   let remaining = 0
   let reset = 0
+  // Saved pages can outlive a card or cursor. Drop those pages without increasing the grant's limits.
+  const issue = <T>(table: Map<string, T>, item: T, limit: number) => {
+    if (table.size >= limit) {
+      const oldest = table.keys().next().value!
+      table.delete(oldest)
+      evict?.(oldest)
+    }
+    const key = crypto.randomUUID()
+    table.set(key, item)
+    return key
+  }
   const channelOf = (channel?: SourceChannel): BrowseChannel | undefined => {
     if (!channel || !/^UC[\w-]{22}$/.test(channel.id) || matchesBlockedChannels({ channel }, settings.blockedChannels)) return
     return {

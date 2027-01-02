@@ -8,6 +8,7 @@ import { css } from '@emotion/react'
 import { Maximize, Minimize, PictureInPicture2, Play, Volume2 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation, useSearch } from 'wouter'
+import { useHistoryState } from 'wouter/use-browser-location'
 
 import { cameBack } from '../back-navigation'
 import { formatDuration } from '../components/format'
@@ -27,6 +28,7 @@ import { getSettings, subscribeSettings } from '../settings'
 import { createCatalogue } from './catalogue'
 import { bounded, compatible, CORNER, createInterfaceHost } from './host'
 import { useInterfaces } from './entry'
+import { createDirectoryHistory } from './navigation'
 import { checkPin, mountInterface } from './packages'
 
 const style = css`
@@ -193,16 +195,18 @@ const identity = () => [usesAccount(), readSignedIn(), readAuthSource(), readAut
 
 type Access = 'player' | 'browse' | 'browse-comments'
 const controlScope = 'Read playback position, duration, speed, pause and mute status. Play, pause and seek this video.'
-const Permission = ({ pin, cancel, approve, access, choice, offerPlayback }: {
+const Permission = ({ pin, cancel, approve, access, choice, offerPlayback, offerNavigation }: {
   pin: InterfacePin
   cancel: () => void
-  approve: (optIn: boolean) => void
+  approve: (optIn: boolean, navigation: boolean) => void
   access: Access
   choice?: WatchChoice
   offerPlayback?: boolean
+  offerNavigation?: boolean
 }) => {
   const [ready, setReady] = useState(false)
   const [optIn, setOptIn] = useState(false)
+  const [navigation, setNavigation] = useState(false)
   const decline = useRef<HTMLButtonElement>(null)
   const browse = access !== 'player'
   useLayoutEffect(() => { decline.current?.focus() }, [])
@@ -226,10 +230,16 @@ const Permission = ({ pin, cancel, approve, access, choice, offerPlayback }: {
           </label>
         )}
         {choice && offerPlayback && <p>{controlScope}</p>}
+        {offerNavigation && (
+          <label><input type='checkbox' checked={navigation}
+            onChange={(event: TargetedEvent<HTMLInputElement>) => setNavigation(event.currentTarget.checked)} />
+            Add pages to browser history
+          </label>
+        )}
         <div className='decide'>
           <button type='button' ref={decline} onClick={cancel}>Not now</button>
           <button type='button' className='primary' disabled={!ready}
-            onClick={(event: MouseEvent) => { if (ready && event.isTrusted) approve(optIn) }}>
+            onClick={(event: MouseEvent) => { if (ready && event.isTrusted) approve(optIn, navigation) }}>
             {choice ? 'Open video' : browse ? 'Allow browsing' : 'Allow for this video'}
           </button>
         </div>
@@ -238,10 +248,14 @@ const Permission = ({ pin, cancel, approve, access, choice, offerPlayback }: {
   )
 }
 
+type Visit = { href: string, entry?: string }
+const matches = (visit: Visit) => location.href === visit.href && (!visit.entry || visit.entry === history.state?.ftubeInterfacePage)
+
 /** A fresh frame and one abort controller per attempt. No guest call participates in returning to FTube. */
 const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
   const [path, navigate] = useLocation()
   const search = useSearch()
+  const entry = useHistoryState<{ ftubeInterfacePage?: unknown } | null>()?.ftubeInterfacePage
   const controls = useInterfaces()!.player
   const dialog = useRef<HTMLDialogElement>(null)
   const windowRef = useRef<HTMLDivElement>(null)
@@ -251,10 +265,11 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
   const frame = useRef<HTMLIFrameElement>(null)
   const stop = useRef(() => close())
   const changePage = useRef(() => stop.current())
-  const approve = useRef<(comments: boolean) => void>(() => {})
+  const approve = useRef<(comments: boolean, navigation: boolean) => void>(() => {})
   const decide = useRef<(allow: boolean, keep?: boolean) => void>(() => {})
-  const expected = useRef(address)
+  const expected = useRef<Visit>({ href: address })
   const [access, setAccess] = useState<Access>()
+  const [offerNavigation, setOfferNavigation] = useState(false)
   const [choice, setChoice] = useState<{ target: WatchChoice, offerPlayback: boolean }>()
   const [phase, show] = useState<'opening' | 'preview' | 'permission' | 'granting' | 'active' | 'browse' | 'starting'>('opening')
   const [fullscreen, setFullscreen] = useState(false)
@@ -272,12 +287,13 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
     const controller = new AbortController()
     const { signal } = controller
     const owner = identity()
+    const initialState = history.state
     let videoId = getPlayerSession().videoId
     const { kind, clip } = getPlayerSession()
     let video = videoId && kind === 'video' && !clip && location.pathname === '/watch'
       && new URLSearchParams(location.search).get('v') === videoId
       ? controls.current?.video : null
-    const sameVisit = () => expected.current === location.href && owner === identity() && party.getState().status === 'idle'
+    const sameVisit = () => matches(expected.current) && owner === identity() && party.getState().status === 'idle'
     const current = () => !!video && !!videoId && controls.current?.video === video && controls.current.videoId === videoId
       && !controls.current.live && sameVisit() && getPlayerSession().videoId === videoId
       && playerHost().contains(video) && video.isConnected && Number.isFinite(video.duration)
@@ -286,10 +302,12 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
     let playing = false
     let watch: AbortController | undefined
     let catalogue: Catalogue | undefined
+    let navigation: ReturnType<typeof createDirectoryHistory> | undefined
+    let restoring: AbortController | undefined
     let browsingCurrent = () => false
     let deciding = false
     let allowPromptAt = 0
-    const canBrowse = () => sameVisit() && location.pathname === '/settings' && !getPlayerSession().videoId
+    const canBrowse = () => sameVisit() && (location.pathname === '/settings' || !!navigation?.page) && !getPlayerSession().videoId
     let timer: ReturnType<typeof setTimeout>
     let hint: ReturnType<typeof setTimeout>
     const dispose = () => {
@@ -298,15 +316,25 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       iframe.inert = true
       controller.abort()
       watch?.abort()
+      restoring?.abort()
       clearTimeout(timer)
       clearTimeout(hint)
       iframe.remove()
       if (slot.contains(playerHost())) claimPlayer(null)
       panel.close()
     }
-    const leave = (failed = false) => {
+    const leave = (failed = false, keepPage = false) => {
       if (signal.aborted) return
+      // A failed package or an account change must not repeat a public search as the current viewer.
+      const reset = !keepPage && expected.current.entry && matches(expected.current)
       dispose()
+      if (reset) {
+        try {
+          history.replaceState(initialState, '', address)
+        } catch {
+          location.replace(address)
+        }
+      }
       close(failed)
       requestAnimationFrame(() => {
         const target = opener?.isConnected ? opener
@@ -315,10 +343,11 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       })
     }
     const fail = () => leave(true)
-    stop.current = () => leave()
+    stop.current = () => leave(false, true)
     const host = createInterfaceHost({
       current,
       browse: () => !document.hidden && !deciding && browsingCurrent() ? catalogue : undefined,
+      navigation: () => navigation,
       width: () => content.clientWidth,
       place({ video, height }) {
         content.style.height = height + 'px'
@@ -348,8 +377,8 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       hint = setTimeout(() => back.classList.remove('hint'), 1_800)
     }, { signal })
     back.addEventListener('pointerleave', () => back.classList.remove('hint'), { signal })
-    window.addEventListener('pagehide', () => leave(), { signal })
-    window.addEventListener('hashchange', () => leave(), { signal })
+    window.addEventListener('pagehide', () => leave(false, true), { signal })
+    window.addEventListener('hashchange', () => { if (!matches(expected.current)) leave() }, { signal })
     const valid = () => sameVisit() && (!playing || current()) && (!catalogue || browsingCurrent())
     const validate = () => { if (!valid()) leave() }
     const stopParty = party.subscribe(validate)
@@ -364,7 +393,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       const { access } = description
       const display = async (mode: InterfaceView['mode'], comments = false, target?: WatchChoice) => {
         const selected = target && { video: target.card, comments: target.comments }
-        const shown = await bounded(remote.display(host.view(mode, comments, selected)), watch?.signal ?? signal, 6_000)
+        const shown = await bounded(remote.display(host.view(mode, comments, selected)), watch?.signal ?? restoring?.signal ?? signal, 6_000)
         if (!host.acknowledge(shown)) throw new Error('Interface not ready')
         return shown
       }
@@ -376,6 +405,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
         setAccess('player')
       } else if (canBrowse() && access.includes('browse')) {
         setAccess(access.includes('comments') ? 'browse-comments' : 'browse')
+        setOfferNavigation(access.includes('navigation'))
       }
 
       let checking = false
@@ -450,11 +480,13 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       let comments = false
       let scrollTop = 0
       const directory = async () => {
+        const lifetime = restoring?.signal ?? signal
         const revision = await display('browse', comments)
-        signal.throwIfAborted()
+        lifetime.throwIfAborted()
         activate(true)
         show('browse')
-        scroller.scrollTop = scrollTop
+        scroller.scrollTop = navigation?.page?.top ?? scrollTop
+        restoring = undefined
         try {
           await bounded(remote.browseReady!(revision), signal, 5_000)
         } catch {
@@ -478,12 +510,13 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           setChoice(undefined)
           show('starting')
           scrollTop = scroller.scrollTop
+          if (navigation?.page) navigation.page.top = scrollTop
           scroller.scrollTop = 0
           content.style.removeProperty('height')
           slot.removeAttribute('style')
           slot.hidden = false
           videoId = target.id
-          expected.current = new URL(target.path, address).href
+          expected.current = { href: new URL(target.path, address).href }
           navigate(target.path)
           if (!sameVisit() || signal.aborted) return leave()
           if (target.seconds !== undefined) markStarted()
@@ -502,25 +535,48 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           slot.removeEventListener('durationchange', observe, true)
         }
       }
-      // Only Back to this mount's original page may resume the public directory.
-      // Use the same history marker as the router. Forward opens ordinary FTube.
+      // Only traversals to known directory entries restore the guest. Forward to Watch
+      // and entries from another mount always use the built-in interface.
       changePage.current = () => {
-        if (!watch || location.href !== address || !cameBack()) return leave()
+        if (!cameBack() || (deciding && !watch)) return leave()
+        let restored = true
+        if (navigation?.page) {
+          const path = location.pathname + location.search + location.hash
+          const key = history.state?.ftubeInterfacePage
+          // A skipped page has not painted yet. Its saved scroll position still belongs to it.
+          restored = navigation.restore(key, path, !!watch || !!restoring)
+          // The page that opened Watch may have expired while the video played. Back must
+          // still close this recording before dismissing the interface.
+          if (!restored && !(watch && key === navigation.page.key && path === navigation.page.path)) return leave()
+          expected.current = { href: location.href, entry: navigation.page.key }
+        } else if (watch && location.href === address) {
+          expected.current = { href: address }
+        } else return leave()
         host.retire()
-        watch.abort()
-        watch = undefined
-        expected.current = address
-        playing = false
-        deciding = false
+        restoring?.abort()
         back.focus({ preventScroll: true })
         show('granting')
-        setMedia(undefined)
-        if (getPlayerSession().videoId === videoId) closePlayer()
-        claimPlayer(null)
-        video = null
-        videoId = undefined
-        if (document.hidden || !browsingCurrent()) return leave()
-        void bounded(checkPin(pin, signal), signal, 5_000).then(directory).catch(fail)
+        if (watch) {
+          watch.abort()
+          watch = undefined
+          playing = false
+          deciding = false
+          setMedia(undefined)
+          if (getPlayerSession().videoId === videoId) closePlayer()
+          claimPlayer(null)
+          video = null
+          videoId = undefined
+        }
+        if (!restored || document.hidden || !browsingCurrent()) return leave()
+        const attempt = new AbortController()
+        restoring = attempt
+        void bounded(checkPin(pin, attempt.signal), attempt.signal, 5_000).then(() => {
+          if (!attempt.signal.aborted) return directory()
+        }).catch(() => {
+          if (!attempt.signal.aborted) fail()
+        }).finally(() => {
+          if (restoring === attempt) restoring = undefined
+        })
       }
       const canWatch = (target: WatchChoice) => access.includes('watch') && !target.card.live && !getQueue().items.length
       const confirm = (next: WatchChoice) => {
@@ -540,13 +596,13 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           void bounded(checkPin(pin, signal), signal, 5_000).then(() => {
             if (signal.aborted || !browsingCurrent() || document.hidden) return leave()
             if (keep && offerPlayback && canWatch(next)) return startWatch(next)
-            leave()
+            leave(false, true)
             navigate(next.path)
           }).catch(fail)
         }
         return true
       }
-      const use = async (includeComments: boolean) => {
+      const use = async (includeComments: boolean, includeNavigation: boolean) => {
         const browse = access.includes('browse') && canBrowse()
         const available = () => browse ? canBrowse() : access.includes('playback') && current()
         if (signal.aborted || !available() || document.hidden) return leave()
@@ -561,19 +617,38 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           const settings = getFeedViewSettings()
           const { hideShorts } = getSettings()
           comments = includeComments && access.includes('comments')
+          if (includeNavigation && access.includes('navigation')) {
+            navigation = createDirectoryHistory((path, key) => {
+              expected.current = { href: new URL(path, address).href, entry: key }
+              try {
+                navigate(path, { state: { ftubeInterfacePage: key } })
+              } catch {
+                fail()
+                return false
+              }
+              if (!sameVisit()) {
+                leave()
+                return false
+              }
+              scroller.scrollTop = 0
+              return true
+            }, () => scroller.scrollTop)
+          }
           browsingCurrent = () => (watch ? sameVisit() && getPlayerSession().videoId === videoId : canBrowse())
             && hasActiveEngine() && realm.anonymousFetch === transport
             && getFeedViewSettings() === settings && getSettings().hideShorts === hideShorts
           signal.addEventListener('abort', subscribeFeedViewSettings(validate), { once: true })
           signal.addEventListener('abort', subscribeSettings(validate), { once: true })
-          catalogue = createCatalogue({ source: createPublicSource(signal), settings, hideShorts, comments, confirm }, signal)
+          catalogue = createCatalogue({
+            source: createPublicSource(signal), settings, hideShorts, comments, confirm, evict: navigation?.evict,
+          }, signal)
           return directory()
         }
         return follow()
       }
-      approve.current = comments => {
+      approve.current = (comments, navigation) => {
         approve.current = () => {}
-        void use(comments).catch(fail)
+        void use(comments, navigation).catch(fail)
       }
     }
     void start().catch(fail)
@@ -586,8 +661,8 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
   }, [pin, address, opener, activate, close, controls, navigate])
 
   useLayoutEffect(() => {
-    if (location.href !== expected.current) changePage.current()
-  }, [address, path, search])
+    if (!matches(expected.current)) changePage.current()
+  }, [entry, path, search])
 
   const active = phase === 'active'
   useLayoutEffect(() => {
@@ -636,7 +711,8 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           <Permission pin={pin} access='browse' choice={choice.target} offerPlayback={choice.offerPlayback}
             cancel={() => decide.current(false)} approve={(keep: boolean) => decide.current(true, keep)} />
         ) : phase === 'permission' && access ? (
-          <Permission pin={pin} access={access} cancel={() => stop.current()} approve={(comments: boolean) => approve.current(comments)} />
+          <Permission pin={pin} access={access} offerNavigation={offerNavigation} cancel={() => stop.current()}
+            approve={(comments: boolean, navigation: boolean) => approve.current(comments, navigation)} />
         ) : phase !== 'browse' && (
           <div className='tools'>
             <bdi>{pin.uri} · {pin.version}</bdi>

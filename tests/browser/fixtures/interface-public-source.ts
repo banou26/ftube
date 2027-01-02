@@ -21,10 +21,18 @@ export const createPublicSource: typeof makeSource = signal => {
     async search(query, _sort, cursor) {
       record('search')
       if (query === 'pending') await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+      if (cursor && document.body.hasAttribute('data-hold-page')) {
+        document.body.removeAttribute('data-hold-page')
+        await new Promise<void>(resolve => window.addEventListener('release-page', () => resolve(), { once: true, signal }))
+      }
       const first = video(cursor ? 'Second result' : query + ' in public search')
+      const rows = !cursor && query === 'Maps & trails? #2'
+        ? Array.from({ length: 14 }, (_, i) => ({ ...video('Route ' + i, 'route' + String(i).padStart(6, '0')), kind: 'video' as const }))
+        : []
       return {
         results: [
           { ...first, kind: 'video' },
+          ...rows,
           { ...video('Hidden clip', 'hiddenclip1'), kind: 'video', isShort: true },
         ],
         cursor: cursor ? undefined : 'internal',

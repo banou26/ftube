@@ -28,6 +28,10 @@ const enter = async (page: Page, live = false) => {
   await installGeneratedStream(page, live ? { windowSeconds: 3_600 } : { duration: 180 })
   await installEngineHook(page, () => ({
     call({ method, args, next }) {
+      if (method === 'search') {
+        document.documentElement.dataset.nativeQuery = String(args[0])
+        return { results: [], refinements: [] }
+      }
       if (method === 'openPlayback' && (args[0] === 'xVa3FD9c938' || document.querySelector('dialog[open]'))) {
         const root = document.documentElement.dataset
         root.opens = String(Number(root.opens ?? 0) + 1)
@@ -365,7 +369,9 @@ test('a lost connection, revoked install and canceled boot all return to Appeara
   await back.click()
 })
 
-const startBrowse = async (page: Page, comments: boolean, live = false) => {
+const startBrowse = async (page: Page, { comments, live, navigation }: {
+  comments?: boolean, live?: boolean, navigation?: boolean
+} = {}) => {
   await page.addInitScript(() => {
     if (window === top) localStorage.setItem('yt-client:settings', JSON.stringify({ hideShorts: true }))
   })
@@ -382,6 +388,9 @@ const startBrowse = async (page: Page, comments: boolean, live = false) => {
   const consent = page.getByRole('checkbox', { name: 'Read public comments' })
   await expect(consent).not.toBeChecked()
   if (comments) await consent.check()
+  const history = page.getByRole('checkbox', { name: 'Add pages to browser history' })
+  await expect(history).not.toBeChecked()
+  if (navigation) await history.check()
   const allow = page.getByRole('button', { name: 'Allow browsing' })
   await expect(allow).toBeEnabled()
   await allow.dispatchEvent('click')
@@ -389,12 +398,14 @@ const startBrowse = async (page: Page, comments: boolean, live = false) => {
   expect(await page.locator('html').getAttribute('data-browse-reads')).toBeNull()
   await allow.click()
   await expect(guest.getByRole('button', { name: 'Public discovery' })).toBeVisible()
+  await expect(page).toHaveURL(navigation ? '/hashtag/technology' : '/settings?section=appearance')
   await expect(page.locator('[data-settings-page], header button[aria-label="More"]')).toHaveCount(0)
   return trial
 }
 
 test('public browsing filters results, pages through Search and opens only a confirmed timestamp in FTube', async ({ page }) => {
-  const { guest, frame } = await startBrowse(page, true)
+  const { guest, frame } = await startBrowse(page, { comments: true })
+  const before = await page.evaluate(() => window.history.length)
   const search = guest.getByRole('searchbox').or(guest.getByRole('textbox', { name: 'Search videos' }))
   await search.fill('Architecture')
   await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
@@ -411,6 +422,7 @@ test('public browsing filters results, pages through Search and opens only a con
   await expect(time).toHaveAttribute('href', 'https://ftube.fkn.app/watch?v=xVa3FD9c938&t=64')
   await guest.getByRole('button', { name: 'More results' }).click()
   await expect(guest.getByRole('link', { name: '0:00' })).toHaveAttribute('href', 'https://ftube.fkn.app/watch?v=xVa3FD9c938&t=0')
+  expect(await page.evaluate(() => window.history.length)).toBe(before)
   await time.click()
   await expect(frame).toHaveJSProperty('inert', true)
   await expect(page.getByText('Watch in FTube?', { exact: true })).toBeVisible()
@@ -431,7 +443,7 @@ test('public browsing filters results, pages through Search and opens only a con
 })
 
 test('declining comments and playback keeps the viewer in the guest until Return', async ({ page }) => {
-  const { guest, frame, back, preview } = await startBrowse(page, false)
+  const { guest, frame, back, preview } = await startBrowse(page)
   await guest.getByRole('button', { name: 'Public discovery' }).click()
   await guest.getByRole('button', { name: 'Watch in FTube' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'explore,video')
@@ -447,8 +459,192 @@ test('declining comments and playback keeps the viewer in the guest until Return
   await expect(page.locator('[data-player-root] video')).toHaveCount(0)
 })
 
+test('interface history restores paged results, scroll and same-address details without refetching', async ({ page }) => {
+  const { guest, frame, back } = await startBrowse(page, { navigation: true })
+  const text = 'Maps & trails? #2'
+  const results = '/results?search_query=Maps+%26+trails%3F+%232'
+  const channel = '/channel/UC1234567890123456789012/videos'
+  const search = guest.getByRole('textbox', { name: 'Search videos' })
+  await guest.locator('html').evaluate(node => { node.dataset.visit = 'original' })
+  await search.fill(text)
+  await search.press('Enter')
+  await expect(page).toHaveURL(results)
+  await guest.getByRole('button', { name: 'More results' }).click()
+  const second = guest.getByRole('button', { name: 'Second result' })
+  await expect(second).toBeVisible()
+  const scroll = page.locator('dialog .scroll')
+  const height = await guest.locator('main').evaluate((el: HTMLElement) => el.offsetHeight)
+  await expect.poll(() => scroll.evaluate(el => el.scrollHeight)).toBe(height)
+  const offset = await scroll.evaluate(el => {
+    el.scrollTop = el.scrollHeight
+    return el.scrollTop
+  })
+  expect(offset).toBeGreaterThan(100)
+  await guest.getByRole('button', { name: 'Sample creator' }).last().click()
+  await expect(page).toHaveURL(channel)
+  const card = guest.getByRole('button', { name: 'From the channel' })
+  await card.click()
+  const details = guest.getByText('A public description')
+  await expect(details).toBeVisible()
+  await expect(page).toHaveURL(channel)
+  await expect(page.locator('[data-player-root] video')).toHaveCount(0)
+  const state = await page.evaluate(() => JSON.stringify(history.state))
+  expect(state).not.toMatch(/Sample creator|Maps|UC1234567890123456789012|xVa3FD9c938|ftube-ui-fixture|A public description/)
+  await page.goBack()
+  await expect(card).toBeVisible()
+  await expect(page).toHaveURL(channel)
+  await page.goForward()
+  await expect(details).toBeVisible()
+  await page.goBack()
+  await expect(card).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(results)
+  await expect(second).toBeVisible()
+  await expect(search).toHaveValue(text)
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeCloseTo(offset, 0)
+  // A second Back before the list paints must not replace the saved offset with the channel's.
+  await page.goForward()
+  await expect(card).toBeVisible()
+  await page.evaluate(() => document.body.setAttribute('data-hold-check', ''))
+  try {
+    await page.goBack()
+    await expect(page).toHaveURL(results)
+    await expect(page.locator('body')).not.toHaveAttribute('data-hold-check', '')
+    await expect(frame).toHaveJSProperty('inert', true)
+    await page.goBack()
+    await expect(guest.getByRole('button', { name: 'Public discovery' })).toBeVisible()
+  } finally {
+    await page.evaluate(() => dispatchEvent(new Event('release-check')))
+  }
+  await page.goForward()
+  await expect(second).toBeVisible()
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeCloseTo(offset, 0)
+  await expect(guest.locator('html')).toHaveAttribute('data-visit', 'original')
+  await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'explore,search,search,channel,video')
+  expect(await page.locator('html').getAttribute('data-native-query')).toBeNull()
+  await back.click()
+  await expect(frame).toHaveCount(0)
+  await expect(page).toHaveURL(results)
+  await expect(page.getByRole('combobox', { name: 'Search', exact: true })).toHaveValue(text)
+  await expect(page.locator('html')).toHaveAttribute('data-native-query', text)
+})
+
+test('interface history walks back from Watch through the same comments and exits before the first page', async ({ page }) => {
+  const { guest, frame } = await startBrowse(page, { navigation: true, comments: true })
+  const first = guest.getByRole('button', { name: 'Public discovery' })
+  await first.click()
+  await guest.getByRole('button', { name: 'More results' }).click()
+  const zero = guest.getByRole('link', { name: '0:00' })
+  await expect(zero).toBeVisible()
+  await guest.getByRole('link', { name: '1:04' }).click()
+  await expect(page).toHaveURL('/hashtag/technology')
+  await page.getByRole('checkbox', { name: 'Use this interface for playback' }).check()
+  await page.getByRole('button', { name: 'Open video' }).click()
+  await expect(page).toHaveURL('/watch?v=xVa3FD9c938&t=64')
+  await expect(guest.locator('#toggle')).toHaveText('Pause', { timeout: 30_000 })
+  await page.goBack()
+  await expect(page).toHaveURL('/hashtag/technology')
+  await expect(guest.getByRole('button', { name: 'Watch in FTube' })).toBeVisible()
+  await expect(zero).toBeVisible()
+  await expect(page.locator('[data-player-root] video')).toHaveCount(0)
+  await page.goBack()
+  await expect(first).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'explore,video,comments,comments')
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1')
+  await page.goBack()
+  await expect(page).toHaveURL('/settings?section=appearance')
+  await expect(frame).toHaveCount(0)
+  await page.goForward()
+  await expect(page).toHaveURL('/hashtag/technology')
+  await expect(page.getByRole('banner')).toBeVisible()
+  await expect(frame).toHaveCount(0)
+})
+
+test('interface history never revives a package after an outside route or reload', async ({ page }) => {
+  const { guest, frame } = await startBrowse(page, { navigation: true })
+  const search = guest.getByRole('textbox', { name: 'Search videos' })
+  await search.fill('Architecture')
+  await search.press('Enter')
+  await expect(page).toHaveURL('/results?search_query=Architecture')
+  await page.evaluate(() => history.pushState(history.state, '', '/privacy'))
+  await expect(page.getByRole('heading', { name: 'Privacy', exact: true })).toBeVisible()
+  await expect(frame).toHaveCount(0)
+  const requests: string[] = []
+  page.on('request', request => {
+    if (request.url().startsWith('https://gfixture.sdbx.app/')) requests.push(request.method())
+  })
+  await page.goBack()
+  await expect(page).toHaveURL('/results?search_query=Architecture')
+  await expect(frame).toHaveCount(0)
+  await expect(page.locator('html')).toHaveAttribute('data-native-query', 'Architecture')
+  await page.reload()
+  await expect(page.getByRole('combobox', { name: 'Search', exact: true })).toHaveValue('Architecture', { timeout: 30_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-native-query', 'Architecture')
+  await expect(frame).toHaveCount(0)
+  expect(requests).toEqual([])
+})
+
+test('interface history leaves the public search out of a replacement account', async ({ page }) => {
+  const { guest, frame, preview } = await startBrowse(page, { navigation: true })
+  const input = guest.getByRole('textbox', { name: 'Search videos' })
+  await input.fill('Public request only')
+  await input.press('Enter')
+  await expect(page).toHaveURL('/results?search_query=Public+request+only')
+  await page.evaluate(() => dispatchEvent(new Event('interface-account-switch')))
+  await expect(frame).toHaveCount(0)
+  await expect(page).toHaveURL('/settings?section=appearance')
+  await expect(preview).toBeVisible()
+  expect(await page.locator('html').getAttribute('data-native-query')).toBeNull()
+})
+
+test('interface history stops the approved player on Back when its details have expired', async ({ page }) => {
+  const { guest, frame } = await startBrowse(page, { navigation: true })
+  await guest.getByRole('button', { name: 'Public discovery' }).click()
+  await guest.getByRole('button', { name: 'Watch in FTube' }).click()
+  await page.getByRole('checkbox', { name: 'Use this interface for playback' }).check()
+  await page.getByRole('button', { name: 'Open video' }).click()
+  await expect(guest.locator('#toggle')).toHaveText('Pause', { timeout: 30_000 })
+  await expect(frame).toHaveJSProperty('inert', false)
+  await page.evaluate(() => dispatchEvent(new Event('load-shelves')))
+  await expect(page.locator('body')).toHaveAttribute('data-loaded-shelves', 'done')
+  await page.goBack()
+  await expect(frame).toHaveCount(0)
+  await expect(page).toHaveURL('/settings?section=appearance')
+  await expect(page.locator('[data-player-root] video')).toHaveCount(0)
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1')
+})
+
+test('interface history offers a fresh read after an interrupted continuation', async ({ page }) => {
+  const { guest, frame } = await startBrowse(page, { navigation: true })
+  const input = guest.getByRole('textbox', { name: 'Search videos' })
+  await input.fill('Transit')
+  await input.press('Enter')
+  const first = guest.getByRole('button', { name: 'Transit in public search' })
+  const more = guest.getByRole('button', { name: 'More results' })
+  const second = guest.getByRole('button', { name: 'Second result' })
+  await expect(first).toBeVisible()
+  await page.evaluate(() => document.body.setAttribute('data-hold-page', ''))
+  try {
+    await more.click()
+    await expect(page.locator('body')).not.toHaveAttribute('data-hold-page', '')
+    await page.goBack()
+    await expect(guest.getByRole('button', { name: 'Public discovery' })).toBeVisible()
+    await page.goForward()
+    await expect(first).toBeVisible()
+    await expect(frame).toHaveJSProperty('inert', false)
+  } finally {
+    await page.evaluate(() => dispatchEvent(new Event('release-page')))
+  }
+  await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'explore,search,search')
+  await expect(second).toHaveCount(0)
+  await guest.getByRole('button', { name: 'Reload results' }).click()
+  await more.click()
+  await expect(second).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'explore,search,search,search,search')
+})
+
 const requestInterfacePlayback = async (page: Page, timestamp: boolean, live = false) => {
-  const trial = await startBrowse(page, timestamp, live)
+  const trial = await startBrowse(page, { comments: timestamp, live })
   const { guest, frame } = trial
   const query = guest.getByRole('textbox', { name: 'Search videos' })
   await query.fill('Architecture')
