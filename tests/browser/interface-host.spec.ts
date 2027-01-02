@@ -24,7 +24,7 @@ test.beforeAll(async () => {
   bundle = result.output[0].code
 })
 
-const enter = async (page: Page, live = false) => {
+const enter = async (page: Page, { live, manual }: { live?: boolean, manual?: boolean } = {}) => {
   await hideFknNotice(page)
   await installGeneratedStream(page, live ? { windowSeconds: 3_600 } : { duration: 180 })
   await installEngineHook(page, () => ({
@@ -71,7 +71,7 @@ const enter = async (page: Page, live = false) => {
   if (code === body) throw new Error('Missing package adapter import')
   await page.route('**/src/interfaces/packages.ts*', route => route.fulfill({ contentType: 'text/javascript', body }))
   await page.route('https://gfixture.sdbx.app/**', route => route.fulfill({
-    contentType: 'text/html', body: '<!doctype html><body><script type="module" src="/index.js"></script>',
+    contentType: 'text/html', body: `<!doctype html><body${manual ? ' data-manual' : ''}><script type="module" src="/index.js"></script>`,
   }))
   await page.route('https://gfixture.sdbx.app/index.js', route => route.fulfill({ contentType: 'text/javascript', body: bundle }))
   await page.goto('/settings?section=appearance')
@@ -430,17 +430,38 @@ test('a lost connection, revoked install and canceled boot all return to Appeara
   await back.click()
 })
 
+const publicResults = (page: Page) => page.route('**/src/interfaces/public-source.ts*', route => route.fulfill({
+  contentType: 'text/javascript',
+  body: 'export { createPublicSource } from "/tests/browser/fixtures/interface-public-source.ts"',
+}))
+
+test('a browse-only interface can wait for a click without a browseReady callback', async ({ page }) => {
+  await publicResults(page)
+  const { preview, guest, frame, back } = await enter(page, { manual: true })
+  await preview.click()
+  await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 20_000 })
+  await page.getByRole('button', { name: 'Browse videos', exact: true }).click()
+  await expect(page.getByRole('checkbox', { name: 'Read public comments' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Allow browsing' }).click()
+  await expect(frame).toHaveJSProperty('inert', false)
+  const input = guest.getByRole('textbox', { name: 'Search videos' })
+  await input.fill('Transit')
+  expect(await page.locator('html').getAttribute('data-browse-reads')).toBeNull()
+  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(guest.getByRole('link', { name: 'Transit in public search' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-browse-reads', 'search')
+  await back.click()
+  await expect(preview).toBeFocused()
+})
+
 const startBrowse = async (page: Page, { comments, live, navigation, home }: {
   comments?: boolean, live?: boolean, navigation?: boolean, home?: 'skip' | 'allow' | 'empty' | 'failed' | 'pending'
 } = {}) => {
   await page.addInitScript(() => {
     if (window === top) localStorage.setItem('yt-client:settings', JSON.stringify({ hideShorts: true }))
   })
-  await page.route('**/src/interfaces/public-source.ts*', route => route.fulfill({
-    contentType: 'text/javascript',
-    body: 'export { createPublicSource } from "/tests/browser/fixtures/interface-public-source.ts"',
-  }))
-  const trial = await enter(page, live)
+  await publicResults(page)
+  const trial = await enter(page, { live })
   const { preview, guest, frame } = trial
   if (home) {
     await page.waitForFunction(() => document.documentElement.dataset.engine === 'ready')

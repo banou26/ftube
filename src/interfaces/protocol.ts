@@ -28,7 +28,8 @@ export type InterfaceView = {
   | { mode: 'browse', player: null, comments: boolean, home?: true, navigation?: { entry?: string } }
 )
 
-/** CSS pixels relative to the top of the shared scrolling surface. */
+/** CSS pixels from the top of the shared scrolling surface. Send plain records with exactly these keys.
+ * Height is 48 to 8192. Keep the picture at least 96 by 54, below the inset and inside the page. */
 export type InterfaceLayout = {
   revision: number
   height: number
@@ -80,6 +81,7 @@ export type BrowseResult =
 /** Ask FTube to show a confirmation for an issued video, optionally at a whole-second timestamp. */
 export type OpenVideo = { video: string, seconds?: number }
 
+/** The package receives an osra Remote<InterfaceHost>. Await each call, including the synchronous methods below. */
 export type InterfaceHost = {
   layout: (layout: InterfaceLayout) => boolean
   command: (request: PlayerCommand) => 'ok' | 'denied' | 'unavailable'
@@ -91,11 +93,13 @@ export type InterfaceHost = {
   openLink: (request: { revision: number, ref: string, disposition: 'new-tab' }) => 'requested' | 'denied'
 }
 
-/** A package acknowledges display only after placing the video and drawing that revision. */
+/** Respond to describe within four seconds and display within six. Acknowledge the displayed revision only
+ * after drawing it and successfully reporting its layout. Other callbacks have five seconds to complete. */
 export type InterfaceSurface = {
   describe: () => InterfaceDescription
   display: (view: InterfaceView) => Promise<number>
-  /** Called after each browse display, including a return from Watch. Preserve the previous page on return. */
+  /** Optional notification after each browse display. Start automatic reads here without waiting for them.
+   * A package that loads only on user input can omit it. Preserve the previous page on return from Watch. */
   browseReady?: (revision: number) => void
   event: (revision: number, playback: InterfacePlayback) => void
   ping: () => boolean

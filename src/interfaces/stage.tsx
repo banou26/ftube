@@ -555,8 +555,9 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
         show('browse')
         scroller.scrollTop = navigation?.page?.top ?? scrollTop
         restoring = undefined
+        if (remote.browseReady === undefined) return
         try {
-          await bounded(remote.browseReady!(revision), signal, 5_000)
+          await bounded(remote.browseReady(revision), signal, 5_000)
         } catch {
           if (host.showing(revision)) fail()
         }

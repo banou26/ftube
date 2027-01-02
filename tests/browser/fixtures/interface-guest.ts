@@ -91,8 +91,9 @@ document.querySelector<HTMLButtonElement>('#stall')!.onclick = () => {
 let directory: ReturnType<typeof createDirectory> | undefined
 onConnect<InterfaceHost, InterfaceSurface>(info => {
   if (info.protocol !== 'ftube-ui@1') throw new Error('Unknown protocol')
+  const manual = document.body.hasAttribute('data-manual')
   return {
-    describe: () => ({ protocol: 'ftube-ui@1', access: ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home'] }),
+    describe: () => ({ protocol: 'ftube-ui@1', access: manual ? ['browse'] : ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home'] }),
     async display(next) {
       view = next
       seekError.hidden = true
@@ -113,7 +114,7 @@ onConnect<InterfaceHost, InterfaceSurface>(info => {
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       return next.revision
     },
-    browseReady(revision) {
+    browseReady: manual ? undefined : revision => {
       if (view?.mode === 'browse' && revision === view.revision) directory?.start()
     },
     event(revision, state) {
