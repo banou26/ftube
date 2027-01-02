@@ -101,7 +101,12 @@ describe('naming the song in a video', () => {
       video.paused = video.ended = false
       video.dispatchEvent(new Event('play'))
     }
-    ready.resolve()
+    if (!video.paused && !video.ended) {
+      const stillWaiting = new Promise<string>(resolve => setTimeout(() => resolve('waiting'), 0))
+      const result = await Promise.race([answer, stillWaiting])
+      ready.resolve()
+      expect(result).toBe('cancelled')
+    } else ready.resolve()
     expect(await answer).toBe(video.paused || video.ended ? 'paused' : 'cancelled')
     expect(keepForOneVideo).not.toHaveBeenCalled()
     expect(identify).not.toHaveBeenCalled()

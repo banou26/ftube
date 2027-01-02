@@ -17,16 +17,20 @@ export const canListen = () =>
 // A pause or replay can come and go before either download finishes. Only Magni watches playback once capture starts.
 const loadMagni = async (video: HTMLVideoElement, signal: AbortSignal) => {
   const startup = new AbortController()
-  const stop = () => startup.abort()
+  const stopped = Promise.withResolvers<undefined>()
+  const stop = () => {
+    startup.abort()
+    stopped.resolve(undefined)
+  }
   const options = { signal: startup.signal }
   signal.addEventListener('abort', stop, options)
   for (const event of ['pause', 'ended', 'emptied']) video.addEventListener(event, stop, options)
   try {
     // The broker first, since FKN's library adopts it as it loads.
-    await waitForBroker()
+    await Promise.race([waitForBroker(), stopped.promise])
     if (startup.signal.aborted) return
-    const { identify } = await import('@banou/magni')
-    if (!startup.signal.aborted) return identify
+    const client = await Promise.race([import('@banou/magni'), stopped.promise])
+    if (!startup.signal.aborted) return client?.identify
   } finally {
     stop()
   }
