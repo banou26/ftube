@@ -903,13 +903,13 @@ const style = css`
     --menu-height: min(41.3rem, (var(--player-height, 100vh) - 7rem) * 0.82);
     max-height: var(--menu-height);
     border: 1px solid rgba(255, 255, 255, 0.1);
-    --bg-menu: rgba(28, 28, 28, 0.92);
+    /* Firefox lets its picture-in-picture toggle take clicks through a translucent menu. */
+    --bg-menu: #1c1c1c;
     --text-primary: #ffffff;
     --text-secondary: rgba(255, 255, 255, 0.72);
     --bg-hover: rgba(255, 255, 255, 0.1);
     --border-subtle: rgba(255, 255, 255, 0.12);
     background: var(--bg-menu);
-    backdrop-filter: blur(12px);
     color: var(--text-primary);
   }
 
