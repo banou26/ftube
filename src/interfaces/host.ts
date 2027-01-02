@@ -49,6 +49,7 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
   let placed = false
   let active = false
   let suspended = false
+  let pendingLayout: InterfaceLayout | undefined
   let mode: InterfaceView['mode'] | undefined
   let watching = false
   let generation = 0
@@ -64,7 +65,12 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
   }
   const api: InterfaceHost = {
     layout(value) {
-      if (!mode || signal.aborted || suspended || !fits(value, revision, mode, services.width())) return false
+      if (!mode || signal.aborted || !fits(value, revision, mode, services.width())) return false
+      if (suspended) {
+        // ResizeObserver may report the new bounds only once, before the return check finishes.
+        pendingLayout = value
+        return false
+      }
       services.place(value)
       placed = true
       return true
@@ -170,6 +176,10 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
         services.navigation?.()?.discard()
       }
       suspended = value
+      if (!suspended && pendingLayout) {
+        api.layout(pendingLayout)
+        pendingLayout = undefined
+      }
     },
     update() {
       if (playback()) return { revision, player: snapshot() }

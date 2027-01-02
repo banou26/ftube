@@ -314,13 +314,18 @@ describe('FTube interface grants', () => {
   })
 
   it('revokes the remote on suspension, account change or abort', () => {
-    const { controller, current, host, api, approve, command } = setup()
+    const { controller, current, host, api, approve, command, place } = setup()
     const request = { player: approve(), action: 'play' } as const
     host.suspend(true)
     expect(api.command(request)).toBe('denied')
     expect(api.layout(layout)).toBe(false)
+    const resized = { ...layout, height: 540 }
+    expect(api.layout(resized)).toBe(false)
+    expect(place).toHaveBeenCalledOnce()
     expect(host.update()).toBeUndefined()
     host.suspend(false)
+    expect(place).toHaveBeenCalledTimes(2)
+    expect(place).toHaveBeenLastCalledWith(resized)
     expect(api.command(request)).toBe('ok')
     current.mockReturnValue(false)
     expect(api.command(request)).toBe('denied')

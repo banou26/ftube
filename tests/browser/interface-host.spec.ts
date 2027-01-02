@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 import { installGeneratedStream } from './generated-stream'
 import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
 let bundle: string
@@ -111,18 +112,15 @@ test('a picked package only gets a sample until approval, and a blank screen can
   expect(attempts).toEqual([])
 })
 
-const openFromWatch = async (page: Page) => {
+const enterWatch = async (page: Page, holdOpen = false) => {
   const controls = await enter(page)
   const { guest } = controls
-  await page.evaluate(() => {
+  await page.evaluate(hold => {
+    if (hold) document.documentElement.dataset.holdOpen = 'yes'
     history.pushState(null, '', '/watch?v=xVa3FD9c938')
     dispatchEvent(new PopStateEvent('popstate'))
-  })
+  }, holdOpen)
   const player = page.locator('main [data-player-root] video')
-  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(0.5)
-  const before = await player.elementHandle()
-  await page.keyboard.press('k')
-  await expect(player).toHaveJSProperty('paused', true)
   const more = page.getByRole('banner').getByRole('button', { name: 'More', exact: true })
   const open = async () => {
     await more.click()
@@ -130,11 +128,52 @@ const openFromWatch = async (page: Page) => {
     await page.getByRole('menuitem', { name: 'Preview interface' }).click()
     await expect(guest.locator('output')).toHaveText('64 / 360', { timeout: 15_000 })
   }
-  await open()
   const use = page.getByRole('button', { name: 'Use for this video' })
   const grant = page.getByRole('button', { name: 'Allow for this video' })
-  return { ...controls, player, before, more, open, use, grant }
+  return { ...controls, player, more, open, use, grant }
 }
+
+const openFromWatch = async (page: Page) => {
+  const controls = await enterWatch(page)
+  const { player, open } = controls
+  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(0.5)
+  const before = await player.elementHandle()
+  await page.keyboard.press('k')
+  await expect(player).toHaveJSProperty('paused', true)
+  await open()
+  return { ...controls, before }
+}
+
+test('Watch offers playback once the video finishes loading during preview', async ({ page }) => {
+  const { player, open, use, grant, guest } = await enterWatch(page, true)
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1', { timeout: 30_000 })
+  await open()
+  await expect(use).toHaveCount(0)
+  await page.evaluate(() => dispatchEvent(new Event('release-open')))
+  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(0.5)
+  await expect(use).toBeVisible()
+  await expect(guest.locator('output')).toHaveText('64 / 360')
+  await use.click()
+  await grant.click()
+  await expect(guest.locator('main')).toHaveAttribute('data-mode', 'player')
+})
+
+test('sound-only playback hides Picture in picture even on a supporting browser', async ({ page }) => {
+  // The generated stream only has a video track.
+  await installMockPlayback(page)
+  await page.addInitScript(() => {
+    if (window !== top) return
+    sessionStorage.setItem('yt-client:tab-playback', JSON.stringify({ quality: 'sound' }))
+    Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true })
+    HTMLVideoElement.prototype.requestPictureInPicture = async () => { throw new Error('No picture') }
+  })
+  const { use, grant } = await openFromWatch(page)
+  await expect(page.locator('main [data-player-root] [aria-label="Quality"]')).toHaveAccessibleDescription('Sound only')
+  await use.click()
+  await grant.click()
+  await expect(page.locator('dialog [data-player-root] video')).toBeAttached()
+  await expect(page.getByRole('button', { name: 'Picture in picture' })).toHaveCount(0)
+})
 
 test('the approved interface uses the one Watch player and returns it paused at the selected time', async ({ page }) => {
   const { frame, guest, back, before, player, more, open, use, grant } = await openFromWatch(page)
@@ -292,6 +331,9 @@ test('returning from a hidden tab resyncs even a paused player', async ({ page }
     document.dispatchEvent(new Event('visibilitychange'))
   }, hidden)
   await visibility(true)
+  await page.setViewportSize({ width: 390, height: 720 })
+  const screen = guest.locator('.screen')
+  await expect.poll(() => screen.evaluate(element => element.clientWidth)).toBeLessThan(390)
   await guest.locator('#toggle').click()
   await expect(guest.locator('#toggle')).toHaveAttribute('data-result', 'denied')
   await video.evaluate((el: HTMLVideoElement) => { el.currentTime = 41 })
@@ -299,6 +341,7 @@ test('returning from a hidden tab resyncs even a paused player', async ({ page }
   await expect(guest.locator('output')).not.toHaveText('41 / 180')
   await visibility(false)
   await expect(guest.locator('output')).toHaveText('41 / 180')
+  await expect.poll(() => video.evaluate(element => element.clientWidth)).toBe(await screen.evaluate(element => element.clientWidth))
   await video.evaluate((el: HTMLVideoElement) => el.dispatchEvent(new Event('ended')))
   await expect(page.locator('iframe[title="Interface package"]')).toHaveCount(0)
 })

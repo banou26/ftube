@@ -22,7 +22,7 @@ import { isPipSupported } from '../player/pip'
 import { markStarted } from '../player/places'
 import { getQueue } from '../player/queue'
 import { playheadAt, seekTo } from '../player/seek'
-import { claimPlayer, closePlayer, getPlayerSession, openPlayer, playerHost } from '../player/session'
+import { claimPlayer, closePlayer, getPlayerSession, hasActivePipPicture, openPlayer, playerHost } from '../player/session'
 import { toggleVideoMute } from '../player/volume'
 import { getSettings, subscribeSettings } from '../settings'
 import { createCatalogue } from './catalogue'
@@ -293,11 +293,8 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
     const { signal } = controller
     const owner = identity()
     const initialState = history.state
-    let videoId = getPlayerSession().videoId
-    const { kind, clip } = getPlayerSession()
-    let video = videoId && kind === 'video' && !clip && location.pathname === '/watch'
-      && new URLSearchParams(location.search).get('v') === videoId
-      ? controls.current?.video : null
+    let videoId = location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') ?? undefined : undefined
+    let video: HTMLVideoElement | null = null
     const sameVisit = () => matches(expected.current) && owner === identity() && party.getState().status === 'idle'
     const current = () => !!video && !!videoId && controls.current?.video === video && controls.current.videoId === videoId
       && !controls.current.live && sameVisit() && getPlayerSession().videoId === videoId
@@ -439,9 +436,25 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       await display('preview')
       signal.throwIfAborted()
       show('preview')
-      if (video && current() && access.includes('playback')) {
-        setMedia(video)
-        setAccess('player')
+      if (videoId && access.includes('playback')) {
+        // The viewer can open Preview before Watch has registered its controls or learned the duration.
+        const root = playerHost()
+        const stopWaiting = () => {
+          if (controls.ready === offer) controls.ready = undefined
+          root.removeEventListener('durationchange', offer, true)
+        }
+        const offer = () => {
+          const { kind, clip } = getPlayerSession()
+          if (kind !== 'video' || clip || !controls.current || controls.current.videoId !== videoId) return
+          video = controls.current.video
+          if (!current()) return
+          stopWaiting()
+          setAccess('player')
+        }
+        controls.ready = offer
+        root.addEventListener('durationchange', offer, true)
+        signal.addEventListener('abort', stopWaiting, { once: true })
+        offer()
       } else if (canBrowse() && access.includes('browse')) {
         setAccess(access.includes('comments') ? 'browse-comments' : 'browse')
         setOfferNavigation(access.includes('navigation'))
@@ -738,7 +751,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
                 if (media.muted || media.volume === 0) toggleVideoMute(media)
               }}><Volume2 size={20} /></button>
             )}
-            {isPipSupported(media) && (
+            {isPipSupported(media) && hasActivePipPicture() && (
               <button type='button' aria-label='Picture in picture' onClick={() => controls.current?.pip()}>
                 <PictureInPicture2 size={20} />
               </button>
