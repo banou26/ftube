@@ -10,6 +10,12 @@ let fileProgress = 0
 // what is asked for right as the browser is back online can still fail while the connection settles (a real drop, 2026-11-11)
 globalThis.addEventListener?.('online', () => { goneAt = Date.now() })
 
+const lifetime = new AbortController()
+const { signal: left } = lifetime
+globalThis.window?.addEventListener?.('pagehide', event => {
+  if (!event.persisted) lifetime.abort()
+})
+
 /** Tells that something came over the line just now. */
 export const noteLine = () => {
   heardAt = Date.now()
@@ -26,13 +32,16 @@ export const lineIsGone = () => lineWasGone() && heardAt < goneAt
  * without failing anything, and then no request ever ends.
  */
 export const lineAnswers = async (patienceMs = 10_000) => {
+  if (left.aborted) return false
   const askedAt = Date.now()
   if (!lineIsGone() && askedAt - heardAt < 1_000) return true
   const before = fileProgress
   const answered = navigator.onLine !== false
     // The service worker answers no HEAD. Without credentials it has a connection of its own in Chromium, which nothing else that
     // loads holds up: the longest answer over 400 kbit/s took 8 s there, and 58 s with them (measured 2026-12-25).
-    && await fetch('/', { method: 'HEAD', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(patienceMs) }).then(() => true, () => false)
+    && await fetch('/', {
+      method: 'HEAD', cache: 'no-store', credentials: 'omit', signal: AbortSignal.any([left, AbortSignal.timeout(patienceMs)]),
+    }).then(() => true, () => false)
   if (answered) noteLine()
   // over a slow line the answer waits behind what comes for a video
   if (heardAt >= askedAt || fileProgress !== before) return true
@@ -48,13 +57,34 @@ export const lineIsToBlame = async () => lineWasGone() || !await lineAnswers()
  * request over a line that fell silent never fails, nor does one over a connection that fell silent with it.
  */
 export const bringFile = async (url: string, priority?: RequestPriority): Promise<Blob> => {
+  left.throwIfAborted()
   const reading = new AbortController()
+  // WebKit cancels the fetch before pagehide, sometimes seconds earlier. Only wait for a
+  // kept page to draw again while it is visible. Background tabs can suspend animation frames.
+  let resumed: Promise<void> | undefined
+  const onBeforeUnload = () => {
+    reading.abort()
+    if (document.hidden) return
+    resumed = new Promise(resolve => {
+      const resume = () => {
+        cancelAnimationFrame(frame)
+        left.removeEventListener('abort', resume)
+        document.removeEventListener('visibilitychange', resume)
+        resolve()
+      }
+      const frame = requestAnimationFrame(resume)
+      left.addEventListener('abort', resume)
+      document.addEventListener('visibilitychange', resume)
+    })
+  }
+  globalThis.window?.addEventListener?.('beforeunload', onBeforeUnload, { once: true })
   let cameAt = Date.now()
   const watch = setInterval(async () => {
-    if (Date.now() - cameAt >= 5_000 && await lineIsToBlame()) reading.abort()
+    if (!reading.signal.aborted && Date.now() - cameAt >= 5_000 && await lineIsToBlame()) reading.abort()
   }, 5_000)
   try {
-    const { ok, status, body, headers } = await fetch(url, { priority, signal: reading.signal })
+    const signal = AbortSignal.any([left, reading.signal])
+    const { ok, status, body, headers } = await fetch(url, { priority, signal })
     if (!ok) throw new Error(`${url} was answered with ${status}`)
     const parts: Uint8Array<ArrayBuffer>[] = []
     await body?.pipeTo(new WritableStream({
@@ -63,13 +93,17 @@ export const bringFile = async (url: string, priority?: RequestPriority): Promis
         cameAt = Date.now()
         fileProgress++
       },
-    }))
+    }), { signal })
     return new Blob(parts, { type: headers.get('content-type') ?? '' })
   } catch (error) {
-    if (!await lineIsToBlame()) throw error
+    left.throwIfAborted()
+    if (!reading.signal.aborted && !await lineIsToBlame()) throw error
+    left.throwIfAborted()
     await new Promise((resolve) => { setTimeout(resolve, 1_000) })
+    if (resumed) await resumed
     return bringFile(url, priority)
   } finally {
+    globalThis.window?.removeEventListener?.('beforeunload', onBeforeUnload)
     clearInterval(watch)
   }
 }
@@ -82,11 +116,22 @@ export const startWorker = async <Met>(
   url: string, meet: (worker: Worker) => Promise<Met>, priority?: RequestPriority, tries = 3,
 ): Promise<Met> => {
   await bringFile(url, priority)
+  left.throwIfAborted()
   const worker = new Worker(url, { type: 'module' })
-  const lost = new Promise<undefined>((resolve) => { worker.addEventListener('error', () => resolve(undefined), { once: true }) })
-  const met = await Promise.race([meet(worker).then(answer => ({ answer })), lost])
+  const lost = Promise.withResolvers<undefined>()
+  const stop = () => lost.resolve(undefined)
+  worker.addEventListener('error', stop, { once: true })
+  left.addEventListener('abort', stop)
+  let met: { answer: Met } | undefined
+  try {
+    met = await Promise.race([meet(worker).then(answer => ({ answer })), lost.promise])
+  } finally {
+    worker.removeEventListener('error', stop)
+    left.removeEventListener('abort', stop)
+    if (!met || left.aborted) worker.terminate()
+  }
+  left.throwIfAborted()
   if (met) return met.answer
-  worker.terminate()
   if (tries === 1) throw new Error(`${url} did not start`)
   await new Promise((resolve) => { setTimeout(resolve, 1_000) })
   return startWorker(url, meet, priority, tries - 1)

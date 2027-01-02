@@ -153,6 +153,123 @@ describe('a worker', () => {
   }
   const hello = (worker: Worker) => new Promise<string>((resolve) => { worker.addEventListener('message', () => resolve('hello')) })
 
+  const pageTransitions = () => {
+    const page = new EventTarget()
+    vi.stubGlobal('window', page)
+    return (type: 'pagehide' | 'pageshow' | 'beforeunload', persisted = false) =>
+      page.dispatchEvent(Object.assign(new Event(type), { persisted }))
+  }
+
+  it.each(['closed', 'cancelled', 'restored', 'hidden', 'becomes hidden'])('handles a navigation that cancels fetch before pagehide (%s)', async result => {
+    vi.useFakeTimers()
+    const transition = pageTransitions()
+    const document = Object.assign(new EventTarget(), { hidden: result === 'hidden' })
+    vi.stubGlobal('document', document)
+    let paint!: FrameRequestCallback
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { paint = callback })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const { startWorker } = await import('../../../src/engine/line')
+    const file = Promise.withResolvers<Response>()
+    const ask = vi.fn(async () => new Response('code')).mockImplementationOnce(() => file.promise)
+    vi.stubGlobal('fetch', ask)
+    workers(true)
+    const answer = startWorker('/worker.js', hello).catch((error: unknown) => error)
+    transition('beforeunload')
+    file.reject(new TypeError('Load failed'))
+    await vi.advanceTimersByTimeAsync(document.hidden ? 400 : 3_200)
+    expect(ask).toHaveBeenCalledTimes(1)
+    if (result === 'closed' || result === 'restored') transition('pagehide', result === 'restored')
+    if (result === 'restored') transition('pageshow', true)
+    if (result === 'cancelled' || result === 'restored') paint(3_200)
+    if (result === 'becomes hidden') {
+      document.hidden = true
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    await vi.advanceTimersByTimeAsync(2_000)
+    if (result === 'closed') {
+      expect(await answer).toMatchObject({ name: 'AbortError' })
+      expect(ask).toHaveBeenCalledTimes(1)
+      expect(started).toEqual([])
+    } else {
+      expect(ask).toHaveBeenCalledTimes(2)
+      expect(started).toEqual(['/worker.js'])
+      expect(await answer).toBe('hello')
+    }
+  })
+
+  it.each(['cancelled', 'loaded'])('stops a worker download on departure even if it later reports %s', async result => {
+    const transition = pageTransitions()
+    const { startWorker } = await import('../../../src/engine/line')
+    const file = Promise.withResolvers<Response>()
+    const ask = vi.fn((url: string, _init: RequestInit) => url === '/' ? Promise.resolve(new Response()) : file.promise)
+    vi.stubGlobal('fetch', ask)
+    workers(true)
+    const answer = startWorker('/worker.js', hello).catch((error: unknown) => error)
+    transition('pagehide', false)
+    if (result === 'cancelled') file.reject(new TypeError('Cancelled'))
+    else file.resolve(new Response('code'))
+    const error = await answer
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(ask.mock.calls[0]![1].signal?.aborted).toBe(true)
+    expect(error).toMatchObject({ name: 'AbortError' })
+    expect(started).toEqual([])
+  })
+
+  it('ends a pending connection check when the page closes', async () => {
+    vi.useFakeTimers()
+    const transition = pageTransitions()
+    const { startWorker } = await import('../../../src/engine/line')
+    const head = Promise.withResolvers<Response>()
+    const ask = vi.fn((url: string, _init: RequestInit) => url === '/' ? head.promise : Promise.reject(new TypeError('Offline')))
+    vi.stubGlobal('fetch', ask)
+    const answer = startWorker('/worker.js', hello).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(ask).toHaveBeenLastCalledWith('/', expect.objectContaining({ method: 'HEAD' }))
+    transition('pagehide', false)
+    head.reject(new TypeError('Cancelled'))
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(ask.mock.calls[1]![1].signal?.aborted).toBe(true)
+    expect(await answer).toMatchObject({ name: 'AbortError' })
+  })
+
+  it.each([1, 20])('stops on departure during startup or the retry delay (%i ms)', async delay => {
+    vi.useFakeTimers()
+    const transition = pageTransitions()
+    const { startWorker } = await import('../../../src/engine/line')
+    const ask = vi.fn(async () => new Response('code'))
+    vi.stubGlobal('fetch', ask)
+    workers(delay < 10, true)
+    const answer = startWorker('/worker.js', hello).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(delay)
+    expect(started).toHaveLength(1)
+    transition('pagehide', false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await answer).toMatchObject({ name: 'AbortError' })
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect([started.length, ended]).toEqual([1, 1])
+  })
+
+  it('can recover a lost download after Back restores the page', async () => {
+    vi.useFakeTimers()
+    const transition = pageTransitions()
+    const { startWorker } = await import('../../../src/engine/line')
+    const file = Promise.withResolvers<Response>()
+    const ask = vi.fn(async () => new Response('code'))
+      .mockImplementationOnce(() => file.promise)
+      .mockRejectedValueOnce(new TypeError('Offline'))
+    vi.stubGlobal('fetch', ask)
+    workers(true)
+    const answer = startWorker('/worker.js', hello)
+    transition('pagehide', true)
+    transition('pageshow', true)
+    file.reject(new TypeError('Offline'))
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await answer).toBe('hello')
+    expect(ask).toHaveBeenCalledTimes(3)
+    expect([started.length, ended]).toEqual([1, 0])
+  })
+
   it('is started again where its file was lost after it had come, as in a private window of Safari', async () => {
     vi.useFakeTimers()
     const { startWorker } = await import('../../../src/engine/line')
@@ -189,7 +306,7 @@ describe('a worker', () => {
     vi.stubGlobal('fetch', async () => new Response('code'))
     workers(true)
     await expect(startWorker('/worker.js', () => Promise.reject(new Error('no')))).rejects.toThrow('no')
-    expect(started).toHaveLength(1)
+    expect([started.length, ended]).toEqual([1, 1])
   })
 })
 
