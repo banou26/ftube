@@ -12,9 +12,30 @@ globalThis.addEventListener?.('online', () => { goneAt = Date.now() })
 
 const lifetime = new AbortController()
 const { signal: left } = lifetime
+let restored: Promise<void> | undefined
 globalThis.window?.addEventListener?.('pagehide', event => {
-  if (!event.persisted) lifetime.abort()
+  if (!event.persisted) return lifetime.abort()
+  // The visibility change on the way into the Back cache can wake a pending retry.
+  restored = new Promise(resolve => window.addEventListener('pageshow', () => {
+    restored = undefined
+    resolve()
+  }, { once: true }))
 })
+
+// Worker startup also runs on Firefox 121 to 123, before AbortSignal.any.
+const pageRequest = (timeout?: number) => {
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  const timer = timeout === undefined ? undefined : setTimeout(abort, timeout)
+  left.addEventListener('abort', abort)
+  return {
+    signal: controller.signal, abort,
+    release() {
+      clearTimeout(timer)
+      left.removeEventListener('abort', abort)
+    },
+  }
+}
 
 /** Tells that something came over the line just now. */
 export const noteLine = () => {
@@ -32,17 +53,21 @@ export const lineIsGone = () => lineWasGone() && heardAt < goneAt
  * without failing anything, and then no request ever ends.
  */
 export const lineAnswers = async (patienceMs = 10_000) => {
+  if (restored) await restored
   if (left.aborted) return false
   const askedAt = Date.now()
   if (!lineIsGone() && askedAt - heardAt < 1_000) return true
   const before = fileProgress
-  const answered = navigator.onLine !== false
+  const probe = pageRequest(patienceMs)
+  try {
     // The service worker answers no HEAD. Without credentials it has a connection of its own in Chromium, which nothing else that
     // loads holds up: the longest answer over 400 kbit/s took 8 s there, and 58 s with them (measured 2026-12-25).
-    && await fetch('/', {
-      method: 'HEAD', cache: 'no-store', credentials: 'omit', signal: AbortSignal.any([left, AbortSignal.timeout(patienceMs)]),
-    }).then(() => true, () => false)
-  if (answered) noteLine()
+    const answered = navigator.onLine !== false
+      && await fetch('/', { method: 'HEAD', cache: 'no-store', credentials: 'omit', signal: probe.signal }).then(() => true, () => false)
+    if (answered) noteLine()
+  } finally {
+    probe.release()
+  }
   // over a slow line the answer waits behind what comes for a video
   if (heardAt >= askedAt || fileProgress !== before) return true
   goneAt = Date.now()
@@ -57,8 +82,9 @@ export const lineIsToBlame = async () => lineWasGone() || !await lineAnswers()
  * request over a line that fell silent never fails, nor does one over a connection that fell silent with it.
  */
 export const bringFile = async (url: string, priority?: RequestPriority): Promise<Blob> => {
+  if (restored) await restored
   left.throwIfAborted()
-  const reading = new AbortController()
+  const reading = pageRequest()
   // WebKit cancels the fetch before pagehide, sometimes seconds earlier. Only wait for a
   // kept page to draw again while it is visible. Background tabs can suspend animation frames.
   let resumed: Promise<void> | undefined
@@ -83,7 +109,7 @@ export const bringFile = async (url: string, priority?: RequestPriority): Promis
     if (!reading.signal.aborted && Date.now() - cameAt >= 5_000 && await lineIsToBlame()) reading.abort()
   }, 5_000)
   try {
-    const signal = AbortSignal.any([left, reading.signal])
+    const { signal } = reading
     const { ok, status, body, headers } = await fetch(url, { priority, signal })
     if (!ok) throw new Error(`${url} was answered with ${status}`)
     const parts: Uint8Array<ArrayBuffer>[] = []
@@ -103,6 +129,7 @@ export const bringFile = async (url: string, priority?: RequestPriority): Promis
     if (resumed) await resumed
     return bringFile(url, priority)
   } finally {
+    reading.release()
     globalThis.window?.removeEventListener?.('beforeunload', onBeforeUnload)
     clearInterval(watch)
   }
@@ -116,6 +143,7 @@ export const startWorker = async <Met>(
   url: string, meet: (worker: Worker) => Promise<Met>, priority?: RequestPriority, tries = 3,
 ): Promise<Met> => {
   await bringFile(url, priority)
+  if (restored) await restored
   left.throwIfAborted()
   const worker = new Worker(url, { type: 'module' })
   const lost = Promise.withResolvers<undefined>()

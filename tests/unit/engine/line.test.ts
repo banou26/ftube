@@ -160,6 +160,19 @@ describe('a worker', () => {
       page.dispatchEvent(Object.assign(new Event(type), { persisted }))
   }
 
+  it('starts workers and checks the connection without AbortSignal.any', async () => {
+    vi.stubGlobal('AbortSignal', { timeout: AbortSignal.timeout.bind(AbortSignal) })
+    const { startWorker, lineAnswers } = await import('../../../src/engine/line')
+    const ask = vi.fn(async () => new Response('code'))
+    vi.stubGlobal('fetch', ask)
+    vi.stubGlobal('navigator', { onLine: true })
+    workers(true)
+    await expect(lineAnswers()).resolves.toBe(true)
+    await expect(startWorker('/worker.js', hello)).resolves.toBe('hello')
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(started).toEqual(['/worker.js'])
+  })
+
   it.each(['closed', 'cancelled', 'restored', 'hidden', 'becomes hidden'])('handles a navigation that cancels fetch before pagehide (%s)', async result => {
     vi.useFakeTimers()
     const transition = pageTransitions()
@@ -179,7 +192,14 @@ describe('a worker', () => {
     await vi.advanceTimersByTimeAsync(document.hidden ? 400 : 3_200)
     expect(ask).toHaveBeenCalledTimes(1)
     if (result === 'closed' || result === 'restored') transition('pagehide', result === 'restored')
-    if (result === 'restored') transition('pageshow', true)
+    if (result === 'restored') {
+      document.hidden = true
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(50)
+      expect(ask).toHaveBeenCalledTimes(1)
+      document.hidden = false
+      transition('pageshow', true)
+    }
     if (result === 'cancelled' || result === 'restored') paint(3_200)
     if (result === 'becomes hidden') {
       document.hidden = true
@@ -248,6 +268,29 @@ describe('a worker', () => {
     expect(await answer).toMatchObject({ name: 'AbortError' })
     expect(ask).toHaveBeenCalledTimes(1)
     expect([started.length, ended]).toEqual([1, 1])
+  })
+
+  it('holds a completed file and a new connection check until Back restores the page', async () => {
+    vi.useFakeTimers()
+    const transition = pageTransitions()
+    const { lineAnswers, startWorker } = await import('../../../src/engine/line')
+    const file = Promise.withResolvers<Response>()
+    const ask = vi.fn(async () => new Response()).mockImplementationOnce(() => file.promise)
+    vi.stubGlobal('fetch', ask)
+    vi.stubGlobal('navigator', { onLine: true })
+    workers(true)
+    const answer = startWorker('/worker.js', hello)
+    transition('pagehide', true)
+    file.resolve(new Response('code'))
+    const check = lineAnswers()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(started).toEqual([])
+    expect(ask).toHaveBeenCalledTimes(1)
+    transition('pageshow', true)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await check).toBe(true)
+    expect(await answer).toBe('hello')
+    expect(ask).toHaveBeenCalledTimes(2)
   })
 
   it('can recover a lost download after Back restores the page', async () => {
