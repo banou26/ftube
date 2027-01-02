@@ -27,8 +27,9 @@ try {
   // A real tarball install outside the tree catches missing declarations, files and implicit dependencies.
   for (const file of ['package.json', 'index.ts']) copyFileSync(join(root, 'examples/interface', file), join(consumer, file))
   copyFileSync(join(root, 'tests/consumer/interface.ts'), join(consumer, 'contract.ts'))
+  // Vite can leave NODE_ENV=production in the test worker. The example needs its FKN peer to build.
   execFileSync('npm', [
-    'install', '--no-save', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund',
+    'install', '--include=dev', '--no-save', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund',
     '--fetch-retries=1', join(library, name),
   ], { cwd: consumer, stdio: 'inherit', timeout: 90_000 })
   tsc(consumer, '--noEmit', 'index.ts', 'contract.ts')

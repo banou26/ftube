@@ -440,7 +440,7 @@ const publicResults = (page: Page) => page.route('**/src/interfaces/public-sourc
 test('the packed SDK example searches after approval and asks FTube to open a result', async ({ page }, info) => {
   test.setTimeout(150_000)
   const build = fileURLToPath(new URL('../../scripts/interface-sdk.mjs', import.meta.url))
-  execFileSync(process.execPath, [build, info.outputPath('sdk')], { timeout: 110_000 })
+  execFileSync(process.execPath, [build, info.outputPath('sdk')], { stdio: 'inherit', timeout: 110_000 })
   const script = readFileSync(info.outputPath('sdk/example/index.js'), 'utf8')
   await publicResults(page)
   const { preview, guest, frame, back } = await enter(page, { script })
