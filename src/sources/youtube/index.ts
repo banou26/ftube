@@ -1387,23 +1387,10 @@ export const createYoutubeSource = (
   const channels = new Map<string, SourceChannel>()
   const channelPages = new Map<string, Omit<SourceChannelPage, 'channel' | 'videos'>>()
   const communityMeta = new Map<string, CommunityMeta>()
-  const rememberChannelPage = (kind: string, pageMeta: Omit<SourceChannelPage, 'channel' | 'videos'>) => {
-    channelPages.delete(kind)
-    channelPages.set(kind, pageMeta)
-    while (channelPages.size > CONTINUATION_LIMIT) {
-      const oldest = channelPages.keys().next().value
-      if (oldest === undefined) break
-      channelPages.delete(oldest)
-    }
-  }
-  const rememberCommunityMeta = (kind: string, meta: CommunityMeta) => {
-    communityMeta.delete(kind)
-    communityMeta.set(kind, meta)
-    while (communityMeta.size > CONTINUATION_LIMIT) {
-      const oldest = communityMeta.keys().next().value
-      if (oldest === undefined) break
-      communityMeta.delete(oldest)
-    }
+  const remember = <T>(entries: Map<string, T>, key: string, value: T) => {
+    entries.delete(key)
+    entries.set(key, value)
+    if (entries.size > CONTINUATION_LIMIT) entries.delete(entries.keys().next().value!)
   }
   // keyed by what the page was opened with, so one channel can sit under its UC id and a handle at once
   const updateChannel = (channelId: string, change: Partial<SourceChannel>) => {
@@ -1993,7 +1980,7 @@ export const createYoutubeSource = (
     parsedPosts: ParsedCommunityPost[],
     continuationToken?: string,
   ): SourceCommunityPage => {
-    rememberCommunityMeta(kind, meta)
+    remember(communityMeta, kind, meta)
     const posts: SourcePostPage = {
       items: parsedPosts.map(({ post, actions }) => withPostActionToken(post, actions)),
     }
@@ -2724,11 +2711,11 @@ export const createYoutubeSource = (
               : Promise.resolve(undefined),
           ])
           const videos = page(kind, await callReopenedFeed(actions, reopened.endpoint), { own: true })
-          const baseChannel = cachedChannel ?? restored!.channel
+          const baseChannel = channels.get(id) ?? cachedChannel ?? restored!.channel
           const liveChannel = enrichChannelLive(baseChannel, videos.items, { allowMissingChannel: true })
-          if (!channels.has(id) || liveChannel !== baseChannel) channels.set(id, liveChannel)
-          const knownPage = cachedPage ?? restored!.rest
-          if (!channelPages.has(kind)) rememberChannelPage(kind, knownPage)
+          if (!channels.has(id) || liveChannel !== baseChannel) remember(channels, id, liveChannel)
+          const knownPage = channelPages.get(kind) ?? cachedPage ?? restored!.rest
+          if (!channelPages.has(kind)) remember(channelPages, kind, knownPage)
           return {
             ...knownPage,
             channel: liveChannel,
@@ -2738,25 +2725,22 @@ export const createYoutubeSource = (
         const cachedChannel = channels.get(id)
         const cachedPage = channelPages.get(kind)
         const videos = await videoContinuations.resolve(kind, cursor)
-        const knownChannel = cachedChannel ?? channels.get(id)
-        if (!knownChannel) throw new Error(`youtube: channel ${id} is not loaded`)
-        const knownPage = cachedPage ?? {
-          availableTabs: [],
-          tab: tab ?? 'VIDEOS',
-          sortOptions: [],
-          sortMenu: false,
-          filterOptions: [],
-        }
-        return {
-          ...knownPage,
-          channel: knownChannel,
-          videos,
-        }
+        // A continuation can outlive its metadata after visits to other channels.
+        const restored = !cachedChannel && !channels.has(id)
+          ? await openChannelState(id, tab, sort, query, filter, false)
+          : undefined
+        // A subscription or bell change can have completed while this page was loading.
+        const channel = channels.get(id) ?? cachedChannel ?? restored!.channel
+        const previous = channelPages.get(kind) ?? cachedPage ?? restored?.rest
+          ?? { availableTabs: [], tab: tab ?? 'VIDEOS', sortOptions: [], sortMenu: false, filterOptions: [] }
+        remember(channels, id, channel)
+        remember(channelPages, kind, previous)
+        return { ...previous, channel, videos }
       }
       const { channel, feed, selected, rest, home } = await openChannelState(id, tab, sort, query, filter, true)
       if (selected === 'HOME' || selected === 'CHANNELS' || selected === 'ABOUT') {
-        channels.set(id, channel)
-        rememberChannelPage(kind, rest)
+        remember(channels, id, channel)
+        remember(channelPages, kind, rest)
         const answer: SourceChannelPage = {
           ...rest, channel, videos: { items: [], playlists: [] },
           home: selected === 'HOME' ? home?.home : undefined,
@@ -2765,20 +2749,20 @@ export const createYoutubeSource = (
         return selected === 'HOME' ? longHome(homeKind, answer, home?.next, id) : answer
       }
       if (selected === 'STORE') {
-        channels.set(id, channel)
-        rememberChannelPage(kind, rest)
+        remember(channels, id, channel)
+        remember(channelPages, kind, rest)
         const store = (feed.memo?.get('Shelf') ?? []).flatMap((shelf) => normalizeStoreShelf(shelf) ?? [])
         return { ...rest, channel, videos: { items: [], playlists: [] }, store }
       }
       if (selected === 'COMMUNITY') {
-        channels.set(id, channel)
-        rememberChannelPage(kind, rest)
+        remember(channels, id, channel)
+        remember(channelPages, kind, rest)
         return { ...rest, channel, videos: { items: [], playlists: [] }, posts: postPage(`community:${id}`, feed as PostsFeed) }
       }
       const videos = page(kind, feed, { own: true })
       const liveChannel = enrichChannelLive(channel, videos.items, { allowMissingChannel: true })
-      channels.set(id, liveChannel)
-      rememberChannelPage(kind, rest)
+      remember(channels, id, liveChannel)
+      remember(channelPages, kind, rest)
       return { ...rest, channel: liveChannel, videos }
     },
     channelLiveVideo: async (channelId) => {

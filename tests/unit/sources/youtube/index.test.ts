@@ -1067,6 +1067,21 @@ describe('youtube channel tabs', () => {
     expect(get).toHaveBeenCalledTimes(34)
   })
 
+  it('restores the channel of a live continuation after its metadata has been evicted', async () => {
+    const client = createFakeClient()
+    const get = vi.fn(client.getChannel)
+    client.getChannel = get
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    const first = await source.channel('c', 'VIDEOS')
+    expect(first.videos.cursor).toBeTruthy()
+    for (let i = 0; i < 64; i++) await source.channel('other' + i, 'ABOUT')
+    expect(get).toHaveBeenCalledTimes(65)
+    const next = await source.channel('c', 'VIDEOS', undefined, undefined, first.videos.cursor)
+    expect(next.channel.name).toBe('Channel')
+    expect(next.videos.items[0]?.id).toBe('channel-videos-2')
+    expect(get).toHaveBeenCalledTimes(66)
+  })
+
   it('browses a channel once and serves every tab off it', async () => {
     const client = createFakeClient()
     let fetches = 0
@@ -2978,6 +2993,32 @@ describe('youtube source', () => {
     await source.channel('c')
     const updated = await source.setSubscribed('c', true)
     expect(updated).toMatchObject({ id: 'c', name: 'Channel', isSubscribed: true })
+  })
+
+  it('keeps a subscription and bell changed while the next channel page is loading', async () => {
+    const client = createFakeClient()
+    const pending = Promise.withResolvers<FakeFeed>()
+    const started = Promise.withResolvers<void>()
+    const get = client.getChannel
+    client.getChannel = async () => ({
+      ...await get(),
+      getVideos: async () => feed('first', () => {
+        started.resolve()
+        return pending.promise
+      }),
+    })
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    const first = await source.channel('c', 'VIDEOS')
+    const more = (cursor?: string) => source.channel('c', 'VIDEOS', undefined, undefined, cursor)
+    const loading = more(first.videos.cursor)
+    await started.promise
+    await source.setSubscribed('c', true)
+    await source.setNotificationLevel('c', 'ALL')
+    pending.resolve(feed('second', async () => feed('third')))
+    const next = await loading
+    const changed = { isSubscribed: true, notificationLevel: 'ALL' }
+    expect(next.channel).toMatchObject(changed)
+    expect((await more(next.videos.cursor)).channel).toMatchObject(changed)
   })
 
   it('reads a channel again after a subscription or bell write rather than serving the browse from before it', async () => {
