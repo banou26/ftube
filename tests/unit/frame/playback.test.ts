@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { LiveMetadata, MediaHeader, StreamProtectionStatus, UMPPartId, VideoPlaybackAbrRequest } from 'googlevideo/protos'
+import { LiveMetadata, MediaHeader, NextRequestPolicy, StreamProtectionStatus, UMPPartId, VideoPlaybackAbrRequest } from 'googlevideo/protos'
 import type { SabrSource } from '../../../src/frame/innertube'
 import type { SegmentRequest } from '../../../src/frame/protocol'
 import { egressFetch } from '../../../src/frame/egress'
 import { getSabrSource, warmForLateStart } from '../../../src/frame/innertube'
-import { cancelTrackMediaRequests, closePlaybackEntry, openPlaybackEntry, requestPlaybackSegment } from '../../../src/frame/playback'
+import { cancelPlaybackRequest, cancelTrackMediaRequests, closePlaybackEntry, openPlaybackEntry, requestPlaybackSegment } from '../../../src/frame/playback'
 import { playbackRefusal, SPHERICAL_VIDEO, STREAM_REFUSED } from '../../../src/frame/protocol'
 import { createSabrSession } from '../../../src/frame/sabr'
 import { createRestartBudget, isStreamRefusal } from '../../../src/player/restart'
@@ -52,6 +52,32 @@ const segment = (requestId: string): SegmentRequest => ({
   startTimeMs: 60_000,
   snapshot: { currentTimeMs: 60_000, playbackRate: 1, bandwidthEstimate: 10_000_000, viewportWidth: 1_280, viewportHeight: 720 },
 })
+
+const varInt = (value: number) => value < 128 ? [value] : [(value & 0x3f) | 0x80, value >> 6]
+const umpPart = (type: number, payload: Uint8Array | number[]) => new Uint8Array([...varInt(type), ...varInt(payload.length), ...payload])
+const concat = (parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((sum, item) => sum + item.byteLength, 0))
+  let offset = 0
+  for (const item of parts) {
+    out.set(item, offset)
+    offset += item.byteLength
+  }
+  return out
+}
+
+const policy = (ms: number) => umpPart(UMPPartId.NEXT_REQUEST_POLICY, NextRequestPolicy.encode({ backoffTimeMs: ms }).finish())
+const waitOnly = () => new Response(policy(1_000))
+
+const mediaParts = (init: boolean, itag = 399, id = 1, data = [4, 5, 6]) => [
+  umpPart(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+    headerId: id, itag, formatId: { itag, lastModified: '1' },
+    isInitSeg: init, sequenceNumber: 1, startMs: '60000', durationMs: '5000', contentLength: String(data.length),
+  }).finish()),
+  umpPart(UMPPartId.MEDIA, [id, ...data]),
+  umpPart(UMPPartId.MEDIA_END, [id]),
+]
+
+const videoBytes = (init: boolean) => new Response(concat(mediaParts(init)))
 
 // every SABR answer is status 2 with no media, the way YouTube answers a session it will not serve; one UMP part, whose
 // type and size both fit a one-byte varint
@@ -179,6 +205,126 @@ describe('a playback YouTube keeps refusing', () => {
     vi.mocked(getSabrSource).mockResolvedValueOnce({ ...source, isLive: true })
     const { entry } = await openPlaybackEntry('live-1', 1_080, undefined, false, { soundOnly: true })
     expect(entry.player.soundOnly).toBe(true)
+    closePlaybackEntry(entry)
+  })
+
+  const openWithRanges = (prewarm: boolean) => {
+    const playbackFormats = source.playbackFormats.map(format => ({ ...format, initRange: { start: 0, end: 2 } }))
+    vi.mocked(getSabrSource).mockImplementation(async () => {
+      reads.push(Date.now())
+      return { ...source, playbackFormats }
+    })
+    return openPlaybackEntry('video-1', undefined, undefined, undefined, { prewarm })
+  }
+
+  it.each(['init', 'media'] as const)('keeps the same stream when %s gets only timed waits before the bytes arrive', async kind => {
+    const times: number[] = []
+    const start = Date.now()
+    vi.mocked(egressFetch).mockImplementation(async () => {
+      times.push(Date.now() - start)
+      // The first three replies on each new stream contain a one-second wait.
+      return reads.length === 1 && times.length === 4 ? videoBytes(kind === 'init') : waitOnly()
+    })
+    const { entry } = await openWithRanges(kind === 'init')
+    const original = entry.player
+    const request = kind === 'init' ? { ...init('open'), range: { start: 0, end: 2 } } : segment('media')
+    const result = requestPlaybackSegment(entry, request, () => {}).then(r => r.end ? null : new Uint8Array(r.data), (e: Error) => e.message)
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(times).toEqual([0, 1_000, 2_000])
+    await vi.advanceTimersByTimeAsync(2_001)
+    expect(await result).toEqual(Uint8Array.of(4, 5, 6))
+    expect(times).toEqual([0, 1_000, 2_000, 3_000])
+    expect(entry.player).toBe(original)
+    expect(reads).toHaveLength(1)
+    closePlaybackEntry(entry)
+  })
+
+  it.each([
+    { delivers: true, audioDelay: 0 },
+    { delivers: false, audioDelay: 0 },
+    { delivers: false, audioDelay: 3_500 },
+  ])('shares the startup wait budget with audio at $audioDelay ms (media arrives: $delivers)', async ({ delivers, audioDelay }) => {
+    const times: number[] = []
+    const start = Date.now()
+    vi.mocked(egressFetch).mockImplementation(async () => {
+      times.push(Date.now() - start)
+      if (delivers && times.length === 6) {
+        return new Response(concat([...mediaParts(true), ...mediaParts(true, 251, 2, [7, 8, 9])]))
+      }
+      return waitOnly()
+    })
+    const { entry } = await openWithRanges(true)
+    const startTrack = (track: 'audio' | 'video') =>
+      requestPlaybackSegment(entry, { ...init(track), track, range: { start: 0, end: 2 } }, () => {})
+        .then(r => r.end ? null : Array.from(new Uint8Array(r.data)), (e: Error) => e.message)
+    const picture = startTrack('video')
+    await vi.advanceTimersByTimeAsync(audioDelay)
+    const both = Promise.all([picture, startTrack('audio')])
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(times).toEqual([0, 1_000, 2_000, 3_000, 4_000, 5_000])
+    expect(reads).toHaveLength(1)
+    expect(await both).toEqual(delivers ? [[4, 5, 6], [7, 8, 9]] : Array(2).fill(expect.stringContaining(STREAM_REFUSED)))
+    closePlaybackEntry(entry)
+  })
+
+  it.each([
+    ['no delay', policy(0)],
+    ['truncated reply', concat([policy(1_000), Uint8Array.of(0x80)])],
+    ['stream status', concat([policy(1_000), umpPart(UMPPartId.STREAM_PROTECTION_STATUS, StreamProtectionStatus.encode({ status: 2 }).finish())])],
+  ] as const)('preserves ordinary recovery for a policy with %s', async (_kind, reply) => {
+    vi.mocked(egressFetch).mockImplementation(async () => reads.length === 1 ? new Response(reply) : videoBytes(false))
+    const { entry } = await openPlaybackEntry('video-1')
+    const result = failureOf(requestPlaybackSegment(entry, segment('media'), () => {}))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await result).toBe('delivered')
+    expect(reads).toHaveLength(2)
+    expect(egressFetch).toHaveBeenCalledTimes(4)
+    closePlaybackEntry(entry)
+  })
+
+  it('still refreshes a stream that returns an HTTP error after three waits', async () => {
+    vi.mocked(egressFetch)
+      .mockImplementationOnce(async () => waitOnly())
+      .mockImplementationOnce(async () => waitOnly())
+      .mockImplementationOnce(async () => waitOnly())
+      .mockImplementationOnce(async () => new Response(null, { status: 503 }))
+      .mockImplementation(async () => videoBytes(false))
+    const { entry } = await openPlaybackEntry('video-1')
+    const result = failureOf(requestPlaybackSegment(entry, segment('media'), () => {}))
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(await result).toBe('delivered')
+    expect(reads).toHaveLength(2)
+    expect(egressFetch).toHaveBeenCalledTimes(5)
+    closePlaybackEntry(entry)
+  })
+
+  it('stops after the existing two batches when the server keeps asking us to wait', async () => {
+    vi.mocked(egressFetch).mockImplementation(async () => waitOnly())
+    const { entry } = await openPlaybackEntry('video-1')
+    const response = failureOf(requestPlaybackSegment(entry, segment('media'), () => {}))
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(await response).toBe(`${STREAM_REFUSED} (UMP response contained NEXT_REQUEST_POLICY after 6 attempts)`)
+    expect(reads).toHaveLength(1)
+    expect(egressFetch).toHaveBeenCalledTimes(6)
+    await expect(requestPlaybackSegment(entry, segment('next'), () => {})).rejects.toThrow(STREAM_REFUSED)
+    expect(egressFetch).toHaveBeenCalledTimes(6)
+    closePlaybackEntry(entry)
+  })
+
+  it('honors cancellation during the third requested delay without poisoning the next segment', async () => {
+    vi.mocked(egressFetch).mockImplementation(async () => waitOnly())
+    const { entry } = await openPlaybackEntry('video-1')
+    const pending = failureOf(requestPlaybackSegment(entry, segment('media'), () => {}))
+    await vi.advanceTimersByTimeAsync(2_500)
+    cancelPlaybackRequest(entry, 'media')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await pending).toContain('segment request cancelled')
+    expect(egressFetch).toHaveBeenCalledTimes(3)
+    expect(reads).toHaveLength(1)
+    vi.mocked(egressFetch).mockImplementation(async () => videoBytes(false))
+    const next = requestPlaybackSegment(entry, segment('next'), () => {})
+    await vi.advanceTimersByTimeAsync(1_000)
+    await expect(next).resolves.toHaveProperty('end', false)
     closePlaybackEntry(entry)
   })
 
@@ -341,17 +487,6 @@ describe('proactive background live session refresh', () => {
     recoverMint: liveRecoverMint,
   })
 
-  const varInt = (value: number) => value < 128 ? [value] : [(value & 0x3f) | 0x80, value >> 6]
-  const umpPart = (type: number, payload: Uint8Array | number[]) => new Uint8Array([...varInt(type), ...varInt(payload.length), ...payload])
-  const concat = (parts: Uint8Array[]) => {
-    const out = new Uint8Array(parts.reduce((sum, item) => sum + item.byteLength, 0))
-    let offset = 0
-    for (const item of parts) {
-      out.set(item, offset)
-      offset += item.byteLength
-    }
-    return out
-  }
   const liveSegmentResponse = (sequence: number, headSeq = sequence + 1) => {
     const videoData = [134, sequence & 0xff, (sequence >> 8) & 0xff, 1]
     const audioData = [140, sequence & 0xff, (sequence >> 8) & 0xff, 1]

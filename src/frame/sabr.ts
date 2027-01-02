@@ -119,7 +119,7 @@ export const wait = (durationMs: number, signal?: AbortSignal) => new Promise<vo
   signal?.addEventListener('abort', aborted, { once: true })
 })
 
-export type SabrSessionRefreshError = Error & { status?: number }
+export type SabrSessionRefreshError = Error & { status?: number, waitExhausted?: boolean }
 
 const refreshError = (message: string, status?: number): SabrSessionRefreshError =>
   Object.assign(new Error(message), { name: REFRESH_ERROR, ...(status !== undefined ? { status } : {}) })
@@ -849,20 +849,33 @@ export const createSabrSession = (
     }
     for (const key of formatKeys) internals.initializedFormats?.delete?.(key)
   }
-  const waitRetryBackoff = async (
-    streamStatus: number | undefined,
-    serverBackoff: number,
+  const waitForSegmentRetry = async (
+    response: ExecutedResponse,
     attempt: number,
     progress: (phase: string) => void,
     signal: AbortSignal | undefined,
   ) => {
+    const info = response.metadata.streamInfo
+    if (info?.reloadPlaybackContext) throw refreshError(`youtube: ${describeNoMedia(response)}`)
+    const serverBackoff = info?.nextRequestPolicy?.backoffTimeMs ?? 0
+    // A wait-only reply asks us to stay on this stream. The adapter holds its timer
+    // and playback state, so use the second batch here instead of reopening the video.
+    const waitOnly = !source.isLive && serverBackoff > 0
+      && !response.partial && !response.incomplete && !response.data?.byteLength
+      && response.partTypes.length === 1 && response.partTypes[0] === UMPPartId.NEXT_REQUEST_POLICY
+    if (attempt + 1 >= MAX_SEGMENT_ATTEMPTS * (waitOnly ? 2 : 1)) {
+      const reason = response.incomplete
+        ? `incomplete segment ${response.incomplete.actual}/${response.incomplete.expected}`
+        : describeNoMedia(response)
+      const error = refreshError(`youtube: ${reason} after ${attempt + 1} attempts`)
+      if (waitOnly) error.waitExhausted = true
+      throw error
+    }
     const retryStarted = performance.now()
-    const recovered = await recoverFor(streamStatus)
+    const recovered = await recoverFor(info?.streamProtectionStatus?.status)
     if (recovered) sabrInternals().activeDelayPromise = null
-    const remainingDelay = Math.max(
-      0,
-      Math.min(2_000, Math.max(serverBackoff, 200 * 2 ** attempt)) - (performance.now() - retryStarted),
-    )
+    const localBackoff = 200 * 2 ** (attempt % MAX_SEGMENT_ATTEMPTS)
+    const remainingDelay = Math.min(2_000, Math.max(serverBackoff, localBackoff)) - (performance.now() - retryStarted)
     progress('retry')
     if (signal?.aborted) throw signal.reason
     if (remainingDelay > 0) await wait(remainingDelay, signal)
@@ -1325,7 +1338,7 @@ export const createSabrSession = (
 
   const initFetches = new Map<string, Promise<Uint8Array>>()
   const initProgress = new Map<string, Set<(phase: string) => void>>()
-  let dualInit: { formats: Set<string>, done: Promise<void>, onProgress: Set<(phase: string) => void> } | undefined
+  let dualInit: { formats: Set<string>, done: Promise<void | SabrSessionRefreshError>, onProgress: Set<(phase: string) => void> } | undefined
   // init blob fetches are shared between requesters, so they die with the session, not with one signal
   const closeController = new AbortController()
 
@@ -1368,14 +1381,8 @@ export const createSabrSession = (
       } catch {}
       return data
     }
-    if (response.metadata.streamInfo?.reloadPlaybackContext) throw refreshError(`youtube: ${describeNoMedia(response)}`)
-    if (attempt + 1 < MAX_SEGMENT_ATTEMPTS) {
-      const streamStatus = response.metadata.streamInfo?.streamProtectionStatus?.status
-      const serverBackoff = response.metadata.streamInfo?.nextRequestPolicy?.backoffTimeMs ?? 0
-      await waitRetryBackoff(streamStatus, serverBackoff, attempt, progress, closeController.signal)
-      return fetchInitBlob(track, format, startTimeMs, generation, progress, dualTrack, attempt + 1)
-    }
-    throw refreshError(`youtube: ${describeNoMedia(response)} after ${MAX_SEGMENT_ATTEMPTS} attempts`)
+    await waitForSegmentRetry(response, attempt, progress, closeController.signal)
+    return fetchInitBlob(track, format, startTimeMs, generation, progress, dualTrack, attempt + 1)
   }
 
   const startInitFetch = (
@@ -1397,9 +1404,13 @@ export const createSabrSession = (
     }
     const blobPromise = fetchInitBlob(track, format, startTimeMs, generation, forward, wantDual)
     initFetches.set(format.key, blobPromise)
-    const currentDual = wantDual
-      ? { formats: new Set([videoFormat.key, audioFormat.key]), done: blobPromise.then(() => {}, () => {}), onProgress: dualListeners! }
-      : undefined
+    const currentDual = dualListeners && {
+      formats: new Set([videoFormat.key, audioFormat.key]),
+      // Both tracks spent the same wait budget, even if one joined halfway through.
+      done: blobPromise.then(() => {}, (error: unknown) =>
+        isSabrSessionRefreshError(error) && error.waitExhausted ? error : undefined),
+      onProgress: dualListeners,
+    }
     if (currentDual) dualInit = currentDual
     void blobPromise.catch(() => {}).finally(() => {
       if (initFetches.get(format.key) === blobPromise) {
@@ -1579,17 +1590,8 @@ export const createSabrSession = (
             end: true,
           }
         }
-        const streamStatus = response.metadata.streamInfo?.streamProtectionStatus?.status
-        const reason = response.incomplete
-          ? `incomplete segment ${response.incomplete.actual}/${response.incomplete.expected}`
-          : describeNoMedia(response)
-        if (response.metadata.streamInfo?.reloadPlaybackContext) throw refreshError(`youtube: ${reason}`)
-        if (attempt + 1 < MAX_SEGMENT_ATTEMPTS) {
-          const serverBackoff = response.metadata.streamInfo?.nextRequestPolicy?.backoffTimeMs ?? 0
-          await waitRetryBackoff(streamStatus, serverBackoff, attempt, progress, signal)
-          return fetchSegment(attempt + 1)
-        }
-        throw refreshError(`youtube: ${reason} after ${MAX_SEGMENT_ATTEMPTS} attempts`)
+        await waitForSegmentRetry(response, attempt, progress, signal)
+        return fetchSegment(attempt + 1)
       }
       const awaitLiveSequence = async (sequenceNumber: number): Promise<SegmentEnvelope> => {
         const deadline = Date.now() + LIVE_SEGMENT_WAIT_MS
@@ -1671,10 +1673,11 @@ export const createSabrSession = (
           if (!pendingDual && !harvest) break
           if (!pendingDual && hasMediaForFormat()) break
           const changed = cacheChange
-          const progressSet = pendingDual ? pendingDual.onProgress : harvest!.onProgress
-          await waitWithProgress(progressSet, progress, 'cache-wait', Promise.race([changed, pendingDual ? pendingDual.done : harvest!.done]), signal)
+          const pending = pendingDual ?? harvest!
+          const error = await waitWithProgress(pending.onProgress, progress, 'cache-wait', Promise.race([changed, pending.done]), signal)
           cached = getCachedSegment()
           if (cached) return cached
+          if (error) throw error
         }
         let blobPromise = initFetches.get(format.key)
         let attachedInitProgress: Set<(phase: string) => void> | undefined

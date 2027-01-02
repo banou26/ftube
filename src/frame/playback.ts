@@ -375,7 +375,8 @@ export const requestPlaybackSegment = (
       // A background live refresh replaced `player` while this request was waiting on it; retry on the new session.
       if (entry.player !== player) return attempt()
       if (!isSabrSessionRefreshError(error)) throw error
-      if (player === entry.recovered) {
+      // Wait-only replies already spent both batches on the same stream.
+      if (player === entry.recovered || error.waitExhausted) {
         const recoverMint = entry.recoverMint
         if (error.status === 403 && recoverMint && (!entry.recoveredMintOn403 || entry.recovering403)) {
           entry.recoveredMintOn403 = true
