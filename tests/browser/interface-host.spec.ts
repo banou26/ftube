@@ -113,7 +113,10 @@ test('a picked package only gets a sample until approval, and a blank screen can
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 740 })
     await expect(back).toBeVisible()
+    const host = (await page.locator('dialog .window').boundingBox())!
     const box = (await back.boundingBox())!
+    expect(box.x).toBeCloseTo(host.x, 1)
+    expect(box.y).toBeCloseTo(host.y, 1)
     expect(box.width).toBeGreaterThanOrEqual(48)
     expect(box.height).toBeGreaterThanOrEqual(48)
     expect(await back.evaluate(b => {
@@ -379,6 +382,58 @@ test('the approved interface uses the one Watch player and returns it paused at 
   await expect(page.locator('html')).toHaveAttribute('data-opens', '1')
   await expect(page).toHaveURL('/watch?v=xVa3FD9c938')
   expect(await queue()).toEqual(queued)
+})
+
+test('Return restores Watch while the interface still owes a playback reply', async ({ page }) => {
+  const { use, grant, frame, guest, back, player, before, more } = await openFromWatch(page)
+  await use.click()
+  await grant.click()
+  await expect(frame).toHaveJSProperty('inert', false)
+  const body = page.locator('body')
+  await body.evaluate(el => { el.dataset.holdEventAt = '64' })
+  const seek = guest.locator('#seek')
+  await seek.press('Enter')
+  await expect(seek).toBeFocused()
+  await expect(body).toHaveAttribute('data-held-event', 'pending')
+  await expect(guest.locator('output')).toHaveText('64 / 180')
+  // The host's event timeout is five seconds. Only the Return press should end this mount.
+  await back.click({ timeout: 2_000 })
+  await expect(frame).toHaveCount(0, { timeout: 1_000 })
+  await expect(body).toHaveAttribute('data-held-event', 'aborted')
+  await expect(more).toBeFocused()
+  expect(await player.evaluate((v, original) => v === original, before!)).toBe(true)
+  await expect(player).toHaveJSProperty('paused', true)
+  expect(await player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(64, 1)
+  await page.locator('main [data-player-root] [data-control-id="play"]').click()
+  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(64.5)
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1')
+})
+
+test('reloading an active Watch starts built-in FTube without requesting the interface again', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', request => {
+    if (request.url().startsWith('https://gfixture.sdbx.app/')) requests.push(request.method())
+  })
+  const { use, grant, frame, guest, back, more, player } = await openFromWatch(page)
+  await use.click()
+  await playerOptions(page).check()
+  await grant.click()
+  await expect(frame).toHaveJSProperty('inert', false)
+  await guest.getByRole('combobox', { name: 'Speed' }).selectOption('1.5')
+  await expect(page.locator('dialog [data-player-root] video')).toHaveJSProperty('playbackRate', 1.5)
+  expect(requests.length).toBeGreaterThan(0)
+  requests.length = 0
+  await page.reload()
+  await expect(page).toHaveURL('/watch?v=xVa3FD9c938')
+  await expect(page.locator('html')).toHaveAttribute('data-opens', '1', { timeout: 30_000 })
+  await expect(player).toHaveJSProperty('playbackRate', 1)
+  await expect(frame).toHaveCount(0)
+  await expect(back).toHaveCount(0)
+  await more.click()
+  await page.getByRole('menuitem', { name: /^Appearance:/ }).click()
+  await expect(page.getByRole('menuitem', { name: 'Custom appearance' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Preview interface' })).toHaveCount(0)
+  expect(requests).toEqual([])
 })
 
 test('keyboard focus stays in the interface after approval and host Undo stays in FTube', async ({ page }) => {

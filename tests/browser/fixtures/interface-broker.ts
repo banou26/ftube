@@ -1,5 +1,5 @@
 import type { MountOptions } from '@fkn/lib/packages'
-import type { InterfaceHost } from '../../../src/interfaces/protocol'
+import type { InterfaceHost, InterfaceSurface } from '../../../src/interfaces/protocol'
 
 import { attach } from '@fkn/lib/packages'
 
@@ -55,8 +55,19 @@ export const waitForBroker = async () => ({
       await ready.promise
       signal?.throwIfAborted()
       iframe.contentWindow!.postMessage({ type: 'fkn-packages-port', protocol, uri, name, version: pin.version }, origin, [channel.port2])
-      const remote = await attach(channel.port1, payload, { signal })
-      return { remote, closed: done.promise, unmount }
+      const remote = await attach<InterfaceSurface>(channel.port1, payload, { signal })
+      const event: typeof remote.event = async (revision, state) => {
+        await remote.event(revision, state)
+        // Withhold only the reply. The real guest has already rendered the new position.
+        const flags = document.body.dataset
+        if (!signal || signal.aborted || flags.holdEventAt !== String(Math.floor(state.seconds))) return
+        flags.heldEvent = 'pending'
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => {
+          flags.heldEvent = 'aborted'
+          resolve()
+        }, { once: true }))
+      }
+      return { remote: { ...remote, event }, closed: done.promise, unmount }
     },
   },
 })
