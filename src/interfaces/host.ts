@@ -1,6 +1,7 @@
 import type { InterfaceDescription, InterfaceHost, InterfaceLayout, InterfacePlayback, InterfaceView, InterfaceWatch, PlayerCommand } from './protocol'
 import type { Catalogue } from './catalogue'
 import type { DirectoryHistory } from './navigation'
+import type { GrantedPlayerOptions } from './player-options'
 
 import { UI_PROTOCOL, validAccess } from './protocol'
 
@@ -30,8 +31,8 @@ type Services = {
   width: () => number
   place: (layout: InterfaceLayout) => void
   current: () => boolean
-  playback: () => Omit<InterfacePlayback, 'ref'>
-  command: (request: PlayerCommand) => boolean
+  playback: () => Omit<InterfacePlayback, 'ref' | 'options'>
+  command: (request: Extract<PlayerCommand, { action: 'play' | 'pause' | 'seek' }>) => boolean
   browse?: () => Catalogue | undefined
   navigation?: () => DirectoryHistory | undefined
   confirmLink?: (url: string, current: () => boolean) => boolean
@@ -48,6 +49,7 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
   let watching = false
   let generation = 0
   let player = ''
+  let options: GrantedPlayerOptions | undefined
   let allowance = 0
   let windowEnd = 0
   const permitted = () => active && !suspended && !signal.aborted
@@ -55,7 +57,9 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
   const playback = () => mode === 'player' && permitted() && (watching ? !!browse() : services.current())
   const snapshot = (): InterfacePlayback => {
     const { seconds, duration, paused, muted, rate } = services.playback()
-    return { ref: player, seconds, duration, paused, muted, rate }
+    const state: InterfacePlayback = { ref: player, seconds, duration, paused, muted, rate }
+    if (options) state.options = options.snapshot()
+    return state
   }
   const api: InterfaceHost = {
     layout(value) {
@@ -74,14 +78,19 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
       if (request.action === 'seek') {
         if (!record(request, ['action', 'player', 'seconds']) || !Number.isFinite(request.seconds)
           || request.seconds < 0 || request.seconds > services.playback().duration) return 'denied'
-      } else if (!record(request, ['action', 'player']) || (request.action !== 'play' && request.action !== 'pause')) return 'denied'
+      } else if (request.action === 'play' || request.action === 'pause') {
+        if (!record(request, ['action', 'player'])) return 'denied'
+      } else if (!options) return 'denied'
       const now = performance.now()
       if (now >= windowEnd) {
         windowEnd = now + 1_000
         allowance = 20
       }
       if (allowance-- <= 0) return 'denied'
-      return services.command(request) ? 'ok' : 'unavailable'
+      if (request.action === 'play' || request.action === 'pause' || request.action === 'seek') {
+        return services.command(request) ? 'ok' : 'unavailable'
+      }
+      return options?.command(request) ?? 'denied'
     },
     async read(request) {
       const source = browse()
@@ -125,6 +134,7 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
     retire() {
       active = false
       placed = false
+      options = undefined
       generation++
       services.navigation?.()?.discard()
       mode = undefined
@@ -133,7 +143,7 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
     showing(id: number) {
       return active && id === revision && !signal.aborted
     },
-    view(next: InterfaceView['mode'], comments = false, watch?: InterfaceWatch): InterfaceView {
+    view(next: InterfaceView['mode'], comments = false, watch?: InterfaceWatch, grant?: GrantedPlayerOptions): InterfaceView {
       signal.throwIfAborted()
       active = false
       placed = false
@@ -145,6 +155,7 @@ export const createInterfaceHost = (services: Services, signal: AbortSignal) => 
       if (watching && !live) throw new Error('Invalid player view')
       if ((mode === 'browse' || watching) && (suspended || !services.browse?.())) throw new Error('Browsing changed')
       player = live ? crypto.randomUUID() : ''
+      options = live ? grant : undefined
       const base = {
         revision: ++revision, inset: CORNER,
         locale: document.documentElement.lang || 'en',

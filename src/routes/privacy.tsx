@@ -408,8 +408,11 @@ export const PrivacyPage = () => {
             An interface package you choose in FKN runs in its own frame. It can see what you type there and may
             send data to other sites. Preview shares a sample timeline, language, text direction and theme. If you
             allow playback control, the package can read the current video's position, duration, playback speed,
-            pause and mute state and can play, pause and seek it. The grant ends when you leave that video or
-            return to FTube. Separately, you can let an interface search YouTube as a signed-out visitor and
+            pause and mute state and can play, pause and seek it. With separate permission it can see the
+            available speeds, captions and video qualities, read the current choices and change them for
+            this video. Those changes stay on the video when you return without changing your defaults.
+            The grant ends when you leave that video or return to FTube. Separately, you can let an interface
+            search YouTube as a signed-out visitor and
             read public video and channel details. YouTube receives those searches. You can include public
             comments. FTube applies your visibility filters without using your watch history for those lists.
             If you also allow Home recommendations, the package can see which videos YouTube recommends

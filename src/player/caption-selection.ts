@@ -47,24 +47,27 @@ export const createCaptionSelection = (render: (next?: CaptionPick) => void) => 
     }
   }
 
-  const apply = (next: CaptionPick | undefined, origin: 'menu' | 'toggle' | 'automatic', retried = false): void => {
+  const apply = (next: CaptionPick | undefined, origin: 'menu' | 'toggle' | 'automatic' | 'video', retried = false): void => {
     if (!source) return
     clearTimeout(retry)
     const { selectCaption } = source
     const turn = ++revision
     const automatic = origin === 'automatic'
+    const persist = origin === 'menu' || origin === 'toggle'
     if (!automatic) manual = true
     // A manual translation leaves the current track and preference intact until it succeeds.
     if (automatic || !current || !next?.translateTo) show(next)
-    if (!automatic && !next?.translateTo) save(next, origin === 'menu')
+    if (persist && !next?.translateTo) save(next, origin === 'menu')
     void selectCaption(next?.trackId, next?.translateTo, next?.withOriginal).then(() => {
-      if (revision !== turn || automatic || !next?.translateTo) return
+      if (revision !== turn || !persist || !next?.translateTo) return
       show(next)
       save(next, origin === 'menu')
     }, (error: unknown) => {
       if (revision !== turn || !next) return
       if (!next.translateTo) {
         if (!automatic) showToast('Subtitles are not available for this video right now')
+        // The player keeps the old track visible until the replacement has loaded.
+        if (origin === 'video') return apply(undefined, origin)
         return show()
       }
       if (current === next) {
@@ -107,6 +110,12 @@ export const createCaptionSelection = (render: (next?: CaptionPick) => void) => 
       if (next || current) apply(next, 'automatic')
     },
     choose: (next?: CaptionPick) => apply(next, 'menu'),
+    /** Select one of this video's source tracks, or turn captions off, without changing preferences. */
+    chooseForVideo: (trackId?: string) => {
+      if (!source || (trackId !== undefined && !source.captionTracks.some(track => track.id === trackId))) return false
+      apply(trackId === undefined ? undefined : { trackId }, 'video')
+      return true
+    },
     toggle: () => {
       if (!source) return
       if (current) return apply(undefined, 'toggle')

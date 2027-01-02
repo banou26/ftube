@@ -130,6 +130,8 @@ When `display` supplies `navigation.entry`, restore that page, report its layout
 
 For playback within the same frame, add `watch` alongside `browse` and `playback`. After the viewer opts in, `display` receives a player view with `watch.video` set to the selected public card. Keep the previous page for Back. The player has a fresh reference. Use it for `host.command`, including a seek within this video. Public reads remain available after acknowledgement, including comment paging if granted. FTube declines another `open` during playback. On Back, FTube sends a new browse revision and calls `browseReady` again if you implement it. Discard old player references and ignore replies to earlier revisions.
 
+To draw speed, caption and quality menus, add `playerOptions` alongside `playback`. FTube asks separately for each video. Show the menus only when the player snapshot contains `options`. The [SDK guide](sdk/README.md#player-options) covers available choices and commands. Returning keeps the current video and its choices. These commands leave tab and saved preferences unchanged.
+
 Run `npm run test:browser -- interface-host.spec.ts` to try the private fixture without publishing a package or using an account. These tests use a local catalogue and generated video with a real package connection. Home is the only personal feed available. Account actions and custom startup defaults remain outside this experiment.
 
 ### Development

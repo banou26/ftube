@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import type { InterfacePin } from './packages'
+import type { PlayerOptionSource } from './player-options'
 
 import { createContext } from 'preact'
 import { Suspense } from 'preact/compat'
@@ -16,8 +17,8 @@ type Trial = {
   address: string
 }
 
-type PlaybackControls = { videoId: string, video: HTMLVideoElement, live: boolean, toggle: () => void, pip: () => void }
-type Player = { current: PlaybackControls | null, ready?: () => void }
+type PlaybackControls = PlayerOptionSource & { videoId: string, video: HTMLVideoElement, live: boolean, toggle: () => void, pip: () => void }
+type Player = { current: PlaybackControls | null, ready?: () => void, changed?: () => void }
 
 type Interfaces = {
   pin?: InterfacePin

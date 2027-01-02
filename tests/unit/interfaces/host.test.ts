@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { bounded, compatible, createInterfaceHost } from '../../../src/interfaces/host'
 import { createDirectoryHistory } from '../../../src/interfaces/navigation'
+import { createPlayerOptions } from '../../../src/interfaces/player-options'
 
 const layout: InterfaceLayout = {
   revision: 1,
@@ -50,12 +51,14 @@ describe('FTube interface grants', () => {
     expect(compatible(description)).toBe(true)
     for (const access of [['browse'], ['browse', 'comments'], ['playback', 'browse', 'comments'], ['browse', 'navigation'],
       ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home'], ['browse', 'links'], ['browse', 'home'],
-      ['watch', 'browse', 'playback'], ['browse', 'comments', 'playback', 'watch']]) {
+      ['watch', 'browse', 'playback'], ['browse', 'comments', 'playback', 'watch'],
+      ['playback', 'playerOptions'], ['browse', 'watch', 'playback', 'playerOptions']]) {
       expect(compatible({ ...description, access })).toBe(true)
     }
     for (const access of [[], ['comments'], ['browse', 'browse'], ['playback', 'comments'], ['browse', 'account'],
       ['watch'], ['watch', 'browse'], ['watch', 'playback'], ['watch', 'playback', 'comments'], ['navigation'], ['navigation', 'playback'],
-      ['links'], ['playback', 'links'], ['home'], ['playback', 'home']]) {
+      ['links'], ['playback', 'links'], ['home'], ['playback', 'home'],
+      ['playerOptions'], ['browse', 'playerOptions'], ['playback', 'playerOptions', 'comments']]) {
       expect(compatible({ ...description, access })).toBe(false)
     }
     for (const value of [null, {}, { ...description, protocol: 'ftube-ui@2' }, { ...description, admin: true },
@@ -337,6 +340,46 @@ describe('FTube interface grants', () => {
     expect(host.acknowledge(1)).toBe(false)
     expect(host.update()).toBeUndefined()
     expect(command).toHaveBeenCalledOnce()
+  })
+
+  it('limits options to one approved display, including after suspension and grant replacement', () => {
+    const { host, api, command } = setup()
+    const chooseCaption = vi.fn(() => true)
+    const video = { playbackRate: 1, defaultPlaybackRate: 1, videoWidth: 0, videoHeight: 0 }
+    const source = {
+      video, chooseCaption,
+      captionTracks: [{ id: 'raw', label: 'English', languageCode: 'en', auto: false, translatable: true }],
+    }
+    const options = createPlayerOptions(() => source, () => 2)
+    const ordinary = host.view('player')
+    expect(ordinary.player).not.toHaveProperty('options')
+    const request = { player: ordinary.player!.ref, action: 'rate', rate: 1.5 } as const
+    expect(api.layout(layout)).toBe(true)
+    expect(host.acknowledge(ordinary.revision)).toBe(true)
+    expect(api.command(request)).toBe('denied')
+    const approved = host.view('player', false, undefined, options)
+    const player = approved.player!.ref
+    const caption = { player, action: 'caption', track: approved.player!.options!.captions.tracks[0]!.ref } as const
+    expect(api.command(caption)).toBe('denied')
+    expect(api.layout({ ...layout, revision: approved.revision })).toBe(true)
+    expect(host.acknowledge(approved.revision)).toBe(true)
+    expect(host.update()?.player.options).toEqual(approved.player!.options)
+    expect(api.command(request)).toBe('denied')
+    expect(api.command({ ...request, player })).toBe('ok')
+    expect(video.playbackRate).toBe(1.5)
+    host.suspend(true)
+    expect(api.command(caption)).toBe('denied')
+    host.suspend(false)
+    expect(api.command(caption)).toBe('ok')
+    host.retire()
+    expect(api.command(caption)).toBe('denied')
+    const replacement = host.view('player')
+    expect(replacement.player).not.toHaveProperty('options')
+    expect(api.layout({ ...layout, revision: replacement.revision })).toBe(true)
+    expect(host.acknowledge(replacement.revision)).toBe(true)
+    expect(api.command({ ...caption, player: replacement.player!.ref })).toBe('denied')
+    expect(chooseCaption).toHaveBeenCalledExactlyOnceWith('raw')
+    expect(command).not.toHaveBeenCalled()
   })
 
   it('bounds playback requests per mount', () => {

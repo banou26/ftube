@@ -1632,13 +1632,13 @@ const VideoPlayer = (
     }
   }, [attempt, videoId, playerParams, isEmbed, soundOnly, fromDevice])
 
-  const applyQuality = useCallback((value: 'auto' | number) => {
+  const applyQuality = useCallback((value: 'auto' | number, remember = true) => {
     setFromDevice(false)
     fallbackMaxHeightRef.current = undefined
     qualityRef.current = value
     setQuality(value)
     if (embedRef.current?.liveControlRef?.current) embedRef.current.liveControlRef.current.quality = value
-    if (!embedRef.current?.isolateSettings) updateTabPlayback({ quality: value })
+    if (remember && !embedRef.current?.isolateSettings) updateTabPlayback({ quality: value })
     void selectQualityRef.current?.(value).catch(() => {})
   }, [])
   applyQualityCbRef.current = applyQuality
@@ -1694,6 +1694,8 @@ const VideoPlayer = (
         setSoundPicked(next.quality === 'sound')
         applyQualityValue(getEffectiveQuality(settings), hadFallback)
       }
+      // A quality change must leave this video's temporary speed alone.
+      if (next.playbackRate === prev.playbackRate) return
       const effectiveRate = getEffectivePlaybackRate(settings)
       const el = videoRef.current
       if (el && (el.playbackRate !== effectiveRate || el.defaultPlaybackRate !== effectiveRate)) {
@@ -2193,13 +2195,24 @@ const VideoPlayer = (
   const interfacePlayer = ui?.player
   useLayoutEffect(() => {
     if (!interfacePlayer || isEmbed || isShort || !videoElement || loading || status || refusal) return
-    const controls = { videoId, video: videoElement, live: isLive, toggle: () => compactToggleRef.current(), pip: nativePip.toggle }
+    const controls = {
+      videoId, video: videoElement, live: isLive, toggle: () => compactToggleRef.current(), pip: nativePip.toggle,
+      captionTracks, caption, chooseCaption: captions.chooseForVideo,
+      // The built-in quality menu can switch a device copy back to streaming. A package cannot.
+      quality: !fromDevice && !soundOnly && heights.length ? {
+        heights, metadata: qualityOptions, selected: quality, choose: (height: 'auto' | number) => applyQuality(height, false),
+      } : undefined,
+    }
     interfacePlayer.current = controls
     interfacePlayer.ready?.()
+    interfacePlayer.changed?.()
     return () => {
       if (interfacePlayer.current === controls) interfacePlayer.current = null
     }
-  }, [interfacePlayer, videoId, videoElement, isEmbed, isShort, isLive, loading, status, refusal, nativePip.toggle])
+  }, [
+    interfacePlayer, videoId, videoElement, isEmbed, isShort, isLive, loading, status, refusal, nativePip.toggle,
+    captionTracks, caption, captions, fromDevice, soundOnly, heights, qualityOptions, quality, applyQuality,
+  ])
   useEffect(() => {
     if (!togglePlayRef) return
     const trigger = () => compactToggleRef.current()

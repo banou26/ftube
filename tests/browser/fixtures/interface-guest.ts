@@ -1,5 +1,5 @@
 import type { Remote } from 'osra'
-import type { InterfaceHost, InterfacePlayback, InterfaceSurface, InterfaceView } from '../../../src/interfaces/protocol'
+import type { InterfaceHost, InterfacePlayback, InterfaceSurface, InterfaceView, PlayerCommand } from '../../../src/interfaces/protocol'
 
 import { onConnect } from '@fkn/lib/packages'
 import { createDirectory } from './interface-directory'
@@ -16,8 +16,10 @@ style.textContent = `
   main[data-mode=player] { background: transparent; }
   main[data-mode=player] .screen { background: transparent; }
   nav { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; align-items: center; }
+  nav[hidden] { display: none; }
+  select { max-width: 12rem; min-height: 40px; font: inherit; }
   button { padding: 10px 14px; border-radius: 4px; border: none; color: white; background: #184a3c; font: inherit; }
-  button:focus-visible { outline: 3px solid #ffba17; }
+  :is(button, select):focus-visible { outline: 3px solid #ffba17; }
   .notes { position: absolute; top: 6px; right: 6px; }
   output { font-variant-numeric: tabular-nums; }
   main[data-mode=player] :is(h1, nav, section) { color: #132524; background: #f4f3eb; padding: 12px; margin: 0; }
@@ -33,6 +35,11 @@ document.body.innerHTML = `
       <output></output>
       <span id="seek-error" role="alert" hidden>Could not seek. Try again.</span>
     </nav>
+    <nav id="options" hidden>
+      <label>Speed <select id="rate"></select></label>
+      <label>Captions <select id="captions"></select></label>
+      <label>Quality <select id="quality"></select></label>
+    </nav>
     <nav>
       <button id="blank" type="button">Blank page</button>
       <button id="stall" type="button">Busy frame</button>
@@ -47,13 +54,53 @@ const screen = document.querySelector<HTMLElement>('.screen')!
 const toggle = document.querySelector<HTMLButtonElement>('#toggle')!
 const clock = document.querySelector('output')!
 const seekError = document.querySelector<HTMLElement>('#seek-error')!
+const options = document.querySelector<HTMLElement>('#options')!
+const speed = options.querySelector<HTMLSelectElement>('#rate')!
+const captions = options.querySelector<HTMLSelectElement>('#captions')!
+const quality = options.querySelector<HTMLSelectElement>('#quality')!
 const connected = Promise.withResolvers<Remote<InterfaceHost>>()
 let view: InterfaceView | undefined
 let player: InterfacePlayback
+const choices = (field: HTMLSelectElement, value: string, items: [string, string][]) => {
+  field.parentElement!.hidden = !items.length
+  if (field.options.length !== items.length || items.some(([key, label], i) =>
+    field.options[i]?.value !== key || field.options[i]?.text !== label)) {
+    field.replaceChildren(...items.map(([key, label]) => new Option(label, key)))
+  }
+  field.value = value
+}
+const renderOptions = ({ options: offered, rate }: InterfacePlayback) => {
+  options.hidden = !offered
+  if (!offered) {
+    for (const field of [speed, captions, quality]) field.replaceChildren()
+    return
+  }
+  const { maxRate, captions: { tracks, selected }, quality: tiers } = offered
+  const rates = Array.from({ length: Math.round(maxRate * 20) - 4 }, (_, i) => String((5 + i) / 20))
+  choices(speed, String(rate), rates.map(value => [value, value + '×']))
+  choices(captions, selected ?? '', tracks.length
+    ? [['', 'Off'], ...tracks.map(({ ref, label }): [string, string] => [ref, label])] : [])
+  choices(quality, String(tiers?.selected), tiers
+    ? [['auto', 'Auto'], ...tiers.options.map(({ height, label }): [string, string] => [String(height), label])] : [])
+}
+const select = async (field: HTMLSelectElement, request: PlayerCommand) => {
+  const shown = view
+  // The player confirms a selection by publishing its state, even while paused.
+  renderOptions(player)
+  const host = await connected.promise
+  const status = await host.command(request).catch(() => 'unavailable')
+  if (view === shown) field.dataset.result = status
+}
+speed.onchange = () => void select(speed, { player: player.ref, action: 'rate', rate: Number(speed.value) })
+captions.onchange = () => void select(captions, { player: player.ref, action: 'caption', track: captions.value || null })
+quality.onchange = () => void select(quality, {
+  player: player.ref, action: 'quality', height: quality.value === 'auto' ? 'auto' : Number(quality.value),
+})
 const update = (state: InterfacePlayback) => {
   player = state
   toggle.textContent = state.paused ? 'Play' : 'Pause'
   clock.value = Math.floor(state.seconds) + ' / ' + Math.floor(state.duration)
+  renderOptions(state)
 }
 
 const place = async (revision: number) => {
@@ -93,7 +140,7 @@ onConnect<InterfaceHost, InterfaceSurface>(info => {
   if (info.protocol !== 'ftube-ui@1') throw new Error('Unknown protocol')
   const manual = document.body.hasAttribute('data-manual')
   return {
-    describe: () => ({ protocol: 'ftube-ui@1', access: manual ? ['browse'] : ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home'] }),
+    describe: () => ({ protocol: 'ftube-ui@1', access: manual ? ['browse'] : ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home', 'playerOptions'] }),
     async display(next) {
       view = next
       seekError.hidden = true

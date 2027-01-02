@@ -11,7 +11,7 @@ const surface: InterfaceSurface = {
   ping: () => true,
 }
 
-registerInterface(['playback', 'browse', 'watch', 'home'], ({ host, signal }) => {
+registerInterface(['playback', 'browse', 'watch', 'home', 'playerOptions'], ({ host, signal }) => {
   const client: InterfaceClient = host
   return {
     display(view: InterfaceView, retired) {
@@ -21,6 +21,17 @@ registerInterface(['playback', 'browse', 'watch', 'home'], ({ host, signal }) =>
         const result: string = client.command({ player: view.player.ref, action: 'pause' })
       }
       return { height: 180, video: null }
+    },
+    playback({ ref: player, options }) {
+      if (!options) return
+      void client.command({ player, action: 'rate', rate: options.maxRate })
+      const [track] = options.captions.tracks
+      void client.command({ player, action: 'caption', track: track?.ref ?? null })
+      if (options.quality) void client.command({ player, action: 'quality', height: options.quality.selected })
+      // @ts-expect-error caption source addresses stay in the host
+      track?.url
+      // @ts-expect-error this grant cannot change future videos
+      void client.command({ player, action: 'rate', rate: 2, save: true })
     },
     browseReady(view, retired) {
       if (view.home) void host.read({ kind: 'home.v1' }).then(answer => {

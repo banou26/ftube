@@ -65,6 +65,11 @@ export const installGeneratedStream = async (page: Page, {
             endScreen: [], isLive: !duration,
           } satisfies PlaybackSession
         }
+        if (method === 'selectVideoFormat' && args[0] === 'generated') {
+          if (args[1] !== video.key) throw new Error('Unknown generated video format')
+          document.documentElement.dataset.selectedFormat = video.key
+          return
+        }
         if (method === 'liveManifest') {
           const playerMs = args[1] as number
           const aheadMs = (listed + 1) * PART - playerMs

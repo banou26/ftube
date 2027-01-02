@@ -30,6 +30,7 @@ import { availableHome, createHomeReader } from './home'
 import { bounded, compatible, CORNER, createInterfaceHost } from './host'
 import { useInterfaces } from './entry'
 import { createDirectoryHistory } from './navigation'
+import { createPlayerOptions } from './player-options'
 import { checkPin, mountInterface } from './packages'
 
 const style = css`
@@ -197,9 +198,9 @@ const identity = () => [usesAccount(), readSignedIn(), readAuthSource(), readAut
 
 type Access = 'player' | 'browse' | 'browse-comments'
 type LinkPrompt = { url: string, checked: boolean }
-type Consent = { comments: boolean, navigation: boolean, home: boolean, playback: boolean }
+type Consent = { comments: boolean, navigation: boolean, home: boolean, playback: boolean, options: boolean }
 const controlScope = 'Read playback position, duration, speed, pause and mute status. Play, pause and seek this video.'
-const Permission = ({ pin, cancel, approve, access, choice, link, offerPlayback, offerNavigation, offerHome }: {
+const Permission = ({ pin, cancel, approve, access, choice, link, offerPlayback, offerNavigation, offerHome, offerOptions }: {
   pin: InterfacePin
   cancel: () => void
   approve: (consent: Consent) => void
@@ -209,13 +210,16 @@ const Permission = ({ pin, cancel, approve, access, choice, link, offerPlayback,
   offerPlayback?: boolean
   offerNavigation?: boolean
   offerHome?: boolean
+  offerOptions?: boolean
 }) => {
   const [ready, setReady] = useState(false)
   const [optIn, setOptIn] = useState(false)
   const [navigation, setNavigation] = useState(false)
   const [home, setHome] = useState(false)
+  const [options, setOptions] = useState(false)
   const decline = useRef<HTMLButtonElement>(null)
   const browse = access !== 'player'
+  const canChoose = offerOptions && (!browse || (choice && offerPlayback && optIn))
   const enabled = ready && (!link || link.checked)
   useLayoutEffect(() => { decline.current?.focus() }, [])
   useEffect(() => {
@@ -239,11 +243,20 @@ const Permission = ({ pin, cancel, approve, access, choice, link, offerPlayback,
           </label>
         )}
         {(choice ? offerPlayback : access === 'browse-comments') && (
-          <label><input type='checkbox' checked={optIn} onChange={(event: TargetedEvent<HTMLInputElement>) => setOptIn(event.currentTarget.checked)} />
+          <label><input type='checkbox' checked={optIn} onChange={(event: TargetedEvent<HTMLInputElement>) => {
+            setOptIn(event.currentTarget.checked)
+            setOptions(false)
+          }} />
             {choice ? 'Use this interface for playback' : 'Read public comments'}
           </label>
         )}
         {choice && offerPlayback && <p>{controlScope}</p>}
+        {canChoose && (
+          <label><input type='checkbox' checked={options}
+            onChange={(event: TargetedEvent<HTMLInputElement>) => setOptions(event.currentTarget.checked)} />
+            See and change speed, captions and quality for this video
+          </label>
+        )}
         {offerNavigation && (
           <label><input type='checkbox' checked={navigation}
             onChange={(event: TargetedEvent<HTMLInputElement>) => setNavigation(event.currentTarget.checked)} />
@@ -254,7 +267,9 @@ const Permission = ({ pin, cancel, approve, access, choice, link, offerPlayback,
           <button type='button' ref={decline} onClick={cancel}>Not now</button>
           <button type='button' className='primary' disabled={!enabled}
             onClick={(event: MouseEvent) => {
-              if (enabled && event.isTrusted) approve({ comments: !choice && optIn, navigation, home, playback: !!choice && optIn })
+              if (enabled && event.isTrusted) approve({
+                comments: !choice && optIn, navigation, home, playback: !!choice && optIn, options: !!canChoose && options,
+              })
             }}>
             {link ? 'Open in new tab' : choice ? 'Open video' : browse ? 'Allow browsing' : 'Allow for this video'}
           </button>
@@ -282,11 +297,12 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
   const stop = useRef(() => close())
   const changePage = useRef(() => stop.current())
   const approve = useRef<(consent: Consent) => void>(() => {})
-  const decide = useRef<(allow: boolean, keep?: boolean) => void>(() => {})
+  const decide = useRef<(allow: boolean, consent?: Consent) => void>(() => {})
   const expected = useRef<Visit>({ href: address })
   const [access, setAccess] = useState<Access>()
   const [offerNavigation, setOfferNavigation] = useState(false)
   const [offerHome, setOfferHome] = useState(false)
+  const [offerOptions, setOfferOptions] = useState(false)
   const [choice, setChoice] = useState<{ target: WatchChoice, offerPlayback: boolean }>()
   const [link, setLink] = useState<LinkPrompt>()
   const [phase, show] = useState<'opening' | 'preview' | 'permission' | 'granting' | 'active' | 'browse' | 'starting'>('opening')
@@ -404,7 +420,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
         if (video) Object.assign(slot.style, { left: video.x + 'px', top: video.y + 'px', width: video.width + 'px', height: video.height + 'px' })
       },
       playback: () => ({
-        seconds: video!.currentTime, duration: video!.duration, rate: video!.playbackRate,
+        seconds: video!.currentTime, duration: video!.duration, rate: video!.playbackRate || video!.defaultPlaybackRate,
         muted: video!.muted || video!.volume === 0, paused: video!.paused,
       }),
       command(request) {
@@ -440,9 +456,13 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
       const description = await bounded(remote.describe(), signal, 4_000)
       if (!compatible(description)) return fail()
       const { access } = description
-      const display = async (mode: InterfaceView['mode'], comments = false, target?: WatchChoice) => {
+      setOfferOptions(access.includes('playerOptions'))
+      const display = async (mode: InterfaceView['mode'], comments = false, target?: WatchChoice, options = false) => {
         const selected = target && { video: target.card, comments: target.comments }
-        const shown = await bounded(remote.display(host.view(mode, comments, selected)), watch?.signal ?? restoring?.signal ?? signal, 6_000)
+        const grant = options && access.includes('playerOptions')
+          ? createPlayerOptions(() => controls.current, () => getSettings().maxPlaybackRate)
+          : undefined
+        const shown = await bounded(remote.display(host.view(mode, comments, selected, grant)), watch?.signal ?? restoring?.signal ?? signal, 6_000)
         if (!host.acknowledge(shown)) throw new Error('Interface not ready')
         return shown
       }
@@ -529,17 +549,30 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           void send()
         }
       }
-      const follow = async (target?: WatchChoice) => {
+      const follow = async (options: boolean, target?: WatchChoice) => {
         const lifetime = watch?.signal ?? signal
         if (!video || !current()) return leave()
         const element = video
-        await display('player', false, target)
+        await display('player', false, target, options)
         lifetime.throwIfAborted()
         playing = true
         setMedia(element)
         activate(true)
         show('active')
-        for (const name of ['timeupdate', 'play', 'pause', 'seeked', 'ratechange', 'volumechange', 'waiting', 'playing']) {
+        if (options) {
+          // Menu changes and caption failures can arrive without any media event while paused.
+          controls.changed = update
+          lifetime.addEventListener('abort', () => {
+            if (controls.changed === update) controls.changed = undefined
+          }, { once: true })
+          let maxRate = getSettings().maxPlaybackRate
+          lifetime.addEventListener('abort', subscribeSettings(settings => {
+            if (maxRate === settings.maxPlaybackRate) return
+            maxRate = settings.maxPlaybackRate
+            update()
+          }), { once: true })
+        }
+        for (const name of ['timeupdate', 'play', 'pause', 'seeked', 'ratechange', 'volumechange', 'resize', 'waiting', 'playing']) {
           element.addEventListener(name, update, { signal: lifetime })
         }
         for (const name of ['ended', 'emptied', 'error']) element.addEventListener(name, () => leave(), { signal: lifetime })
@@ -562,7 +595,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           if (host.showing(revision)) fail()
         }
       }
-      const startWatch = async (target: WatchChoice) => {
+      const startWatch = async (target: WatchChoice, options: boolean) => {
         const visit = new AbortController()
         watch = visit
         const ready = Promise.withResolvers<void>()
@@ -596,7 +629,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           await bounded(checkPin(pin, visit.signal), visit.signal, 5_000)
           if (document.hidden || !current() || !browsingCurrent()) return leave()
           deciding = false
-          await follow(target)
+          await follow(options, target)
         } catch {
           if (!visit.signal.aborted) fail()
         } finally {
@@ -654,7 +687,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
         deciding = true
         const offerPlayback = canWatch(next)
         setChoice({ target: next, offerPlayback })
-        decide.current = (allow, keep) => {
+        decide.current = (allow, consent) => {
           decide.current = () => {}
           back.focus({ preventScroll: true })
           if (!allow) {
@@ -665,7 +698,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           }
           void bounded(checkPin(pin, signal), signal, 5_000).then(() => {
             if (signal.aborted || !browsingCurrent() || document.hidden) return leave()
-            if (keep && offerPlayback && canWatch(next)) return startWatch(next)
+            if (consent?.playback && offerPlayback && canWatch(next)) return startWatch(next, consent.options)
             leave(false, true)
             navigate(next.path)
           }).catch(fail)
@@ -717,7 +750,7 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
           }, signal)
           return directory()
         }
-        return follow()
+        return follow(consent.options)
       }
       approve.current = consent => {
         approve.current = () => {}
@@ -784,10 +817,10 @@ const InterfaceStage = ({ pin, opener, address, activate, close }: Props) => {
             )}
           </div>
         ) : choice ? (
-          <Permission pin={pin} access='browse' choice={choice.target} offerPlayback={choice.offerPlayback}
-            cancel={() => decide.current(false)} approve={({ playback }: Consent) => decide.current(true, playback)} />
+          <Permission pin={pin} access='browse' choice={choice.target} offerPlayback={choice.offerPlayback} offerOptions={offerOptions}
+            cancel={() => decide.current(false)} approve={(consent: Consent) => decide.current(true, consent)} />
         ) : phase === 'permission' && access ? (
-          <Permission pin={pin} access={access} offerHome={offerHome} offerNavigation={offerNavigation} cancel={() => stop.current()}
+          <Permission pin={pin} access={access} offerHome={offerHome} offerNavigation={offerNavigation} offerOptions={offerOptions} cancel={() => stop.current()}
             approve={(consent: Consent) => approve.current(consent)} />
         ) : phase !== 'browse' && (
           <div className='tools'>

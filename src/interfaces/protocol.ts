@@ -1,16 +1,23 @@
 /** Experimental contract. Only plain data and these named calls cross the package connection. */
 export const UI_PROTOCOL = 'ftube-ui@1'
 
-const access = ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home'] as const
+const access = ['playback', 'browse', 'comments', 'watch', 'navigation', 'links', 'home', 'playerOptions'] as const
 export type InterfaceAccess = typeof access[number]
 export type InterfaceDescription = { protocol: typeof UI_PROTOCOL, access: InterfaceAccess[] }
 
-/** Every additional read needs browsing. Switching to Watch in one mount also needs playback. */
+/** Browsing and playback are independent. Switching to Watch in one mount needs both. */
 export const validAccess = (value: unknown): value is InterfaceAccess[] =>
   Array.isArray(value) && value.length > 0 && value.length <= access.length
   && new Set(value).size === value.length && Array.from(value).every(key => access.includes(key))
-  && (value.includes('browse') || value.every(key => key === 'playback'))
-  && (!value.includes('watch') || value.includes('playback'))
+  && (value.includes('browse') || value.every(key => key === 'playback' || key === 'playerOptions'))
+  && (value.includes('playback') || (!value.includes('watch') && !value.includes('playerOptions')))
+
+/** Choices for one approved recording. A caption reference expires with its source tracks or the grant. */
+export type InterfacePlayerOptions = {
+  maxRate: number
+  captions: { tracks: { ref: string, label: string }[], selected: string | null }
+  quality?: { options: { height: number, label: string }[], selected: 'auto' | number }
+}
 
 export type InterfacePlayback = {
   ref: string
@@ -19,6 +26,8 @@ export type InterfacePlayback = {
   paused: boolean
   muted: boolean
   rate: number
+  /** Present only after separate approval for this video. */
+  options?: InterfacePlayerOptions
 }
 
 export type InterfaceWatch = { video: BrowseVideo, comments: boolean }
@@ -46,6 +55,9 @@ export type InterfaceLayout = {
 export type PlayerCommand = { player: string } & (
   | { action: 'pause' | 'play' }
   | { action: 'seek', seconds: number }
+  | { action: 'rate', rate: number }
+  | { action: 'caption', track: string | null }
+  | { action: 'quality', height: 'auto' | number }
 )
 
 /** References are opaque and local to this grant. A page can be requested once. */

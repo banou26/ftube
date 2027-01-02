@@ -73,6 +73,29 @@ Run `npm run test:browser -- interface-host.spec.ts -g 'packed SDK example'` in 
 - The first playback snapshot arrives in `display`. Implement `playback(state, retired)` to receive later updates for that player. Use `await host.command({ player: state.ref, action: 'seek', seconds: 64 })`, `play` or `pause`. The host accepts up to 20 commands per second. Start commands only from a live, approved player.
 - Clean up on the connection signal. The function returned by `registerInterface` also stops the registration and aborts the current display. FTube can remove the iframe immediately. Never rely on a final call to save data or restore the player.
 
+## Player options
+
+Declare `playerOptions` with `playback`. FTube offers an unchecked choice for each video. Without approval the player snapshot omits `options` and the extra commands return `denied`. Show only the choices in the current snapshot, both on first display and when `playback` sends an update. A change can arrive while paused.
+
+Use the current player reference on each user action. For example, when a viewer chooses a source track, send its temporary reference.
+
+```ts
+import type { InterfaceClient, InterfacePlayback } from '@banou/ftube-ui'
+
+function chooseTrack(host: InterfaceClient, state: InterfacePlayback, index: number) {
+  const track = state.options?.captions.tracks[index]
+  if (track) return host.command({ player: state.ref, action: 'caption', track: track.ref })
+}
+```
+
+| Menu | Snapshot fields under `options` | Command alongside `player: state.ref` |
+| --- | --- | --- |
+| Speed | From 0.25 to `maxRate` in steps of 0.05. The current speed is `state.rate`. | `{ action: 'rate', rate: 1.5 }` |
+| Captions | `captions.tracks` holds labels and references. `captions.selected` identifies the current source, including the source of a translation, or is `null`. | `{ action: 'caption', track: ref }` or `track: null` to turn captions off |
+| Quality | When available, `quality.options` holds labels and heights. `quality.selected` is a height or `'auto'`. | `{ action: 'quality', height: 720 }` or `height: 'auto'` |
+
+An `ok` result accepts the request. Wait for player updates to reflect the selection. A track can fail to load. The host renders subtitles, chooses the stream and can lower the quality if playback stalls. A package cannot switch from a device copy or audio-only playback to streaming video. Return keeps the current player's choices. The commands leave future defaults, channel speeds and tab preferences alone. Drop old track references whenever the tracks or player change.
+
 ## Choose the minimum access
 
 | Name | What the viewer can allow |
@@ -81,6 +104,7 @@ Run `npm run test:browser -- interface-host.spec.ts -g 'packed SDK example'` in 
 | `home` | With `browse` and separate consent, filtered personal recommendations. Request `home.v1` only when the browse view includes `home: true`. Fall back to public Explore if unavailable. |
 | `comments` | With `browse`, read a discussion when the viewer allows it and the latest details for that reference include `comments: true`. |
 | `playback` | Control one approved video. Preview shows only sample playback. |
+| `playerOptions` | With `playback` and separate approval, read and change speed, source captions and quality for that video. |
 | `watch` | With `browse` and `playback`, keep the interface open for an approved recording. Restore its previous page on Back. |
 | `navigation` | With `browse` and separate consent, commit an offered route. Save the page in memory under its key and restore it when `view.navigation.entry` is present. |
 | `links` | With `browse`, request a new tab for a host-issued reference. FTube shows the address and waits for a press. |

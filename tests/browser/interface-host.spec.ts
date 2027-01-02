@@ -26,12 +26,17 @@ test.beforeAll(async () => {
   bundle = result.output[0].code
 })
 
-const enter = async (page: Page, { live, manual, script = bundle }: { live?: boolean, manual?: boolean, script?: string } = {}) => {
+const enter = async (page: Page, { live, manual, captions, script = bundle }: {
+  live?: boolean, manual?: boolean, captions?: boolean, script?: string
+} = {}) => {
   await hideFknNotice(page)
-  await installGeneratedStream(page, live ? { windowSeconds: 3_600 } : { duration: 180 })
+  await installGeneratedStream(page, live ? { windowSeconds: 3_600 } : { duration: 180, captions })
   await installEngineHook(page, () => ({
     call({ method, args, next }) {
       const root = document.documentElement.dataset
+      if (method === 'captionCues' && args[0] === 'generated' && args[1] === '.en') {
+        return 'WEBVTT\n\n00:00.000 --> 03:00.000\nA train arrives\n'
+      }
       if (method === 'session' && root.homeMode) return { signedIn: true, accounts: [] }
       if (method === 'home') {
         if (args[2] !== 'interface') return { items: [], shorts: [], chips: [] }
@@ -132,8 +137,8 @@ test('a picked package only gets a sample until approval, and a blank screen can
   expect(attempts).toEqual([])
 })
 
-const enterWatch = async (page: Page, holdOpen = false) => {
-  const controls = await enter(page)
+const enterWatch = async (page: Page, { holdOpen = false, captions = false } = {}) => {
+  const controls = await enter(page, { captions })
   const { guest } = controls
   await page.evaluate(hold => {
     if (hold) document.documentElement.dataset.holdOpen = 'yes'
@@ -153,8 +158,8 @@ const enterWatch = async (page: Page, holdOpen = false) => {
   return { ...controls, player, more, open, use, grant }
 }
 
-const openFromWatch = async (page: Page) => {
-  const controls = await enterWatch(page)
+const openFromWatch = async (page: Page, options?: { captions: boolean }) => {
+  const controls = await enterWatch(page, options)
   const { player, open } = controls
   await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(0.5)
   const before = await player.elementHandle()
@@ -165,7 +170,7 @@ const openFromWatch = async (page: Page) => {
 }
 
 test('Watch offers playback once the video finishes loading during preview', async ({ page }) => {
-  const { player, open, use, grant, guest } = await enterWatch(page, true)
+  const { player, open, use, grant, guest } = await enterWatch(page, { holdOpen: true })
   await expect(page.locator('html')).toHaveAttribute('data-opens', '1', { timeout: 30_000 })
   await open()
   await expect(use).toHaveCount(0)
@@ -178,6 +183,93 @@ test('Watch offers playback once the video finishes loading during preview', asy
   await expect(guest.locator('main')).toHaveAttribute('data-mode', 'player')
 })
 
+const playerOptions = (page: Page) => page.getByRole('checkbox', {
+  name: 'See and change speed, captions and quality for this video', exact: true,
+})
+
+test('playback alone does not grant an interface player options, even on a direct request', async ({ page }) => {
+  const { guest, use, grant, frame, back } = await openFromWatch(page)
+  const speed = guest.locator('#rate')
+  await expect(guest.getByRole('combobox')).toHaveCount(0)
+  await use.click()
+  await expect(playerOptions(page)).not.toBeChecked()
+  await grant.click()
+  await expect(guest.locator('main')).toHaveAttribute('data-mode', 'player')
+  await expect(frame).toHaveJSProperty('inert', false)
+  await expect(guest.getByRole('combobox')).toHaveCount(0)
+  await speed.evaluate((field: HTMLSelectElement) => {
+    field.add(new Option('Double', '2', true, true))
+    field.dispatchEvent(new Event('change'))
+  })
+  await expect(speed).toHaveAttribute('data-result', 'denied')
+  await expect(page.locator('dialog [data-player-root] video')).toHaveJSProperty('playbackRate', 1)
+  await back.click()
+})
+
+test('approved player options update a paused Watch and survive Return without changing defaults', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    if (window !== top) return
+    sessionStorage.setItem('yt-client:tab-playback', JSON.stringify({ playbackRate: 1.25 }))
+    localStorage.setItem('yt-client:settings', JSON.stringify({
+      captionsEnabled: false, captionsChosen: true, maxPlaybackRate: 1.5, playbackRate: 1, quality: 'auto',
+    }))
+  })
+  const { guest, use, grant, frame, back, player, before } = await openFromWatch(page, { captions: true })
+  const preferences = () => page.evaluate(() => {
+    const { captionsEnabled, captionsLanguage, playbackRate, quality } = JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}')
+    return { captionsEnabled, captionsLanguage, playbackRate, quality, tab: sessionStorage.getItem('yt-client:tab-playback') }
+  })
+  const saved = await preferences()
+  await use.click()
+  await playerOptions(page).check()
+  await grant.click()
+  await expect(frame).toHaveJSProperty('inert', false)
+  const movie = page.locator('dialog [data-player-root] video')
+  await expect(movie).toHaveJSProperty('paused', true)
+  const speed = guest.getByRole('combobox', { name: 'Speed' })
+  const captions = guest.getByRole('combobox', { name: 'Captions' })
+  const quality = guest.getByRole('combobox', { name: 'Quality' })
+  await expect(speed).toHaveValue('1.25')
+  await expect(speed.locator('option').last()).toHaveAttribute('value', '1.5')
+  await speed.selectOption('1.5')
+  await expect(movie).toHaveJSProperty('playbackRate', 1.5)
+  await expect(speed).toHaveValue('1.5')
+  await expect(quality).toHaveValue('auto')
+  const root = page.locator('html')
+  await expect(root).not.toHaveAttribute('data-selected-format')
+  await quality.selectOption('72')
+  await expect(root).toHaveAttribute('data-selected-format', '278:')
+  await expect(quality).toHaveValue('72')
+  await expect(captions).toHaveValue('')
+  await captions.selectOption({ label: 'English' })
+  await expect(captions).not.toHaveValue('')
+  expect(await captions.inputValue()).not.toBe('.en')
+  await expect(page.locator('dialog [data-caption-cue]')).toHaveText('A train arrives')
+  await expect(movie).toHaveJSProperty('paused', true)
+  await back.click()
+  await expect(frame).toHaveCount(0)
+  expect(await player.evaluate((v, original) => v === original, before!)).toBe(true)
+  await expect(player).toHaveJSProperty('paused', true)
+  await expect(player).toHaveJSProperty('playbackRate', 1.5)
+  await expect(page.locator('main [data-caption-cue]')).toHaveText('A train arrives')
+  const nativeQuality = page.locator('main [data-player-root]').getByRole('button', { name: 'Quality', exact: true })
+  await expect(nativeQuality).toHaveAccessibleDescription('72p')
+  expect(await preferences()).toEqual(saved)
+  await nativeQuality.press('Enter')
+  const auto = page.getByRole('menu', { name: 'Quality', exact: true }).getByRole('menuitem', { name: /^Auto/ })
+  await expect(auto).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(nativeQuality).toHaveAccessibleDescription(/^Auto/)
+  await expect(player).toHaveJSProperty('playbackRate', 1.5)
+  await expect(player).toHaveJSProperty('defaultPlaybackRate', 1.5)
+  await page.locator('main [data-player-root]').getByRole('button', { name: 'Settings', exact: true }).press('Enter')
+  await page.getByRole('menuitem', { name: /Playback speed/ }).press('Enter')
+  await page.getByRole('menu', { name: 'Playback speed', exact: true }).getByRole('button', { name: '1.25', exact: true }).press('Enter')
+  await expect(player).toHaveJSProperty('playbackRate', 1.25)
+  await expect(player).toHaveJSProperty('defaultPlaybackRate', 1.25)
+})
+
 test('sound-only playback hides Picture in picture even on a supporting browser', async ({ page }) => {
   // The generated stream only has a video track.
   await installMockPlayback(page)
@@ -187,11 +279,14 @@ test('sound-only playback hides Picture in picture even on a supporting browser'
     Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true })
     HTMLVideoElement.prototype.requestPictureInPicture = async () => { throw new Error('No picture') }
   })
-  const { use, grant } = await openFromWatch(page)
+  const { use, grant, guest } = await openFromWatch(page)
   await expect(page.locator('main [data-player-root] [aria-label="Quality"]')).toHaveAccessibleDescription('Sound only')
   await use.click()
+  await playerOptions(page).check()
   await grant.click()
   await expect(page.locator('dialog [data-player-root] video')).toBeAttached()
+  await expect(guest.getByRole('combobox', { name: 'Speed' })).toBeVisible()
+  await expect(guest.getByRole('combobox', { name: 'Quality' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Picture in picture' })).toHaveCount(0)
 })
 
@@ -1060,6 +1155,35 @@ test('in-place Watch returns to the same public details on Back and never renews
   await expect(page).toHaveURL('/watch?v=xVa3FD9c938')
   await expect(frame).toHaveCount(0)
   await expect(page.locator('main [data-player-root] video')).toBeVisible({ timeout: 30_000 })
+})
+
+test('in-place Watch asks for player options again after withdrawing playback or going Back', async ({ page }) => {
+  const { guest, frame, open, movie } = await requestInterfacePlayback(page, false)
+  const keep = page.getByRole('checkbox', { name: 'Use this interface for playback' })
+  const options = playerOptions(page)
+  await expect(options).not.toBeChecked()
+  await options.check()
+  await keep.uncheck()
+  await expect(options).toHaveCount(0)
+  await keep.check()
+  await expect(options).not.toBeChecked()
+  await options.check()
+  await open.click()
+  const speed = guest.getByRole('combobox', { name: 'Speed' })
+  await expect(speed).toBeVisible({ timeout: 30_000 })
+  await expect(frame).toHaveJSProperty('inert', false)
+  await speed.selectOption('1.5')
+  await expect(movie).toHaveJSProperty('playbackRate', 1.5)
+  await page.goBack()
+  await guest.getByRole('button', { name: 'Watch in FTube' }).click()
+  await expect(options).toHaveCount(0)
+  await keep.check()
+  await expect(options).not.toBeChecked()
+  await open.click()
+  await expect(guest.locator('#toggle')).toHaveText('Pause', { timeout: 30_000 })
+  await expect(frame).toHaveJSProperty('inert', false)
+  await expect(speed).toHaveCount(0)
+  await expect(movie).toHaveJSProperty('playbackRate', 1)
 })
 
 test('in-place Watch rechecks the installed package before starting playback', async ({ page }) => {

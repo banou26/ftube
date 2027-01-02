@@ -2263,9 +2263,10 @@ export const PlayerControls = (
       directTriggerRef.current?.focus({ preventScroll: true })
     }
     const nextRate = persist ? toRate(value, maxRate) : value
+    // Choosing the stored rate after a video-only override does not trigger the tab listener.
+    video.defaultPlaybackRate = nextRate
     video.playbackRate = nextRate
     if (persist) updateTabPlayback({ playbackRate: nextRate }, maxRate)
-    else video.defaultPlaybackRate = nextRate
     onPlaybackRateChange?.(nextRate)
   }
 
